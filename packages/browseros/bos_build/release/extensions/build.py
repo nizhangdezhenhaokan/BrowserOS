@@ -54,13 +54,18 @@ def _validate_built_manifest(
 def validate_manifest_update_url(
     spec: ExtensionSpec, manifest: Mapping[str, object], dist_path: Path
 ) -> None:
-    """Require bundled update-feed extensions to use the stable updater."""
-    if spec.name in _UPDATE_FEED_NAMES and manifest.get("update_url") != _UPDATE_MANIFEST_URL:
+    """允许 update_url 为空；如果配置了，则必须使用指定的更新地址。"""
+    update_url = manifest.get("update_url")
+
+    if (
+        spec.name in _UPDATE_FEED_NAMES
+        and update_url is not None
+        and update_url != _UPDATE_MANIFEST_URL
+    ):
         raise RuntimeError(
             f"Extension '{spec.name}' build at '{dist_path}' has update_url "
-            f"{manifest.get('update_url')!r}; expected '{_UPDATE_MANIFEST_URL}'"
+            f"{update_url!r}; expected '{_UPDATE_MANIFEST_URL}'"
         )
-
 
 def build_extension_crx(
     *,
