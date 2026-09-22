@@ -47,8 +47,8 @@
     {
       "name": "Bun - Windows x64 baseline",
       "source": {
-        "type": "r2",
-        "key": "third_party/bun/bun-windows-x64-baseline.exe"
+        "type": "local",
+        "path": "vendor/bun/bun.exe"
       },
       "destination": "resources/bin/third_party/bun.exe",
       "os": ["windows"],
