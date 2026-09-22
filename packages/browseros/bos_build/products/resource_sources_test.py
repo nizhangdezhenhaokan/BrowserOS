@@ -14,7 +14,7 @@ class SourceResourceCatalogTest(unittest.TestCase):
         self.assertEqual(source.extension_component, "agent")
         self.assertEqual(source.extension_name, "agent")
         self.assertEqual(source.onboarding_component, "app-onboard")
-        self.assertEqual(source.external_extension_names, ("bugreporter",))
+        self.assertEqual(source.external_extension_names, ())
 
     def test_browserclaw_source_resources(self) -> None:
         source = source_resources_for_product("browserclaw")

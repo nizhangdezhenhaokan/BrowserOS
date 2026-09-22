@@ -91,7 +91,7 @@ class ProductPayloadManifestPatchTest(unittest.TestCase):
         assert assignment is not None
 
         manifest = "bundled_extensions.json"
-        agent = "bflpfmnmnokmjhmgnolecpppdbdophmk.crx"
+        agent = "jfpadlgdnohhlkcfimbeogeiajjcafkm.crx"
         bug_reporter = "adlpneommgkgeanpaekgoaolcpncohkf.crx"
         browserclaw = "pjimfkbpehlcllblajnpfamdfjhhlgkc.crx"
         base_sources = _source_literals(assignment.group("body"))
@@ -105,12 +105,12 @@ class ProductPayloadManifestPatchTest(unittest.TestCase):
         )
 
         self.assertIn('import("//chrome/browser/browseros/buildflags.gni")', build)
-        self.assertEqual(base_sources, {manifest, bug_reporter})
+        self.assertEqual(base_sources, {manifest})
         self.assertEqual(browseros_sources, {agent})
-        self.assertEqual(browserclaw_sources, {browserclaw})
+        self.assertEqual(browserclaw_sources, {browserclaw, bug_reporter})
         self.assertEqual(
             base_sources | browseros_sources,
-            {manifest, agent, bug_reporter},
+            {manifest, agent},
         )
         self.assertEqual(
             base_sources | browserclaw_sources,

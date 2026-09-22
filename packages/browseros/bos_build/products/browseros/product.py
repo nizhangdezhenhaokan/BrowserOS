@@ -5,7 +5,6 @@ from pathlib import Path
 
 from ...core.products import (
     BROWSEROS_AGENT_EXTENSION_ID,
-    BROWSEROS_BUG_REPORTER_EXTENSION_ID,
     ProductDescriptor,
 )
 from ..server_binaries import ServerBundle, SignSpec
@@ -20,7 +19,6 @@ BROWSEROS_PRODUCT = ProductDescriptor.define(
     description="基于Chromium构建的AI浏览器.",
     required_extensions=(
         (BROWSEROS_AGENT_EXTENSION_ID, "BrowserOS agent"),
-        (BROWSEROS_BUG_REPORTER_EXTENSION_ID, "BrowserOS bug reporter"),
     ),
 )
 

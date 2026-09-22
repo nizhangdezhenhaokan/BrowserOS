@@ -12,6 +12,7 @@ from pathlib import Path
 from bos_build.core.products import (
     BROWSEROS_AGENT_EXTENSION_ID,
     BROWSEROS_BUG_REPORTER_EXTENSION_ID,
+    BROWSERCLAW_EXTENSION_ID,
 )
 from bos_build.release.prepared_resources import (
     PreparationRequest,
@@ -77,7 +78,12 @@ class FakeOperations:
 
     def build_product_extension(self, request, destination) -> None:
         self.extension_builds.append((request.product, destination))
-        destination.write_bytes(_crx(BROWSEROS_AGENT_EXTENSION_ID, b"agent"))
+        extension_id = (
+            BROWSEROS_AGENT_EXTENSION_ID
+            if request.product == "browseros"
+            else BROWSERCLAW_EXTENSION_ID
+        )
+        destination.write_bytes(_crx(extension_id, b"product"))
 
     def fetch_manifest(self, url: str) -> str:
         self.manifest_fetches += 1
@@ -123,16 +129,44 @@ class PreparedResourcesTest(unittest.TestCase):
         manifest = prepare_common_resources(self.request, operations)
 
         self.assertEqual(len(operations.extension_builds), 1)
-        self.assertEqual(operations.manifest_fetches, 1)
-        self.assertEqual(len(operations.downloads), 1)
+        self.assertEqual(operations.manifest_fetches, 0)
+        self.assertEqual(operations.downloads, [])
         self.assertEqual(operations.onboarding_builds, 1)
         self.assertEqual(manifest.product, "browseros")
         self.assertEqual(manifest.parent_sha, PARENT_SHA)
         self.assertEqual(manifest.source_sha, SOURCE_SHA)
-        self.assertEqual(set(manifest.files), {"product_crx", "bug_reporter_crx", "onboarding"})
+        self.assertEqual(set(manifest.files), {"product_crx", "onboarding"})
         self.assertEqual(
             manifest.files["product_crx"].extension_id,
             BROWSEROS_AGENT_EXTENSION_ID,
+        )
+
+    def test_browserclaw_keeps_bug_reporter_download(self) -> None:
+        operations = FakeOperations()
+        request = PreparationRequest(
+            product="browserclaw",
+            parent_sha=PARENT_SHA,
+            source_sha=SOURCE_SHA,
+            browser_version="0.31.0",
+            component_versions={
+                "claw-server-rust": "0.0.128",
+                "browserclaw": "0.0.101.0",
+                "claw-onboard": "0.0.12",
+            },
+            output_dir=self.root / "browserclaw-prepared",
+            manifest_url="https://cdn.browseros.com/extensions/bundled-manifest.xml",
+        )
+
+        manifest = prepare_common_resources(request, operations)
+
+        self.assertEqual(operations.manifest_fetches, 1)
+        self.assertEqual(
+            operations.downloads,
+            ["https://cdn.browseros.com/bug.crx"],
+        )
+        self.assertEqual(
+            set(manifest.files),
+            {"product_crx", "bug_reporter_crx", "onboarding"},
         )
         self.assertEqual(
             manifest.files["bug_reporter_crx"].version,

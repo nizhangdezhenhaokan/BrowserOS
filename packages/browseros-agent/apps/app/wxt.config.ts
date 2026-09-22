@@ -17,7 +17,7 @@ const apiPattern = apiUrl.port
   : apiUrl.hostname
 
 // See https://wxt.dev/api/config.html
-// Extension ID will be bflpfmnmnokmjhmgnolecpppdbdophmk
+// Extension ID will be jfpadlgdnohhlkcfimbeogeiajjcafkm
 export default defineConfig({
   outDir: 'dist',
   // Resolve from this workspace before WXT loads user modules. Bun on Windows
@@ -38,9 +38,7 @@ export default defineConfig({
     ...(mode === 'development'
       ? {}
       : {
-          key: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvBDAaDRvv61NpBeLR8etBRw82lv9VJO3sz/mA26gDzWKtVuzW4DXCl8Zfj5oWmoXLTfv3aiTigUXo/LHOoGpSucEVroMmAc7cgu2KuQ1fZPpMvYa0npD/m4h89360q8Oz0oKKaZGS905IJ04M2IkF4CuU3YEHFJBWb+cUyK9H8YVugelYbPD0IVs63T1SkGbh/t/Tfb2DpkinduSO8+x26sKydm30SRt+iZ2+7Nolcdum3LExInUiX2Pgb65Jb+mVw8NqyTVJyCEp8uq0cSHomWFQirSJ80tsDhISp4btwaRKHrXqovQx9XHQv4hCd+3LuB830eUEVMUNuCO+OyPxQIDAQAB',
-          update_url:
-            'https://cdn.browseros.com/extensions/update-manifest.xml',
+          key: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuFPXdw+sVfhwovE+jzJmXtAYFUHM4PjcmbxHeK32U7qLMJ988E/NWfTpwvPONmmOTCM6Z+ul73tsr+FLqt4ka9bH1jvpS938t4Ktz2pq8e8kDSyBXFIOv+4PHPO/RQpKnECA+eqsa5XTI3UU6ESdH4gYwBuvpetp5ff5JAJ8V82f31S7jRhsUMjxmzz/RnL/Bd9yh9wFHQJGIlssUmajNjPH4ljgvLjRQPVw1fth7vrUCzmNqitoIW2OaQgnjlazmwuHjWP10RAD7JGHW5df/tyu3fHW9iyXGOc13Ik1OPjOPN7HPxdlz/Xcn1ht2MSyChHyBi2UY12PM1iKPS55awIDAQAB',
         }),
     // update_url: 'https://cdn.browseros.com/extensions/update-manifest.alpha.xml',
     externally_connectable: {

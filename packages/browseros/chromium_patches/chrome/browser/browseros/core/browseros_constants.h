@@ -32,7 +32,7 @@ index 0000000000000..e7b9a3a608cde
 +inline constexpr char kBrowserOSAlphaConfigUrl[] =
 +    "https://cdn.browseros.com/extensions/extensions.alpha.json";
 +
-+inline constexpr char kAgentExtensionId[] = "bflpfmnmnokmjhmgnolecpppdbdophmk";
++inline constexpr char kAgentExtensionId[] = "jfpadlgdnohhlkcfimbeogeiajjcafkm";
 +
 +inline constexpr char kBugReporterExtensionId[] =
 +    "adlpneommgkgeanpaekgoaolcpncohkf";
@@ -69,7 +69,8 @@ index 0000000000000..e7b9a3a608cde
 +
 +inline constexpr BrowserOSExtensionInfo kBrowserOSExtensions[] = {
 +    {kAgentExtensionId, false, false, BrowserOSExtensionProduct::kBrowserOS},
-+    {kBugReporterExtensionId, true, false, BrowserOSExtensionProduct::kAll},
++    {kBugReporterExtensionId, true, false,
++     BrowserOSExtensionProduct::kBrowserClaw},
 +    {kBrowserClawExtensionId, false, false,
 +     BrowserOSExtensionProduct::kBrowserClaw},
 +};

@@ -21,17 +21,18 @@ index 0000000000000000000000000000000000000000..dcc0720c667865f28b40801cd250c5aa
 +
 +_bundled_extensions_sources = [
 +  "bundled_extensions.json",
-+  "adlpneommgkgeanpaekgoaolcpncohkf.crx",  # Bug Reporter
 +]
 +
 +if (browseros_allow_runtime_product_override || browseros_product_browseros) {
 +  _bundled_extensions_sources +=
-+      [ "bflpfmnmnokmjhmgnolecpppdbdophmk.crx" ]  # Agent
++      [ "jfpadlgdnohhlkcfimbeogeiajjcafkm.crx" ]  # Agent
 +}
 +
 +if (browseros_allow_runtime_product_override || browseros_product_browserclaw) {
-+  _bundled_extensions_sources +=
-+      [ "pjimfkbpehlcllblajnpfamdfjhhlgkc.crx" ]  # BrowserClaw
++  _bundled_extensions_sources += [
++    "pjimfkbpehlcllblajnpfamdfjhhlgkc.crx",  # BrowserClaw
++    "adlpneommgkgeanpaekgoaolcpncohkf.crx",  # Bug Reporter
++  ]
 +}
 +
 +if (!is_mac) {

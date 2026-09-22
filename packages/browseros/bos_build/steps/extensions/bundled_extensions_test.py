@@ -63,7 +63,6 @@ class BundledExtensionsTest(unittest.TestCase):
         expected = {
             "browseros": {
                 BROWSEROS_AGENT_EXTENSION_ID,
-                BROWSEROS_BUG_REPORTER_EXTENSION_ID,
             },
             "browserclaw": {
                 BROWSERCLAW_EXTENSION_ID,
@@ -111,10 +110,13 @@ class BundledExtensionsTest(unittest.TestCase):
                 by_id = {extension.id: extension for extension in selected}
                 self.assertEqual(by_id[product_id].version, version)
                 self.assertEqual(by_id[product_id].codebase, url)
-                self.assertEqual(
-                    by_id[BROWSEROS_BUG_REPORTER_EXTENSION_ID].version,
-                    "52.0.0.0",
-                )
+                if product == "browserclaw":
+                    self.assertEqual(
+                        by_id[BROWSEROS_BUG_REPORTER_EXTENSION_ID].version,
+                        "52.0.0.0",
+                    )
+                else:
+                    self.assertNotIn(BROWSEROS_BUG_REPORTER_EXTENSION_ID, by_id)
 
     def test_published_manifest_can_be_read_from_exact_checkout(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -122,7 +124,7 @@ class BundledExtensionsTest(unittest.TestCase):
             path.write_text(
                 """<?xml version="1.0"?>
 <gupdate xmlns="http://www.google.com/update2/response" protocol="2.0">
-  <app appid="bflpfmnmnokmjhmgnolecpppdbdophmk">
+  <app appid="jfpadlgdnohhlkcfimbeogeiajjcafkm">
     <updatecheck codebase="https://cdn.browseros.com/extensions/agent-0.0.125.0.crx" version="0.0.125.0" />
   </app>
 </gupdate>
@@ -167,7 +169,7 @@ class BundledExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(
                 {path.stem for path in output.glob("*.crx")},
-                {BROWSEROS_AGENT_EXTENSION_ID, BROWSEROS_BUG_REPORTER_EXTENSION_ID},
+                {BROWSEROS_AGENT_EXTENSION_ID},
             )
 
     def test_source_mode_copies_only_validated_common_crxs(self) -> None:
@@ -205,12 +207,11 @@ class BundledExtensionsTest(unittest.TestCase):
                 self.assertEqual(
                     (output / f"{product_id}.crx").read_bytes(), b"product-crx"
                 )
-                self.assertEqual(
-                    (
-                        output / f"{BROWSEROS_BUG_REPORTER_EXTENSION_ID}.crx"
-                    ).read_bytes(),
-                    b"bug-crx",
-                )
+                bug_reporter = output / f"{BROWSEROS_BUG_REPORTER_EXTENSION_ID}.crx"
+                if product == "browserclaw":
+                    self.assertEqual(bug_reporter.read_bytes(), b"bug-crx")
+                else:
+                    self.assertFalse(bug_reporter.exists())
                 generated = json.loads((output / "bundled_extensions.json").read_text())
                 self.assertEqual(
                     generated[product_id]["external_version"], product_version
@@ -295,9 +296,7 @@ class BundledExtensionsTest(unittest.TestCase):
         extensions = root / product
         extensions.mkdir(parents=True, exist_ok=True)
         product_path = extensions / "product.crx"
-        bug_path = extensions / "bug.crx"
         product_path.write_bytes(b"product-crx")
-        bug_path.write_bytes(b"bug-crx")
 
         def prepared(path: Path, version: str, extension_id: str) -> PreparedFile:
             return PreparedFile(
@@ -311,6 +310,16 @@ class BundledExtensionsTest(unittest.TestCase):
         component = "agent" if product == "browseros" else "browserclaw"
         server = "server" if product == "browseros" else "claw-server-rust"
         onboarding = "app-onboard" if product == "browseros" else "claw-onboard"
+        files = {
+            "product_crx": prepared(product_path, product_version, product_id),
+        }
+        if product == "browserclaw":
+            bug_path = extensions / "bug.crx"
+            bug_path.write_bytes(b"bug-crx")
+            files["bug_reporter_crx"] = prepared(
+                bug_path, "52.0.0.0", BROWSEROS_BUG_REPORTER_EXTENSION_ID
+            )
+
         return PreparedResourcesManifest(
             product=product,
             parent_sha="1" * 40,
@@ -321,12 +330,7 @@ class BundledExtensionsTest(unittest.TestCase):
                 component: product_version,
                 onboarding: "0.0.1",
             },
-            files={
-                "product_crx": prepared(product_path, product_version, product_id),
-                "bug_reporter_crx": prepared(
-                    bug_path, "52.0.0.0", BROWSEROS_BUG_REPORTER_EXTENSION_ID
-                ),
-            },
+            files=files,
         )
 
     def _ctx(

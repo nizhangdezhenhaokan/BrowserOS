@@ -23,6 +23,7 @@ SOURCE_RESOURCES = {
         extension_component="agent",
         extension_name="agent",
         onboarding_component="app-onboard",
+        external_extension_names=(),
     ),
     "browserclaw": SourceResources(
         product_id="browserclaw",
