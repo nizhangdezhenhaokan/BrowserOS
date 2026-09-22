@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Git operations module for BrowserOS build system"""
-
+import os
 import re
 import shutil
 import subprocess
@@ -190,6 +190,29 @@ class WinSparkleSetupModule(Step):
         if not IS_WINDOWS():
             raise ValidationError("WinSparkle setup requires Windows")
 
+    # def execute(self, ctx: Context) -> None:
+    #     log_info("\n✨ Setting up WinSparkle library...")
+
+    #     winsparkle_dir = ctx.get_winsparkle_dir()
+
+    #     if winsparkle_dir.exists():
+    #         safe_rmtree(winsparkle_dir)
+
+    #     winsparkle_dir.mkdir(parents=True)
+
+    #     winsparkle_url = ctx.get_winsparkle_url()
+    #     winsparkle_archive = winsparkle_dir / "winsparkle.zip"
+
+    #     log_info(f"Downloading WinSparkle from {winsparkle_url}...")
+    #     urllib.request.urlretrieve(winsparkle_url, winsparkle_archive)
+
+    #     log_info("Extracting WinSparkle...")
+    #     extract_winsparkle_zip(winsparkle_archive, winsparkle_dir)
+
+    #     winsparkle_archive.unlink()
+
+    #     log_success("WinSparkle setup complete")
+
     def execute(self, ctx: Context) -> None:
         log_info("\n✨ Setting up WinSparkle library...")
 
@@ -203,8 +226,16 @@ class WinSparkleSetupModule(Step):
         winsparkle_url = ctx.get_winsparkle_url()
         winsparkle_archive = winsparkle_dir / "winsparkle.zip"
 
-        log_info(f"Downloading WinSparkle from {winsparkle_url}...")
-        urllib.request.urlretrieve(winsparkle_url, winsparkle_archive)
+        # 优先使用本地 WinSparkle 压缩包
+        local_archive_env = os.environ.get("WINSPARKLE_ARCHIVE")
+        local_archive = Path(local_archive_env) if local_archive_env else None
+
+        if local_archive and local_archive.exists():
+            log_info(f"Using local WinSparkle archive: {local_archive}")
+            shutil.copy2(local_archive, winsparkle_archive)
+        else:
+            log_info(f"Downloading WinSparkle from {winsparkle_url}...")
+            urllib.request.urlretrieve(winsparkle_url, winsparkle_archive)
 
         log_info("Extracting WinSparkle...")
         extract_winsparkle_zip(winsparkle_archive, winsparkle_dir)
