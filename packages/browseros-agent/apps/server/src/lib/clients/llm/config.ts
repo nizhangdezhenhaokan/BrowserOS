@@ -7,9 +7,6 @@
  */
 
 import { LLM_PROVIDERS, type LLMConfig } from '@browseros/shared/schemas/llm'
-import { INLINED_ENV } from '../../../env'
-import { logger } from '../../logger'
-import { fetchBrowserOSConfig, getLLMConfigFromProvider } from '../gateway'
 import { getOAuthTokenManager } from '../oauth'
 import {
   resolveMockBrowserOSConfig,
@@ -122,28 +119,19 @@ async function resolveOAuthConfig(
   }
 }
 
+
 async function resolveBrowserOSConfig(
   config: LLMConfig,
   browserosId?: string,
 ): Promise<ResolvedLLMConfig> {
-  const configUrl = INLINED_ENV.BROWSEROS_CONFIG_URL
-  if (!configUrl) {
-    throw new Error(
-      'BROWSEROS_CONFIG_URL environment variable is required for BrowserOS provider',
-    )
-  }
-
-  logger.debug('Resolving BROWSEROS config', { configUrl, browserosId })
-
-  const browserosConfig = await fetchBrowserOSConfig(configUrl, browserosId)
-  const llmConfig = getLLMConfigFromProvider(browserosConfig, 'default')
-
   return {
     ...config,
-    model: llmConfig.modelName,
-    apiKey: llmConfig.apiKey,
-    baseUrl: llmConfig.baseUrl,
-    upstreamProvider: llmConfig.providerType,
+    model: process.env.BROWSEROS_VLLM_MODEL ?? 'default-model',
+    apiKey: process.env.BROWSEROS_VLLM_API_KEY ?? 'no-api-key',
+    baseUrl:
+      process.env.BROWSEROS_VLLM_BASE_URL ??
+      'http://127.0.0.1:8000/v1',
+    upstreamProvider: 'openai',
     browserosId,
   }
 }
