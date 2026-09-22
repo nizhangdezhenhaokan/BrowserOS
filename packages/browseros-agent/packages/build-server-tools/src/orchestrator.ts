@@ -35,8 +35,15 @@ function buildModeLabel(ci: boolean): string {
   return ci ? 'ci' : 'full'
 }
 
-function manifestNeedsR2(manifest: ResourceManifest): boolean {
-  return manifest.resources.some((rule) => rule.source.type === 'r2')
+function manifestNeedsR2(
+  manifest: ResourceManifest,
+  targets: BuildTarget[],
+): boolean {
+  return targets.some((target) =>
+    getTargetRules(manifest, target).some(
+      (rule) => rule.source.type === 'r2',
+    ),
+  )
 }
 
 export async function recoverVersionedTargets(
@@ -210,7 +217,7 @@ export async function runCompiledResourceBuild<
     throw new Error(`Manifest not found: ${manifestPath}`)
   }
   const manifest = loadManifest(manifestPath)
-  const requireR2 = !args.ci && (args.upload || manifestNeedsR2(manifest))
+  const requireR2 = !args.ci && (args.upload || manifestNeedsR2(manifest, args.targets))
   const buildConfig = loadBuildConfig(rootDir, product, {
     ci: args.ci,
     requireR2,
