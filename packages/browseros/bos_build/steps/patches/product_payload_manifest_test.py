@@ -46,6 +46,20 @@ def _conditional_sources(source: str, condition: str) -> set[str]:
 
 
 class ProductPayloadManifestPatchTest(unittest.TestCase):
+    def test_bundled_extensions_new_file_hunk_is_complete(self) -> None:
+        patch = (
+            PATCHES / "chrome/browser/browseros/bundled_extensions/BUILD.gn"
+        ).read_text()
+        match = re.search(r"^@@ -0,0 \+1,(\d+) @@$", patch, re.MULTILINE)
+        self.assertIsNotNone(match)
+        assert match is not None
+        added_lines = sum(
+            1
+            for line in patch.splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        )
+        self.assertEqual(int(match.group(1)), added_lines)
+
     def test_windows_manifest_carries_both_server_layouts(self) -> None:
         manifest = _patched_source("chrome/installer/mini_installer/chrome.release")
         browseros_block = "\n".join(
@@ -83,7 +97,7 @@ class ProductPayloadManifestPatchTest(unittest.TestCase):
     def test_gn_sources_follow_product_matrix(self) -> None:
         build = _patched_source("chrome/browser/browseros/bundled_extensions/BUILD.gn")
         assignment = re.search(
-            r"_bundled_extensions_sources = \[(?P<body>.*?)\n\]",
+            r"_bundled_extensions_sources = \[(?P<body>.*?)\]",
             build,
             re.DOTALL,
         )
