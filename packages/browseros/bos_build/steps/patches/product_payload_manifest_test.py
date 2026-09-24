@@ -46,19 +46,25 @@ def _conditional_sources(source: str, condition: str) -> set[str]:
 
 
 class ProductPayloadManifestPatchTest(unittest.TestCase):
-    def test_bundled_extensions_new_file_hunk_is_complete(self) -> None:
-        patch = (
-            PATCHES / "chrome/browser/browseros/bundled_extensions/BUILD.gn"
-        ).read_text()
-        match = re.search(r"^@@ -0,0 \+1,(\d+) @@$", patch, re.MULTILINE)
-        self.assertIsNotNone(match)
-        assert match is not None
-        added_lines = sum(
-            1
-            for line in patch.splitlines()
-            if line.startswith("+") and not line.startswith("+++")
-        )
-        self.assertEqual(int(match.group(1)), added_lines)
+    def test_new_file_hunks_are_complete(self) -> None:
+        mismatches = []
+        for path in PATCHES.rglob("*"):
+            if not path.is_file():
+                continue
+            patch = path.read_text(encoding="utf-8")
+            match = re.search(r"^@@ -0,0 \+1,(\d+) @@$", patch, re.MULTILINE)
+            if match is None:
+                continue
+            added_lines = sum(
+                1
+                for line in patch.splitlines()
+                if line.startswith("+") and not line.startswith("+++")
+            )
+            if int(match.group(1)) != added_lines:
+                mismatches.append(
+                    (path.relative_to(PATCHES).as_posix(), int(match.group(1)), added_lines)
+                )
+        self.assertEqual(mismatches, [])
 
     def test_windows_manifest_carries_both_server_layouts(self) -> None:
         manifest = _patched_source("chrome/installer/mini_installer/chrome.release")
