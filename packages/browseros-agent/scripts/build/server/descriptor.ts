@@ -18,7 +18,6 @@ const INLINED_ENV_VARS = [
   'BROWSEROS_VLLM_BASE_URL',
 ] as const
 const CI_INLINE_ENV_DEFAULTS = {
-  BROWSEROS_CONFIG_URL: 'https://browseros.invalid/api/browseros-server/config',
   LOG_LEVEL: 'info',
   NODE_ENV: 'production',
   POSTHOG_API_KEY: 'phc_browseros_ci',
