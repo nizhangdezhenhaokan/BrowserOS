@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..cf3c654ac43ad44eafa600b6fbe6d30be682a19a
 --- /dev/null
 +++ b/chrome/browser/ui/views/side_panel/third_party_llm/third_party_llm_panel_coordinator.cc
-@@ -0,0 +1,1177 @@
+@@ -0,0 +1,1173 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
