@@ -439,6 +439,7 @@ features:
       - extensions/browser/process_manager.cc
       - extensions/browser/process_manager.h
       - third_party/blink/renderer/core/frame/navigator.cc
+      - testing/scripts/common.py
 
   # ── LAYER 6: SERIES (upstream/external patches) ───────────
 

@@ -450,7 +450,7 @@ export const NewProviderDialog: FC<NewProviderDialogProps> = ({
         reasoningSummary: initialValues.reasoningSummary || 'auto',
       })
     }
-  }, [initialValues, form])
+  }, [initialValues, form, defaultProviderType])
 
   useEffect(() => {
     if (open && !initialValues) {
@@ -479,7 +479,7 @@ export const NewProviderDialog: FC<NewProviderDialogProps> = ({
       })
     }
     setTestResult(null)
-  }, [open, initialValues, form])
+  }, [open, initialValues, form, defaultProviderType])
 
   const onSubmit = async (values: ProviderFormValues) => {
     const isNewProvider = !initialValues?.id
