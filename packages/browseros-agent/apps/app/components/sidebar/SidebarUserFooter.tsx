@@ -1,5 +1,6 @@
 import { Info, Keyboard } from 'lucide-react'
 import type { FC } from 'react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -36,11 +37,13 @@ export const SidebarUserFooter: FC<SidebarUserFooterProps> = ({
   //   </Button>
   // )
 
-  const aboutLink = (
-    <a
-      href="https://docs.browseros.com/"
-      target="_blank"
-      rel="noopener noreferrer"
+  const aboutButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      onClick={() =>
+        toast.info('正在开发中，敬请期待！', { position: 'top-center' })
+      }
       className="flex h-9 items-center gap-2 overflow-hidden whitespace-nowrap rounded-md px-3 font-medium text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
     >
       <Info className="size-4 shrink-0" />
@@ -50,9 +53,9 @@ export const SidebarUserFooter: FC<SidebarUserFooterProps> = ({
           expanded ? 'opacity-100' : 'opacity-0',
         )}
       >
-        About BrowserOS
+        关于 GensideAI
       </span>
-    </a>
+    </Button>
   )
 
   const shortcutsButton = (
@@ -68,7 +71,7 @@ export const SidebarUserFooter: FC<SidebarUserFooterProps> = ({
           expanded ? 'opacity-100' : 'opacity-0',
         )}
       >
-        Shortcuts
+        快捷键
       </span>
     </Button>
   )
@@ -81,16 +84,16 @@ export const SidebarUserFooter: FC<SidebarUserFooterProps> = ({
         ) : (
           <Tooltip>
             <TooltipTrigger asChild>{shortcutsButton}</TooltipTrigger>
-            <TooltipContent side="right">Shortcuts</TooltipContent>
+            <TooltipContent side="right">快捷键</TooltipContent>
           </Tooltip>
         )}
 
         {expanded ? (
-          aboutLink
+          aboutButton
         ) : (
           <Tooltip>
-            <TooltipTrigger asChild>{aboutLink}</TooltipTrigger>
-            <TooltipContent side="right">About BrowserOS</TooltipContent>
+            <TooltipTrigger asChild>{aboutButton}</TooltipTrigger>
+            <TooltipContent side="right">关于 GensideAI</TooltipContent>
           </Tooltip>
         )}
       </div>

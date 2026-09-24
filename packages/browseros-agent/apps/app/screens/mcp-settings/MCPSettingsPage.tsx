@@ -1,6 +1,5 @@
 import { type FC, useCallback, useEffect, useState } from 'react'
 import { getMcpServerUrl } from '@/lib/browseros/helpers'
-import { BrowserClawMcpBanner } from './BrowserClawMcpBanner'
 import { IntegrationsSection } from './IntegrationsSection'
 import { MCPServerHeader } from './MCPServerHeader'
 import { MCPToolsSection } from './MCPToolsSection'
@@ -17,7 +16,7 @@ export const MCPSettingsPage: FC = () => {
     try {
       setServerUrl(await getMcpServerUrl())
     } catch (err) {
-      setUrlError(err instanceof Error ? err.message : 'Failed to load')
+      setUrlError(err instanceof Error ? err.message : '加载失败')
     } finally {
       setUrlLoading(false)
     }
@@ -35,8 +34,6 @@ export const MCPSettingsPage: FC = () => {
         error={urlError}
         onServerRestart={loadServerUrl}
       />
-
-      <BrowserClawMcpBanner />
 
       <IntegrationsSection serverUrl={serverUrl} />
 

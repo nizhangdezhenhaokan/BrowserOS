@@ -17,7 +17,6 @@ const BROWSEROS_PREFS = {
   SERVER_PORT: 'browseros.server.server_port',
   ALLOW_REMOTE_MCP: 'browseros.server.allow_remote_in_mcp',
   RESTART_SERVER: 'browseros.server.restart_requested',
-  SHOW_LLM_CHAT: 'browseros.show_llm_chat',
   SHOW_TOOLBAR_LABELS: 'browseros.show_toolbar_labels',
   VERTICAL_TABS_ENABLED: 'browseros.vertical_tabs_enabled',
   INSTALL_ID: 'browseros.metrics_install_id',
@@ -30,7 +29,6 @@ const Feature = {
   CHATGPT_PRO_SUPPORT: 'CHATGPT_PRO_SUPPORT',
   GITHUB_COPILOT_SUPPORT: 'GITHUB_COPILOT_SUPPORT',
   QWEN_CODE_SUPPORT: 'QWEN_CODE_SUPPORT',
-  CREDITS_SUPPORT: 'CREDITS_SUPPORT',
   AGENT_HARNESS_SUPPORT: 'AGENT_HARNESS_SUPPORT',
 } as const
 
@@ -209,7 +207,6 @@ describe('ToolbarSettingsCard', () => {
 
     const state = await loadToolbarSettingsState()
 
-    expect(state.showLlmChat).toBe(true)
     expect(state.showToolbarLabels).toBe(true)
     expect(state.supportsVerticalTabs).toBe(false)
     expect(state.verticalTabsEnabled).toBe(true)
@@ -218,8 +215,8 @@ describe('ToolbarSettingsCard', () => {
   it('renders supported toolbar settings without the unsupported Hub control', () => {
     const html = renderCard()
 
-    expect(html).toContain('Show Chat Button')
-    expect(html).toContain('Show Button Labels')
+    expect(html).not.toContain('Show Chat Button')
+    expect(html).toContain('显示按钮文字')
     expect(html).not.toContain('Show Hub Button')
     expect(html).not.toContain('show-llm-hub')
   })

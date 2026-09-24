@@ -22,6 +22,8 @@ export interface ChatMessageActionsProps {
   disliked: boolean
   onClickLike: () => void
   onClickDislike: (comment?: string) => void
+  /** 仅侧边栏把操作按钮对齐到财务原型回答气泡。 */
+  financeStyle?: boolean
 }
 
 export const ChatMessageActions: FC<ChatMessageActionsProps> = ({
@@ -31,6 +33,7 @@ export const ChatMessageActions: FC<ChatMessageActionsProps> = ({
   disliked,
   onClickLike,
   onClickDislike,
+  financeStyle = true,
 }) => {
   const [dislikeDialogOpen, setDislikeDialogOpen] = useState(false)
   const [dislikeComment, setDislikeComment] = useState('')
@@ -57,14 +60,16 @@ export const ChatMessageActions: FC<ChatMessageActionsProps> = ({
   }
 
   return (
-    <MessageActions>
+    <MessageActions
+      className={financeStyle ? 'finance-message-actions' : undefined}
+    >
       <MessageAction
         onClick={() => {
           navigator.clipboard.writeText(messageText)
           track(SIDEPANEL_MESSAGE_COPIED_EVENT)
         }}
-        label="Copy"
-        tooltip="Copy to clipboard"
+        label="复制"
+        tooltip="复制到剪贴板"
       >
         <CopyIcon className="size-3" />
       </MessageAction>
@@ -79,7 +84,7 @@ export const ChatMessageActions: FC<ChatMessageActionsProps> = ({
             className="flex items-center gap-1 text-muted-foreground text-xs"
           >
             <CheckIcon className="size-3" />
-            <span>Feedback submitted</span>
+            <span>反馈已提交</span>
           </motion.div>
         ) : (
           <motion.div
@@ -91,9 +96,9 @@ export const ChatMessageActions: FC<ChatMessageActionsProps> = ({
             className="flex items-center gap-1"
           >
             <MessageAction
-              label="Like"
+              label="点赞"
               onClick={handleLike}
-              tooltip="Like this response"
+              tooltip="点赞此回答"
             >
               <ThumbsUpIcon
                 className="size-4"
@@ -101,9 +106,9 @@ export const ChatMessageActions: FC<ChatMessageActionsProps> = ({
               />
             </MessageAction>
             <MessageAction
-              label="Dislike"
+              label="点踩"
               onClick={handleDislikeClick}
-              tooltip="Dislike this response"
+              tooltip="点踩此回答"
             >
               <ThumbsDownIcon
                 className="size-4"
@@ -117,13 +122,13 @@ export const ChatMessageActions: FC<ChatMessageActionsProps> = ({
       <Dialog open={dislikeDialogOpen} onOpenChange={setDislikeDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>What went wrong?</DialogTitle>
+            <DialogTitle>此回答哪里不符合预期？</DialogTitle>
             <DialogDescription>
-              Help us improve by sharing what was wrong with this response.
+              请告诉我们此回答存在的问题，帮助我们持续改进。
             </DialogDescription>
           </DialogHeader>
           <Input
-            placeholder="Add a comment (optional)"
+            placeholder="添加反馈意见（可选）"
             value={dislikeComment}
             onChange={(e) => setDislikeComment(e.target.value)}
             onKeyDown={(e) => {
@@ -134,9 +139,9 @@ export const ChatMessageActions: FC<ChatMessageActionsProps> = ({
           />
           <DialogFooter>
             <Button variant="outline" onClick={handleDislikeCancel}>
-              Cancel
+              取消
             </Button>
-            <Button onClick={handleDislikeSubmit}>Submit</Button>
+            <Button onClick={handleDislikeSubmit}>提交</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -3,7 +3,6 @@ import type { FC, FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { AppSelector } from '@/components/elements/AppSelector'
 import { WorkspaceSelector } from '@/components/elements/workspace-selector'
-import { McpServerIcon } from '@/components/mcp/McpServerIcon'
 import { useMcpServers } from '@/lib/mcp/mcpServerStorage'
 import {
   type SelectedTextData,
@@ -11,7 +10,6 @@ import {
 } from '@/lib/selected-text/selectedTextStorage'
 import { cn } from '@/lib/utils'
 import type { ChatMode } from '@/modules/chat/chat-types'
-import { useGetUserMCPIntegrations } from '@/modules/mcp/user-integrations.hooks'
 import { useWorkspace } from '@/modules/workspace/workspace.hooks'
 import { ChatAttachedTabs } from './ChatAttachedTabs'
 import { ChatInput, type ChatInputHandle } from './ChatInput'
@@ -23,6 +21,7 @@ import { ChatSelectedText } from './ChatSelectedText'
 const SHOW_CONTEXT_CONTROLS = false
 
 export interface ChatFooterProps {
+  className?: string
   mode: ChatMode
   onModeChange?: (mode: ChatMode) => void
   input: string
@@ -37,6 +36,7 @@ export interface ChatFooterProps {
 }
 
 export const ChatFooter: FC<ChatFooterProps> = ({
+  className,
   mode,
   onModeChange,
   input,
@@ -51,7 +51,6 @@ export const ChatFooter: FC<ChatFooterProps> = ({
 }) => {
   const { selectedFolder } = useWorkspace()
   const { servers: mcpServers } = useMcpServers()
-  const { data: userMCPIntegrations } = useGetUserMCPIntegrations()
   const chatInputRef = useRef<ChatInputHandle>(null)
   const [selectionMap, setSelectionMap] = useState<
     Record<string, SelectedTextData>
@@ -103,15 +102,15 @@ export const ChatFooter: FC<ChatFooterProps> = ({
     return () => window.removeEventListener('focus', focusInput)
   }, [])
 
-  const connectedManagedServers = mcpServers.filter((s) => {
-    if (s.type !== 'managed' || !s.managedServerName) return false
-    return userMCPIntegrations?.integrations?.find(
-      (i) => i.name === s.managedServerName,
-    )?.is_authenticated
-  })
+  const customServers = mcpServers
 
   return (
-    <footer className="border-border/40 border-t bg-background/80 backdrop-blur-md">
+    <footer
+      className={cn(
+        'border-border/40 border-t bg-background/80 backdrop-blur-md',
+        className,
+      )}
+    >
       <ChatAttachedTabs tabs={attachedTabs} onRemoveTab={onRemoveTab} />
       {visibleSelectedText && (
         <ChatSelectedText
@@ -188,24 +187,21 @@ export const ChatFooter: FC<ChatFooterProps> = ({
                   className="flex cursor-pointer items-center gap-1 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground data-[state=open]:bg-accent"
                   title="Connect apps"
                 >
-                  {connectedManagedServers.length > 0 ? (
+                  {customServers.length > 0 ? (
                     <>
                       <div className="flex items-center -space-x-1">
-                        {connectedManagedServers.slice(0, 3).map((s) => (
+                        {customServers.slice(0, 3).map((s) => (
                           <div
                             key={s.id}
                             className="rounded-full ring-2 ring-background"
                           >
-                            <McpServerIcon
-                              serverName={s.managedServerName ?? ''}
-                              size={14}
-                            />
+                            <PlugZap className="h-3.5 w-3.5" />
                           </div>
                         ))}
                       </div>
-                      {connectedManagedServers.length > 3 && (
+                      {customServers.length > 3 && (
                         <span className="font-medium text-xs">
-                          +{connectedManagedServers.length - 3}
+                          +{customServers.length - 3}
                         </span>
                       )}
                     </>

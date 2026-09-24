@@ -16,6 +16,10 @@ const apiPattern = apiUrl.port
   ? `${apiUrl.hostname}:${apiUrl.port}`
   : apiUrl.hostname
 
+// 开发版也使用正式扩展身份，否则 BrowserOS 原生 Assistant 入口无法识别本地侧边栏。
+const AGENT_EXTENSION_KEY =
+  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuFPXdw+sVfhwovE+jzJmXtAYFUHM4PjcmbxHeK32U7qLMJ988E/NWfTpwvPONmmOTCM6Z+ul73tsr+FLqt4ka9bH1jvpS938t4Ktz2pq8e8kDSyBXFIOv+4PHPO/RQpKnECA+eqsa5XTI3UU6ESdH4gYwBuvpetp5ff5JAJ8V82f31S7jRhsUMjxmzz/RnL/Bd9yh9wFHQJGIlssUmajNjPH4ljgvLjRQPVw1fth7vrUCzmNqitoIW2OaQgnjlazmwuHjWP10RAD7JGHW5df/tyu3fHW9iyXGOc13Ik1OPjOPN7HPxdlz/Xcn1ht2MSyChHyBi2UY12PM1iKPS55awIDAQAB'
+
 // See https://wxt.dev/api/config.html
 // Extension ID will be jfpadlgdnohhlkcfimbeogeiajjcafkm
 export default defineConfig({
@@ -33,13 +37,9 @@ export default defineConfig({
     // ZIP and the release CRX packer then consume the extension without maps.
     'build:done': (wxt, output) => archiveSourceMaps(wxt.config, output),
   },
-  manifest: ({ mode }) => ({
+  manifest: () => ({
     name: '小财神',
-    ...(mode === 'development'
-      ? {}
-      : {
-          key: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuFPXdw+sVfhwovE+jzJmXtAYFUHM4PjcmbxHeK32U7qLMJ988E/NWfTpwvPONmmOTCM6Z+ul73tsr+FLqt4ka9bH1jvpS938t4Ktz2pq8e8kDSyBXFIOv+4PHPO/RQpKnECA+eqsa5XTI3UU6ESdH4gYwBuvpetp5ff5JAJ8V82f31S7jRhsUMjxmzz/RnL/Bd9yh9wFHQJGIlssUmajNjPH4ljgvLjRQPVw1fth7vrUCzmNqitoIW2OaQgnjlazmwuHjWP10RAD7JGHW5df/tyu3fHW9iyXGOc13Ik1OPjOPN7HPxdlz/Xcn1ht2MSyChHyBi2UY12PM1iKPS55awIDAQAB',
-        }),
+    key: AGENT_EXTENSION_KEY,
     // update_url: 'https://cdn.browseros.com/extensions/update-manifest.alpha.xml',
     externally_connectable: {
       ids: [REPORTER_EXTENSION_ID],
@@ -69,7 +69,7 @@ export default defineConfig({
         48: 'icon/48.png',
         128: 'icon/128.png',
       },
-      default_title: 'Ask BrowserOS',
+      default_title: '询问 GensideAI',
     },
     permissions: [
       'system.cpu',
