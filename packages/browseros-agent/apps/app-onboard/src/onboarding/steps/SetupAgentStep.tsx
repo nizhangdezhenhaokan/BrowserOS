@@ -1,20 +1,4 @@
-import {
-  Anthropic,
-  Claude,
-  Cohere,
-  DeepSeek,
-  Gemini,
-  Github,
-  Grok,
-  Groq,
-  Kimi,
-  Mistral,
-  Ollama,
-  OpenAI,
-  OpenRouter,
-  Perplexity,
-  Qwen,
-} from '@lobehub/icons'
+import { DeepSeek, Qwen } from '@lobehub/icons'
 import { ArrowRight } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { Button } from '@/components/ui/button'
@@ -24,7 +8,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { Hermes, OpenClaw } from '../components/AgentBrandMarks'
 import { DisplayHeading, Em, StepCopy } from '../components/DisplayHeading'
 import { StepWrap } from '../components/StepWrap'
 
@@ -43,29 +26,8 @@ interface IconEntry {
 // default export is the mono icon: a single-path currentColor SVG, so it carries
 // no data: URLs or remote refs and stays inside the WebUI resource contract.
 const LLM_PROVIDERS: IconEntry[] = [
-  { label: 'OpenAI', Icon: OpenAI },
-  { label: 'Anthropic', Icon: Anthropic },
-  { label: 'Google Gemini', Icon: Gemini },
-  { label: 'Mistral', Icon: Mistral },
   { label: 'DeepSeek', Icon: DeepSeek },
-  { label: 'xAI Grok', Icon: Grok },
-  { label: 'Ollama', Icon: Ollama },
-  { label: 'OpenRouter', Icon: OpenRouter },
-  { label: 'Moonshot Kimi', Icon: Kimi },
   { label: 'Qwen', Icon: Qwen },
-  { label: 'Cohere', Icon: Cohere },
-  { label: 'Perplexity', Icon: Perplexity },
-  { label: 'Groq', Icon: Groq },
-]
-
-const CODING_AGENTS: IconEntry[] = [
-  { label: 'Claude Code', Icon: Claude },
-  { label: 'Codex', Icon: OpenAI },
-  { label: 'GitHub Copilot', Icon: Github },
-  { label: 'Gemini CLI', Icon: Gemini },
-  { label: 'Qwen Code', Icon: Qwen },
-  { label: 'OpenClaw', Icon: OpenClaw },
-  { label: 'Hermes', Icon: Hermes },
 ]
 
 function IconChip({ label, Icon }: IconEntry) {
@@ -96,47 +58,30 @@ export function SetupAgentStep({ onSetup, onLater }: SetupAgentStepProps) {
     <TooltipProvider>
       <StepWrap>
         <DisplayHeading>
-          Set up your <Em>agent</Em>
+          设置你的<Em>智能体</Em>
         </DisplayHeading>
         <StepCopy>
-          Connect an LLM provider or a coding agent harness you already use. We
-          will open BrowserOS so you can finish.
+          选择大模型服务提供商。随后将打开 GensideAI 以完成设置。
         </StepCopy>
         <div className="mb-6 flex max-w-[480px] flex-col gap-[18px]">
           <div>
             <div className="mb-2.5 font-bold text-[11px] text-ink-3 uppercase tracking-[0.08em]">
-              Any LLM provider
+              支持的大模型服务提供商
             </div>
             <div className="flex flex-wrap gap-2">
               {LLM_PROVIDERS.map((entry) => (
                 <IconChip key={entry.label} {...entry} />
               ))}
-              <span className="grid size-[42px] place-items-center rounded-[10px] bg-accent-tint font-bold text-[12px] text-accent">
-                +40
-              </span>
-            </div>
-          </div>
-          <div>
-            <div className="mb-2.5 font-bold text-[11px] text-ink-3 uppercase tracking-[0.08em]">
-              Or a coding agent harness you already use
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {CODING_AGENTS.map((entry) => (
-                <IconChip key={entry.label} {...entry} />
-              ))}
-            </div>
-            <div className="mt-2.5 text-[13px] text-ink-3">
-              or any other ACP compatible agent
             </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="button" size="lg" onClick={onSetup}>
-            Set up my agent
+            设置我的智能体
             <ArrowRight className="size-4" />
           </Button>
           <Button type="button" size="lg" variant="ghost" onClick={onLater}>
-            I'll do this later
+            稍后再设置
           </Button>
         </div>
       </StepWrap>

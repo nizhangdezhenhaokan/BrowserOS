@@ -28,13 +28,13 @@ export function VisualRail() {
           src="/icon/128.png"
         />
         <div className="font-extrabold text-[17px] tracking-tight">
-          BrowserOS
+          GensideAI
         </div>
       </div>
       <div className="relative">
         <div className="mb-[22px] font-semibold text-[21px] text-ink leading-snug">
-          The Open Source <span className="text-accent">agentic browser</span>{' '}
-          to automate any web task
+          <span className="text-accent">智能体浏览器</span>
+          ，帮你自动完成各种网页任务
         </div>
         <div className="flex flex-col gap-3">
           {FEATURES.map((feature) => {
@@ -56,7 +56,7 @@ export function VisualRail() {
         </div>
       </div>
       <div className="relative text-[11.5px] text-ink-3">
-        Local-first. Private.
+        本地优先，隐私安全。
       </div>
     </div>
   )
@@ -65,17 +65,17 @@ export function VisualRail() {
 const FEATURES = [
   {
     icon: ArrowDownToLine,
-    title: 'Bring your browser',
-    description: 'History, bookmarks, and saved logins.',
+    title: '轻松迁移浏览器数据',
+    description: '导入历史记录、书签和已保存的登录信息。',
   },
   {
     icon: Cpu,
-    title: 'Your agent, your way',
-    description: 'Any LLM provider or coding agent.',
+    title: '按你的方式使用智能体',
+    description: '支持各种大模型服务和编程智能体。',
   },
   {
     icon: ShieldCheck,
-    title: 'Runs on your machine',
-    description: 'Local-first and private.',
+    title: '在你的设备上运行',
+    description: '本地优先，保护隐私。',
   },
 ] as const

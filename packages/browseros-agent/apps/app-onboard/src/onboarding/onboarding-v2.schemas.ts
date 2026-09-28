@@ -60,7 +60,7 @@ function validateFormValues(
   return {
     success: false,
     error: {
-      issues: [{ message: 'Pick a profile.', path: ['selectedSourceId'] }],
+      issues: [{ message: '请选择一个配置文件。', path: ['selectedSourceId'] }],
     },
   }
 }

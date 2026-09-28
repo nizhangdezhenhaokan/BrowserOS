@@ -98,7 +98,7 @@ function render(
 }
 
 function checklistRowFor(html: string, label: string): string {
-  const checklistStart = html.indexOf('What to copy')
+  const checklistStart = html.indexOf('选择导入内容')
   const labelIndex = html.indexOf(`>${label}</span>`, checklistStart)
   if (checklistStart === -1 || labelIndex === -1) return ''
   const rowStart = html.lastIndexOf('<label', labelIndex)
@@ -128,11 +128,11 @@ function buttonMarkupFor(html: string, label: string): string {
 describe('ImportStep', () => {
   it('renders a compact picker without the permission dialog before Copy', () => {
     const html = render('picker')
-    expect(html).toContain('Pick a profile')
+    expect(html).toContain('选择配置文件')
     expect(html).toContain('Work')
     expect(html).toContain('Personal')
     expect(html).toContain('Microsoft Edge')
-    expect(html).toContain('What to copy')
+    expect(html).toContain('选择导入内容')
     for (const item of defaultImportItemsForSource(
       MOCK_BROWSEROS_IMPORT_SOURCES[0],
     )) {
@@ -140,11 +140,11 @@ describe('ImportStep', () => {
         'aria-checked="true"',
       )
     }
-    expect(html).toContain('5 categories selected')
-    expect(html).not.toContain('Example macOS dialog')
-    expect(html).not.toContain('Always Allow')
+    expect(html).toContain('已选择 5 类')
+    expect(html).not.toContain('macOS 弹窗示例')
+    expect(html).not.toContain('始终允许')
     expect(html).not.toContain('/icon/keychain-prompt.png')
-    expect(html).toContain('Copy from Chrome')
+    expect(html).toContain('从 Chrome 导入')
     expect(html).not.toContain('Chrome is open')
     expect(html).not.toContain('Quit Chrome for me')
     expect(html).not.toContain('disabled=""')
@@ -157,8 +157,8 @@ describe('ImportStep', () => {
       selectedItems: defaultImportItemsForSource(source),
     })
 
-    expect(html).toContain('5 categories selected')
-    expect(html).toContain('Copy from Chrome')
+    expect(html).toContain('已选择 5 类')
+    expect(html).toContain('从 Chrome 导入')
     for (const item of [
       'History',
       'Bookmarks',
@@ -180,7 +180,7 @@ describe('ImportStep', () => {
     const details = html.slice(detailsStart, detailsEnd)
 
     expect(detailsStart).toBeGreaterThan(-1)
-    expect(html).toContain('Also copy my browsing setup')
+    expect(html).toContain('同时导入浏览器设置')
     expect(details).toContain('Search engines')
     expect(details).toContain('Extensions')
     for (const item of [
@@ -202,21 +202,21 @@ describe('ImportStep', () => {
       selectedItems: ['cookies', 'passwords', 'history'],
     })
 
-    expect(html).toContain('3 categories selected')
-    expect(html).toContain('Copy from Chrome')
+    expect(html).toContain('已选择 3 类')
+    expect(html).toContain('从 Chrome 导入')
   })
 
   it('disables the copy action until at least one item is selected', () => {
     const html = render('picker', readyState(), { selectedItems: [] })
 
-    expect(html).toContain('0 categories selected')
-    expect(html).toContain('Select what to copy')
+    expect(html).toContain('已选择 0 类')
+    expect(html).toContain('请选择要导入的内容')
     expect(html).toContain('disabled=""')
   })
 
   it('disables import while Chromium is detecting sources', () => {
     const html = render('picker', readyState({ status: 'detecting' }))
-    expect(html).toContain('Looking for profiles')
+    expect(html).toContain('正在查找配置文件')
     expect(html).toContain('disabled=""')
   })
 
@@ -233,8 +233,8 @@ describe('ImportStep', () => {
         ],
       }),
     )
-    expect(html).toContain('Nothing to copy from this profile')
-    expect(html).not.toContain('What to copy')
+    expect(html).toContain('此配置文件没有可导入的数据')
+    expect(html).not.toContain('选择导入内容')
     expect(html).toContain('disabled=""')
   })
 
@@ -243,8 +243,8 @@ describe('ImportStep', () => {
       selectedItems: ['history'],
     })
 
-    expect(html).toContain('1 categories selected')
-    expect(html).toContain('Copy from Chrome')
+    expect(html).toContain('已选择 1 类')
+    expect(html).toContain('从 Chrome 导入')
   })
 
   it('renders the importing progress card during importing phase', () => {
@@ -270,7 +270,7 @@ describe('ImportStep', () => {
         ],
       }),
     )
-    expect(html).toContain('Importing Signed-in sessions (cookies)')
+    expect(html).toContain('正在导入登录状态（Cookie）')
     expect(html).toContain('Google Chrome - Work')
     expect(html).toContain('2 / 7 items')
   })
@@ -287,10 +287,10 @@ describe('ImportStep', () => {
       }),
     )
 
-    expect(html).toContain('Something went wrong.')
+    expect(html).toContain('导入时出现问题')
     expect(html).toContain('Chrome needs to be closed before importing.')
-    expect(html).toContain('Try again')
-    expect(html).not.toContain('Pick a profile to import')
+    expect(html).toContain('重试')
+    expect(html).not.toContain('请选择要导入的配置文件')
   })
 
   it('renders the success card and continue CTA in imported phase', () => {
@@ -313,17 +313,17 @@ describe('ImportStep', () => {
         ],
       }),
     )
-    expect(html).toContain('Copied 7 items from Google Chrome - Work')
-    expect(html).toContain('History, Bookmarks')
-    expect(html).toContain('Continue')
+    expect(html).toContain('已从 Google Chrome - Work 导入 7 项数据')
+    expect(html).toContain('历史记录、书签')
+    expect(html).toContain('继续')
   })
 
   it('does not fabricate a success summary when progress is missing', () => {
     const html = render('imported', readyState({ status: 'succeeded' }))
 
-    expect(html).toContain('Copied 0 items from Work')
-    expect(html).toContain('No item details reported')
-    expect(html).not.toContain('History, Bookmarks')
+    expect(html).toContain('已从 Work 导入 0 项数据')
+    expect(html).toContain('未报告项目详情')
+    expect(html).not.toContain('历史记录、书签')
   })
 
   it('does not fall back to selected items when no completed items are reported', () => {
@@ -338,64 +338,64 @@ describe('ImportStep', () => {
       }),
     )
 
-    expect(html).toContain('Copied 0 items from Work')
-    expect(html).toContain('No completed items reported')
-    expect(html).not.toContain('History, Bookmarks')
+    expect(html).toContain('已从 Work 导入 0 项数据')
+    expect(html).toContain('未报告已完成的项目')
+    expect(html).not.toContain('历史记录、书签')
   })
 
   it('leaves an enabled way forward when no profiles are found', () => {
     const html = render('picker', readyState({ sources: [] }))
-    const skip = buttonMarkupFor(html, 'Skip for now')
+    const skip = buttonMarkupFor(html, '暂时跳过')
 
-    expect(html).toContain('No profiles found.')
-    expect(buttonMarkupFor(html, 'Pick a profile')).toContain('disabled=""')
-    expect(skip).toContain('Skip for now')
+    expect(html).toContain('未找到浏览器配置文件。')
+    expect(buttonMarkupFor(html, '请选择浏览器配置文件')).toContain('disabled=""')
+    expect(skip).toContain('暂时跳过')
     expect(skip).not.toContain('disabled=""')
   })
 
   it('keeps the skip available when profiles are present', () => {
-    const skip = buttonMarkupFor(render('picker'), 'Skip for now')
+    const skip = buttonMarkupFor(render('picker'), '暂时跳过')
 
-    expect(skip).toContain('Skip for now')
+    expect(skip).toContain('暂时跳过')
     expect(skip).not.toContain('disabled=""')
   })
 
   it('keeps the skip enabled while profiles are still being detected', () => {
     const html = render('picker', readyState({ status: 'detecting' }))
-    const skip = buttonMarkupFor(html, 'Skip for now')
+    const skip = buttonMarkupFor(html, '暂时跳过')
 
-    expect(html).toContain('Looking for profiles')
-    expect(skip).toContain('Skip for now')
+    expect(html).toContain('正在查找配置文件')
+    expect(skip).toContain('暂时跳过')
     expect(skip).not.toContain('disabled=""')
   })
 
   it('offers a skip out of a failed import', () => {
     const html = render('failed', readyState({ status: 'failed', sources: [] }))
-    const skip = buttonMarkupFor(html, 'Skip for now')
+    const skip = buttonMarkupFor(html, '暂时跳过')
 
-    expect(html).toContain('Try again')
-    expect(html).toContain('Refresh profiles')
-    expect(skip).toContain('Skip for now')
+    expect(html).toContain('重试')
+    expect(html).toContain('刷新配置文件')
+    expect(skip).toContain('暂时跳过')
     expect(skip).not.toContain('disabled=""')
   })
 
   it('does not offer a skip while an import is running', () => {
     const html = render('importing', readyState({ status: 'importing' }))
 
-    expect(html).not.toContain('Skip for now')
+    expect(html).not.toContain('暂时跳过')
   })
 
   it('does not offer a skip once the import has succeeded', () => {
     const html = render('imported', readyState({ status: 'succeeded' }))
 
-    expect(html).toContain('Continue')
-    expect(html).not.toContain('Skip for now')
+    expect(html).toContain('继续')
+    expect(html).not.toContain('暂时跳过')
   })
 
   it('does not blame the user when there is no profile to pick', () => {
     const html = render('picker', readyState({ sources: [] }), {}, true)
 
-    expect(html).toContain('No profiles found.')
+    expect(html).toContain('未找到浏览器配置文件。')
     expect(html).not.toContain('data-slot="form-message"')
   })
 
@@ -407,7 +407,7 @@ describe('ImportStep', () => {
       true,
     )
 
-    expect(html).toContain('Looking for profiles')
+    expect(html).toContain('正在查找配置文件')
     expect(html).not.toContain('data-slot="form-message"')
   })
 
@@ -430,7 +430,7 @@ describe('ImportStep', () => {
     expect(html).toContain('Person 6')
     expect(html).not.toContain('Person 3')
     expect(html).not.toContain('Person 4')
-    expect(html).toContain('Show 3 more profiles')
+    expect(html).toContain('再显示 3 个配置文件')
     expect(html.match(/type="radio"/g)).toHaveLength(4)
   })
 })

@@ -70,13 +70,13 @@ export const DEFAULT_BROWSEROS_IMPORT_SOURCE_ID =
   MOCK_BROWSEROS_IMPORT_SOURCES[0]?.id ?? ''
 
 const IMPORT_ITEM_LABELS: Record<string, string> = {
-  history: 'History',
-  bookmarks: 'Bookmarks',
-  cookies: 'Signed-in sessions (cookies)',
-  passwords: 'Saved passwords',
-  searchEngines: 'Search engines',
-  autofill: 'Autofill',
-  extensions: 'Extensions',
+  history: '历史记录',
+  bookmarks: '书签',
+  cookies: '登录状态（Cookie）',
+  passwords: '已保存的密码',
+  searchEngines: '搜索引擎',
+  autofill: '自动填充数据',
+  extensions: '扩展程序',
 }
 
 function humanizeImportItem(item: string): string {
@@ -84,7 +84,7 @@ function humanizeImportItem(item: string): string {
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/[-_]+/g, ' ')
     .trim()
-  if (!label) return 'Unknown data'
+  if (!label) return '未知数据'
   return label.charAt(0).toUpperCase() + label.slice(1)
 }
 
@@ -93,8 +93,8 @@ export function importItemLabel(item: string): string {
 }
 
 export function importItemListLabel(items: readonly string[]): string {
-  if (items.length === 0) return 'No supported data'
-  return items.map(importItemLabel).join(', ')
+  if (items.length === 0) return '没有支持的数据'
+  return items.map(importItemLabel).join('、')
 }
 
 export const OPTIONAL_IMPORT_ITEMS: readonly BrowserOSImportItem[] = [

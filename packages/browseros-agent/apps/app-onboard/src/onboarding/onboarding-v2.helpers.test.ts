@@ -207,7 +207,7 @@ describe('default and optional import items', () => {
 describe('import item display helpers', () => {
   it('formats import item labels for source tiles and summaries', () => {
     expect(importItemListLabel(['history', 'bookmarks', 'cookies'])).toBe(
-      'History, Bookmarks, Signed-in sessions (cookies)',
+      '历史记录、书签、登录状态（Cookie）',
     )
   })
 

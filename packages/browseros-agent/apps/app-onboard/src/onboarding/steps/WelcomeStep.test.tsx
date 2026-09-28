@@ -52,10 +52,10 @@ describe('WelcomeStep', () => {
       <WelcomeStep onPrimary={() => undefined} onSkip={() => undefined} />,
     )
 
-    expect(html).toContain('Welcome to')
-    expect(html).toContain('BrowserOS')
-    expect(html).toContain('bring your browser over')
-    expect(html).toContain('Get started')
+    expect(html).toContain('欢迎使用')
+    expect(html).toContain('GensideAI')
+    expect(html).toContain('导入浏览器数据')
+    expect(html).toContain('开始设置')
   })
 
   it('wires the skip CTA to skip setup', () => {
@@ -67,7 +67,7 @@ describe('WelcomeStep', () => {
       },
     })
 
-    const skipButton = findClickableByText(tree, 'Skip for now')
+    const skipButton = findClickableByText(tree, '暂时跳过')
     expect(skipButton).not.toBeNull()
 
     skipButton?.props.onClick?.()

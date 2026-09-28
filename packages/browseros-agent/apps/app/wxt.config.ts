@@ -55,9 +55,6 @@ export default defineConfig({
         extension_ids: [LEGACY_AGENT_EXTENSION_ID],
       },
     ],
-    chrome_url_overrides: {
-      newtab: 'app.html',
-    },
     options_ui: {
       page: 'app.html#/settings',
       open_in_tab: true,

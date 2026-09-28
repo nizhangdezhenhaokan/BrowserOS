@@ -52,11 +52,11 @@ function importButtonLabelFor(
   checkedItems: readonly BrowserOSImportItem[],
   browserName: string,
 ): string {
-  if (!hasSource) return 'Pick a profile'
-  if (!hasSupportedItems) return 'Nothing to copy from this profile'
-  if (checkedItems.length === 0) return 'Select what to copy'
+  if (!hasSource) return '请选择浏览器配置文件'
+  if (!hasSupportedItems) return '此配置文件没有可导入的数据'
+  if (checkedItems.length === 0) return '请选择要导入的内容'
 
-  return `Copy from ${browserName.replace(/^Google /, '')}`
+  return `从 ${browserName.replace(/^Google /, '')} 导入`
 }
 
 /** Collapsing the list must not hide the profile whose data will be copied. */
@@ -104,7 +104,7 @@ export function ImportStep({
     sourceResult?.displayName ||
     selectedSource?.profileName ||
     selectedSource?.browserName ||
-    'source'
+    '来源浏览器'
   const isDetecting = state.status === 'detecting'
   const hasNoProfiles = !isDetecting && state.sources.length === 0
   const hasSupportedItems = (selectedSource?.supportedItems.length ?? 0) > 0
@@ -125,13 +125,13 @@ export function ImportStep({
   const importedItemSummary = state.progress
     ? importedItems.length
       ? importItemListLabel(importedItems)
-      : 'No completed items reported'
-    : 'No item details reported'
+      : '未报告已完成的项目'
+    : '未报告项目详情'
   const importButtonLabel = importButtonLabelFor(
     Boolean(selectedSource),
     hasSupportedItems,
     checkedItems,
-    selectedSource?.browserName ?? 'browser',
+    selectedSource?.browserName ?? '浏览器',
   )
 
   function requestImport() {
@@ -168,18 +168,17 @@ export function ImportStep({
   return (
     <StepWrap className="max-w-[800px]">
       <DisplayHeading>
-        Bring <Em>everything</Em> with you
+        带上你的<Em>全部数据</Em>
       </DisplayHeading>
       <StepCopy>
-        Copy your history, bookmarks, and saved logins from your current
-        browser. Everything stays on this machine.
+        从当前浏览器导入历史记录、书签和已保存的登录信息。所有数据都保留在本机。
       </StepCopy>
 
       {phase === 'picker' && (
         <>
           <div className="mb-2.5 flex items-center justify-between gap-3">
             <div className="font-bold text-[12.5px] text-ink-2">
-              {isDetecting ? 'Looking for profiles' : 'Pick a profile'}
+              {isDetecting ? '正在查找配置文件' : '选择配置文件'}
             </div>
             <Button
               type="button"
@@ -191,7 +190,7 @@ export function ImportStep({
               <RefreshCw
                 className={`size-3.5 ${isDetecting ? 'animate-spin' : ''}`}
               />
-              Refresh
+              刷新
             </Button>
           </div>
           <FormField
@@ -202,7 +201,7 @@ export function ImportStep({
                 id={profileListId}
                 className="mb-3 flex flex-col gap-2"
                 role="radiogroup"
-                aria-label="Browser profiles"
+                aria-label="浏览器配置文件"
               >
                 {visibleSources.map((source) => (
                   <ImportSourceTile
@@ -225,7 +224,7 @@ export function ImportStep({
                 ))}
                 {hasNoProfiles && (
                   <div className="rounded-xl border border-border-2 bg-card p-4 text-[12.5px] text-ink-2">
-                    No profiles found.
+                    未找到浏览器配置文件。
                   </div>
                 )}
                 {/* Only ask for a pick when there is one to make. With no
@@ -251,8 +250,8 @@ export function ImportStep({
                 className={`size-3.5 ${showAllProfiles ? 'rotate-180' : ''}`}
               />
               {showAllProfiles
-                ? 'Show fewer profiles'
-                : `Show ${state.sources.length - 4} more profiles`}
+                ? '收起配置文件'
+                : `再显示 ${state.sources.length - 4} 个配置文件`}
             </Button>
           )}
           {selectedSource && hasSupportedItems && (
@@ -271,7 +270,7 @@ export function ImportStep({
             {needsPermission && (
               <p className="mb-3 flex items-center gap-2 text-ink-3 text-xs">
                 <Lock aria-hidden className="size-3.5" />
-                macOS may ask for your Mac login password.
+                macOS 可能会要求输入 Mac 登录密码。
               </p>
             )}
             <div className="flex flex-wrap items-center gap-3">
@@ -291,11 +290,11 @@ export function ImportStep({
                 variant="ghost"
                 onClick={onContinue}
               >
-                Skip for now
+                暂时跳过
               </Button>
               {selectedSource?.profileName && (
                 <span className="text-ink-3 text-xs">
-                  From {selectedSource.profileName}’s profile
+                  来自 {selectedSource.profileName} 配置文件
                 </span>
               )}
             </div>
@@ -320,11 +319,11 @@ export function ImportStep({
           <div className="mb-4 rounded-xl border border-amber/30 bg-amber-tint p-4">
             <div className="mb-2 flex items-center gap-2 font-bold text-[13px] text-ink">
               <AlertTriangle className="size-4 text-amber" />
-              Something went wrong.
+              导入时出现问题
             </div>
             <div className="text-[12.5px] text-ink-2">
               {state.error?.message ??
-                "BrowserOS couldn't finish this import. Try again below, or refresh the profile list."}
+                'GensideAI 无法完成此次导入。请重试或刷新配置文件列表。'}
             </div>
           </div>
           <div className="flex flex-wrap gap-2.5">
@@ -336,11 +335,11 @@ export function ImportStep({
               disabled={!isPickerValid}
             >
               <Download className="size-4" />
-              Try again
+              重试
             </Button>
             <Button type="button" size="lg" variant="ghost" onClick={onRefresh}>
               <RefreshCw className="size-4" />
-              Refresh profiles
+              刷新配置文件
             </Button>
             <Button
               type="button"
@@ -348,7 +347,7 @@ export function ImportStep({
               variant="ghost"
               onClick={onContinue}
             >
-              Skip for now
+              暂时跳过
             </Button>
           </div>
         </>
@@ -363,7 +362,7 @@ export function ImportStep({
           />
           <Button type="button" size="lg" onClick={onContinue}>
             <ArrowRight className="size-4" />
-            Continue
+            继续
           </Button>
         </>
       )}

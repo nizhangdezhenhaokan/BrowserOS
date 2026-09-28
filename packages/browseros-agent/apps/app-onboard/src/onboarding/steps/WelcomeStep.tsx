@@ -13,19 +13,18 @@ export function WelcomeStep({ onPrimary, onSkip }: WelcomeStepProps) {
   return (
     <StepWrap>
       <DisplayHeading>
-        Welcome to <Em>BrowserOS</Em>
+        欢迎使用 <Em>GensideAI</Em>
       </DisplayHeading>
       <StepCopy>
-        Two quick steps to get set up: bring your browser over, then connect
-        your agent.
+        只需两步即可完成设置：导入浏览器数据，然后连接你的智能体。
       </StepCopy>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" size="lg" onClick={onPrimary}>
-          Get started
+          开始设置
           <ArrowRight className="size-4" />
         </Button>
         <Button type="button" size="lg" variant="ghost" onClick={onSkip}>
-          Skip for now
+          暂时跳过
         </Button>
       </div>
     </StepWrap>

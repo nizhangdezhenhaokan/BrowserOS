@@ -26,17 +26,17 @@ export function SetupStep({ failed, onRetry }: SetupStepProps) {
             />
           )}
           <DisplayHeading>
-            {failed ? 'Setup didn’t finish' : 'Finishing setup'}
+            {failed ? '设置未完成' : '正在完成设置'}
           </DisplayHeading>
           <StepCopy>
             {failed
-              ? 'Please try again.'
-              : 'Preparing BrowserOS. This should only take a moment.'}
+              ? '请重试。'
+              : '正在准备 GensideAI，请稍候。'}
           </StepCopy>
         </div>
         {failed && (
           <Button type="button" size="lg" onClick={onRetry}>
-            Retry
+            重试
           </Button>
         )}
       </div>

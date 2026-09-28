@@ -1,5 +1,4 @@
 import type { FC } from 'react'
-import ProductLogo from '@/assets/product_logo.svg'
 import { ThemeToggle } from '@/components/elements/theme-toggle'
 import { useSessionInfo } from '@/lib/auth/sessionStorage'
 import { cn } from '@/lib/utils'
@@ -54,9 +53,7 @@ export const SidebarBranding: FC<SidebarBrandingProps> = ({
         {getInitials(displayName)}
       </div>
     )
-  ) : (
-    <img src={ProductLogo} alt="GensideAI" className="size-8" />
-  )
+  ) : null
 
   return (
     <div className="flex h-14 items-center justify-between border-b px-2">

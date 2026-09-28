@@ -136,8 +136,8 @@ index 30a45e07a5e9d7c986923b3254f01e0da6aa20cb..4b342702574ce41bd1e47eeeb65c1ce9
 +                },
 +                bwi))
 +            .SetActionId(kActionBrowserOSAgent)
-+            .SetText(u"Assistant")
-+            .SetTooltipText(u"Ask BrowserOS")
++            .SetText(u"智慧小财神")
++            .SetTooltipText(u"询问智慧小财神")
 +            .SetImage(ui::ImageModel::FromResourceId(IDR_PRODUCT_LOGO_16))
 +            .SetProperty(
 +                actions::kActionItemPinnableKey,

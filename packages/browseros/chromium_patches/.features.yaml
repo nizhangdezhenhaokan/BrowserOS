@@ -271,6 +271,7 @@ features:
       - chrome/browser/browseros/onboarding/browseros_onboarding_prefs.h
       - chrome/browser/ui/startup/BUILD.gn
       - chrome/browser/ui/startup/startup_browser_creator.cc
+      - chrome/browser/ui/startup/startup_tab_provider.cc
       - chrome/browser/ui/views/profiles/first_run_flow_controller.cc
       - chrome/browser/ui/views/profiles/first_run_flow_controller.h
       - chrome/browser/ui/webui/BUILD.gn

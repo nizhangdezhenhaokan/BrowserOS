@@ -40,7 +40,7 @@ export function MacKeychainDialog({
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label="Back to import options"
+                  aria-label="返回导入选项"
                 />
               }
             >
@@ -53,13 +53,13 @@ export function MacKeychainDialog({
               tabIndex={-1}
               className="mb-3 font-semibold text-[26px] leading-[34px] tracking-tight outline-none"
             >
-              Import your Chrome logins
+              导入 Chrome 登录信息
             </Dialog.Title>
             <Dialog.Description className="text-[15px] text-ink-2 leading-[23px]">
-              BrowserOS needs your permission to import your logins from Chrome.
+              GensideAI 需要获得你的许可，才能从 Chrome 导入登录信息。
               <br />
-              When macOS asks, enter your Mac login password and click{' '}
-              <strong className="font-semibold text-ink">Allow</strong>.
+              当 macOS 发出提示时，请输入 Mac 登录密码并点击
+              <strong className="font-semibold text-ink">“允许”</strong>。
             </Dialog.Description>
           </div>
           <MacKeychainPreview />
@@ -74,7 +74,7 @@ export function MacKeychainDialog({
                 />
               }
             >
-              Back
+              返回
             </Dialog.Close>
             <Button
               type="button"
@@ -82,7 +82,7 @@ export function MacKeychainDialog({
               className="h-[46px] rounded-lg px-5"
               onClick={onContinue}
             >
-              Continue <ArrowRight aria-hidden className="size-4" />
+              继续 <ArrowRight aria-hidden className="size-4" />
             </Button>
           </div>
         </Dialog.Popup>

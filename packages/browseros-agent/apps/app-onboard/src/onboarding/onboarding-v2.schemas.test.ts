@@ -22,7 +22,7 @@ describe('onboardingFormSchema', () => {
     const result = onboardingFormSchema.safeParse({ selectedSourceId: '' })
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error.issues[0]?.message).toBe('Pick a profile.')
+      expect(result.error.issues[0]?.message).toBe('请选择一个配置文件。')
     }
   })
 

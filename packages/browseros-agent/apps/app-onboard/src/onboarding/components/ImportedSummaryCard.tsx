@@ -19,7 +19,7 @@ export function ImportedSummaryCard({
           <Check className="size-4" />
         </span>
         <span className="font-bold text-[14px]">
-          Copied {importedItemCount} items from {sourceName}.
+          已从 {sourceName} 导入 {importedItemCount} 项数据。
         </span>
       </div>
       <SummaryRow
@@ -28,11 +28,11 @@ export function ImportedSummaryCard({
       />
       <SummaryRow
         icon={<Lock className="size-3.5 text-ink-3" />}
-        text="Stays on this machine. Never shown to you or the agent."
+        text="数据保留在本机，不会展示给智能体。"
       />
       <SummaryRow
         icon={<CreditCard className="size-3.5 text-ink-3" />}
-        text="Payment cards were skipped."
+        text="支付卡信息未导入。"
       />
     </div>
   )

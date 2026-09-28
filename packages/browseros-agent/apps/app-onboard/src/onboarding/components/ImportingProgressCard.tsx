@@ -24,7 +24,7 @@ export function ImportingProgressCard({
       <div className="mb-3.5 flex items-center gap-2.5">
         <RefreshCw className="size-[18px] animate-spin text-accent" />
         <span className="font-bold text-[14px]">
-          Importing {currentItemLabel ?? 'data'}...
+          正在导入{currentItemLabel ?? '数据'}……
         </span>
       </div>
       {sourceLabel && (
@@ -39,7 +39,7 @@ export function ImportingProgressCard({
         />
       </div>
       <div className="font-mono text-[12.5px] text-ink-2">
-        {progress} / {total} items
+        {progress} / {total} 项
       </div>
     </div>
   )

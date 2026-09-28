@@ -42,40 +42,17 @@ function findClickableByText(
 }
 
 describe('SetupAgentStep', () => {
-  it('renders the provider and coding-agent clusters with brand marks', () => {
+  it('renders only the supported provider brand marks', () => {
     const html = renderToStaticMarkup(
       <SetupAgentStep onSetup={() => undefined} onLater={() => undefined} />,
     )
 
-    expect(html).toContain('Set up your')
-    expect(html).toContain('Any LLM provider')
-    expect(html).toContain('Or a coding agent harness you already use')
-    expect(html).toContain('or any other ACP compatible agent')
-    expect(html).toContain('+40')
-    expect(html).toContain('Set up my agent')
-    // Every chip is a brand SVG; there should be many.
-    expect((html.match(/<svg/g) ?? []).length).toBeGreaterThan(10)
-  })
-
-  it('lists the ACP agents alongside the built-in harnesses', () => {
-    const html = renderToStaticMarkup(
-      <SetupAgentStep onSetup={() => undefined} onLater={() => undefined} />,
-    )
-
-    for (const label of ['Claude Code', 'Codex', 'OpenClaw', 'Hermes']) {
-      expect(html).toContain(label)
-    }
-  })
-
-  it('serves the Hermes mark from the icon resource directory', () => {
-    const html = renderToStaticMarkup(
-      <SetupAgentStep onSetup={() => undefined} onLater={() => undefined} />,
-    )
-
-    // Referenced by runtime path, never imported: an imported image would be
-    // rewritten by Vite into an asset the Chromium resource target rejects.
-    expect(html).toContain('src="/icon/hermes.png"')
-    expect(html).not.toMatch(/src="data:/)
+    expect(html).toContain('设置你的')
+    expect(html).toContain('支持的大模型服务提供商')
+    expect(html).toContain('DeepSeek')
+    expect(html).toContain('Qwen')
+    expect(html).toContain('设置我的智能体')
+    expect((html.match(/<svg/g) ?? []).length).toBe(3)
   })
 
   it('wires the primary CTA to setup', () => {
@@ -87,7 +64,7 @@ describe('SetupAgentStep', () => {
       onLater: () => undefined,
     })
 
-    const button = findClickableByText(tree, 'Set up my agent')
+    const button = findClickableByText(tree, '设置我的智能体')
     expect(button).not.toBeNull()
 
     button?.props.onClick?.()
