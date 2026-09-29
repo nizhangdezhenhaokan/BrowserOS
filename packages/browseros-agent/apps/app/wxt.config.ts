@@ -38,7 +38,7 @@ export default defineConfig({
     'build:done': (wxt, output) => archiveSourceMaps(wxt.config, output),
   },
   manifest: () => ({
-    name: '小财神',
+    name: '智慧小财神',
     key: AGENT_EXTENSION_KEY,
     // update_url: 'https://cdn.browseros.com/extensions/update-manifest.alpha.xml',
     externally_connectable: {
