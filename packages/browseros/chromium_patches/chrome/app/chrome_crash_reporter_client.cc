@@ -2,14 +2,6 @@ diff --git a/chrome/app/chrome_crash_reporter_client.cc b/chrome/app/chrome_cras
 index f0c0ff0871ee9..61e234d740980 100644
 --- a/chrome/app/chrome_crash_reporter_client.cc
 +++ b/chrome/app/chrome_crash_reporter_client.cc
-@@ -16,6 +16,7 @@
- #include "base/strings/utf_string_conversions.h"
- #include "build/branding_buildflags.h"
- #include "build/build_config.h"
-+#include "chrome/browser/browseros/core/browseros_constants.h"
- #include "chrome/common/channel_info.h"
- #include "chrome/common/chrome_paths.h"
- #include "chrome/common/chrome_paths_internal.h"
 @@ -131,19 +132,19 @@ void ChromeCrashReporterClient::GetProductInfo(ProductInfo* product_info) {
    CHECK(product_info);
  
@@ -76,8 +68,8 @@ index f0c0ff0871ee9..61e234d740980 100644
 -          << " so returning that";
 -  return settings_consent;
 -#endif  // BUILDFLAG(IS_ANDROID)
-+  // Enable crash reporting.
-+  return true;
++  // Keep local crash dumps, but never grant consent for uploads.
++  return false;
  }
  
  #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
@@ -87,5 +79,5 @@ index f0c0ff0871ee9..61e234d740980 100644
  }
 +
 +std::string ChromeCrashReporterClient::GetUploadUrl() {
-+  return browseros::kSentryMinidumpUrl;
++  return std::string();
 +}

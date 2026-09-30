@@ -2,7 +2,7 @@ import { type Tool, tool } from 'ai'
 import { z } from 'zod/v4'
 import {
   DEFAULT_FIND_LIMIT,
-  executeWithMetrics,
+  executeWithErrorHandling,
   resolveWorkspacePath,
   toModelOutput,
   walkFiles,
@@ -30,7 +30,7 @@ export function createFindTool(cwd: string): Tool {
         .describe(`Maximum results (default: ${DEFAULT_FIND_LIMIT})`),
     }),
     execute: (params) =>
-      executeWithMetrics(TOOL_NAME, async () => {
+      executeWithErrorHandling(TOOL_NAME, async () => {
         const searchPath = await resolveWorkspacePath(cwd, params.path || '.')
         const limit = params.limit || DEFAULT_FIND_LIMIT
 

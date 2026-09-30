@@ -5,10 +5,7 @@ import {
 
 export const SERVER_BUNDLE_ENTRYPOINT = 'apps/server/src/compiled-bootstrap.ts'
 
-const REQUIRED_PROD_VARS = [
-  'POSTHOG_API_KEY',
-  'SENTRY_DSN',
-]
+const REQUIRED_PROD_VARS = [] as const
 const INLINED_ENV_VARS = [
   ...REQUIRED_PROD_VARS,
   'NODE_ENV',
@@ -20,8 +17,6 @@ const INLINED_ENV_VARS = [
 const CI_INLINE_ENV_DEFAULTS = {
   LOG_LEVEL: 'info',
   NODE_ENV: 'production',
-  POSTHOG_API_KEY: 'phc_browseros_ci',
-  SENTRY_DSN: 'https://ci@sentry.invalid/1',
 }
 
 export const browserosServerBuildProduct: BuildProductDescriptor = {

@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000..7a5da195279c1
 --- /dev/null
 +++ b/chrome/browser/mac/sparkle_glue.mm
-@@ -0,0 +1,673 @@
+@@ -0,0 +1,681 @@
 +// Copyright 2024 BrowserOS Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -31,6 +31,10 @@ index 0000000000000..7a5da195279c1
 +#endif
 +
 +namespace {
++
++// Browser updates are temporarily disabled. Keep the implementation in place
++// so it can be re-enabled without changing the updater integration.
++constexpr bool kBrowserUpdatesEnabled = false;
 +
 +NSString* GetArchitectureSpecificFeedURL() {
 +  // Feed keys are owned by release/feeds/spec.py (_BROWSER_FEED_SLUGS) in
@@ -338,6 +342,10 @@ index 0000000000000..7a5da195279c1
 +  static dispatch_once_t onceToken;
 +
 +  dispatch_once(&onceToken, ^{
++    if (!kBrowserUpdatesEnabled) {
++      VLOG(1) << "Sparkle: Browser updates are disabled";
++      return;
++    }
 +    auto* cmd = base::CommandLine::ForCurrentProcess();
 +    if (cmd && cmd->HasSwitch("disable-updates")) {
 +      VLOG(1) << "Sparkle: Updates disabled via command line";

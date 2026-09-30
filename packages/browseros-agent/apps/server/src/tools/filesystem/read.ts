@@ -4,7 +4,7 @@ import { wrapUntrusted } from '@browseros/browser-mcp/tools/trust-boundary'
 import { type Tool, tool } from 'ai'
 import { z } from 'zod/v4'
 import {
-  executeWithMetrics,
+  executeWithErrorHandling,
   type FilesystemToolResult,
   IMAGE_EXTENSIONS,
   IMAGE_MIME_TYPES,
@@ -184,7 +184,7 @@ export function createReadTool(
         .describe('Maximum number of lines to read'),
     }),
     execute: (params) =>
-      executeWithMetrics(TOOL_NAME, async () => {
+      executeWithErrorHandling(TOOL_NAME, async () => {
         const resolved = await resolveReadPath(
           cwd,
           params.path,

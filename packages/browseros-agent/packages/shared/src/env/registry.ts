@@ -258,7 +258,7 @@ export const ENV_REGISTRY: readonly EnvKeySpec[] = [
   {
     key: 'BROWSEROS_CONFIG_URL',
     section: 'server',
-    description: 'BrowserOS server config URL required by production builds.',
+    description: 'Optional BrowserOS server remote config URL.',
     secret: false,
     schema: urlSchema,
     modes: {
@@ -267,6 +267,7 @@ export const ENV_REGISTRY: readonly EnvKeySpec[] = [
       },
       production: {
         value: 'https://llm.browseros.com/api/browseros-server/config',
+        commented: true,
       },
     },
   },
@@ -335,21 +336,10 @@ export const ENV_REGISTRY: readonly EnvKeySpec[] = [
   {
     key: 'POSTHOG_API_KEY',
     section: 'server',
-    description: 'Server telemetry key; CLI release builds read the same key.',
+    description: 'Optional CLI telemetry key; not used by the Agent Server.',
     secret: true,
     schema: stringSchema,
     modes: { development: { value: '' }, production: { value: '' } },
-  },
-  {
-    key: 'SENTRY_DSN',
-    section: 'server',
-    description: 'Server Sentry DSN.',
-    secret: false,
-    schema: stringSchema,
-    modes: {
-      development: { value: '' },
-      production: { value: '' },
-    },
   },
   {
     key: 'NODE_ENV',

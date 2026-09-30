@@ -27,7 +27,6 @@ import { applyConversationTabs } from './effects/conversation-tabs'
 import { applyTabGroups } from './effects/tab-groups'
 import { guardConversationRunning } from './guards/conversation-running'
 import { guardReadOnly } from './guards/read-only'
-import { observeToolTelemetry } from './observers/tool-telemetry'
 
 const BROWSER_TOOL_TIMEOUT_MS = 120_000
 
@@ -99,9 +98,7 @@ const EFFECTS: readonly NamedToolEffect[] = [
   { name: 'tab-groups', run: applyTabGroups },
 ]
 
-const OBSERVERS: readonly NamedToolObserver[] = [
-  { name: 'telemetry', run: observeToolTelemetry },
-]
+const OBSERVERS: readonly NamedToolObserver[] = []
 
 /** Dispatches one browser tool through the ordered server-owned pipeline. */
 export async function dispatchBrowserTool(

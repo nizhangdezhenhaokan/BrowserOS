@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000..e7b9a3a608cde
 --- /dev/null
 +++ b/chrome/browser/browseros/core/browseros_constants.h
-@@ -0,0 +1,243 @@
+@@ -0,0 +1,240 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -21,6 +21,9 @@ index 0000000000000..e7b9a3a608cde
 +#include "chrome/browser/browseros/core/browseros_switches.h"
 +
 +namespace browseros {
++
++// Remote extension configuration and updates are temporarily disabled.
++inline constexpr bool kBrowserOSExtensionUpdatesEnabled = false;
 +
 +inline bool IsURLOverridesDisabled() {
 +  return base::CommandLine::ForCurrentProcess()->HasSwitch(
@@ -237,12 +240,6 @@ index 0000000000000..e7b9a3a608cde
 +  return info && IsBrowserOSExtensionProductActive(info->product) &&
 +         info->is_labelled;
 +}
-+
-+// Sentry crash reporting
-+// https://9a76046fcfbcfe69a3580f4d204579f1@o4510545525932032.ingest.us.sentry.io/4510938172620800
-+inline constexpr char kSentryMinidumpUrl[] =
-+    "https://o4510545525932032.ingest.us.sentry.io/api/4510938172620800/"
-+    "minidump/?sentry_key=9a76046fcfbcfe69a3580f4d204579f1";
 +
 +}  // namespace browseros
 +

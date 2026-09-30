@@ -20,7 +20,7 @@ index 074cfef37f0b0956dcddcfe4813bee1cdc275467..4df8d0632c7a427e10bdc66d42b0f8b3
      } else {                       // if (external_update_url)
        CHECK(external_update_url);  // Checking of keys above ensures this.
        if (download_location_ == ManifestLocation::kInvalidLocation) {
-@@ -922,6 +924,44 @@ void ExternalProviderImpl::CreateExternalProviders(
+@@ -922,6 +924,45 @@ void ExternalProviderImpl::CreateExternalProviders(
      provider_list->push_back(std::move(initial_external_extensions_provider));
    }
  #endif  // BUILDFLAG(ENABLE_EXTENSIONS)
@@ -54,7 +54,8 @@ index 074cfef37f0b0956dcddcfe4813bee1cdc275467..4df8d0632c7a427e10bdc66d42b0f8b3
 +        ManifestLocation::kExternalComponent,  // Download location (remote)
 +        Extension::WAS_INSTALLED_BY_DEFAULT);
 +    browseros_provider->set_auto_acknowledge(true);
-+    browseros_provider->set_allow_updates(true);
++    // Keep bundled installation enabled, but do not permit remote updates.
++    browseros_provider->set_allow_updates(false);
 +    browseros_provider->set_install_immediately(true);
 +    // Bundled files are needed for the first-run handoff. Raise only this local
 +    // install's scheduling urgency, keeping default-install provenance intact.

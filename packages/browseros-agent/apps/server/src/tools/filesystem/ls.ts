@@ -5,7 +5,7 @@ import { type Tool, tool } from 'ai'
 import { z } from 'zod/v4'
 import {
   DEFAULT_LS_LIMIT,
-  executeWithMetrics,
+  executeWithErrorHandling,
   resolveWorkspacePathFromRoot,
   resolveWorkspaceRoot,
   toModelOutput,
@@ -97,7 +97,7 @@ export function createLsTool(cwd: string): Tool {
         .describe(`Maximum entries to return (default: ${DEFAULT_LS_LIMIT})`),
     }),
     execute: (params) =>
-      executeWithMetrics(TOOL_NAME, async () => {
+      executeWithErrorHandling(TOOL_NAME, async () => {
         const inputPath = params.path || '.'
         const root = await resolveWorkspaceRoot(cwd)
         const resolved = await resolveWorkspacePathFromRoot(root, inputPath)

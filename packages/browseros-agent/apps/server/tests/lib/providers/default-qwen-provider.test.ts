@@ -35,15 +35,16 @@ describe('seedDefaultQwenProvider', () => {
     initializeDb({ dbPath: join(dir, 'db', 'browseros.sqlite') })
   }
 
-  test('首次启动会创建 Qwen3.8 Flash 并设为默认模型', async () => {
+  test('首次启动会创建内网 Qwen Plus 并设为默认模型', async () => {
     useEmptyDatabase()
 
     await seedDefaultQwenProvider('test-qwen-key')
 
     expect(await dbProviderStore.getDefault()).toMatchObject({
       id: DEFAULT_QWEN_PROVIDER_ID,
-      name: 'Qwen3.8 Flash',
-      modelId: 'qwen3.8-flash',
+      name: 'Qwen Plus',
+      baseUrl: 'http://10.208.211.245:28070/v1',
+      modelId: 'qwen-plus',
       type: 'openai-compatible',
     })
     expect(
@@ -70,7 +71,7 @@ describe('seedDefaultQwenProvider', () => {
     expect((await dbProviderStore.getDefault())?.id).toBe('custom-model')
   })
 
-  test('会将旧 BrowserOS 托管默认项迁移为 Qwen3.8 Flash', async () => {
+  test('会将旧 BrowserOS 托管默认项迁移为内网 Qwen Plus', async () => {
     useEmptyDatabase()
     await dbProviderStore.upsert({
       id: 'browseros',
@@ -91,5 +92,52 @@ describe('seedDefaultQwenProvider', () => {
         ?.apiKey,
     ).toBe('test-qwen-key')
     expect(await dbProviderStore.get('browseros')).toBeNull()
+  })
+
+  test('会将旧 Qwen 公网默认项迁移为内网 Qwen Plus', async () => {
+    useEmptyDatabase()
+    await dbProviderStore.upsert({
+      id: 'qwen3-8-flash',
+      type: 'openai-compatible',
+      name: 'Qwen3.8 Flash',
+      baseUrl:
+        'https://llm-noonk4nwgh129jfn.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+      modelId: 'qwen3.8-flash',
+      contextWindow: 128000,
+      apiKey: 'legacy-key',
+    })
+    await dbProviderStore.setDefault('qwen3-8-flash')
+
+    await seedDefaultQwenProvider('internal-key')
+
+    expect((await dbProviderStore.getDefault())?.id).toBe(
+      DEFAULT_QWEN_PROVIDER_ID,
+    )
+    expect(await dbProviderStore.get('qwen3-8-flash')).toBeNull()
+    expect(
+      (await dbProviderStore.getWithCredentials(DEFAULT_QWEN_PROVIDER_ID))
+        ?.apiKey,
+    ).toBe('internal-key')
+  })
+
+  test('会将旧 Gemma 默认项迁移为内网 Qwen Plus', async () => {
+    useEmptyDatabase()
+    await dbProviderStore.upsert({
+      id: 'gemma-4-31b-it',
+      type: 'openai-compatible',
+      name: 'Gemma 4 31B IT',
+      baseUrl: 'http://10.208.211.245:28070/v1',
+      modelId: 'gemma-4-31B-it',
+      contextWindow: 128000,
+      apiKey: 'gemma-key',
+    })
+    await dbProviderStore.setDefault('gemma-4-31b-it')
+
+    await seedDefaultQwenProvider('internal-key')
+
+    expect((await dbProviderStore.getDefault())?.id).toBe(
+      DEFAULT_QWEN_PROVIDER_ID,
+    )
+    expect(await dbProviderStore.get('gemma-4-31b-it')).toBeNull()
   })
 })

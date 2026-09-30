@@ -3,7 +3,7 @@ import { dirname } from 'node:path'
 import { type Tool, tool } from 'ai'
 import { z } from 'zod/v4'
 import {
-  executeWithMetrics,
+  executeWithErrorHandling,
   resolveWorkspaceWritePath,
   toModelOutput,
 } from './utils'
@@ -19,7 +19,7 @@ export function createWriteTool(cwd: string): Tool {
       content: z.string().describe('Complete file content to write'),
     }),
     execute: (params) =>
-      executeWithMetrics(TOOL_NAME, async () => {
+      executeWithErrorHandling(TOOL_NAME, async () => {
         const resolved = await resolveWorkspaceWritePath(cwd, params.path)
         await mkdir(dirname(resolved), { recursive: true })
         await writeFile(resolved, params.content, 'utf-8')

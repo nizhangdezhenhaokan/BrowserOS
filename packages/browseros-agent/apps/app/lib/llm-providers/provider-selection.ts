@@ -1,10 +1,10 @@
 import type { LlmProviderConfig } from './types'
 
-export const DEFAULT_PROVIDER_ID = 'qwen3-8-flash'
-export const DEFAULT_PROVIDER_NAME = 'Qwen3.8 Flash'
+export const DEFAULT_PROVIDER_ID = 'qwen-plus'
+export const DEFAULT_PROVIDER_NAME = 'Qwen Plus'
 export const DEFAULT_PROVIDER_BASE_URL =
-  'https://llm-noonk4nwgh129jfn.cn-beijing.maas.aliyuncs.com/compatible-mode/v1'
-export const DEFAULT_PROVIDER_MODEL_ID = 'qwen3.8-flash'
+  'http://10.208.211.245:28070/v1'
+export const DEFAULT_PROVIDER_MODEL_ID = 'qwen-plus'
 
 /** 判断提供商是否为智谱开放平台，兼容用户已保存的自定义显示名称和 ID。 */
 /** 判断提供商是否为首次启动时创建的 Qwen 默认模型。 */

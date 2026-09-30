@@ -274,7 +274,6 @@
         "@modelcontextprotocol/hono": "^2.0.0",
         "@modelcontextprotocol/server": "^2.0.0",
         "@openrouter/ai-sdk-provider": "^3.0.0",
-        "@sentry/bun": "^10.72.0",
         "acp-probe": "^0.0.2",
         "acpx": "^0.13.2",
         "ai": "^7.0.0",
@@ -285,7 +284,6 @@
         "jimp": "^1.6.1",
         "jsonc-parser": "^3.3.1",
         "pino": "^9.14.0",
-        "posthog-node": "^4.18.0",
         "zod": "^4.5.2",
         "zod-to-json-schema": "^3.25.2",
       },
@@ -1586,7 +1584,6 @@
 
     "@sentry/browser-utils": ["@sentry/browser-utils@10.72.0", "https://registry.npmmirror.com/@sentry/browser-utils/-/browser-utils-10.72.0.tgz", { "dependencies": { "@sentry/conventions": "^0.16.0", "@sentry/core": "10.72.0" } }, "sha512-aZyogxXnNgDRupNscB8VEZdJbhbIk0+LiXrg5Fl82foGlcc5I22GdxORSb/JHwkeMFttZmvh1/OMwSPzAmE94Q=="],
 
-    "@sentry/bun": ["@sentry/bun@10.72.0", "https://registry.npmmirror.com/@sentry/bun/-/bun-10.72.0.tgz", { "dependencies": { "@apm-js-collab/code-transformer-bundler-plugins": "^0.7.3", "@sentry/conventions": "^0.16.0", "@sentry/core": "10.72.0", "@sentry/node": "10.72.0", "@sentry/server-utils": "10.72.0" } }, "sha512-xTlBLp5nompJ2hmZ/HlxYfDOXApCcWyBNwTq1iEuAyhQP+vQJxJngLEzaZYYEpxO7hUVIlqgB+p6K8YdvQidbw=="],
 
     "@sentry/bundler-plugin-core": ["@sentry/bundler-plugin-core@4.9.1", "https://registry.npmmirror.com/@sentry/bundler-plugin-core/-/bundler-plugin-core-4.9.1.tgz", { "dependencies": { "@babel/core": "^7.18.5", "@sentry/babel-plugin-component-annotate": "4.9.1", "@sentry/cli": "^2.57.0", "dotenv": "^16.3.1", "find-up": "^5.0.0", "glob": "^10.5.0", "magic-string": "0.30.8", "unplugin": "1.0.1" } }, "sha512-moii+w7N8k8WdvkX7qCDY9iRBlhgHlhTHTUQwF2FNMhBHuqlNpVcSJJqJMjFUQcjYMBDrZgxhfKV18bt5ixwlQ=="],
 
@@ -3544,7 +3541,6 @@
 
     "posthog-js": ["posthog-js@1.422.5", "https://registry.npmmirror.com/posthog-js/-/posthog-js-1.422.5.tgz", { "dependencies": { "@posthog/browser-common": "^0.7.0", "@posthog/core": "^1.49.2", "@posthog/types": "^1.407.1", "core-js": "^3.49.0", "dompurify": "^3.4.13", "fflate": "^0.4.8", "preact": "^10.29.3", "query-selector-shadow-dom": "^1.0.1", "web-vitals": "^5.3.0", "web-vitals-soft-navs": "npm:web-vitals@6.0.0" }, "peerDependencies": { "@types/react": ">=16.8.0", "react": ">=16.8.0" }, "optionalPeers": ["@types/react", "react"] }, "sha512-p1CLXsGoHwNkdElxXtd1KzNP/df8sIrp8CRII+lAPRhaHdpi1HfNxrybqLSzWvJLw2w5Nou5vpXfGABUI5BVwA=="],
 
-    "posthog-node": ["posthog-node@4.18.0", "https://registry.npmmirror.com/posthog-node/-/posthog-node-4.18.0.tgz", { "dependencies": { "axios": "^1.8.2" } }, "sha512-XROs1h+DNatgKh/AlIlCtDxWzwrKdYDb2mOs58n4yN8BkGN9ewqeQwG5ApS4/IzwCb7HPttUkOVulkYatd2PIw=="],
 
     "powershell-utils": ["powershell-utils@0.1.0", "https://registry.npmmirror.com/powershell-utils/-/powershell-utils-0.1.0.tgz", {}, "sha512-dM0jVuXJPsDN6DvRpea484tCUaMiXWjuCn++HGTqUWzGDjv5tZkEZldAJ/UMlqRYGFrD/etByo4/xOuC/snX2A=="],
 

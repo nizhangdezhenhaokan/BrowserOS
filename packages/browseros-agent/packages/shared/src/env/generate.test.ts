@@ -36,7 +36,6 @@ describe('ENV_REGISTRY', () => {
       'BROWSEROS_CONFIG_URL',
       'BROWSEROS_TRUSTED_ORIGINS',
       'POSTHOG_API_KEY',
-      'SENTRY_DSN',
       'NODE_ENV',
       'LOG_LEVEL',
       'BROWSEROS_AI_SDK_DEVTOOLS',

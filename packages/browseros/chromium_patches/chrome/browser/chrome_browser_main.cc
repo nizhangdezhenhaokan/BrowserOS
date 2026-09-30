@@ -10,22 +10,6 @@ index a32949ed044f1aa5f32919182dc190c641460840..7c69692afd77891652b46bb605e2299d
  #include "base/base_switches.h"
  #include "base/check.h"
  #include "base/command_line.h"
-@@ -34,6 +35,7 @@
- #include "chrome/browser/browser_features.h"
- #include "chrome/browser/browser_process.h"
- #include "chrome/browser/browser_process_impl.h"
-+#include "chrome/browser/browseros/metrics/browseros_metrics_extra_parts.h"
- #include "chrome/browser/chrome_browser_main_extra_parts.h"
- #include "chrome/browser/component_updater/registration.h"
- #include "chrome/browser/enterprise/browser_management/management_service_factory.h"
-@@ -802,6 +804,7 @@ std::unique_ptr<content::BrowserMainParts> ChromeBrowserMainParts::Create(
-   main_parts->AddParts(std::make_unique<ChromeBrowserMainExtraPartsMemory>());
- 
-   chrome::AddMetricsExtraParts(main_parts.get());
-+  browseros_metrics::AddBrowserOSMetricsExtraParts(main_parts.get());
- 
-   main_parts->AddParts(
-       std::make_unique<
 @@ -1296,6 +1299,43 @@ int ChromeBrowserMainParts::PreCreateThreadsImpl() {
    }
  #endif

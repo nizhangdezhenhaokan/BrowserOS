@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..08612fa1795d97550c56f02254ea89168fc5b9e6
 --- /dev/null
 +++ b/chrome/browser/win/winsparkle_glue.cc
-@@ -0,0 +1,377 @@
+@@ -0,0 +1,385 @@
 +// Copyright 2024 BrowserOS Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -40,6 +40,10 @@ index 0000000000000000000000000000000000000000..08612fa1795d97550c56f02254ea8916
 +namespace winsparkle_glue {
 +
 +namespace {
++
++// Browser updates are temporarily disabled. Keep the implementation in place
++// so it can be re-enabled without changing the updater integration.
++constexpr bool kBrowserUpdatesEnabled = false;
 +
 +// Same Ed25519 public key as the macOS Sparkle build (SUPublicEDKey in
 +// chrome/app/app-Info.plist); the BrowserOS release pipeline signs all
@@ -264,6 +268,10 @@ index 0000000000000000000000000000000000000000..08612fa1795d97550c56f02254ea8916
 +    return enabled_;
 +  }
 +  initialized_ = true;
++  if (!kBrowserUpdatesEnabled) {
++    VLOG(1) << "WinSparkle: Browser updates are disabled";
++    return false;
++  }
 +
 +  // Same kill switch as the macOS Sparkle glue; keeps dev runs and tests
 +  // from hitting the production appcast.

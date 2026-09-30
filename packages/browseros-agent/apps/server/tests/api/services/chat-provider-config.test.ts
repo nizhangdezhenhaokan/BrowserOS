@@ -144,7 +144,7 @@ describe('hydrateChatProvider', () => {
           modelId: 'browseros-auto',
         }),
         row({
-          id: 'qwen3-8-flash',
+          id: 'qwen-plus',
           type: 'openai-compatible',
           isDefault: true,
         }),
@@ -153,7 +153,7 @@ describe('hydrateChatProvider', () => {
 
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    expect(result.request.target.providerId).toBe('qwen3-8-flash')
+    expect(result.request.target.providerId).toBe('qwen-plus')
     expect(result.request.provider).toBe('openai-compatible')
   })
 

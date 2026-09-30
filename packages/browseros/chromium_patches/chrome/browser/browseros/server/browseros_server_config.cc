@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000..6fe71062a9c96
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_config.cc
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,181 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -16,6 +16,9 @@ index 0000000000000..6fe71062a9c96
 +namespace browseros {
 +namespace {
 +
++// Agent Server OTA polling is temporarily disabled.
++constexpr bool kServerUpdatesEnabled = false;
++
 +constexpr ManagedServerDescriptor kBrowserOSServerDescriptor = {
 +    Product::kBrowserOS,
 +    "BrowserOS server",
@@ -23,7 +26,7 @@ index 0000000000000..6fe71062a9c96
 +    FILE_PATH_LITERAL("browseros_server"),
 +    FILE_PATH_LITERAL("config.json"),
 +    "/system/health",
-+    true,
++    kServerUpdatesEnabled,
 +    {
 +        // Empty state dir keeps the legacy .browseros/current_version layout.
 +        FILE_PATH_LITERAL(""),
@@ -40,7 +43,7 @@ index 0000000000000..6fe71062a9c96
 +    FILE_PATH_LITERAL("browseros-claw-server"),
 +    FILE_PATH_LITERAL("config.json"),
 +    "/system/health",
-+    true,
++    kServerUpdatesEnabled,
 +    {
 +        // Isolate Claw OTA state under .browseros/BrowserClawServer/.
 +        FILE_PATH_LITERAL("BrowserClawServer"),

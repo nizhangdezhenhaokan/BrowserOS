@@ -3,7 +3,6 @@ import { readdir, realpath } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { TOOL_LIMITS } from '@browseros/shared/constants/limits'
 import { logger } from '../../lib/logger'
-import { metrics } from '../../lib/metrics'
 import { isPathInside } from './path-boundary'
 
 const MAX_LINES = 2000
@@ -276,33 +275,17 @@ export function toModelOutput({
   return { type: 'text' as const, value: result.text || 'Success' }
 }
 
-export function executeWithMetrics(
+export function executeWithErrorHandling(
   toolName: string,
   fn: () => Promise<FilesystemToolResult>,
 ): Promise<FilesystemToolResult> {
-  const startTime = performance.now()
   return fn().then(
-    (result) => {
-      metrics.log('tool_executed', {
-        tool_name: toolName,
-        duration_ms: Math.round(performance.now() - startTime),
-        success: !result.isError,
-        source: 'chat',
-      })
-      return result
-    },
+    (result) => result,
     (error) => {
       const errorText = error instanceof Error ? error.message : String(error)
       logger.error('Filesystem tool execution failed', {
         tool: toolName,
         error: errorText,
-      })
-      metrics.log('tool_executed', {
-        tool_name: toolName,
-        duration_ms: Math.round(performance.now() - startTime),
-        success: false,
-        error_message: errorText,
-        source: 'chat',
       })
       return { text: errorText, isError: true }
     },

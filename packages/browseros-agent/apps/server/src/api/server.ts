@@ -11,7 +11,6 @@ import { HttpAgentError } from '../agent/errors'
 import { initializeOAuth, shutdownOAuth } from '../lib/clients/oauth'
 import { getDb } from '../lib/db'
 import { logger } from '../lib/logger'
-import { Sentry } from '../lib/sentry'
 import { createApiRoutes } from './routes'
 import { ServerActivity } from './services/server-activity'
 import type { HttpServerConfig } from './types'
@@ -73,12 +72,6 @@ export async function createHttpServer(config: HttpServerConfig) {
       })
       return c.json(error.toJSON(), error.statusCode as ContentfulStatusCode)
     }
-
-    Sentry.withScope((scope) => {
-      scope.setTag('route', c.req.path)
-      scope.setTag('method', c.req.method)
-      Sentry.captureException(error)
-    })
 
     logger.error('Unhandled Error', {
       message: error.message,

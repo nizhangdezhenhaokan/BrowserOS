@@ -2,19 +2,6 @@ diff --git a/chrome/app/chrome_crash_reporter_client_win.cc b/chrome/app/chrome_
 index e59af188c8140cbbc16f14bf49ef162cace60dc9..35320334dd983e87415fe1166edd68c2829bab60 100644
 --- a/chrome/app/chrome_crash_reporter_client_win.cc
 +++ b/chrome/app/chrome_crash_reporter_client_win.cc
-@@ -26,6 +26,12 @@
- #include "components/crash/core/app/crashpad.h"
- #include "components/version_info/channel.h"
- 
-+namespace {
-+constexpr char kSentryMinidumpUrl[] =
-+    "https://o4510545525932032.ingest.us.sentry.io/api/4510938172620800/"
-+    "minidump/?sentry_key=9a76046fcfbcfe69a3580f4d204579f1";
-+}  // namespace
-+
- ChromeCrashReporterClient::ChromeCrashReporterClient() = default;
- 
- ChromeCrashReporterClient::~ChromeCrashReporterClient() = default;
 @@ -91,7 +97,7 @@ void ChromeCrashReporterClient::GetProductInfo(ProductInfo* product_info) {
    CHECK(::GetModuleFileName(nullptr, exe_file, std::size(exe_file)));
    GetProductNameAndVersion(exe_file, &product_name, &version, &special_build,
@@ -29,8 +16,8 @@ index e59af188c8140cbbc16f14bf49ef162cace60dc9..35320334dd983e87415fe1166edd68c2
  
  bool ChromeCrashReporterClient::GetCollectStatsConsent() {
 -  return install_static::GetCollectStatsConsent();
-+  // Enable crash reporting.
-+  return true;
++  // Keep local crash dumps, but never grant consent for uploads.
++  return false;
  }
  
  bool ChromeCrashReporterClient::GetCollectStatsInSample() {
@@ -40,5 +27,5 @@ index e59af188c8140cbbc16f14bf49ef162cace60dc9..35320334dd983e87415fe1166edd68c2
  }
 +
 +std::string ChromeCrashReporterClient::GetUploadUrl() {
-+  return kSentryMinidumpUrl;
++  return std::string();
 +}
