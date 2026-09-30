@@ -13,7 +13,7 @@ const providers: LlmProviderConfig[] = [
     id: 'browseros',
     type: 'browseros',
     name: 'BrowserOS',
-    baseUrl: 'https://api.browseros.com/v1',
+    baseUrl: 'https://provider.example.invalid/v1',
     modelId: 'browseros-auto',
     supportsImages: true,
     contextWindow: 200000,

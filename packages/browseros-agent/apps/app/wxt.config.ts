@@ -2,7 +2,6 @@ import { REPORTER_EXTENSION_ID } from '@browseros/diagnostics/contract'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'wxt'
-import { parseBrowserOSApiUrl } from './lib/browseros-api-url'
 import { archiveSourceMaps } from './lib/build/archive-source-maps'
 import { LEGACY_AGENT_EXTENSION_ID } from './lib/constants/legacyAgentExtensionId'
 import { PRODUCT_WEB_HOST } from './lib/constants/productWebHost'
@@ -10,11 +9,6 @@ import { PRODUCT_WEB_HOST } from './lib/constants/productWebHost'
 // biome-ignore lint/style/noProcessEnv: build config file needs env access
 const env = process.env
 const reactModuleUrl = import.meta.resolve('@wxt-dev/module-react')
-
-const apiUrl = new URL(parseBrowserOSApiUrl(env.VITE_PUBLIC_BROWSEROS_API))
-const apiPattern = apiUrl.port
-  ? `${apiUrl.hostname}:${apiUrl.port}`
-  : apiUrl.hostname
 
 // 开发版也使用正式扩展身份，否则 BrowserOS 原生 Assistant 入口无法识别本地侧边栏。
 const AGENT_EXTENSION_KEY =
@@ -43,7 +37,6 @@ export default defineConfig({
     // update_url: 'https://cdn.browseros.com/extensions/update-manifest.alpha.xml',
     externally_connectable: {
       ids: [REPORTER_EXTENSION_ID],
-      matches: [`https://${apiPattern}/*`, `https://*.${apiPattern}/*`],
     },
     web_accessible_resources: [
       {

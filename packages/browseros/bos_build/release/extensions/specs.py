@@ -86,7 +86,6 @@ EXTENSION_SPECS: Tuple[ExtensionSpec, ...] = (
             "SENTRY_PROJECT",
             "VITE_PUBLIC_POSTHOG_KEY",
             "VITE_PUBLIC_POSTHOG_HOST",
-            "VITE_PUBLIC_BROWSEROS_API",
             "GRAPHQL_SCHEMA_PATH",
             "NODE_ENV",
         ),

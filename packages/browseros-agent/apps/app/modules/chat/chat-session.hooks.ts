@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import useDeepCompareEffect from 'use-deep-compare-effect'
 import type { Provider } from '@/components/chat/chatComponentTypes'
-import { useSessionInfo } from '@/lib/auth/sessionStorage'
 import {
   conversationForTab,
   conversationPanelViewsStorage,
@@ -35,9 +34,7 @@ import {
   fetchServerConversation,
   SERVER_CONVERSATIONS_QUERY_KEY,
 } from '@/modules/conversations/conversations.hooks'
-import { useGraphqlQuery } from '@/modules/graphql/graphql-query.hooks'
 import { useChatRefs } from './chat-refs.hooks'
-import { GetConversationWithMessagesDocument } from './chat-session-document'
 import {
   didStreamingTurnFinish,
   getPersistableMessages,
@@ -202,16 +199,10 @@ export const useChatSession = (options?: ChatSessionOptions) => {
     error: agentUrlError,
   } = useAgentServerUrl()
 
-  // Identity is still needed to read a cloud conversation back. Nothing on
-  // this screen writes to the cloud any more.
-  const { sessionInfo } = useSessionInfo()
-  const userId = sessionInfo.user?.id
-  const isLoggedIn = !!userId
   const [searchParams, setSearchParams] = useSearchParams()
   const setSearchParamsRef = useRef(setSearchParams)
   setSearchParamsRef.current = setSearchParams
   const conversationIdParam = searchParams.get('conversationId')
-  const restoreLocally = options?.origin === 'newtab' || !isLoggedIn
   const [restoreError, setRestoreError] = useState<string | null>(null)
   const [restoreAttempt, setRestoreAttempt] = useState(0)
   const [restoredConversationId, setRestoredConversationId] = useState<
@@ -648,46 +639,12 @@ export const useChatSession = (options?: ChatSessionOptions) => {
     if (cleaned !== messages) setMessages(cleaned)
   }, [messages, status, setMessages])
 
-  const {
-    data: remoteConversationData,
-    isFetched: isRemoteConversationFetched,
-  } = useGraphqlQuery(
-    GetConversationWithMessagesDocument,
-    { conversationId: conversationIdParam ?? '' },
-    {
-      enabled: !!conversationIdParam && !restoreLocally,
-    },
-  )
-
   // The URL is retained in new tabs for refresh/back navigation. Its keyed
   // provider isolates each selection; sidepanel keeps its existing transient URL.
   // biome-ignore lint/correctness/useExhaustiveDependencies: target selection changes during restore; only restart for route/load/retry changes
   useEffect(() => {
     if (!conversationIdParam) return
     if (restoredConversationId === conversationIdParam) return
-
-    if (!restoreLocally) {
-      if (!isRemoteConversationFetched) return
-
-      if (remoteConversationData?.conversation) {
-        const restoredMessages =
-          remoteConversationData.conversation.conversationMessages.nodes
-            .filter((node): node is NonNullable<typeof node> => node !== null)
-            .map((node) => node.message as UIMessage)
-
-        setConversationId(
-          conversationIdParam as ReturnType<typeof crypto.randomUUID>,
-        )
-        setMessages(restoredMessages)
-        setRestoredConversationId(conversationIdParam)
-        setSearchParams({}, { replace: true })
-        return
-      }
-      // Not in the cloud. Since #2542 the local server owns a signed-in user's
-      // history too, so a conversation opened from the local history list has
-      // no cloud record: read it from the server instead of giving up, which
-      // left the side panel snapping back to its previous view (#2665).
-    }
 
     if (isLoadingProviders || isLoadingAgentUrl) return
     let cancelled = false
@@ -749,9 +706,6 @@ export const useChatSession = (options?: ChatSessionOptions) => {
     }
   }, [
     conversationIdParam,
-    remoteConversationData,
-    isRemoteConversationFetched,
-    restoreLocally,
     isLoadingProviders,
     isLoadingAgentUrl,
     restoreAttempt,
