@@ -64,7 +64,6 @@ features:
       - chrome/common/chrome_paths_linux.cc
       - chrome/install_static/chromium_install_modes.h
       # About page (version + branding display)
-      - chrome/browser/resources/settings/about_page/about_page.ts
       - chrome/browser/resources/settings/about_page/about_page.html.ts
       - chrome/browser/resources/settings/about_page/about_page.css
       - chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc

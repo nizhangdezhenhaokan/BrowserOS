@@ -18,12 +18,11 @@ const providerTypeEnum = z.enum([
   'browseros',
   'chatgpt-pro',
   'github-copilot',
-  'qwen-code',
 ])
 
 const credentiallessProviderTypes: ReadonlySet<
   z.infer<typeof providerTypeEnum>
-> = new Set(['chatgpt-pro', 'github-copilot', 'qwen-code'])
+> = new Set(['chatgpt-pro', 'github-copilot'])
 
 export const providerFormSchema = z
   .object({

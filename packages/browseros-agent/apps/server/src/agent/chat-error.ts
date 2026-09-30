@@ -34,9 +34,6 @@ export interface ChatErrorContext {
 // Bounded, but large, so a pathological body still cannot flood the wire or card.
 const DETAILS_MAX_LENGTH = 20000
 
-const CONNECTION_DOCS_URL =
-  'https://docs.browseros.com/troubleshooting/connection-issues'
-
 const REDACTED = '[REDACTED]'
 
 /**
@@ -252,7 +249,6 @@ function fromMessage(message: string, ctx: ChatErrorContext): ChatError | null {
         'Could not reach the model provider. Check your network connection and any local provider URL.',
       retryable: true,
       provider: ctx.provider,
-      docsUrl: CONNECTION_DOCS_URL,
       details: toDetails(message),
     }
   }

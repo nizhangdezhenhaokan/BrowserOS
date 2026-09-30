@@ -13,7 +13,6 @@ import {
   prepareTabSidePanel,
   toggleSidePanel,
 } from '@/lib/browseros/toggleSidePanel'
-import { checkAndShowChangelog } from '@/lib/changelog/changelog-notifier'
 import { setupLlmProvidersBackupToBrowserOS } from '@/lib/llm-providers/storage'
 import { fetchMcpTools } from '@/lib/mcp/client'
 import {
@@ -108,7 +107,6 @@ export default defineBackground(() => {
 
     if (details.reason === chrome.runtime.OnInstalledReason.UPDATE) {
       cleanupLegacyToolApprovalStorage().catch(() => null)
-      checkAndShowChangelog().catch(() => null)
     }
   })
 

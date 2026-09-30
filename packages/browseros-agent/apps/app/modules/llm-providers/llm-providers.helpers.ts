@@ -122,7 +122,6 @@ export function toProviderPayload(config: LlmProviderConfig) {
 const SINGLE_INSTANCE_PROVIDER_TYPES = new Set<LlmProviderConfig['type']>([
   'chatgpt-pro',
   'github-copilot',
-  'qwen-code',
 ])
 
 export interface ProviderSavePlan {

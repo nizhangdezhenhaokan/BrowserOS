@@ -1,7 +1,6 @@
 import {
   ArrowDown,
   ArrowRight,
-  BookOpenText,
   Bot,
   Code2,
   FolderOpen,
@@ -25,7 +24,6 @@ import {
 } from '@/lib/constants/mediaUrls'
 import {
   discordUrl,
-  docsUrl,
   productRepositoryUrl,
   slackUrl,
 } from '@/lib/constants/productUrls'
@@ -347,23 +345,6 @@ export const FeaturesPage: FC = () => {
               </div>
             </a>
 
-            {/* Documentation */}
-            <a
-              href={docsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="community-card group flex items-start gap-4 rounded-xl border border-border bg-card p-6 transition-all hover:-translate-y-1 hover:border-[var(--accent-orange)]/50 hover:bg-card/80 hover:shadow-[var(--accent-orange)]/5 hover:shadow-lg"
-            >
-              <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-[var(--accent-orange)]/10 transition-all group-hover:scale-110 group-hover:bg-[var(--accent-orange)]/20">
-                <BookOpenText className="h-6 w-6 text-[var(--accent-orange)]" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="font-semibold text-lg transition-colors group-hover:text-[var(--accent-orange)]">
-                  使用文档
-                </h3>
-                <p className="text-muted-foreground text-sm">了解更多</p>
-              </div>
-            </a>
           </div>
         </div>
       </section>

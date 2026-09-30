@@ -90,10 +90,9 @@ describe('CockpitOnboarding', () => {
     )
   })
 
-  it('renders the docs link in both states with no refresh affordance', () => {
+  it('renders both states with no refresh affordance', () => {
     for (const state of ['first-run', 'waiting'] as const) {
       const html = render(state)
-      expect(html).toContain('https://docs.browseros.com/')
       expect(html).not.toContain('Refresh the page.')
       expect(html).not.toContain('Already set up?')
     }

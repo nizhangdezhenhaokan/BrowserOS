@@ -37,23 +37,6 @@ describe('OAuth client setup', () => {
     const manager = initializeOAuth(handle.db, 'browseros-1')
 
     expect(getOAuthTokenManager()).toBe(manager)
-    expect(manager.getStatus('qwen-code')).toEqual({
-      authenticated: false,
-      email: undefined,
-      provider: 'qwen-code',
-    })
-
-    manager.storeTokens('qwen-code', {
-      accessToken: 'access-token',
-      refreshToken: 'refresh-token',
-      expiresIn: 3600,
-    })
-
-    expect(manager.getStatus('qwen-code')).toEqual({
-      authenticated: true,
-      email: undefined,
-      provider: 'qwen-code',
-    })
   })
 
   it('stops and clears the current process token manager', () => {

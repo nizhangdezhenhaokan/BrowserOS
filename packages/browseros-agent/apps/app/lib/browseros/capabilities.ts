@@ -22,7 +22,6 @@ export enum Feature {
   VERTICAL_TABS_SUPPORT = 'VERTICAL_TABS_SUPPORT',
   CHATGPT_PRO_SUPPORT = 'CHATGPT_PRO_SUPPORT',
   GITHUB_COPILOT_SUPPORT = 'GITHUB_COPILOT_SUPPORT',
-  QWEN_CODE_SUPPORT = 'QWEN_CODE_SUPPORT',
   AGENT_HARNESS_SUPPORT = 'AGENT_HARNESS_SUPPORT',
 }
 
@@ -33,7 +32,6 @@ const FEATURE_CONFIG: { [K in Feature]: FeatureConfig } = {
   [Feature.VERTICAL_TABS_SUPPORT]: { minBrowserOSVersion: '0.42.0.0' },
   [Feature.CHATGPT_PRO_SUPPORT]: { minServerVersion: '0.0.77' },
   [Feature.GITHUB_COPILOT_SUPPORT]: { minServerVersion: '0.0.77' },
-  [Feature.QWEN_CODE_SUPPORT]: { minServerVersion: '0.0.77' },
   [Feature.AGENT_HARNESS_SUPPORT]: { minBrowserOSVersion: '0.46.0.0' },
 }
 

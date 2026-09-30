@@ -20,7 +20,7 @@ const entries: AddProviderEntryMeta[] = [
 describe('categoryForTemplate', () => {
   // These three are the templates that run an OAuth flow instead of asking
   // for a key, so they must not sit in the api-key group.
-  for (const id of ['chatgpt-pro', 'github-copilot', 'qwen-code']) {
+  for (const id of ['chatgpt-pro', 'github-copilot']) {
     it(`${id} is a subscription sign-in`, () => {
       expect(categoryForTemplate(id)).toBe('subscription')
     })

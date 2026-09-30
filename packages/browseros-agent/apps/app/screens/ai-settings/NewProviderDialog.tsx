@@ -105,7 +105,6 @@ const HEADERLESS_PROVIDER_TYPES = new Set<string>([
   'browseros',
   'chatgpt-pro',
   'github-copilot',
-  'qwen-code',
 ])
 
 function headerEntries(headers: LlmProviderConfig['headers']) {
@@ -155,7 +154,6 @@ function isProviderTypeOptionSupported(
   if (value === 'chatgpt-pro') return supports(Feature.CHATGPT_PRO_SUPPORT)
   if (value === 'github-copilot')
     return supports(Feature.GITHUB_COPILOT_SUPPORT)
-  if (value === 'qwen-code') return supports(Feature.QWEN_CODE_SUPPORT)
   return true
 }
 
@@ -201,8 +199,7 @@ function isProviderTestable(input: {
 
   if (
     input.type === 'chatgpt-pro' ||
-    input.type === 'github-copilot' ||
-    input.type === 'qwen-code'
+    input.type === 'github-copilot'
   ) {
     return true
   }

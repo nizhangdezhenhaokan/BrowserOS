@@ -1,4 +1,4 @@
-import { Activity, BookOpen, RotateCcw } from 'lucide-react'
+import { Activity, RotateCcw } from 'lucide-react'
 import type { ComponentType, SVGProps } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import {
@@ -20,11 +20,6 @@ interface HelpItem {
 }
 
 export const helpItems: HelpItem[] = [
-  {
-    name: 'Docs',
-    url: 'https://docs.browseros.com/browserclaw',
-    icon: BookOpen,
-  },
   {
     name: 'Revisit Onboarding',
     url: 'chrome://browseros-onboarding',

@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..d1a690fe1195d0085d2778fb8b96a4fc4f821d69
 --- /dev/null
 +++ b/chrome/browser/ui/views/side_panel/third_party_llm/third_party_llm_panel_coordinator.cc
-@@ -0,0 +1,1174 @@
+@@ -0,0 +1,1173 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -415,8 +415,7 @@ index 0000000000000000000000000000000000000000..d1a690fe1195d0085d2778fb8b96a4fc
 +
 +std::vector<LlmProviderInfo> ThirdPartyLlmPanelCoordinator::GetDefaultProviders() const {
 +  std::vector<LlmProviderInfo> defaults;
-+  // 产品仅保留 DeepSeek，避免新用户配置自动恢复其他第三方聊天入口。
-+  defaults.push_back({u"DeepSeek", GURL("https://chat.deepseek.com")});
++  // No hosted web-model providers are configured by default.
 +  return defaults;
 +}
 +

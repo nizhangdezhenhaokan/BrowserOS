@@ -42,7 +42,6 @@ export interface ChatError {
   retryable: boolean
   provider?: string
   statusCode?: number
-  docsUrl?: string
   retryAfterSeconds?: number
   /** Redacted upstream text, shown behind a disclosure. */
   details?: string
@@ -102,7 +101,6 @@ export function parseChatErrorEnvelope(raw: string): ChatError | null {
     retryable: error.retryable === true,
     provider: optionalString(error.provider),
     statusCode: optionalNumber(error.statusCode),
-    docsUrl: optionalString(error.docsUrl),
     retryAfterSeconds: optionalNumber(error.retryAfterSeconds),
     details: optionalString(error.details),
   }

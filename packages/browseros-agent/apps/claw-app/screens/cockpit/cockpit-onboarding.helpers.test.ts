@@ -6,7 +6,6 @@
 
 import { describe, expect, it } from 'bun:test'
 import {
-  FOOTER_COPY,
   getOnboardingState,
   HERO_COPY,
   MANAGE_COPY,
@@ -68,11 +67,4 @@ describe('cockpit onboarding copy', () => {
     expect(MANAGE_COPY.href).toBe('/mcp')
   })
 
-  it('docs footer link deep-links to the BrowserClaw section', () => {
-    // Should NOT bare-root; readers arriving from the cockpit expect
-    // BrowserClaw-specific docs (install / MCP / first-run), not the
-    // BrowserOS index. Guard against accidental drift.
-    expect(FOOTER_COPY.docsHref).toBe('https://docs.browseros.com/browserclaw')
-    expect(FOOTER_COPY.docs).toBe('Read the docs')
-  })
 })

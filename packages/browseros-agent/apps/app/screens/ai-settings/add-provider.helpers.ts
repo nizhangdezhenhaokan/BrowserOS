@@ -35,7 +35,6 @@ export const ADD_PROVIDER_CATEGORY_LABELS: Record<AddProviderCategory, string> =
 const TEMPLATE_CATEGORIES: Record<string, AddProviderCategory> = {
   'chatgpt-pro': 'subscription',
   'github-copilot': 'subscription',
-  'qwen-code': 'subscription',
   openai: 'api-key',
   anthropic: 'api-key',
   google: 'api-key',

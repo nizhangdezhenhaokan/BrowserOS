@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createBrowserOSAction } from '@/lib/chat-actions/types'
 import {
   SIDEPANEL_AI_TRIGGERED_EVENT,
@@ -9,7 +9,6 @@ import {
 } from '@/lib/constants/analyticsEvents'
 import { track } from '@/lib/metrics/track'
 import { useChatSessionContext } from '@/modules/chat/chat-session-context'
-import { useJtbdPopup } from '@/modules/jtbd-popup/jtbd-popup.hooks'
 import { buildChatErrorProps } from './Chat.helpers'
 import { ChatError } from './ChatError'
 import { ChatFooter } from './ChatFooter'
@@ -41,15 +40,6 @@ export const Chat = () => {
     retryLastTurn,
   } = useChatSessionContext()
 
-  const {
-    popupVisible,
-    showDontShowAgain,
-    recordMessageSent,
-    triggerIfEligible,
-    onTakeSurvey,
-    onDismiss: onDismissJtbdPopup,
-  } = useJtbdPopup()
-
   const [input, setInput] = useState('')
   const [attachedTabs, setAttachedTabs] = useState<chrome.tabs.Tab[]>([])
 
@@ -64,21 +54,6 @@ export const Chat = () => {
       setAttachedTabs(currentTab)
     })()
   }, [])
-
-  // Trigger JTBD popup when AI finishes responding
-  const previousChatStatus = useRef(status)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally only trigger on status change
-  useEffect(() => {
-    const aiWasProcessing =
-      previousChatStatus.current === 'streaming' ||
-      previousChatStatus.current === 'submitted'
-    const aiJustFinished = aiWasProcessing && status === 'ready'
-
-    if (aiJustFinished && messages.length > 0) {
-      triggerIfEligible()
-    }
-    previousChatStatus.current = status
-  }, [status])
 
   const handleStop = () => {
     track(SIDEPANEL_STOP_CLICKED_EVENT)
@@ -106,8 +81,6 @@ export const Chat = () => {
   const executeMessage = (customMessageText?: string) => {
     const messageText = customMessageText ? customMessageText : input.trim()
     if (!messageText) return
-
-    recordMessageSent()
 
     if (attachedTabs.length) {
       const action = createBrowserOSAction({
@@ -156,10 +129,6 @@ export const Chat = () => {
             onClickLike={onClickLike}
             disliked={disliked}
             onClickDislike={onClickDislike}
-            showJtbdPopup={popupVisible}
-            showDontShowAgain={showDontShowAgain}
-            onTakeSurvey={onTakeSurvey}
-            onDismissJtbdPopup={onDismissJtbdPopup}
           />
         ) : (
           <FinanceChatWelcome />

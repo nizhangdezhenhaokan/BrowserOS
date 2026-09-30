@@ -1,11 +1,6 @@
 /**
  * @public
  */
-export const docsUrl = 'https://docs.browseros.com/'
-
-/**
- * @public
- */
 export const productWebUrl = 'https://browseros.com'
 
 /**
@@ -48,9 +43,3 @@ export const productVideoUrl = 'https://youtu.be/J-lFhTP-7is'
  * @public
  */
 export const productRepositoryShortUrl = 'https://git.new/browseros'
-
-/**
- * @public
- */
-export const scheduledTasksHelpUrl =
-  'https://docs.browseros.com/features/scheduled-tasks'

@@ -4,19 +4,8 @@ import {
 } from '@browseros/shared/schemas/chat-error'
 import { AlertCircle, RefreshCw } from 'lucide-react'
 import type { FC } from 'react'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-
-const SURVEY_DIRECTIONS = [
-  'competitor',
-  'switching',
-  'workflow',
-  'activation',
-] as const
-
-function pickRandomDirection(): string {
-  return SURVEY_DIRECTIONS[Math.floor(Math.random() * SURVEY_DIRECTIONS.length)]
-}
 
 export interface ChatErrorProps {
   error: Error
@@ -31,7 +20,6 @@ interface ChatErrorView {
   linkLabel?: string
   details?: string
   canRetry: boolean
-  showSurvey: boolean
 }
 
 /**
@@ -71,12 +59,11 @@ const AI_SETTINGS_URL = '/app.html#/settings/ai'
 function fromEnvelope(envelope: ChatErrorEnvelope): ChatErrorView {
   const known = CODE_COPY[envelope.code]
   const url =
-    envelope.docsUrl ??
-    (envelope.code === 'auth_failed' ||
+    envelope.code === 'auth_failed' ||
     envelope.code === 'provider_config' ||
     envelope.code === 'credits_exhausted'
       ? AI_SETTINGS_URL
-      : undefined)
+      : undefined
 
   return {
     title: known?.title ?? envelope.title,
@@ -85,10 +72,6 @@ function fromEnvelope(envelope: ChatErrorEnvelope): ChatErrorView {
     linkLabel: known?.linkLabel,
     details: envelope.details,
     canRetry: envelope.retryable,
-    // The survey belongs to the BrowserOS daily-limit prompt ("add your own
-    // key"), not to plain credit exhaustion, which links to billing instead.
-    showSurvey:
-      envelope.code === 'rate_limited' && envelope.provider === 'browseros',
   }
 }
 
@@ -105,10 +88,8 @@ function fromMessage(message: string, providerType?: string): ChatErrorView {
     return {
       title: '连接失败',
       text: '无法连接到 GensideAI 智能体，请按以下说明排查。',
-      url: 'https://docs.browseros.com/troubleshooting/connection-issues',
       linkLabel: '查看故障排查指南',
       canRetry: true,
-      showSurvey: false,
     }
   }
 
@@ -122,7 +103,6 @@ function fromMessage(message: string, providerType?: string): ChatErrorView {
       url: AI_SETTINGS_URL,
       linkLabel: '了解每日限额',
       canRetry: false,
-      showSurvey: true,
     }
   }
 
@@ -144,7 +124,6 @@ function fromMessage(message: string, providerType?: string): ChatErrorView {
     text: text || '发生意外错误',
     url,
     canRetry: true,
-    showSurvey: false,
   }
 }
 
@@ -170,12 +149,6 @@ export const ChatError: FC<ChatErrorProps> = ({
   const [copiedDetails, setCopiedDetails] = useState(false)
   const view = buildView(error.message, providerType)
 
-  const surveyUrl = useMemo(
-    () =>
-      `/app.html?page=survey&maxTurns=20&experimentId=daily_limit_${pickRandomDirection()}#/settings/survey`,
-    [],
-  )
-
   const canRetry = !!onRetry && view.canRetry
 
   const detailsText = view.details ? formatErrorDetails(view.details) : ''
@@ -200,7 +173,7 @@ export const ChatError: FC<ChatErrorProps> = ({
         <span className="font-medium text-sm">{view.title}</span>
       </div>
       <p className="text-center text-destructive text-xs">{view.text}</p>
-      {view.url && view.linkLabel && !view.showSurvey && (
+      {view.url && view.linkLabel && (
         <a
           href={view.url}
           target="_blank"
@@ -209,31 +182,6 @@ export const ChatError: FC<ChatErrorProps> = ({
         >
           {view.linkLabel}
         </a>
-      )}
-      {view.showSurvey && (
-        <p className="text-muted-foreground text-xs">
-          {view.url && (
-            <>
-              <a
-                href={view.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline hover:text-foreground"
-              >
-                {view.linkLabel ?? 'About daily limits'}
-              </a>
-              {' or '}
-            </>
-          )}
-          <a
-            href={surveyUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline hover:text-foreground"
-          >
-            take a quick survey
-          </a>
-        </p>
       )}
       {detailsText && detailsText !== view.text && (
         <div className="w-full">

@@ -11,9 +11,7 @@ import (
 
 const browserOSInfoOverview = `# BrowserOS
 
-BrowserOS is an open-source AI browser built on Chromium. It exposes local browser automation through an MCP server and lets agents drive tabs, pages, screenshots, files, and connected apps.
-
-Docs: https://docs.browseros.com/`
+BrowserOS is an open-source AI browser built on Chromium. It exposes local browser automation through an MCP server and lets agents drive tabs, pages, screenshots, files, and connected apps.`
 
 var browserOSInfoTopics = map[string]string{
 	"overview":           browserOSInfoOverview,

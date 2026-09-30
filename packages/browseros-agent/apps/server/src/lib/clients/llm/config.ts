@@ -28,7 +28,6 @@ const CHATGPT_PROVIDER_DISPLAY_NAME = 'ChatGPT'
 export const SERVER_CREDENTIALED_PROVIDERS: ReadonlySet<string> = new Set([
   LLM_PROVIDERS.CHATGPT_PRO,
   LLM_PROVIDERS.GITHUB_COPILOT,
-  LLM_PROVIDERS.QWEN_CODE,
   LLM_PROVIDERS.BROWSEROS,
 ])
 
@@ -57,15 +56,6 @@ export async function resolveLLMConfig(
       useRefresh: false,
     })
   }
-  if (config.provider === LLM_PROVIDERS.QWEN_CODE) {
-    return resolveOAuthConfig(config, browserosId, {
-      providerId: 'qwen-code',
-      displayName: 'Qwen Code',
-      defaultModel: 'coder-model',
-      useRefresh: true,
-    })
-  }
-
   // BrowserOS gateway: fetch config from remote service
   if (config.provider === LLM_PROVIDERS.BROWSEROS) {
     if (shouldUseMockBrowserOSLLM(config)) {

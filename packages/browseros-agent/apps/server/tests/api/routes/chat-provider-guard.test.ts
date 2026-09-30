@@ -88,7 +88,7 @@ describe('chat provider credentials', () => {
   // row is read, so the provenance flag alone would wave these through, and
   // the resolver would then hand over this machine's oauth token or the
   // gateway credential to a caller that proved nothing.
-  it.each(['chatgpt-pro', 'github-copilot', 'qwen-code', 'browseros'])(
+  it.each(['chatgpt-pro', 'github-copilot', 'browseros'])(
     'refuses an untrusted caller naming %s with an unknown id',
     async (provider) => {
       const response = await routes().request('/', {

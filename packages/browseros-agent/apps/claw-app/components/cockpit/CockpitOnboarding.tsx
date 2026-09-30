@@ -11,7 +11,6 @@ import { cn } from '@/lib/utils'
 import { AnalyticsEvent, track } from '@/modules/analytics/events'
 import {
   CONNECTED_COPY,
-  FOOTER_COPY,
   HERO_COPY,
   MANAGE_COPY,
   type OnboardingState,
@@ -168,17 +167,6 @@ function OnboardingFooter() {
       >
         {MANAGE_COPY.label}
       </NavLink>
-      <a
-        href={FOOTER_COPY.docsHref}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={() =>
-          track(AnalyticsEvent.OnboardingLinkClicked, { link: 'docs' })
-        }
-        className="text-ink-2 underline decoration-border-2 underline-offset-2 transition hover:decoration-ink-2"
-      >
-        {FOOTER_COPY.docs}
-      </a>
     </div>
   )
 }

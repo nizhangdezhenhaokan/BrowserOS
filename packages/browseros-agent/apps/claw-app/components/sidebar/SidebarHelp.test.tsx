@@ -23,15 +23,13 @@ describe('SidebarHelp', () => {
       </TooltipProvider>,
     )
     expect(html).toContain('Help')
-    expect(html).toContain('Docs')
     expect(html).toContain('Revisit Onboarding')
     expect(html).toContain('Diagnostics')
     expect(html).toContain('aria-current="page"')
   })
 
-  it('pins Docs and onboarding to their exact targets', () => {
+  it('pins onboarding to its exact target', () => {
     expect(helpItems.map((item) => [item.name, item.url])).toEqual([
-      ['Docs', 'https://docs.browseros.com/browserclaw'],
       ['Revisit Onboarding', 'chrome://browseros-onboarding'],
       ['Diagnostics', '/diagnostics'],
     ])

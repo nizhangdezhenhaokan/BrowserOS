@@ -6,9 +6,6 @@ import {
   GITHUB_COPILOT_OAUTH_COMPLETED_EVENT,
   GITHUB_COPILOT_OAUTH_DISCONNECTED_EVENT,
   GITHUB_COPILOT_OAUTH_STARTED_EVENT,
-  QWEN_CODE_OAUTH_COMPLETED_EVENT,
-  QWEN_CODE_OAUTH_DISCONNECTED_EVENT,
-  QWEN_CODE_OAUTH_STARTED_EVENT,
 } from '@/lib/constants/analyticsEvents'
 import { CHATGPT_PROVIDER_DISPLAY_NAME } from '@/lib/llm-providers/provider-display-names'
 import type { ProviderTemplate } from '@/lib/llm-providers/providerTemplates'
@@ -49,21 +46,6 @@ export const OAUTH_PROVIDERS_CONFIG: Record<string, OAuthProviderFlowConfig> = {
       scopes: 'read:user',
       requiresPKCE: false,
       contentType: 'json',
-    },
-  },
-  'qwen-code': {
-    providerType: 'qwen-code',
-    displayName: 'Qwen Code',
-    startedEvent: QWEN_CODE_OAUTH_STARTED_EVENT,
-    completedEvent: QWEN_CODE_OAUTH_COMPLETED_EVENT,
-    disconnectedEvent: QWEN_CODE_OAUTH_DISCONNECTED_EVENT,
-    clientAuth: {
-      deviceCodeEndpoint: 'https://chat.qwen.ai/api/v1/oauth2/device/code',
-      tokenEndpoint: 'https://chat.qwen.ai/api/v1/oauth2/token',
-      clientId: 'f0304373b74a44d2b584a3fb70ca9e56',
-      scopes: 'openid profile email model.completion',
-      requiresPKCE: true,
-      contentType: 'form',
     },
   },
 }
@@ -167,16 +149,9 @@ export function useAddProvider(input: {
     providers,
     saveProvider,
   )
-  const qwenCode = useOAuthProviderFlow(
-    OAUTH_PROVIDERS_CONFIG['qwen-code'],
-    providers,
-    saveProvider,
-  )
-
   const activeDeviceCode =
     chatgptPro.pendingDeviceCode ??
-    copilot.pendingDeviceCode ??
-    qwenCode.pendingDeviceCode
+    copilot.pendingDeviceCode
 
   const oauthFlows: Record<string, OAuthFlowEntry> = {
     'chatgpt-pro': {
@@ -188,11 +163,6 @@ export function useAddProvider(input: {
       startOAuthFlow: copilot.startOAuthFlow,
       disconnect: copilot.disconnect,
       disconnectedEvent: GITHUB_COPILOT_OAUTH_DISCONNECTED_EVENT,
-    },
-    'qwen-code': {
-      startOAuthFlow: qwenCode.startOAuthFlow,
-      disconnect: qwenCode.disconnect,
-      disconnectedEvent: QWEN_CODE_OAUTH_DISCONNECTED_EVENT,
     },
   }
 
@@ -245,7 +215,6 @@ export function useAddProvider(input: {
       clearActiveDeviceCode: () => {
         chatgptPro.clearDeviceCode()
         copilot.clearDeviceCode()
-        qwenCode.clearDeviceCode()
       },
       onSaveProvider: saveProvider,
       onAgentAdded,

@@ -1,13 +1,6 @@
-import { CalendarClock, HelpCircle, Plus } from 'lucide-react'
+import { CalendarClock, Plus } from 'lucide-react'
 import type { FC } from 'react'
 import { Button } from '@/components/ui/button'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
-import { scheduledTasksHelpUrl } from '@/lib/constants/productUrls'
 
 export interface ScheduledTasksHeaderProps {
   onAddClick: () => void
@@ -25,21 +18,6 @@ export const ScheduledTasksHeader: FC<ScheduledTasksHeaderProps> = ({
         <div className="flex-1">
           <div className="mb-1 flex items-center gap-2">
             <h2 className="font-semibold text-xl">定时任务</h2>
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <a
-                    href={scheduledTasksHelpUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                  >
-                    <HelpCircle className="h-4 w-4" />
-                  </a>
-                </TooltipTrigger>
-                <TooltipContent>了解定时任务</TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
           </div>
           <p className="text-muted-foreground text-sm">
             自动执行重复性的浏览器任务
