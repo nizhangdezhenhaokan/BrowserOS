@@ -1,21 +1,5 @@
 import type { LlmProviderConfig } from './types'
 
-export const DEFAULT_PROVIDER_ID = 'qwen-plus'
-export const DEFAULT_PROVIDER_NAME = 'Qwen Plus'
-export const DEFAULT_PROVIDER_BASE_URL =
-  'http://10.208.211.245:28070/v1'
-export const DEFAULT_PROVIDER_MODEL_ID = 'qwen-plus'
-
-/** 判断提供商是否为智谱开放平台，兼容用户已保存的自定义显示名称和 ID。 */
-/** 判断提供商是否为首次启动时创建的 Qwen 默认模型。 */
-export function isDefaultQwenProvider(provider: LlmProviderConfig): boolean {
-  return (
-    provider.id === DEFAULT_PROVIDER_ID ||
-    provider.modelId === DEFAULT_PROVIDER_MODEL_ID ||
-    provider.baseUrl === DEFAULT_PROVIDER_BASE_URL
-  )
-}
-
 /** Resolves the persisted default id, repairing stale values to the first provider. */
 export function resolveDefaultProviderId(
   providers: LlmProviderConfig[],
@@ -27,7 +11,7 @@ export function resolveDefaultProviderId(
   ) {
     return defaultProviderId
   }
-  return providers[0]?.id ?? DEFAULT_PROVIDER_ID
+  return providers[0]?.id ?? ''
 }
 
 /** Resolves the provider selected by the persisted default id. */

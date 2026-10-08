@@ -5,16 +5,8 @@ import {
   migrateLlmProvidersToV3,
   normalizeProviderNames,
 } from './provider-name-normalization'
-import {
-  DEFAULT_PROVIDER_BASE_URL,
-  DEFAULT_PROVIDER_ID,
-  DEFAULT_PROVIDER_MODEL_ID,
-  DEFAULT_PROVIDER_NAME,
-} from './provider-selection'
 import { dropRemovedProviderConfigs } from './removed-provider-types'
 import type { LlmProviderConfig, LlmProvidersBackup } from './types'
-
-export { DEFAULT_PROVIDER_ID } from './provider-selection'
 
 export const providersStorage = storage.defineItem<LlmProviderConfig[]>(
   'local:llm-providers',
@@ -26,10 +18,7 @@ export const providersStorage = storage.defineItem<LlmProviderConfig[]>(
       ): LlmProviderConfig[] | null => {
         if (!providers) return providers
         return providers.map((provider) => {
-          if (
-            provider.id === DEFAULT_PROVIDER_ID &&
-            provider.type === 'browseros'
-          ) {
+          if (provider.id === 'browseros' && provider.type === 'browseros') {
             return { ...provider, contextWindow: 200000 }
           }
           return provider
@@ -80,29 +69,9 @@ export async function loadProviders(): Promise<LlmProviderConfig[]> {
   return normalizedProviders
 }
 
-export function createDefaultQwenProvider(): LlmProviderConfig {
-  const timestamp = Date.now()
-  return {
-    id: DEFAULT_PROVIDER_ID,
-    type: 'openai-compatible',
-    name: DEFAULT_PROVIDER_NAME,
-    baseUrl: DEFAULT_PROVIDER_BASE_URL,
-    modelId: DEFAULT_PROVIDER_MODEL_ID,
-    supportsImages: false,
-    contextWindow: 128000,
-    temperature: 0.2,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  }
-}
-
-export function createDefaultProvidersConfig(): LlmProviderConfig[] {
-  return [createDefaultQwenProvider()]
-}
-
 export const defaultProviderIdStorage = storage.defineItem<string>(
   'local:default-provider-id',
   {
-    fallback: DEFAULT_PROVIDER_ID,
+    fallback: '',
   },
 )

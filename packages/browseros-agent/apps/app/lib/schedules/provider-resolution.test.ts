@@ -6,18 +6,6 @@ const storageValues = new Map<string, unknown>()
 const fetchBodies: Array<Record<string, unknown>> = []
 const originalFetch = globalThis.fetch
 
-const createBrowserOSProvider = () => ({
-  id: 'browseros',
-  type: 'browseros',
-  name: 'BrowserOS',
-  modelId: 'browseros-auto',
-  supportsImages: true,
-  contextWindow: 200000,
-  temperature: 0.2,
-  createdAt: 0,
-  updatedAt: 0,
-})
-
 // Total replacements are intentional here: these storage/helper
 // modules pull in wxt/storage + generated graphql code that requires
 // build-time output not present in this test context. No other test
@@ -25,9 +13,6 @@ const createBrowserOSProvider = () => ({
 // Per-file worker isolation (Level 3 in the 2026-07-17 test
 // reliability audit) covers the general class regardless.
 mock.module('@/lib/llm-providers/storage', () => ({
-  DEFAULT_PROVIDER_ID: 'browseros',
-  createDefaultQwenProvider: createBrowserOSProvider,
-  createDefaultProvidersConfig: () => [createBrowserOSProvider()],
   loadProviders: async () =>
     (storageValues.get('providers') as LlmProviderConfig[]) ?? [],
   providersStorage: {
@@ -174,5 +159,14 @@ describe('scheduled provider resolution', () => {
       provider: 'anthropic',
       model: 'claude-sonnet-4-6',
     })
+  })
+
+  it('requires a configured provider instead of inventing a default', async () => {
+    storageValues.set('providers', [])
+    const { refinePrompt } = await import('./refine-prompt')
+
+    await expect(
+      refinePrompt({ prompt: 'Check mail', name: 'Morning brief' }),
+    ).rejects.toThrow('请先配置模型提供商')
   })
 })

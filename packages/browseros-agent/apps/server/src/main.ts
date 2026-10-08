@@ -25,7 +25,7 @@ import { loadOrCreateInstallationId } from './lib/installation-id'
 import { logger } from './lib/logger'
 import { selfHealMcpLinks } from './lib/mcp-manager'
 import { isPortInUseError } from './lib/port-binding'
-import { seedDefaultQwenProvider } from './lib/providers/default-qwen-provider'
+import { removeRetiredAutoConfiguredProvider } from './lib/providers/retired-provider-cleanup'
 import { VERSION } from './version'
 
 export class Application {
@@ -148,7 +148,7 @@ export class Application {
       dbPath: getDbPath(),
       resourcesDir: this.config.resourcesDir,
     })
-    await seedDefaultQwenProvider()
+    await removeRetiredAutoConfiguredProvider()
 
     let installationId: string | undefined
     try {

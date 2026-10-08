@@ -56,18 +56,6 @@ const MockBrowserOSAdapter = {
   getInstance: () => browserOSAdapter,
 }
 
-const createBrowserOSProvider = () => ({
-  id: 'browseros',
-  type: 'browseros',
-  name: 'BrowserOS',
-  modelId: 'browseros-auto',
-  supportsImages: true,
-  contextWindow: 200000,
-  temperature: 0.2,
-  createdAt: 0,
-  updatedAt: 0,
-})
-
 mock.module('@/lib/browseros/adapter', () => ({
   BrowserOSAdapter: MockBrowserOSAdapter,
   getBrowserOSAdapter: () => browserOSAdapter,
@@ -81,9 +69,6 @@ mock.module('@/lib/browseros/prefs', () => ({
 }))
 
 mock.module('../../lib/llm-providers/storage', () => ({
-  DEFAULT_PROVIDER_ID: 'browseros',
-  createDefaultQwenProvider: createBrowserOSProvider,
-  createDefaultProvidersConfig: () => [createBrowserOSProvider()],
   defaultProviderIdStorage: {
     getValue: async () => storageValues.get('local:default-provider-id'),
     setValue: async (value: string) => {
@@ -279,6 +264,10 @@ describe('planProviderSave', () => {
 })
 
 describe('resolveDefaultProviderId', () => {
+  it('returns no default when no provider is configured', () => {
+    expect(resolveDefaultProviderId([], null)).toBe('')
+  })
+
   it('keeps a provider id when it exists', () => {
     expect(resolveDefaultProviderId(providers, 'anthropic-provider')).toBe(
       'anthropic-provider',

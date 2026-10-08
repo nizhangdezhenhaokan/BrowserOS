@@ -96,9 +96,16 @@ async function setupApplicationTest() {
   const identityModule = await import('../src/lib/identity')
   const installationIdModule = await import('../src/lib/installation-id')
   const loggerModule = await import('../src/lib/logger')
+  const retiredProviderCleanupModule = await import(
+    '../src/lib/providers/retired-provider-cleanup'
+  )
 
   const createHttpServer = spyOn(apiServer, 'createHttpServer')
   createHttpServer.mockImplementation(async () => ({}) as never)
+  spyOn(
+    retiredProviderCleanupModule,
+    'removeRetiredAutoConfiguredProvider',
+  ).mockImplementation(async () => {})
 
   const cdpConnect = mock(async () => {})
   spyOn(cdpModule.CdpBackend.prototype, 'connect').mockImplementation(

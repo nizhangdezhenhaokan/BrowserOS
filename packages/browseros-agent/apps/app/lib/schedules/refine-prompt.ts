@@ -1,8 +1,5 @@
 import { getAgentServerUrl } from '@/lib/browseros/helpers'
-import {
-  createDefaultQwenProvider,
-  defaultProviderIdStorage,
-} from '@/lib/llm-providers/storage'
+import { defaultProviderIdStorage } from '@/lib/llm-providers/storage'
 import type { LlmProviderConfig } from '@/lib/llm-providers/types'
 import { listProvidersOrNull } from '@/modules/llm-providers/llm-providers.api'
 import {
@@ -30,7 +27,7 @@ const resolveProvider = async (
     const provider = resolveChatProvider(providers, defaultProviderId)
     if (provider) return provider
   }
-  return createDefaultQwenProvider()
+  throw new Error('请先配置模型提供商')
 }
 
 interface RefinePromptResponse {
