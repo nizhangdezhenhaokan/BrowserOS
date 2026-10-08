@@ -58,8 +58,9 @@ describe('ChatError legacy string handling', () => {
     const html = renderError(new Error('Failed to fetch'))
 
     expect(html).toContain('Try again')
+    expect(html).not.toContain('查看故障排查指南')
+    expect(html).not.toContain('docs.browseros.com')
   })
-
 })
 
 describe('ChatError envelope handling', () => {
@@ -112,6 +113,21 @@ describe('ChatError envelope handling', () => {
 
     expect(html).toContain('Provider unavailable')
     expect(html).toContain('Try again')
+  })
+
+  it('does not link connection failures to troubleshooting documentation', () => {
+    const html = renderError(
+      envelopeError({
+        code: 'connection_failed',
+        title: '连接失败',
+        message: '无法连接到 GensideAI 智能体。',
+        retryable: true,
+      }),
+    )
+
+    expect(html).toContain('Try again')
+    expect(html).not.toContain('查看故障排查指南')
+    expect(html).not.toContain('docs.browseros.com')
   })
 
   it('shows the full error always-expanded with a copy control, no toggle', () => {

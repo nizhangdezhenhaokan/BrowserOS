@@ -27,7 +27,7 @@ interface ChatErrorView {
  * message, used as-is for codes shipped after this build.
  */
 const CODE_COPY: Partial<
-  Record<ChatErrorEnvelope['code'], { title: string; linkLabel: string }>
+  Record<ChatErrorEnvelope['code'], { title: string; linkLabel?: string }>
 > = {
   credits_exhausted: {
     title: 'Daily limit reached',
@@ -44,7 +44,6 @@ const CODE_COPY: Partial<
   },
   connection_failed: {
     title: '连接失败',
-    linkLabel: '查看故障排查指南',
   },
   context_length: { title: 'Conversation too long', linkLabel: 'Learn more' },
   content_filter: { title: 'Content was rejected', linkLabel: 'Learn more' },
@@ -87,8 +86,7 @@ function fromMessage(message: string, providerType?: string): ChatErrorView {
   if (message.includes('Failed to fetch') || message.includes('fetch failed')) {
     return {
       title: '连接失败',
-      text: '无法连接到 GensideAI 智能体，请按以下说明排查。',
-      linkLabel: '查看故障排查指南',
+      text: '无法连接到 GensideAI 智能体，请稍后重试。',
       canRetry: true,
     }
   }
