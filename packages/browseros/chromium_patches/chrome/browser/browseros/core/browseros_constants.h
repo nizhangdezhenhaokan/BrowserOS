@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000..e7b9a3a608cde
 --- /dev/null
 +++ b/chrome/browser/browseros/core/browseros_constants.h
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,238 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -22,7 +22,9 @@ index 0000000000000..e7b9a3a608cde
 +
 +namespace browseros {
 +
-+// Remote extension configuration and updates are temporarily disabled.
++// Remote extension configuration and updates are disabled for the intranet
++// build. Empty endpoints keep the integration ready for a future intranet
++// feed without embedding or contacting the public BrowserOS CDN.
 +inline constexpr bool kBrowserOSExtensionUpdatesEnabled = false;
 +
 +inline bool IsURLOverridesDisabled() {
@@ -30,10 +32,8 @@ index 0000000000000..e7b9a3a608cde
 +      kDisableUrlOverrides);
 +}
 +
-+inline constexpr char kBrowserOSConfigUrl[] =
-+    "https://cdn.browseros.com/extensions/extensions.json";
-+inline constexpr char kBrowserOSAlphaConfigUrl[] =
-+    "https://cdn.browseros.com/extensions/extensions.alpha.json";
++inline constexpr char kBrowserOSConfigUrl[] = "";
++inline constexpr char kBrowserOSAlphaConfigUrl[] = "";
 +
 +inline constexpr char kAgentExtensionId[] = "jfpadlgdnohhlkcfimbeogeiajjcafkm";
 +
@@ -43,10 +43,8 @@ index 0000000000000..e7b9a3a608cde
 +inline constexpr char kBrowserClawExtensionId[] =
 +    "pjimfkbpehlcllblajnpfamdfjhhlgkc";
 +
-+inline constexpr char kBrowserOSUpdateUrl[] =
-+    "https://cdn.browseros.com/extensions/update-manifest.xml";
-+inline constexpr char kBrowserOSAlphaUpdateUrl[] =
-+    "https://cdn.browseros.com/extensions/update-manifest.alpha.xml";
++inline constexpr char kBrowserOSUpdateUrl[] = "";
++inline constexpr char kBrowserOSAlphaUpdateUrl[] = "";
 +
 +inline constexpr char kBrowserOSHost[] = "browseros";
 +

@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..f687bc2c1a5353117d53dfbd56e85ef95c32d6b8
 --- /dev/null
 +++ b/chrome/browser/browseros/extensions/browseros_extension_loader.cc
-@@ -0,0 +1,460 @@
+@@ -0,0 +1,441 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -202,27 +202,12 @@ index 0000000000000000000000000000000000000000..f687bc2c1a5353117d53dfbd56e85ef9
 +
 +base::DictValue BrowserOSExtensionLoader::BuildDesiredPrefs() const {
 +  base::DictValue prefs;
-+  auto* registry = extensions::ExtensionRegistry::Get(profile_);
 +  for (const std::string& id : GetActiveBrowserOSExtensionIds()) {
 +    const auto* local = bundled_prefs_.FindDict(id);
-+    const auto* remote = remote_prefs_.FindDict(id);
 +    if (NeedsLocalInstall(id)) {
 +      prefs.Set(id, local->Clone());
-+    } else if (remote) {
-+      prefs.Set(id, remote->Clone());
 +    } else if (local && !failed_bundles_.contains(id)) {
 +      prefs.Set(id, local->Clone());
-+    } else if (registry->GetInstalledExtension(id)) {
-+      // Retain installed active extensions when bundle metadata is absent.
-+      // Omitting them would make external-provider orphan cleanup uninstall
-+      // them. Chromium skips URL installs for an already installed extension.
-+      base::DictValue retained;
-+      retained.Set(
-+          extensions::ExternalProviderImpl::kExternalUpdateUrl,
-+          base::FeatureList::IsEnabled(features::kBrowserOsAlphaFeatures)
-+              ? kBrowserOSAlphaUpdateUrl
-+              : kBrowserOSUpdateUrl);
-+      prefs.Set(id, std::move(retained));
 +    }
 +  }
 +  return prefs;
@@ -294,11 +279,10 @@ index 0000000000000000000000000000000000000000..f687bc2c1a5353117d53dfbd56e85ef9
 +    FinishReadiness(true);
 +    return;
 +  }
-+  if (!HasUsableLocalPrimary() && !remote_requested_) {
-+    // Config fetches never delay LoadFinished. Only the absence of a usable
-+    // local primary permits recovery before READY; all other network work is
-+    // background maintenance after a successful registry result.
-+    CheckForUpdates();
++  if (!HasUsableLocalPrimary()) {
++    // There is deliberately no public-network fallback. Retry remains
++    // available after the local bundle or local configuration is repaired.
++    FinishReadiness(false);
 +  }
 +}
 +
@@ -365,8 +349,7 @@ index 0000000000000000000000000000000000000000..f687bc2c1a5353117d53dfbd56e85ef9
 +  for (auto& callback : callbacks) {
 +    PostResult(std::move(callback), ready);
 +  }
-+  if (ready && !maintenance_started_ &&
-+      kBrowserOSExtensionUpdatesEnabled) {
++  if (ready && !maintenance_started_) {
 +    maintenance_started_ = true;
 +    maintenance_timer_.Start(
 +        FROM_HERE, kMaintenanceInterval, this,
@@ -382,10 +365,8 @@ index 0000000000000000000000000000000000000000..f687bc2c1a5353117d53dfbd56e85ef9
 +  if (!profile_ || waiting_for_ready_) {
 +    return;
 +  }
-+  // Keep local housekeeping independent of network success. The coordinator
-+  // schedules both halves; the helper cannot initiate an overlapping install.
++  // Keep local state repair active without initiating a network request.
 +  maintainer_->MaintainInstalledExtensions();
-+  CheckForUpdates();
 +}
 +
 +void BrowserOSExtensionLoader::OnReadinessTimeout() {
@@ -422,13 +403,13 @@ index 0000000000000000000000000000000000000000..f687bc2c1a5353117d53dfbd56e85ef9
 +    return;
 +  }
 +  // The failed pending record is removed by a posted installer callback.
-+  // Recovery fetches metadata asynchronously before publishing the URL, so
-+  // that stale file record cannot suppress the subsequent provider update.
++  // Retry local discovery after Chromium has removed that stale record.
 +  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
 +      FROM_HERE,
 +      base::BindOnce(waiting_for_ready_
 +                         ? &BrowserOSExtensionLoader::AdvanceReadiness
-+                         : &BrowserOSExtensionLoader::CheckForUpdates,
++                         : &BrowserOSExtensionLoader::
++                               MaintainInstalledExtensions,
 +                     weak_ptr_factory_.GetWeakPtr()));
 +}
 +

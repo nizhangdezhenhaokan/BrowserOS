@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..08612fa1795d97550c56f02254ea89168fc5b9e6
 --- /dev/null
 +++ b/chrome/browser/win/winsparkle_glue.cc
-@@ -0,0 +1,385 @@
+@@ -0,0 +1,377 @@
 +// Copyright 2024 BrowserOS Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -41,8 +41,8 @@ index 0000000000000000000000000000000000000000..08612fa1795d97550c56f02254ea8916
 +
 +namespace {
 +
-+// Browser updates are temporarily disabled. Keep the implementation in place
-+// so it can be re-enabled without changing the updater integration.
++// Browser updates are disabled for the intranet build. The integration stays
++// in place for a future intranet feed, but no public endpoint is embedded.
 +constexpr bool kBrowserUpdatesEnabled = false;
 +
 +// Same Ed25519 public key as the macOS Sparkle build (SUPublicEDKey in
@@ -56,16 +56,8 @@ index 0000000000000000000000000000000000000000..08612fa1795d97550c56f02254ea8916
 +// product half follows browseros::GetProduct(). Feed keys are owned by
 +// release/feeds/spec.py (_BROWSER_FEED_SLUGS) in the BrowserOS repo; keep
 +// the two in lockstep.
-+#if defined(ARCH_CPU_ARM64)
-+constexpr char kAppcastURL[] =
-+    "https://cdn.browseros.com/appcast-win-arm64.xml";
-+constexpr char kClawAppcastURL[] =
-+    "https://cdn.browseros.com/appcast-claw-win-arm64.xml";
-+#else
-+constexpr char kAppcastURL[] = "https://cdn.browseros.com/appcast-win.xml";
-+constexpr char kClawAppcastURL[] =
-+    "https://cdn.browseros.com/appcast-claw-win.xml";
-+#endif
++constexpr char kAppcastURL[] = "";
++constexpr char kClawAppcastURL[] = "";
 +
 +const char* GetAppcastURL() {
 +  return browseros::IsBrowserClawProduct() ? kClawAppcastURL : kAppcastURL;
