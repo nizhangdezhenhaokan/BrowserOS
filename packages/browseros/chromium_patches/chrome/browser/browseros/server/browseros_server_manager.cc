@@ -533,9 +533,11 @@ index 0000000000000000000000000000000000000000..88c8769d97826bd909ada9b67cbba87d
 +  if (!started_) {
 +    return;
 +  }
-+  activation_retry_timer_.Start(
-+      FROM_HERE, kActivationRetryInterval, this,
-+      &BrowserOSServerManager::MaybeActivateReadyVersion);
++  if (GetManagedServerDescriptor().enable_updater) {
++    activation_retry_timer_.Start(
++        FROM_HERE, kActivationRetryInterval, this,
++        &BrowserOSServerManager::MaybeActivateReadyVersion);
++  }
 +  LaunchBrowserOSProcess();
 +}
 +
@@ -692,9 +694,14 @@ index 0000000000000000000000000000000000000000..88c8769d97826bd909ada9b67cbba87d
 +  // Capture one installation for this process. Never resolve executable and
 +  // resources independently or relabel this process when ready state changes.
 +  if (version_store_ && version_store_->initialized()) {
-+    launched_installation_ = next_installation_.has_value()
-+                                 ? *next_installation_
-+                                 : version_store_->GetBestAvailable();
++    // Disabling OTA must also ignore a previously downloaded version. The
++    // version store persists across browser reinstalls, so merely stopping
++    // network polling could otherwise keep launching an incompatible server.
++    launched_installation_ = descriptor.enable_updater
++                                 ? (next_installation_.has_value()
++                                        ? *next_installation_
++                                        : version_store_->GetBestAvailable())
++                                 : version_store_->GetBundled();
 +    next_installation_.reset();
 +    config.paths.exe = launched_installation_->executable;
 +    config.paths.resources = launched_installation_->resources;
@@ -1177,9 +1184,10 @@ index 0000000000000000000000000000000000000000..88c8769d97826bd909ada9b67cbba87d
 +}
 +
 +void BrowserOSServerManager::MaybeActivateReadyVersion() {
-+  if (!started_ || !running_installation_ || !is_running_ || is_restarting_ ||
-+      is_updating_ || launch_in_progress_ || termination_in_progress_ ||
-+      readiness_loader_ || !version_store_ || !version_store_->initialized()) {
++  if (!GetManagedServerDescriptor().enable_updater || !started_ ||
++      !running_installation_ || !is_running_ || is_restarting_ || is_updating_ ||
++      launch_in_progress_ || termination_in_progress_ || readiness_loader_ ||
++      !version_store_ || !version_store_->initialized()) {
 +    return;
 +  }
 +  const ServerInstallation target = version_store_->GetBestAvailable();
