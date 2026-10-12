@@ -1,5 +1,5 @@
 diff --git a/extensions/browser/process_manager.cc b/extensions/browser/process_manager.cc
-index 1afe62cde9895117d0049613902688ca1e71e82d..95e9c0df388d67b9862f8f770966411805bad8f7 100644
+index 1afe62cde9895117d0049613902688ca1e71e82d..0dcb5002360c9056c75dceb800fc0663860a79c9 100644
 --- a/extensions/browser/process_manager.cc
 +++ b/extensions/browser/process_manager.cc
 @@ -23,6 +23,7 @@
@@ -171,7 +171,36 @@ index 1afe62cde9895117d0049613902688ca1e71e82d..95e9c0df388d67b9862f8f7709664118
    content::ServiceWorkerContext* service_worker_context =
        util::GetServiceWorkerContextForExtensionId(extension->id(),
                                                    browser_context_);
-@@ -969,8 +980,9 @@ void ProcessManager::UnregisterExtension(const ExtensionId& extension_id) {
+@@ -808,11 +819,17 @@ void ProcessManager::DecrementServiceWorkerKeepaliveCount(
+   DCHECK(!worker_id.extension_id.empty());
+   const Extension* extension =
+       extension_registry_->enabled_extensions().GetByID(worker_id.extension_id);
+-  if (!extension) {
++  auto permanent_keepalive = browseros_permanent_keepalives_.find(worker_id);
++  const bool is_browseros_permanent_keepalive =
++      permanent_keepalive != browseros_permanent_keepalives_.end() &&
++      permanent_keepalive->second == request_uuid;
++  if (!extension && !is_browseros_permanent_keepalive) {
+     return;
+   }
+ 
+-  DCHECK(BackgroundInfo::IsServiceWorkerBased(extension));
++  if (extension) {
++    DCHECK(BackgroundInfo::IsServiceWorkerBased(extension));
++  }
+ 
+   // Find and remove the entry from `service_worker_keepalives_`.
+   auto iter = service_worker_keepalives_.find(request_uuid);
+@@ -824,7 +841,7 @@ void ProcessManager::DecrementServiceWorkerKeepaliveCount(
+ 
+   int64_t service_worker_version_id = worker_id.version_id;
+   content::ServiceWorkerContext* service_worker_context =
+-      util::GetServiceWorkerContextForExtensionId(extension->id(),
++      util::GetServiceWorkerContextForExtensionId(worker_id.extension_id,
+                                                   browser_context_);
+ 
+   content::ServiceWorkerExternalRequestResult finish_result =
+@@ -969,8 +986,9 @@ void ProcessManager::UnregisterExtension(const ExtensionId& extension_id) {
      content::RenderFrameHost* host = it->first;
      if (GetExtensionID(host) == extension_id) {
        all_extension_frames_.erase(it++);
@@ -182,7 +211,7 @@ index 1afe62cde9895117d0049613902688ca1e71e82d..95e9c0df388d67b9862f8f7709664118
      } else {
        ++it;
      }
-@@ -994,6 +1006,16 @@ void ProcessManager::StartTrackingServiceWorkerRunningInstance(
+@@ -994,6 +1012,16 @@ void ProcessManager::StartTrackingServiceWorkerRunningInstance(
    all_running_extension_workers_.Add(worker_id, browser_context_);
    worker_context_ids_[worker_id] = base::Uuid::GenerateRandomV4();
  
@@ -199,7 +228,7 @@ index 1afe62cde9895117d0049613902688ca1e71e82d..95e9c0df388d67b9862f8f7709664118
    // Observe the RenderProcessHost for cleaning up on process shutdown.
    bool inserted = worker_process_to_extension_ids_[worker_id.render_process_id]
                        .insert(worker_id.extension_id)
-@@ -1006,8 +1028,9 @@ void ProcessManager::StartTrackingServiceWorkerRunningInstance(
+@@ -1006,8 +1034,9 @@ void ProcessManager::StartTrackingServiceWorkerRunningInstance(
        // These will be cleaned up in RenderProcessExited().
        process_observations_.AddObservation(render_process_host);
      }
@@ -210,7 +239,7 @@ index 1afe62cde9895117d0049613902688ca1e71e82d..95e9c0df388d67b9862f8f7709664118
    }
  }
  
-@@ -1044,9 +1067,10 @@ void ProcessManager::RenderProcessExited(
+@@ -1044,9 +1073,10 @@ void ProcessManager::RenderProcessExited(
  #if DCHECK_IS_ON()
    // Sanity check: No worker entry should exist for any |extension_id| running
    // inside the RenderProcessHost that died.
@@ -222,7 +251,7 @@ index 1afe62cde9895117d0049613902688ca1e71e82d..95e9c0df388d67b9862f8f7709664118
  #endif
    worker_process_to_extension_ids_.erase(iter);
  }
-@@ -1081,10 +1105,22 @@ void ProcessManager::StopTrackingServiceWorkerRunningInstance(
+@@ -1081,10 +1111,22 @@ void ProcessManager::StopTrackingServiceWorkerRunningInstance(
      return;
    }
  
@@ -246,7 +275,7 @@ index 1afe62cde9895117d0049613902688ca1e71e82d..95e9c0df388d67b9862f8f7709664118
  }
  
  // TODO(crbug.com/40936639): Deduplicate this method with it's other overload
-@@ -1193,8 +1229,9 @@ bool IncognitoProcessManager::CreateBackgroundHost(const Extension* extension,
+@@ -1193,8 +1235,9 @@ bool IncognitoProcessManager::CreateBackgroundHost(const Extension* extension,
                                                     const GURL& url) {
    if (IncognitoInfo::IsSplitMode(extension)) {
      if (ExtensionsBrowserClient::Get()->IsExtensionIncognitoEnabled(
