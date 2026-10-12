@@ -1,5 +1,6 @@
 import { registerDiagnostics } from '@browseros/diagnostics/extension'
 import { storage } from '@wxt-dev/storage'
+import { BackgroundTaskLifecycle } from '@/lib/browseros/backgroundTaskLifecycle'
 import { Capabilities } from '@/lib/browseros/capabilities'
 import { createConversationPanelBroker } from '@/lib/browseros/conversationPanelBroker.browser'
 import {
@@ -24,6 +25,7 @@ import { onOpenSidePanelWithSearch } from '@/lib/messaging/sidepanel/openSidepan
 import { authRedirectPathStorage } from '@/lib/onboarding/onboardingStorage'
 import { searchActionsStorage } from '@/lib/search-actions/searchActionsStorage'
 import { selectedTextStorage } from '@/lib/selected-text/selectedTextStorage'
+import { sentry } from '@/lib/sentry/sentry'
 import { stopAgentStorage } from '@/lib/stop-agent/stop-agent-storage'
 import { startLocalFirstMigration } from '@/modules/local-first-migration/start-local-first-migration'
 import { scheduledJobRuns } from './scheduledJobRuns'
@@ -44,36 +46,70 @@ const cleanupLegacyToolApprovalStorage = async () => {
 
 export default defineBackground(() => {
   registerDiagnostics('browseros', getAgentServerUrl)
+  const tasks = new BackgroundTaskLifecycle((error, operation) => {
+    sentry.captureException(error, { extra: { operation } })
+  })
+  chrome.runtime.onSuspend.addListener(() => tasks.stop())
   // One background broker owns the long-lived server subscription and all
   // panel-routing effects; individual React panels can come and go freely.
-  const conversationPanelBroker = createConversationPanelBroker()
-  void conversationPanelBroker.start()
+  const conversationPanelBroker = createConversationPanelBroker(
+    (error, context) => {
+      tasks.handleError(error, `conversation-panel:${context.phase}`)
+    },
+  )
+  let brokerTask = Promise.resolve()
+  let migrationTask = Promise.resolve()
+  const startSubscriptions = () => {
+    tasks.addCleanup(() => conversationPanelBroker.stop())
+    tasks.addCleanup(
+      setupLlmProvidersBackupToBrowserOS((error) => {
+        tasks.handleError(error, 'providers:backup')
+      }),
+    )
+    const previousTask = brokerTask
+    brokerTask = tasks.run('conversation-panel:start', async (signal) => {
+      await previousTask
+      signal.throwIfAborted()
+      await conversationPanelBroker.start()
+    })
+    const previousMigration = migrationTask
+    migrationTask = tasks.run('local-first:migration', async (signal) => {
+      await previousMigration
+      signal.throwIfAborted()
+      await startLocalFirstMigration(signal)
+    })
+  }
+  startSubscriptions()
+  chrome.runtime.onSuspendCanceled.addListener(() => {
+    if (tasks.resume()) startSubscriptions()
+  })
 
   // Registration never opens a panel. Per-tab URLs let panels opened by the
   // native Alt+A shortcut identify their owner without following tab switches.
   const preparePanel = (tabId: number) => {
-    void prepareTabSidePanel(tabId).catch(() => undefined)
+    void tasks.run('side-panel:prepare', () => prepareTabSidePanel(tabId))
   }
-  void initializeSidePanelOptions()
-    .then(async () => {
-      for (const tab of await chrome.tabs.query({})) {
-        if (tab.id !== undefined) preparePanel(tab.id)
-      }
-    })
-    .catch(() => undefined)
+  void tasks.run('side-panel:initialize', async (signal) => {
+    await initializeSidePanelOptions()
+    signal.throwIfAborted()
+    const tabs = await chrome.tabs.query({})
+    signal.throwIfAborted()
+    for (const tab of tabs) {
+      if (tab.id !== undefined) preparePanel(tab.id)
+    }
+  })
   chrome.tabs.onCreated.addListener((tab) => {
     if (tab.id !== undefined) preparePanel(tab.id)
   })
 
-  Capabilities.initialize().catch(() => null)
-  setupLlmProvidersBackupToBrowserOS()
-  startLocalFirstMigration()
+  void tasks.run('capabilities:initialize', () => Capabilities.initialize())
 
-  scheduledJobRuns()
+  void tasks.run('scheduled-jobs:initialize', scheduledJobRuns)
 
-  chrome.action.onClicked.addListener(async (tab) => {
+  chrome.action.onClicked.addListener((tab) => {
     if (typeof tab.id === 'number' && typeof tab.windowId === 'number') {
-      await toggleSidePanel({ tabId: tab.id, windowId: tab.windowId })
+      const target = { tabId: tab.id, windowId: tab.windowId }
+      void tasks.run('side-panel:toggle', () => toggleSidePanel(target))
     }
   })
 
@@ -94,7 +130,9 @@ export default defineBackground(() => {
 
       if (opened) {
         setTimeout(() => {
-          searchActionsStorage.setValue(messageData.data)
+          void tasks.run('search-actions:write', () =>
+            searchActionsStorage.setValue(messageData.data),
+          )
         }, 500)
       }
     }
@@ -102,11 +140,11 @@ export default defineBackground(() => {
 
   chrome.runtime.onInstalled.addListener((details) => {
     if (details.reason === chrome.runtime.OnInstalledReason.INSTALL) {
-      initializeSidePanelOptions().catch(() => null)
+      void tasks.run('side-panel:install', initializeSidePanelOptions)
     }
 
     if (details.reason === chrome.runtime.OnInstalledReason.UPDATE) {
-      cleanupLegacyToolApprovalStorage().catch(() => null)
+      void tasks.run('tool-approvals:cleanup', cleanupLegacyToolApprovalStorage)
     }
   })
 
@@ -154,12 +192,16 @@ export default defineBackground(() => {
   })
 
   chrome.tabs.onRemoved.addListener((tabId) => {
-    void conversationPanelBroker.removeTab(tabId).catch(() => undefined)
-    const key = String(tabId)
-    selectedTextStorage.getValue().then((map) => {
+    void tasks.run('conversation-panel:remove-tab', () =>
+      conversationPanelBroker.removeTab(tabId),
+    )
+    void tasks.run('selected-text:remove-tab', async (signal) => {
+      const key = String(tabId)
+      const map = await selectedTextStorage.getValue()
+      signal.throwIfAborted()
       if (map[key]) {
         const { [key]: _, ...rest } = map
-        selectedTextStorage.setValue(rest)
+        await selectedTextStorage.setValue(rest)
       }
     })
   })

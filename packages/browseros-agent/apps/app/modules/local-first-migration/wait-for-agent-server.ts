@@ -1,3 +1,4 @@
+import { isBrowserShutdownError } from '@/lib/browseros/backgroundTaskLifecycle'
 import { getAgentServerUrl } from '@/lib/browseros/helpers'
 
 /**
@@ -9,11 +10,12 @@ export const SERVER_WAIT_TIMEOUT_MS = 60_000
 export const SERVER_WAIT_INTERVAL_MS = 1_000
 
 export interface WaitForAgentServerOptions {
-  isHealthy?: () => Promise<boolean>
+  isHealthy?: (signal?: AbortSignal) => Promise<boolean>
   timeoutMs?: number
   intervalMs?: number
   now?: () => number
-  sleep?: (ms: number) => Promise<void>
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
+  signal?: AbortSignal
 }
 
 /**
@@ -30,17 +32,34 @@ export async function agentServerHealthUrl(): Promise<string> {
   return `${await getAgentServerUrl()}/system/health`
 }
 
-async function defaultIsHealthy(): Promise<boolean> {
+async function defaultIsHealthy(signal?: AbortSignal): Promise<boolean> {
   try {
-    const response = await fetch(await agentServerHealthUrl())
+    const url = await agentServerHealthUrl()
+    signal?.throwIfAborted()
+    const response = await fetch(url, { signal })
     return response.ok
-  } catch {
+  } catch (error) {
+    if (signal?.aborted || isBrowserShutdownError(error)) throw error
     return false
   }
 }
 
-const defaultSleep = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms))
+const defaultSleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason)
+      return
+    }
+    const onAbort = () => {
+      clearTimeout(timeout)
+      reject(signal?.reason)
+    }
+    const timeout = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 
 /**
  * Waits until the local server answers, or gives up.
@@ -61,21 +80,25 @@ export async function waitForAgentServer({
   intervalMs = SERVER_WAIT_INTERVAL_MS,
   now = Date.now,
   sleep = defaultSleep,
+  signal,
 }: WaitForAgentServerOptions = {}): Promise<boolean> {
   const deadline = now() + timeoutMs
 
   while (true) {
+    signal?.throwIfAborted()
     // A probe that throws means not reachable, not a reason to abandon the
     // wait. The default one already swallows fetch errors; catching here means
     // any probe behaves the same way.
     let healthy = false
     try {
-      healthy = await isHealthy()
-    } catch {
+      healthy = await isHealthy(signal)
+    } catch (error) {
+      if (signal?.aborted || isBrowserShutdownError(error)) throw error
       healthy = false
     }
+    signal?.throwIfAborted()
     if (healthy) return true
     if (now() >= deadline) return false
-    await sleep(intervalMs)
+    await sleep(intervalMs, signal)
   }
 }

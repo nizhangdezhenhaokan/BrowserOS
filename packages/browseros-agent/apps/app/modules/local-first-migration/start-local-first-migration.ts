@@ -2,6 +2,7 @@ import type { ProviderRoutes, ScheduledJobRoutes } from '@browseros/server'
 import { storage } from '@wxt-dev/storage'
 import { hc } from 'hono/client'
 import { getBrowserOSAdapter } from '@/lib/browseros/adapter'
+import { isBrowserShutdownError } from '@/lib/browseros/backgroundTaskLifecycle'
 import { BROWSEROS_PREFS } from '@/lib/browseros/prefs'
 import {
   defaultProviderIdStorage,
@@ -99,9 +100,9 @@ async function importScheduledJobs(jobs: ScheduledJobImport[]): Promise<void> {
  * seeing rather than swallowing: it is the difference between a slow start and
  * data that never came across.
  */
-export function startLocalFirstMigration(): void {
-  void (async () => {
-    if (!(await waitForAgentServer())) {
+export function startLocalFirstMigration(signal?: AbortSignal): Promise<void> {
+  return (async () => {
+    if (!(await waitForAgentServer({ signal }))) {
       sentry.captureException(
         new Error('Agent server unreachable before the local-first import'),
         {
@@ -117,6 +118,7 @@ export function startLocalFirstMigration(): void {
     // The default is chained onto the provider import rather than run
     // alongside it: the id it names has to exist server side before it can be
     // made default. The run history is independent and does not wait.
+    signal?.throwIfAborted()
     try {
       await runLocalFirstMigration({
         isDone: () => migrationDoneStorage.getValue(),
@@ -129,6 +131,7 @@ export function startLocalFirstMigration(): void {
         importProviders,
         importScheduledJobs,
       })
+      signal?.throwIfAborted()
       await runDefaultProviderMigration({
         isDone: () => defaultMigrationDoneStorage.getValue(),
         markDone: () => defaultMigrationDoneStorage.setValue(true),
@@ -137,6 +140,7 @@ export function startLocalFirstMigration(): void {
         setDefault: putDefaultProvider,
       })
     } catch (error) {
+      if (signal?.aborted || isBrowserShutdownError(error)) throw error
       // Reported rather than swallowed: a silent failure here is
       // indistinguishable from the user's data having vanished, which is
       // exactly how this went unnoticed.
@@ -145,6 +149,7 @@ export function startLocalFirstMigration(): void {
       })
     }
 
+    signal?.throwIfAborted()
     try {
       await runScheduledRunsMigration({
         isDone: () => runsMigrationDoneStorage.getValue(),
@@ -153,6 +158,7 @@ export function startLocalFirstMigration(): void {
         importRuns: importScheduledJobRuns,
       })
     } catch (error) {
+      if (signal?.aborted || isBrowserShutdownError(error)) throw error
       sentry.captureException(error, {
         extra: { message: 'Scheduled run history import failed' },
       })

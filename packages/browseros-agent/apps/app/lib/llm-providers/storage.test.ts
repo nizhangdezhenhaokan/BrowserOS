@@ -8,6 +8,9 @@ import type { LlmProviderConfig } from './types'
 
 const storageValues = new Map<string, unknown>()
 const migratedStorageKeys = new Set<string>()
+const storageWatchers = new Map<string, (value: unknown) => void>()
+const storageReadErrors = new Map<string, Error>()
+const setPref = mock(async (_key: string, _value: string) => {})
 
 interface MockStorageOptions<T> {
   fallback?: T
@@ -18,6 +21,8 @@ mock.module('@wxt-dev/storage', () => ({
   storage: {
     defineItem: <T>(key: string, options?: MockStorageOptions<T>) => ({
       getValue: async () => {
+        const error = storageReadErrors.get(key)
+        if (error) throw error
         let value = storageValues.has(key)
           ? (storageValues.get(key) as T | null)
           : (options?.fallback ?? null)
@@ -37,7 +42,12 @@ mock.module('@wxt-dev/storage', () => ({
         storageValues.set(key, value)
         migratedStorageKeys.add(key)
       },
-      watch: () => () => {},
+      watch: (callback: (value: unknown) => void) => {
+        storageWatchers.set(key, callback)
+        return () => {
+          storageWatchers.delete(key)
+        }
+      },
     }),
   },
 }))
@@ -47,7 +57,7 @@ mock.module('@/lib/auth/sessionStorage', () => ({
 }))
 
 mock.module('@/lib/browseros/adapter', () => ({
-  getBrowserOSAdapter: () => ({ setPref: async () => {} }),
+  getBrowserOSAdapter: () => ({ setPref }),
 }))
 
 mock.module('@/lib/browseros/prefs', () => ({
@@ -56,14 +66,22 @@ mock.module('@/lib/browseros/prefs', () => ({
 
 let loadProviders: typeof import('./storage').loadProviders
 let providersStorage: typeof import('./storage').providersStorage
+let setupBackup: typeof import('./storage').setupLlmProvidersBackupToBrowserOS
 
 beforeAll(async () => {
-  ;({ loadProviders, providersStorage } = await import('./storage'))
+  ;({
+    loadProviders,
+    providersStorage,
+    setupLlmProvidersBackupToBrowserOS: setupBackup,
+  } = await import('./storage'))
 })
 
 beforeEach(() => {
   storageValues.clear()
   migratedStorageKeys.clear()
+  storageWatchers.clear()
+  storageReadErrors.clear()
+  setPref.mockClear()
 })
 
 function providerConfig(
@@ -81,6 +99,53 @@ function providerConfig(
     ...overrides,
   }
 }
+
+describe('provider backup subscription', () => {
+  it('handles a rejected default-provider read', async () => {
+    const error = new Error('The browser is shutting down.')
+    storageReadErrors.set('local:default-provider-id', error)
+    const reported = Promise.withResolvers<unknown>()
+    const unsubscribe = setupBackup(reported.resolve)
+
+    storageWatchers.get('local:llm-providers')?.([
+      providerConfig({ id: 'provider' }),
+    ])
+
+    expect(await reported.promise).toBe(error)
+    expect(setPref).not.toHaveBeenCalled()
+    unsubscribe()
+  })
+
+  it('handles a rejected BrowserOS preference write', async () => {
+    const error = new Error('Preference write failed')
+    setPref.mockRejectedValueOnce(error)
+    const reported = Promise.withResolvers<unknown>()
+    const unsubscribe = setupBackup(reported.resolve)
+
+    storageWatchers.get('local:llm-providers')?.([
+      providerConfig({ id: 'provider' }),
+    ])
+
+    expect(await reported.promise).toBe(error)
+    unsubscribe()
+  })
+
+  it('does not write a backup after unsubscribing during a pending read', async () => {
+    const watcherDone = Promise.withResolvers<void>()
+    const unsubscribe = setupBackup(() => {})
+    storageValues.set('local:default-provider-id', 'provider')
+    storageWatchers.get('local:llm-providers')?.([
+      providerConfig({ id: 'provider' }),
+    ])
+
+    unsubscribe()
+    queueMicrotask(watcherDone.resolve)
+    await watcherDone.promise
+
+    expect(setPref).not.toHaveBeenCalled()
+    expect(storageWatchers.has('local:llm-providers')).toBe(false)
+  })
+})
 
 describe('normalizeProviderNames', () => {
   it('normalizes legacy ChatGPT display names', () => {

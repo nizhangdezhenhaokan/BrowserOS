@@ -5,6 +5,7 @@ import {
 } from '@browseros/shared/schemas/conversation-panels'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import type { GlowMessage } from '@/entrypoints/glow.content/GlowMessage'
+import { isBrowserShutdownError } from './backgroundTaskLifecycle'
 import type { ConversationPanelViews } from './conversationPanelStorage'
 
 export interface ConversationPanelBrokerErrorContext {
@@ -214,6 +215,7 @@ export class ConversationPanelBroker {
 
   private async consumeAssignments(signal: AbortSignal): Promise<void> {
     const serverUrl = await this.deps.resolveServerUrl()
+    signal.throwIfAborted()
     const response = await this.deps.fetch(`${serverUrl}/chat/panels`, {
       headers: { Accept: 'text/event-stream' },
       signal,
@@ -228,6 +230,7 @@ export class ConversationPanelBroker {
       .pipeThrough(new TextDecoderStream())
       .pipeThrough(new EventSourceParserStream())
     for await (const message of events) {
+      signal.throwIfAborted()
       let decoded: unknown
       try {
         decoded = JSON.parse(message.data)
@@ -294,6 +297,7 @@ export class ConversationPanelBroker {
     error: unknown,
     context: ConversationPanelBrokerErrorContext,
   ): void {
+    if (isBrowserShutdownError(error)) this.stop()
     try {
       this.deps.reportError?.(error, context)
     } catch {
@@ -320,14 +324,14 @@ function waitFor(milliseconds: number, signal: AbortSignal): Promise<void> {
       reject(signal.reason)
       return
     }
-    const timeout = setTimeout(resolve, milliseconds)
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timeout)
-        reject(signal.reason)
-      },
-      { once: true },
-    )
+    const onAbort = () => {
+      clearTimeout(timeout)
+      reject(signal.reason)
+    }
+    const timeout = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, milliseconds)
+    signal.addEventListener('abort', onAbort, { once: true })
   })
 }

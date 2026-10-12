@@ -36,20 +36,30 @@ export const providersStorage = storage.defineItem<LlmProviderConfig[]>(
 )
 
 async function backupToBrowserOS(backup: LlmProvidersBackup): Promise<void> {
-  try {
-    const adapter = getBrowserOSAdapter()
-    await adapter.setPref(BROWSEROS_PREFS.PROVIDERS, JSON.stringify(backup))
-  } catch {}
+  const adapter = getBrowserOSAdapter()
+  await adapter.setPref(BROWSEROS_PREFS.PROVIDERS, JSON.stringify(backup))
 }
 
-export function setupLlmProvidersBackupToBrowserOS(): () => void {
-  const unsubscribe = providersStorage.watch(async (providers) => {
-    if (providers) {
+export function setupLlmProvidersBackupToBrowserOS(
+  onError: (error: unknown) => void = () => undefined,
+): () => void {
+  let active = true
+  const unsubscribe = providersStorage.watch((providers) => {
+    if (!active || !providers) return
+    void (async () => {
       const defaultProviderId = await defaultProviderIdStorage.getValue()
+      if (!active) return
       await backupToBrowserOS({ defaultProviderId, providers })
-    }
+    })().catch((error) => {
+      try {
+        onError(error)
+      } catch {}
+    })
   })
-  return unsubscribe
+  return () => {
+    active = false
+    unsubscribe()
+  }
 }
 
 export async function loadProviders(): Promise<LlmProviderConfig[]> {

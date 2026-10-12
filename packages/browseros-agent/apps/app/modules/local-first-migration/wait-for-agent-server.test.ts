@@ -37,6 +37,47 @@ function harness(healthyAfter: number) {
 }
 
 describe('waitForAgentServer', () => {
+  it('does not probe after its background scope has stopped', async () => {
+    const controller = new AbortController()
+    const probe = mock(async () => true)
+    controller.abort()
+
+    await expect(
+      waitForAgentServer({ signal: controller.signal, isHealthy: probe }),
+    ).rejects.toBe(controller.signal.reason)
+    expect(probe).not.toHaveBeenCalled()
+  })
+
+  it('cancels the retry timer during suspension', async () => {
+    const controller = new AbortController()
+    const probe = mock(async () => false)
+    const waiting = waitForAgentServer({
+      signal: controller.signal,
+      isHealthy: probe,
+    })
+    await Promise.resolve()
+
+    controller.abort()
+
+    await expect(waiting).rejects.toBe(controller.signal.reason)
+    expect(probe).toHaveBeenCalledTimes(1)
+  })
+
+  it('propagates shutdown instead of retrying it as a network outage', async () => {
+    const error = new Error('The browser is shutting down.')
+    const sleep = mock(async () => {})
+    const probe = mock(async () => {
+      throw error
+    })
+
+    await expect(waitForAgentServer({ isHealthy: probe, sleep })).rejects.toBe(
+      error,
+    )
+
+    expect(probe).toHaveBeenCalledTimes(1)
+    expect(sleep).not.toHaveBeenCalled()
+  })
+
   it('returns immediately when the server is already up', async () => {
     const h = harness(0)
 

@@ -8,6 +8,75 @@ import {
 import type { ConversationPanelViews } from './conversationPanelStorage'
 
 describe('ConversationPanelBroker', () => {
+  it('stops reconnecting when an extension API reports shutdown', async () => {
+    const fixture = createFixture()
+    fixture.deps.resolveServerUrl = mock(() =>
+      Promise.reject(new Error('The browser is shutting down.')),
+    )
+    fixture.deps.wait = mock(async () => {})
+
+    await fixture.broker.start()
+
+    expect(fixture.deps.resolveServerUrl).toHaveBeenCalledTimes(1)
+    expect(fixture.deps.fetch).not.toHaveBeenCalled()
+    expect(fixture.deps.wait).not.toHaveBeenCalled()
+  })
+
+  it('keeps reconnecting after an ordinary network failure', async () => {
+    const fixture = createFixture()
+    let attempts = 0
+    fixture.deps.resolveServerUrl = mock(async () => {
+      attempts += 1
+      throw new Error(
+        attempts === 1 ? 'Failed to fetch' : 'The browser is shutting down.',
+      )
+    })
+    fixture.deps.wait = mock(async () => {})
+
+    await fixture.broker.start()
+
+    expect(attempts).toBe(2)
+    expect(fixture.deps.wait).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not open a stream after stop during URL resolution', async () => {
+    const fixture = createFixture()
+    const serverUrl = Promise.withResolvers<string>()
+    fixture.deps.resolveServerUrl = () => serverUrl.promise
+    const loop = fixture.broker.start()
+
+    fixture.broker.stop()
+    serverUrl.resolve('http://127.0.0.1:9000')
+    await loop
+
+    expect(fixture.deps.fetch).not.toHaveBeenCalled()
+    expect(fixture.errors).toEqual([])
+  })
+
+  it('aborts a pending stream when the background stops', async () => {
+    const fixture = createFixture()
+    const connected = Promise.withResolvers<void>()
+    fixture.deps.fetch = mock(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener(
+            'abort',
+            () => reject(init.signal?.reason),
+            { once: true },
+          )
+          connected.resolve()
+        }),
+    )
+    const loop = fixture.broker.start()
+    await connected.promise
+
+    fixture.broker.stop()
+    await loop
+
+    expect(fixture.deps.fetch).toHaveBeenCalledTimes(1)
+    expect(fixture.errors).toEqual([])
+  })
+
   it('opens each newly created tab and retains its conversation mapping', async () => {
     const fixture = createFixture()
 
@@ -296,6 +365,7 @@ function createFixture(options: FixtureOptions = {}) {
   }
   return {
     broker: new ConversationPanelBroker(deps),
+    deps,
     restart: () => new ConversationPanelBroker(deps),
     errors,
     glow,
