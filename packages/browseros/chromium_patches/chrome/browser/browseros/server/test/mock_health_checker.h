@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/test/mock_health_checker.h b/chrome/browser/browseros/server/test/mock_health_checker.h
 new file mode 100644
-index 0000000000000..4c682f7febd41
+index 0000000000000000000000000000000000000000..8ac5649af5dbc6dc9f70dd12ed6150e7d9196d1f
 --- /dev/null
 +++ b/chrome/browser/browseros/server/test/mock_health_checker.h
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,31 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -23,6 +23,8 @@ index 0000000000000..4c682f7febd41
 +
 +  MockHealthChecker(const MockHealthChecker&) = delete;
 +  MockHealthChecker& operator=(const MockHealthChecker&) = delete;
++
++  MOCK_METHOD(void, Cancel, (), (override));
 +
 +  MOCK_METHOD(void,
 +              CheckHealth,

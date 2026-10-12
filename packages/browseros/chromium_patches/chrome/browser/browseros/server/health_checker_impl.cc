@@ -1,14 +1,16 @@
 diff --git a/chrome/browser/browseros/server/health_checker_impl.cc b/chrome/browser/browseros/server/health_checker_impl.cc
 new file mode 100644
-index 0000000000000..cba17265c71d9
+index 0000000000000000000000000000000000000000..2dd6a1cdb261c4c9e3f5676c86080422f6465396
 --- /dev/null
 +++ b/chrome/browser/browseros/server/health_checker_impl.cc
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,109 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
 +
 +#include "chrome/browser/browseros/server/health_checker_impl.h"
++
++#include <utility>
 +
 +#include "base/functional/bind.h"
 +#include "base/logging.h"
@@ -18,6 +20,7 @@ index 0000000000000..cba17265c71d9
 +#include "net/base/net_errors.h"
 +#include "net/traffic_annotation/network_traffic_annotation.h"
 +#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/cpp/shared_url_loader_factory.h"
 +#include "services/network/public/cpp/simple_url_loader.h"
 +#include "url/gurl.h"
 +
@@ -31,12 +34,22 @@ index 0000000000000..cba17265c71d9
 +
 +HealthCheckerImpl::HealthCheckerImpl() = default;
 +
++HealthCheckerImpl::HealthCheckerImpl(
++    scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory)
++    : url_loader_factory_(std::move(url_loader_factory)) {}
++
 +HealthCheckerImpl::~HealthCheckerImpl() = default;
++
++void HealthCheckerImpl::Cancel() {
++  weak_factory_.InvalidateWeakPtrs();
++  url_loader_.reset();
++}
 +
 +void HealthCheckerImpl::CheckHealth(
 +    int port,
 +    const std::string& path,
 +    base::OnceCallback<void(bool success)> callback) {
++  Cancel();
 +  GURL health_url("http://127.0.0.1:" + base::NumberToString(port) + path);
 +
 +  net::NetworkTrafficAnnotationTag traffic_annotation =
@@ -66,14 +79,17 @@ index 0000000000000..cba17265c71d9
 +      std::move(resource_request), traffic_annotation);
 +  url_loader->SetTimeoutDuration(kHealthCheckTimeout);
 +
-+  auto* url_loader_factory = g_browser_process->system_network_context_manager()
-+                                 ->GetURLLoaderFactory();
++  network::mojom::URLLoaderFactory* url_loader_factory =
++      url_loader_factory_
++          ? url_loader_factory_.get()
++          : g_browser_process->system_network_context_manager()
++                ->GetURLLoaderFactory();
 +
 +  url_loader_ = std::move(url_loader);
 +  url_loader_->DownloadHeadersOnly(
 +      url_loader_factory,
 +      base::BindOnce(&HealthCheckerImpl::OnRequestComplete,
-+                     base::Unretained(this), std::move(callback)));
++                     weak_factory_.GetWeakPtr(), std::move(callback)));
 +}
 +
 +void HealthCheckerImpl::OnRequestComplete(

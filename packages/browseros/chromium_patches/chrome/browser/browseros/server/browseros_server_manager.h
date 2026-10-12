@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_manager.h b/chrome/browser/browseros/server/browseros_server_manager.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..c91e0bcc78e2953048bc3861ce5b004972480560
+index 0000000000000000000000000000000000000000..cfbc7f67c2cca0495576c9c189a3a3a254641d1c
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_manager.h
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,221 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -108,6 +108,7 @@ index 0000000000000000000000000000000000000000..c91e0bcc78e2953048bc3861ce5b0049
 +
 + private:
 +  friend base::NoDestructor<BrowserOSServerManager>;
++  friend class BrowserOSServerManagerRequestLifecycleTest;
 +
 +  BrowserOSServerManager();
 +  ~BrowserOSServerManager();
@@ -157,6 +158,7 @@ index 0000000000000000000000000000000000000000..c91e0bcc78e2953048bc3861ce5b0049
 +
 +  void OnProcessExited(int exit_code);
 +  void CheckServerHealth();
++  void CancelPendingRequests();
 +  void OnAllowRemoteInMCPChanged();
 +  void OnProxyPortChanged();
 +  void OnRestartServerRequestedChanged();

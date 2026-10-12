@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_manager.cc b/chrome/browser/browseros/server/browseros_server_manager.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..88c8769d97826bd909ada9b67cbba87d09782790
+index 0000000000000000000000000000000000000000..992d48606682154d395e242e0024d86465dedc2f
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_manager.cc
-@@ -0,0 +1,1421 @@
+@@ -0,0 +1,1438 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -553,7 +553,7 @@ index 0000000000000000000000000000000000000000..88c8769d97826bd909ada9b67cbba87d
 +  startup_health_retry_timer_.Stop();
 +  startup_health_deadline_timer_.Stop();
 +  activation_retry_timer_.Stop();
-+  readiness_loader_.reset();
++  CancelPendingRequests();
 +  ClearRunningInstallation();
 +
 +  if (updater_) {
@@ -742,7 +742,7 @@ index 0000000000000000000000000000000000000000..88c8769d97826bd909ada9b67cbba87d
 +  }
 +  launch_in_progress_ = true;
 +  ++process_generation_;
-+  health_check_in_progress_ = false;
++  CancelPendingRequests();
 +  ClearRunningInstallation();
 +  auto controller = process_controller_;
 +  base::ThreadPool::PostTaskAndReplyWithResult(
@@ -863,12 +863,11 @@ index 0000000000000000000000000000000000000000..88c8769d97826bd909ada9b67cbba87d
 +  if (termination_in_progress_) {
 +    return;
 +  }
-+  readiness_loader_.reset();
++  CancelPendingRequests();
 +  health_check_timer_.Stop();
 +  process_check_timer_.Stop();
 +  startup_health_retry_timer_.Stop();
 +  startup_health_deadline_timer_.Stop();
-+  health_check_in_progress_ = false;
 +  ++process_generation_;
 +  ClearRunningInstallation();
 +  if (!process_.IsValid()) {
@@ -933,8 +932,7 @@ index 0000000000000000000000000000000000000000..88c8769d97826bd909ada9b67cbba87d
 +  process_check_timer_.Stop();
 +  startup_health_retry_timer_.Stop();
 +  startup_health_deadline_timer_.Stop();
-+  readiness_loader_.reset();
-+  health_check_in_progress_ = false;
++  CancelPendingRequests();
 +  ++process_generation_;
 +  process_.Close();
 +  ClearRunningInstallation();
@@ -965,7 +963,8 @@ index 0000000000000000000000000000000000000000..88c8769d97826bd909ada9b67cbba87d
 +}
 +
 +void BrowserOSServerManager::CheckServerHealth() {
-+  if (!is_running_ || health_check_in_progress_ || termination_in_progress_) {
++  if (!started_ || !is_running_ || health_check_in_progress_ ||
++      termination_in_progress_) {
 +    return;
 +  }
 +  health_check_in_progress_ = true;
@@ -977,12 +976,19 @@ index 0000000000000000000000000000000000000000..88c8769d97826bd909ada9b67cbba87d
 +             bool success) {
 +            // A late response from the old port/process must not mark its
 +            // replacement healthy or complete the replacement's activation.
-+            if (manager && generation == manager->process_generation_) {
++            if (manager && manager->started_ &&
++                generation == manager->process_generation_) {
 +              manager->health_check_in_progress_ = false;
 +              manager->OnHealthCheckComplete(success);
 +            }
 +          },
 +          weak_factory_.GetWeakPtr(), generation));
++}
++
++void BrowserOSServerManager::CancelPendingRequests() {
++  health_checker_->Cancel();
++  health_check_in_progress_ = false;
++  readiness_loader_.reset();
 +}
 +
 +void BrowserOSServerManager::CheckProcessStatus() {
@@ -1223,9 +1229,12 @@ index 0000000000000000000000000000000000000000..88c8769d97826bd909ada9b67cbba87d
 +    ServerInstallation installation,
 +    uint64_t generation,
 +    std::optional<std::string> response) {
++  if (!started_ || generation != process_generation_) {
++    return;
++  }
 +  readiness_loader_.reset();
-+  if (!started_ || generation != process_generation_ || !version_store_ ||
-+      !running_installation_) {
++  if (!version_store_ || !running_installation_ || is_restarting_ ||
++      is_updating_ || launch_in_progress_ || termination_in_progress_) {
 +    return;
 +  }
 +  // Unavailable/malformed readiness is not consent to interrupt work. Keep the

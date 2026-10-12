@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/health_checker.h b/chrome/browser/browseros/server/health_checker.h
 new file mode 100644
-index 0000000000000..7f4516c788d3a
+index 0000000000000000000000000000000000000000..dd08cad53a9c7936d853a6408890f56ba0a5a08f
 --- /dev/null
 +++ b/chrome/browser/browseros/server/health_checker.h
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,27 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -20,6 +20,8 @@ index 0000000000000..7f4516c788d3a
 +class HealthChecker {
 + public:
 +  virtual ~HealthChecker() = default;
++
++  virtual void Cancel() = 0;
 +
 +  virtual void CheckHealth(int port,
 +                           const std::string& path,
