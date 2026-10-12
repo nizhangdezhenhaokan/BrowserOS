@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_proxy.cc b/chrome/browser/browseros/server/browseros_server_proxy.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..e66ec726cc6d8c796ecede86b9776402aa632f2e
+index 0000000000000000000000000000000000000000..1eaed55b9cbe056db1c51b51d8644b65bc453718
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_proxy.cc
-@@ -0,0 +1,650 @@
+@@ -0,0 +1,675 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -88,9 +88,11 @@ index 0000000000000000000000000000000000000000..e66ec726cc6d8c796ecede86b9776402
 +  Connection(int id,
 +             std::unique_ptr<net::StreamSocket> client_socket,
 +             int backend_port,
-+             base::RepeatingCallback<void(int)> finish_callback)
++             base::RepeatingCallback<void(int)> finish_callback,
++             std::unique_ptr<net::StreamSocket> backend_socket)
 +      : id_(id),
 +        client_socket_(std::move(client_socket)),
++        backend_socket_(std::move(backend_socket)),
 +        backend_port_(backend_port),
 +        finish_callback_(std::move(finish_callback)) {}
 +
@@ -107,11 +109,13 @@ index 0000000000000000000000000000000000000000..e66ec726cc6d8c796ecede86b9776402
 +      return;
 +    }
 +
-+    backend_socket_ = std::make_unique<net::TCPClientSocket>(
-+        net::AddressList::CreateFromIPAddress(net::IPAddress::IPv4Localhost(),
-+                                              backend_port_),
-+        nullptr, nullptr, nullptr, net::NetLogSource(),
-+        net::handles::kInvalidNetworkHandle);
++    if (!backend_socket_) {
++      backend_socket_ = std::make_unique<net::TCPClientSocket>(
++          net::AddressList::CreateFromIPAddress(
++              net::IPAddress::IPv4Localhost(), backend_port_),
++          nullptr, nullptr, nullptr, net::NetLogSource(),
++          net::handles::kInvalidNetworkHandle);
++    }
 +    int result = backend_socket_->Connect(
 +        base::BindOnce(&Connection::OnConnected, base::Unretained(this)));
 +    if (result != net::ERR_IO_PENDING) {
@@ -175,7 +179,10 @@ index 0000000000000000000000000000000000000000..e66ec726cc6d8c796ecede86b9776402
 +                                 drainable, from, to),
 +                  kBrowserOSProxyPumpTrafficAnnotation);
 +    if (result != net::ERR_IO_PENDING) {
-+      OnWritten(drainable, from, to, result);
++      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++          FROM_HERE,
++          base::BindOnce(&Connection::OnWritten, weak_factory_.GetWeakPtr(),
++                         drainable, from, to, result));
 +      return;
 +    }
 +  }
@@ -201,7 +208,10 @@ index 0000000000000000000000000000000000000000..e66ec726cc6d8c796ecede86b9776402
 +                                   base::Unretained(this), drainable, from, to),
 +                    kBrowserOSProxyPumpTrafficAnnotation);
 +      if (result != net::ERR_IO_PENDING) {
-+        OnWritten(drainable, from, to, result);
++        base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++            FROM_HERE,
++            base::BindOnce(&Connection::OnWritten, weak_factory_.GetWeakPtr(),
++                           drainable, from, to, result));
 +        return;
 +      }
 +      return;
@@ -240,7 +250,10 @@ index 0000000000000000000000000000000000000000..e66ec726cc6d8c796ecede86b9776402
 +                                             base::Unretained(this), buffer),
 +                              kBrowserOSProxyPumpTrafficAnnotation);
 +    if (result != net::ERR_IO_PENDING) {
-+      OnCloseBufferWritten(buffer, result);
++      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++          FROM_HERE,
++          base::BindOnce(&Connection::OnCloseBufferWritten,
++                         weak_factory_.GetWeakPtr(), buffer, result));
 +      return;
 +    }
 +  }
@@ -279,7 +292,10 @@ index 0000000000000000000000000000000000000000..e66ec726cc6d8c796ecede86b9776402
 +                             base::BindOnce(&Connection::OnClientDrainRead,
 +                                            base::Unretained(this), buffer));
 +    if (result != net::ERR_IO_PENDING) {
-+      OnClientDrainRead(buffer, result);
++      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++          FROM_HERE,
++          base::BindOnce(&Connection::OnClientDrainRead,
++                         weak_factory_.GetWeakPtr(), buffer, result));
 +      return;
 +    }
 +  }
@@ -319,7 +335,7 @@ index 0000000000000000000000000000000000000000..e66ec726cc6d8c796ecede86b9776402
 +
 +  const int id_;
 +  std::unique_ptr<net::StreamSocket> client_socket_;
-+  std::unique_ptr<net::TCPClientSocket> backend_socket_;
++  std::unique_ptr<net::StreamSocket> backend_socket_;
 +  const int backend_port_;
 +  base::RepeatingCallback<void(int)> finish_callback_;
 +  int pending_writes_ = 0;
@@ -329,6 +345,7 @@ index 0000000000000000000000000000000000000000..e66ec726cc6d8c796ecede86b9776402
 +  bool service_unavailable_drain_done_ = false;
 +
 +  THREAD_CHECKER(thread_checker_);
++  base::WeakPtrFactory<Connection> weak_factory_{this};
 +};
 +
 +BrowserOSServerProxy::BrowserOSServerProxy() {
@@ -588,17 +605,25 @@ index 0000000000000000000000000000000000000000..e66ec726cc6d8c796ecede86b9776402
 +}
 +
 +void BrowserOSServerProxy::StartConnection(
-+    std::unique_ptr<net::StreamSocket> client_socket) {
++    std::unique_ptr<net::StreamSocket> client_socket,
++    std::unique_ptr<net::StreamSocket> backend_socket) {
 +  DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
 +
 +  int connection_id = next_connection_id_++;
 +  auto connection = std::make_unique<Connection>(
 +      connection_id, std::move(client_socket), backend_port_,
 +      base::BindRepeating(&BrowserOSServerProxy::OnConnectionFinished,
-+                          base::Unretained(this)));
++                          base::Unretained(this)),
++      std::move(backend_socket));
 +  Connection* connection_ptr = connection.get();
 +  connections_[connection_id] = std::move(connection);
 +  connection_ptr->Start();
++}
++
++void BrowserOSServerProxy::StartConnectionForTesting(
++    std::unique_ptr<net::StreamSocket> client_socket,
++    std::unique_ptr<net::StreamSocket> backend_socket) {
++  StartConnection(std::move(client_socket), std::move(backend_socket));
 +}
 +
 +void BrowserOSServerProxy::StartTlsHandshake(

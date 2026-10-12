@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_proxy_unittest.cc b/chrome/browser/browseros/server/browseros_server_proxy_unittest.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..fd4dabd7cd439bedf6ea7fde9b6a502a821def8a
+index 0000000000000000000000000000000000000000..a2b2390315b6d2a7750d027ece9bdc49827cca79
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_proxy_unittest.cc
-@@ -0,0 +1,1259 @@
+@@ -0,0 +1,1413 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -16,6 +16,7 @@ index 0000000000000000000000000000000000000000..fd4dabd7cd439bedf6ea7fde9b6a502a
 +#include <string>
 +#include <string_view>
 +#include <utility>
++#include <vector>
 +
 +#include "build/build_config.h"
 +
@@ -27,6 +28,7 @@ index 0000000000000000000000000000000000000000..fd4dabd7cd439bedf6ea7fde9b6a502a
 +#include "base/containers/span.h"
 +#include "base/functional/bind.h"
 +#include "base/functional/callback.h"
++#include "base/functional/callback_helpers.h"
 +#include "base/memory/ref_counted.h"
 +#include "base/memory/weak_ptr.h"
 +#include "base/run_loop.h"
@@ -50,6 +52,7 @@ index 0000000000000000000000000000000000000000..fd4dabd7cd439bedf6ea7fde9b6a502a
 +#include "net/http/transport_security_state.h"
 +#include "net/log/net_log_source.h"
 +#include "net/socket/socket_descriptor.h"
++#include "net/socket/socket_test_util.h"
 +#include "net/socket/ssl_client_socket.h"
 +#include "net/socket/stream_socket.h"
 +#include "net/socket/tcp_client_socket.h"
@@ -761,6 +764,157 @@ index 0000000000000000000000000000000000000000..fd4dabd7cd439bedf6ea7fde9b6a502a
 +  net::EmbeddedTestServer backend_;
 +  base::Lock lock_;
 +};
++
++std::unique_ptr<net::MockTCPClientSocket> MakeMockProxySocket(
++    net::StaticSocketDataProvider* data) {
++  data->set_connect_data(net::MockConnect(net::SYNCHRONOUS, net::OK));
++  return std::make_unique<net::MockTCPClientSocket>(
++      net::AddressList::CreateFromIPAddress(net::IPAddress::IPv4Localhost(), 1),
++      nullptr, data);
++}
++
++TEST(BrowserOSServerProxySynchronousTest, BidirectionalForwardingYields) {
++  base::test::TaskEnvironment task_environment{
++      base::test::TaskEnvironment::MainThreadType::IO};
++  constexpr size_t kChunkCount = 4096;
++  std::vector<net::MockRead> client_reads(
++      kChunkCount, net::MockRead(net::SYNCHRONOUS, "request"));
++  client_reads.emplace_back(net::SYNCHRONOUS, 0);
++  std::vector<net::MockWrite> client_writes(
++      kChunkCount, net::MockWrite(net::SYNCHRONOUS, "response"));
++  std::vector<net::MockRead> backend_reads(
++      kChunkCount, net::MockRead(net::SYNCHRONOUS, "response"));
++  backend_reads.emplace_back(net::SYNCHRONOUS, 0);
++  std::vector<net::MockWrite> backend_writes(
++      kChunkCount, net::MockWrite(net::SYNCHRONOUS, "request"));
++  net::StaticSocketDataProvider client_data(client_reads, client_writes);
++  net::StaticSocketDataProvider backend_data(backend_reads, backend_writes);
++  BrowserOSServerProxy proxy;
++  proxy.SetBackendPort(1);
++  auto client_socket = MakeMockProxySocket(&client_data);
++  ASSERT_EQ(net::OK, client_socket->Connect(base::DoNothing()));
++
++  proxy.StartConnectionForTesting(std::move(client_socket),
++                                 MakeMockProxySocket(&backend_data));
++
++  EXPECT_EQ(1u, client_data.read_index());
++  EXPECT_EQ(1u, backend_data.read_index());
++  EXPECT_EQ(1u, client_data.write_index());
++  EXPECT_EQ(1u, backend_data.write_index());
++  EXPECT_EQ(1u, proxy.GetConnectionCountForTesting());
++  task_environment.RunUntilIdle();
++  EXPECT_TRUE(client_data.AllWriteDataConsumed());
++  EXPECT_TRUE(backend_data.AllWriteDataConsumed());
++  EXPECT_EQ(0u, proxy.GetConnectionCountForTesting());
++}
++
++TEST(BrowserOSServerProxySynchronousTest, PartialWriteSurvivesOppositeEof) {
++  base::test::TaskEnvironment task_environment{
++      base::test::TaskEnvironment::MainThreadType::IO};
++  net::MockRead client_reads[] = {
++      net::MockRead(net::SYNCHRONOUS, "request")};
++  net::MockRead backend_reads[] = {net::MockRead(net::SYNCHRONOUS, 0)};
++  net::MockWrite backend_writes[] = {
++      net::MockWrite(net::SYNCHRONOUS, std::string_view("request"), 2),
++      net::MockWrite(net::SYNCHRONOUS, "quest")};
++  net::StaticSocketDataProvider client_data(client_reads, {});
++  net::StaticSocketDataProvider backend_data(backend_reads, backend_writes);
++  BrowserOSServerProxy proxy;
++  proxy.SetBackendPort(1);
++  auto client_socket = MakeMockProxySocket(&client_data);
++  ASSERT_EQ(net::OK, client_socket->Connect(base::DoNothing()));
++
++  proxy.StartConnectionForTesting(std::move(client_socket),
++                                 MakeMockProxySocket(&backend_data));
++
++  EXPECT_EQ(1u, backend_data.write_index());
++  EXPECT_EQ(1u, proxy.GetConnectionCountForTesting());
++  task_environment.RunUntilIdle();
++  EXPECT_TRUE(client_data.AllReadDataConsumed());
++  EXPECT_TRUE(backend_data.AllReadDataConsumed());
++  EXPECT_TRUE(backend_data.AllWriteDataConsumed());
++  EXPECT_EQ(0u, proxy.GetConnectionCountForTesting());
++}
++
++TEST(BrowserOSServerProxySynchronousTest, StopCancelsQueuedWriteCompletion) {
++  base::test::TaskEnvironment task_environment{
++      base::test::TaskEnvironment::MainThreadType::IO};
++  net::MockRead client_reads[] = {
++      net::MockRead(net::SYNCHRONOUS, "request")};
++  net::MockRead backend_reads[] = {
++      net::MockRead(net::ASYNC, net::ERR_IO_PENDING)};
++  net::MockWrite backend_writes[] = {
++      net::MockWrite(net::SYNCHRONOUS, std::string_view("request"), 2),
++      net::MockWrite(net::SYNCHRONOUS, "quest")};
++  net::StaticSocketDataProvider client_data(client_reads, {});
++  net::StaticSocketDataProvider backend_data(backend_reads, backend_writes);
++  BrowserOSServerProxy proxy;
++  proxy.SetBackendPort(1);
++  auto client_socket = MakeMockProxySocket(&client_data);
++  ASSERT_EQ(net::OK, client_socket->Connect(base::DoNothing()));
++
++  proxy.StartConnectionForTesting(std::move(client_socket),
++                                 MakeMockProxySocket(&backend_data));
++  ASSERT_EQ(1u, backend_data.write_index());
++  proxy.Stop();
++  task_environment.RunUntilIdle();
++
++  EXPECT_EQ(1u, backend_data.write_index());
++  EXPECT_EQ(1u, client_data.read_index());
++  EXPECT_EQ(0u, proxy.GetConnectionCountForTesting());
++}
++
++TEST(BrowserOSServerProxySynchronousTest,
++     ServiceUnavailableDrainAndPartialWriteYield) {
++  base::test::TaskEnvironment task_environment{
++      base::test::TaskEnvironment::MainThreadType::IO};
++  std::vector<net::MockRead> client_reads(
++      4096, net::MockRead(net::SYNCHRONOUS, "request"));
++  client_reads.emplace_back(net::SYNCHRONOUS, 0);
++  const std::string_view response(kServiceUnavailableResponse);
++  net::MockWrite client_writes[] = {
++      net::MockWrite(net::SYNCHRONOUS, response, 1),
++      net::MockWrite(net::SYNCHRONOUS, response.substr(1))};
++  net::StaticSocketDataProvider client_data(client_reads, client_writes);
++  BrowserOSServerProxy proxy;
++  auto client_socket = MakeMockProxySocket(&client_data);
++  ASSERT_EQ(net::OK, client_socket->Connect(base::DoNothing()));
++
++  proxy.StartConnectionForTesting(std::move(client_socket), nullptr);
++
++  EXPECT_EQ(1u, client_data.read_index());
++  EXPECT_EQ(1u, client_data.write_index());
++  EXPECT_EQ(1u, proxy.GetConnectionCountForTesting());
++  task_environment.RunUntilIdle();
++  EXPECT_TRUE(client_data.AllReadDataConsumed());
++  EXPECT_TRUE(client_data.AllWriteDataConsumed());
++  EXPECT_EQ(0u, proxy.GetConnectionCountForTesting());
++}
++
++TEST(BrowserOSServerProxySynchronousTest,
++     StopCancelsQueuedServiceUnavailableDrainAndWrite) {
++  base::test::TaskEnvironment task_environment{
++      base::test::TaskEnvironment::MainThreadType::IO};
++  net::MockRead client_reads[] = {
++      net::MockRead(net::SYNCHRONOUS, "request"),
++      net::MockRead(net::SYNCHRONOUS, 0)};
++  const std::string_view response(kServiceUnavailableResponse);
++  net::MockWrite client_writes[] = {
++      net::MockWrite(net::SYNCHRONOUS, response, 1),
++      net::MockWrite(net::SYNCHRONOUS, response.substr(1))};
++  net::StaticSocketDataProvider client_data(client_reads, client_writes);
++  BrowserOSServerProxy proxy;
++  auto client_socket = MakeMockProxySocket(&client_data);
++  ASSERT_EQ(net::OK, client_socket->Connect(base::DoNothing()));
++
++  proxy.StartConnectionForTesting(std::move(client_socket), nullptr);
++  proxy.Stop();
++  task_environment.RunUntilIdle();
++
++  EXPECT_EQ(1u, client_data.read_index());
++  EXPECT_EQ(1u, client_data.write_index());
++  EXPECT_EQ(0u, proxy.GetConnectionCountForTesting());
++}
 +
 +TEST(BrowserOSServerProxyThreadingTest,
 +     StartsOnIoThreadAfterConstructionOnAnotherThread) {

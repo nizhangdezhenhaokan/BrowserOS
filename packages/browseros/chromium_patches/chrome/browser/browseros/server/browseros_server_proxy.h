@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_proxy.h b/chrome/browser/browseros/server/browseros_server_proxy.h
 new file mode 100644
-index 0000000000000..0e62a9f7995e1
+index 0000000000000000000000000000000000000000..60cbbc580f9639097e6d26909dd4c77553a3bf44
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_proxy.h
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,98 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -60,6 +60,9 @@ index 0000000000000..0e62a9f7995e1
 +  int GetPort() const { return bound_http_port_; }
 +  int GetHttpsPort() const { return bound_https_port_; }
 +  size_t GetConnectionCountForTesting() const { return connections_.size(); }
++  void StartConnectionForTesting(
++      std::unique_ptr<net::StreamSocket> client_socket,
++      std::unique_ptr<net::StreamSocket> backend_socket);
 +
 + private:
 +  class Connection;
@@ -70,7 +73,9 @@ index 0000000000000..0e62a9f7995e1
 +  bool GenerateTlsCredentials();
 +  void StartAccept(ListenerState* listener);
 +  void OnAccept(ListenerState* listener, int result);
-+  void StartConnection(std::unique_ptr<net::StreamSocket> client_socket);
++  void StartConnection(
++      std::unique_ptr<net::StreamSocket> client_socket,
++      std::unique_ptr<net::StreamSocket> backend_socket = nullptr);
 +  void StartTlsHandshake(std::unique_ptr<net::StreamSocket> client_socket);
 +  void OnTlsHandshakeDone(int handshake_id, int result);
 +  void OnConnectionFinished(int connection_id);
