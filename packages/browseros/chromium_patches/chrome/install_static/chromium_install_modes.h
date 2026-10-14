@@ -65,7 +65,7 @@ index f29a8228fe611cc2d0a9dcab08cd624f60d2ebdc..bc7f3c72ae489cd96128e2f45d7049a0
 +#else
 +inline constexpr wchar_t kProductPathName[] = L"BrowserOS";
 +inline constexpr ProductInstallIdentity kProductInstallIdentity = {
-+    .base_app_name = L"BrowserOS",
++    .base_app_name = L"GensideAI",
 +    .base_app_id = L"BrowserOS",
 +    .browser_prog_id_prefix = L"BOSHTML",
 +    .browser_prog_id_description = L"BrowserOS HTML Document",

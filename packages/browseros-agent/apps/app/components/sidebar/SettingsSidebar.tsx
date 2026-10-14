@@ -4,7 +4,6 @@ import {
   BookOpen,
   Bot,
   Compass,
-  MessageSquare,
   Palette,
   Server,
 } from 'lucide-react'
@@ -60,11 +59,6 @@ const primarySettingsSections: NavSection[] = [
     label: '模型提供商设置',
     items: [
       { name: 'AI 与智能体', to: '/settings/ai', icon: Bot },
-      {
-        name: '对话与顾问服务',
-        to: '/settings/chat',
-        icon: MessageSquare,
-      },
     ],
   },
   {
