@@ -84,12 +84,9 @@ export const AgentCommandHome: FC = () => {
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
         <div className="flex flex-col items-center gap-5 pt-[max(10vh,24px)] text-center">
           <div className="space-y-3">
-            <h1 className="font-semibold text-[clamp(2.25rem,4.5vw,3.5rem)] leading-[1.08] tracking-[-0.025em] [text-wrap:balance]">
-              接下来想让你的智能体
-              <span className="font-medium text-[var(--accent-orange)] italic">
-                做什么
-              </span>
-              ？
+            <h1 className="font-semibold text-[clamp(1.75rem,3vw,2.5rem)] leading-[1.2] tracking-[-0.025em] [text-wrap:balance]">
+              今天想让 GensideAI 帮你
+              <span className="text-black not-italic">做什么</span>？
             </h1>
             <p className="mx-auto max-w-2xl text-muted-foreground text-sm leading-6 [text-wrap:pretty]">
               选择 GensideAI 或其他智能体，无需离开当前标签页即可开始任务。
