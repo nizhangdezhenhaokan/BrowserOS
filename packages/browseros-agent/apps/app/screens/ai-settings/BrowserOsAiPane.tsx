@@ -2,7 +2,6 @@ import { Plus } from 'lucide-react'
 import { type FC, useState } from 'react'
 import { toast } from 'sonner'
 import { CloudSyncRetiredNotice } from '@/components/cloud-sync/CloudSyncRetiredNotice'
-import { BrowserClawPromoBanner } from '@/components/promo/BrowserClawPromoBanner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -86,7 +85,9 @@ export const BrowserOsAiPane: FC = () => {
 
   const handleTestProvider = async (provider: LlmProviderConfig) => {
     if (!agentServerUrl) {
-      toast.error('连接测试失败', { description: '暂时无法连接到 GensideAI 服务。' })
+      toast.error('连接测试失败', {
+        description: '暂时无法连接到 GensideAI 服务。',
+      })
       return
     }
 
@@ -118,8 +119,6 @@ export const BrowserOsAiPane: FC = () => {
 
       <CloudSyncRetiredNotice />
 
-      <BrowserClawPromoBanner />
-
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-semibold text-base">
@@ -137,7 +136,8 @@ export const BrowserOsAiPane: FC = () => {
         {providersUnavailable ? (
           <Alert variant="destructive">
             <AlertDescription>
-              无法连接 GensideAI 服务，暂时不能加载提供商列表。已保存的配置不会丢失。
+              无法连接 GensideAI
+              服务，暂时不能加载提供商列表。已保存的配置不会丢失。
             </AlertDescription>
           </Alert>
         ) : null}
@@ -157,9 +157,7 @@ export const BrowserOsAiPane: FC = () => {
         />
       </section>
 
-      <AddProviderSection
-        onUseTemplate={addProvider.onUseTemplate}
-      />
+      <AddProviderSection onUseTemplate={addProvider.onUseTemplate} />
 
       <AddProviderDialogs
         controller={addProvider}

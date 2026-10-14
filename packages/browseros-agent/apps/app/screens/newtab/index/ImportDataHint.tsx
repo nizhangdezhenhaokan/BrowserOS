@@ -48,19 +48,20 @@ export const ImportDataHint = () => {
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2">
                   <Upload className="size-5 text-muted-foreground" />
-                  <CardTitle className="text-base">Import your data</CardTitle>
+                  <CardTitle className="text-base">导入浏览器数据</CardTitle>
                 </div>
                 <Button
                   variant="ghost"
                   size="icon"
                   className="size-7 shrink-0"
                   onClick={handleDismiss}
+                  aria-label="关闭导入提示"
                 >
                   <X className="size-4" />
                 </Button>
               </div>
               <CardDescription>
-                Bring bookmarks, history, and passwords from Chrome.
+                从 Chrome 导入书签、浏览历史和密码。
               </CardDescription>
               <label
                 htmlFor="import-dont-ask-again"
@@ -73,11 +74,11 @@ export const ImportDataHint = () => {
                     setDontAskAgain(checked === true)
                   }
                 />
-                Don't show this again
+                不再显示此提示
               </label>
               <Button className="w-full" onClick={handleImport}>
                 <Upload className="size-4" />
-                Open Import Settings
+                打开导入设置
               </Button>
             </CardHeader>
           </Card>
