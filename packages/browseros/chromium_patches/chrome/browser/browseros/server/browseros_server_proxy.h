@@ -1,6 +1,6 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_proxy.h b/chrome/browser/browseros/server/browseros_server_proxy.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..60cbbc580f9639097e6d26909dd4c77553a3bf44
+index 0000000000000000000000000000000000000000..ca8f3bd5cab877da8a00981289ea73ecaeee622c
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_proxy.h
 @@ -0,0 +1,98 @@
@@ -18,11 +18,11 @@ index 0000000000000000000000000000000000000000..60cbbc580f9639097e6d26909dd4c775
 +#include "base/memory/scoped_refptr.h"
 +#include "base/memory/weak_ptr.h"
 +#include "base/threading/thread_checker.h"
++#include "net/socket/stream_socket.h"
 +
 +namespace net {
 +class SSLServerContext;
 +class SSLServerSocket;
-+class StreamSocket;
 +class TCPServerSocket;
 +class X509Certificate;
 +}  // namespace net
