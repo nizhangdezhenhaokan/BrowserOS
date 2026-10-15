@@ -1,0 +1,15 @@
+diff --git a/chrome/app/BUILD.gn b/chrome/app/BUILD.gn
+--- a/chrome/app/BUILD.gn
++++ b/chrome/app/BUILD.gn
+@@ -58,6 +58,11 @@ source_set("chrome_dll_resources") {
+       "etw_events/chrome_events_win.rc",
+     ]
+
++    # The Windows rc.exe wrapper does not report included icon dependencies.
++    # Track the product icon explicitly so incremental builds also refresh
++    # chrome.dll's IDR_MAINFRAME, used by native window title bars.
++    inputs = [ "theme/chromium/win/chromium.ico" ]
++
+     deps += [
+       "//build:branding_buildflags",
+       "//printing/buildflags",

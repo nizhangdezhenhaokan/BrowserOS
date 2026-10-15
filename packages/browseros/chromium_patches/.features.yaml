@@ -58,6 +58,7 @@ features:
       - base/version_info/version_info.h
       - base/version_info/version_info_values.h.version
       # Branding file paths
+      - chrome/app/BUILD.gn
       - chrome/common/chrome_constants.cc
       - chrome/common/chrome_paths.cc
       - chrome/common/chrome_paths.h
