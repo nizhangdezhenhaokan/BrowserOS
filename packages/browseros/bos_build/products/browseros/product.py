@@ -12,9 +12,9 @@ from ..server_binaries import ServerBundle, SignSpec
 BROWSEROS_PRODUCT = ProductDescriptor.define(
     id="browseros",
     display_name="GensideAI",
-    previous_display_names=("智慧小财神",),
+    previous_display_names=("GensideAI",),
     artifact_prefix="GensideAI",
-    company="GensideAI",
+    company="陕西思极科技有限公司",
     windows_installer_guid="{74ef5555-2e13-4da4-a4df-a0b629c9b5ca}",
     summary="GensideAI",
     description="基于Chromium构建的AI浏览器.",
