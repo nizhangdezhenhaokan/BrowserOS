@@ -35,17 +35,17 @@ features:
       - chrome/browser/prefs/browser_prefs.h
       - chrome/browser/prefs/BUILD.gn
       - chrome/common/pref_names.h
-      # Shared command/action registrations (llm-chat + pin-ext + agent-v2)
+      # Shared command/action registrations (pin-ext + agent-v2)
       - chrome/app/chrome_command_ids.h
       - chrome/browser/ui/actions/chrome_action_id.h
       - chrome/browser/ui/browser_actions.cc
       - chrome/browser/ui/browser.cc
       - chrome/browser/ui/browser_command_controller.cc
-      # Shared keyboard shortcut infra (llm-chat + keyboard-shortcuts)
+      # BrowserOS keyboard shortcut infrastructure
       - chrome/browser/global_keyboard_shortcuts_mac.mm
-      # Shared toolbar pref (llm-chat + pin-chat + disable-chrome-labs)
+      # Shared toolbar prefs (pin-assistant-toolbar + disable-chrome-labs)
       - chrome/browser/ui/toolbar/toolbar_pref_names.cc
-      # Shared pinned button (pin-chat)
+      # Shared pinned button (pin-assistant-toolbar)
       - chrome/browser/ui/views/toolbar/pinned_action_toolbar_button.cc
 
   branding:
@@ -73,7 +73,6 @@ features:
       - chrome/browser/ui/cocoa/dock_icon.mm
       # Custom vector icons
       - components/vector_icons/BUILD.gn
-      - components/vector_icons/chat_orange.icon
 
   browserclaw-product-dir:
     description: "feat: per-product user-data dir via browseros_product buildflag"
@@ -223,6 +222,7 @@ features:
   chrome-importer:
     description: "feat: chrome importer"
     files:
+      - chrome/app/generated_resources.grd
       - chrome/app/settings_strings.grdp
       - chrome/browser/browsing_data/chrome_browsing_data_remover_delegate_unittest.cc
       - chrome/browser/extensions/api/settings_private/prefs_util.cc
@@ -278,33 +278,13 @@ features:
       - chrome/common/webui_url_constants.h
       - tools/gritsettings/resource_ids.spec
 
-  llm-chat:
-    description: "feat: llm chat side panel"
+  pin-assistant-toolbar:
+    description: "feat: pin browseros assistant and extension actions"
     files:
-      # Shared side panel infra
-      - chrome/app/generated_resources.grd
-      - chrome/browser/ui/ui_features.cc
-      - chrome/browser/ui/ui_features.h
-      - chrome/browser/ui/views/side_panel/BUILD.gn
-      - chrome/browser/ui/side_panel/side_panel_entry_id.h
-      - chrome/browser/ui/side_panel/side_panel_prefs.cc
-      - chrome/browser/ui/views/side_panel/side_panel_helper.cc
-      - chrome/browser/ui/webui/side_panel/customize_chrome/customize_toolbar/customize_toolbar.mojom
-      - chrome/browser/ui/webui/side_panel/customize_chrome/customize_toolbar/customize_toolbar_handler.cc
-      # Chat-specific files
-      - chrome/browser/ui/views/side_panel/browseros_simple_page_extractor.cc
-      - chrome/browser/ui/views/side_panel/browseros_simple_page_extractor.h
-      - chrome/browser/ui/views/side_panel/third_party_llm/
-
-  pin-chat:
-    description: "feat: pin browseros native panels"
-    files:
-      - chrome/browser/sync/prefs/chrome_syncable_prefs_database.cc
       - chrome/browser/ui/toolbar/pinned_toolbar/BUILD.gn
       - chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
       - chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.h
       - chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model_browsertest.cc
-      - chrome/browser/ui/toolbar/toolbar_pref_names.h
       - chrome/browser/ui/views/toolbar/BUILD.gn
       - chrome/browser/ui/views/toolbar/pinned_action_toolbar_button.h
       - chrome/browser/ui/views/toolbar/pinned_toolbar_actions_container.cc
@@ -325,8 +305,6 @@ features:
     description: "feat: browser flags"
     files:
       - chrome/browser/flag_descriptions.h
-      - chrome/browser/ui/browser_window/internal/browser_window_features.cc
-      - chrome/browser/ui/browser_window/public/browser_window_features.h
 
   keyboard-shortcuts:
     description: "feat: keyboard shortcuts"
@@ -472,6 +450,7 @@ features:
   pdf-infobar-icons:
     description: "feat: pdf-infobar-icons"
     files:
+      - chrome/browser/ui/ui_features.cc
       - chrome/browser/ui/pdf/infobar/
       - chrome/browser/ui/startup/default_browser_prompt/
       - chrome/browser/ui/startup/startup_launch_infobar_delegate.cc

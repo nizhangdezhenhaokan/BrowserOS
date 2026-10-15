@@ -1,5 +1,4 @@
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index 30a45e07a5e9d7c986923b3254f01e0da6aa20cb..4b342702574ce41bd1e47eeeb65c1ce9411e5766 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -21,17 +21,21 @@
@@ -56,17 +55,10 @@ index 30a45e07a5e9d7c986923b3254f01e0da6aa20cb..4b342702574ce41bd1e47eeeb65c1ce9
  #include "printing/buildflags/buildflags.h"
  #include "ui/accessibility/accessibility_features.h"
  #include "ui/actions/actions.h"
-@@ -407,6 +415,92 @@ void BrowserActions::InitializeSidePanelActions() {
-             .Build());
-   }
- 
-+  // Add third-party LLM panel if feature is enabled
-+  if (base::FeatureList::IsEnabled(features::kThirdPartyLlmPanel)) {
-+    root_action_item_->AddChild(
-+        SidePanelAction(SidePanelEntryId::kThirdPartyLlm,
-+                        IDS_THIRD_PARTY_LLM_TITLE, IDS_THIRD_PARTY_LLM_TITLE,
-+                        vector_icons::kChatOrangeIcon,
-+                        kActionSidePanelShowThirdPartyLlm, bwi, true)
+@@ -404,5 +412,81 @@
+                             ? vector_icons::kHistoryIcon
+                             : vector_icons::kHistoryChromeRefreshOldIcon,
+                         kActionSidePanelShowHistoryCluster, bwi, true)
 +            .Build());
 +  }
 +
@@ -143,13 +135,9 @@ index 30a45e07a5e9d7c986923b3254f01e0da6aa20cb..4b342702574ce41bd1e47eeeb65c1ce9
 +                actions::kActionItemPinnableKey,
 +                std::underlying_type_t<actions::ActionPinnableState>(
 +                    actions::ActionPinnableState::kEnterpriseControlled))
-+            .Build());
-+  }
-+
-   if (HistorySidePanelCoordinator::IsSupported()) {
-     root_action_item_->AddChild(
-         SidePanelAction(SidePanelEntryId::kHistory, IDS_HISTORY_TITLE,
-@@ -3540,9 +3634,8 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+             .Build());
+   }
+@@ -3540,9 +3624,8 @@
                [](BrowserWindowInterface* bwi, actions::ActionItem* item,
                   actions::ActionInvocationContext context) {
                  PrefService* pref_service = bwi->GetProfile()->GetPrefs();

@@ -18,7 +18,7 @@ index 401f627fb1405bfb55cd888a02d4bb4f0d2422de..8875821ed4fea6a63772a89554694148
  #include "content/public/test/browser_test.h"
  #include "testing/gtest/include/gtest/gtest.h"
  #include "ui/actions/action_id.h"
-@@ -397,5 +399,20 @@ IN_PROC_BROWSER_TEST_F(
+@@ -397,5 +399,38 @@ IN_PROC_BROWSER_TEST_F(
    EXPECT_FALSE(model()->Contains(kActionSidePanelShowTabsFromOtherDevices));
  }
  
@@ -34,6 +34,24 @@ index 401f627fb1405bfb55cd888a02d4bb4f0d2422de..8875821ed4fea6a63772a89554694148
 +  EXPECT_FALSE(model()->Contains(kActionBrowserOSAgent));
 +
 +  prefs->SetBoolean(browseros::prefs::kShowAssistant, true);
++  EXPECT_TRUE(model()->Contains(kActionBrowserOSAgent));
++}
++
++IN_PROC_BROWSER_TEST_F(PinnedToolbarActionsModelBrowserTest,
++                       RetiredChatPinDoesNotHideAssistant) {
++  const auto assistant_id =
++      actions::ActionIdMap::ActionIdToString(kActionBrowserOSAgent);
++  ASSERT_TRUE(assistant_id.has_value());
++  EXPECT_FALSE(actions::ActionIdMap::StringToActionId(
++                   "kActionSidePanelShowThirdPartyLlm")
++                   .has_value());
++
++  base::ListValue pinned_actions;
++  pinned_actions.Append("kActionSidePanelShowThirdPartyLlm");
++  pinned_actions.Append(*assistant_id);
++  browser()->profile()->GetPrefs()->SetList(prefs::kPinnedActions,
++                                           std::move(pinned_actions));
++  EXPECT_EQ(model()->PinnedActionIds().size(), 1u);
 +  EXPECT_TRUE(model()->Contains(kActionBrowserOSAgent));
 +}
 +

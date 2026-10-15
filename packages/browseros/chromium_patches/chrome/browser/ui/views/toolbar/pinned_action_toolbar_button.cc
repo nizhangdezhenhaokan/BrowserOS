@@ -1,5 +1,4 @@
 diff --git a/chrome/browser/ui/views/toolbar/pinned_action_toolbar_button.cc b/chrome/browser/ui/views/toolbar/pinned_action_toolbar_button.cc
-index 91fef775c36b9068bb041d044504345f9aead372..8a8673236f93929ce127159d32519e4c70c9d50b 100644
 --- a/chrome/browser/ui/views/toolbar/pinned_action_toolbar_button.cc
 +++ b/chrome/browser/ui/views/toolbar/pinned_action_toolbar_button.cc
 @@ -13,13 +13,18 @@
@@ -21,7 +20,7 @@ index 91fef775c36b9068bb041d044504345f9aead372..8a8673236f93929ce127159d32519e4c
  #include "chrome/browser/ui/tabs/public/tab_features.h"
  #include "chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_ids.h"
  #include "chrome/browser/ui/views/event_utils.h"
-@@ -32,7 +37,11 @@
+@@ -32,7 +37,10 @@
  #include "chrome/browser/ui/views/toolbar/toolbar_ink_drop_util.h"
  #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
  #include "chrome/browser/ui/web_applications/app_browser_controller.h"
@@ -29,11 +28,10 @@ index 91fef775c36b9068bb041d044504345f9aead372..8a8673236f93929ce127159d32519e4c
 +#include "chrome/common/pref_names.h"
  #include "chrome/grit/generated_resources.h"
 +#include "components/prefs/pref_service.h"
-+#include "third_party/skia/include/core/SkColor.h"
  #include "ui/actions/action_id.h"
  #include "ui/actions/actions.h"
  #include "ui/base/metadata/metadata_impl_macros.h"
-@@ -97,6 +106,28 @@ PinnedActionToolbarButton::PinnedActionToolbarButton(
+@@ -97,6 +105,28 @@
    GetViewAccessibility().SetDescription(
        std::u16string(), ax::mojom::DescriptionFrom::kAttributeExplicitlyEmpty);
  
@@ -62,7 +60,7 @@ index 91fef775c36b9068bb041d044504345f9aead372..8a8673236f93929ce127159d32519e4c
    // Normally, the notify action is determined by whether a view is draggable
    // (and is set to press for non-draggable and release for draggable views).
    // However, PinnedActionToolbarButton may be draggable or non-draggable
-@@ -235,6 +266,30 @@ void PinnedActionToolbarButton::OnMouseReleased(const ui::MouseEvent& event) {
+@@ -235,6 +265,30 @@
    skip_execution_ = false;
  }
  
@@ -93,24 +91,13 @@ index 91fef775c36b9068bb041d044504345f9aead372..8a8673236f93929ce127159d32519e4c
  void PinnedActionToolbarButton::UpdateIcon() {
    const std::optional<VectorIcons>& icons = GetVectorIcons();
    // If the button is a cached permanent button the color provider will not be
-@@ -247,7 +302,12 @@ void PinnedActionToolbarButton::UpdateIcon() {
-                                     ? icons->touch_icon
-                                     : icons->icon;
- 
--  if (is_icon_visible_ && action_engaged_) {
-+  // Special case for Third Party LLM - use custom orange color
-+  if (action_id_ == kActionSidePanelShowThirdPartyLlm) {
-+    const SkColor orange = SkColorSetRGB(0xFB, 0x65, 0x18);
-+    UpdateIconsWithColors(icon, orange, orange, orange,
-+                          GetForegroundColor(ButtonState::STATE_DISABLED));
-+  } else if (is_icon_visible_ && action_engaged_) {
-     UpdateIconsWithColors(
-         icon, GetColorProvider()->GetColor(kColorToolbarActionItemEngaged),
-         GetColorProvider()->GetColor(kColorToolbarActionItemEngaged),
-@@ -341,6 +401,26 @@ void PinnedActionToolbarButtonActionViewInterface::ActionItemChangedImpl(
-     }
-   }
- 
+@@ -338,5 +392,25 @@
+       action_view_->SetVectorIcon(*stateful_action_item->GetStatefulImage()
+                                        .GetVectorIcon()
+                                        .vector_icon());
++    }
++  }
++
 +  // Update the text from the action item for BrowserOS actions
 +  if (browseros::IsBrowserOSAction(action_view_->GetActionId())) {
 +    // Check if labels should be shown
@@ -128,9 +115,5 @@ index 91fef775c36b9068bb041d044504345f9aead372..8a8673236f93929ce127159d32519e4c
 +    } else {
 +      // Clear the text if labels are disabled
 +      action_view_->views::LabelButton::SetText(std::u16string());
-+    }
-+  }
-+
-   // Update whether the action is engaged before updating the view.
-   action_view_->SetActionEngaged(
-       action_item->GetProperty(kActionItemUnderlineIndicatorKey));
+     }
+   }

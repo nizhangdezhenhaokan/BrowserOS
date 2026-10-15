@@ -1,5 +1,4 @@
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index a457075948e34dcc2df8a1c127c146bf4dc92a02..5350b864832057b589090c7aaf4573481360ab53 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -7,7 +7,9 @@
@@ -34,15 +33,7 @@ index a457075948e34dcc2df8a1c127c146bf4dc92a02..5350b864832057b589090c7aaf457348
  #include "chrome/browser/lifetime/application_lifetime.h"
  #include "chrome/browser/prefs/incognito_mode_prefs.h"
  #include "chrome/browser/profiles/profile.h"
-@@ -95,6 +101,7 @@
- #include "chrome/browser/ui/ui_features.h"
- #include "chrome/browser/ui/views/frame/browser_view.h"
- #include "chrome/browser/ui/views/side_panel/tabs_from_other_devices/tabs_from_other_devices_side_panel_coordinator.h"
-+#include "chrome/browser/ui/views/side_panel/third_party_llm/third_party_llm_panel_coordinator.h"
- #include "chrome/browser/ui/web_applications/app_browser_controller.h"
- #include "chrome/browser/ui/web_applications/web_app_dialog_utils.h"
- #include "chrome/browser/ui/web_applications/web_app_launch_utils.h"
-@@ -112,6 +119,7 @@
+@@ -112,6 +118,7 @@
  #include "components/bookmarks/common/bookmark_bar_visibility_state.h"
  #include "components/bookmarks/common/bookmark_pref_names.h"
  #include "components/dom_distiller/core/dom_distiller_features.h"
@@ -50,7 +41,7 @@ index a457075948e34dcc2df8a1c127c146bf4dc92a02..5350b864832057b589090c7aaf457348
  #include "components/input/native_web_keyboard_event.h"
  #include "components/lens/buildflags.h"
  #include "components/password_manager/core/browser/manage_passwords_referrer.h"
-@@ -541,7 +549,6 @@ void BrowserCommandController::GlicActiveInstanceChanged(
+@@ -541,7 +548,6 @@
    UpdateGlicState();
  }
  
@@ -58,26 +49,10 @@ index a457075948e34dcc2df8a1c127c146bf4dc92a02..5350b864832057b589090c7aaf457348
  void BrowserCommandController::FindBarVisibilityChanged() {
    // Block find command updates in locked fullscreen mode unless the instance is
    // locked for OnTask (only relevant for non-web browser scenarios).
-@@ -1203,6 +1210,65 @@ void BrowserCommandController::HandleCommandWithDisposition(
+@@ -1203,6 +1209,49 @@
        browser_->GetFeatures().side_panel_ui()->Show(
            SidePanelEntryId::kBookmarks, SidePanelOpenTrigger::kAppMenu);
        break;
-+    case IDC_SHOW_THIRD_PARTY_LLM_SIDE_PANEL:
-+      if (base::FeatureList::IsEnabled(features::kThirdPartyLlmPanel)) {
-+        browser_->GetFeatures().side_panel_ui()->Toggle(
-+            SidePanelEntry::Key(SidePanelEntryId::kThirdPartyLlm),
-+            SidePanelOpenTrigger::kAppMenu);
-+      }
-+      break;
-+    case IDC_CYCLE_THIRD_PARTY_LLM_PROVIDER:
-+      if (base::FeatureList::IsEnabled(features::kThirdPartyLlmPanel)) {
-+        if (ThirdPartyLlmPanelCoordinator* coordinator =
-+                browser_->browser_window_features()
-+                    ->third_party_llm_panel_coordinator()) {
-+          coordinator->CycleProvider();
-+        }
-+      }
-+      break;
 +    case IDC_TOGGLE_BROWSEROS_AGENT: {
 +      if (!browseros::IsActiveBrowserOSExtension(
 +              browseros::kAgentExtensionId)) {
@@ -124,16 +99,10 @@ index a457075948e34dcc2df8a1c127c146bf4dc92a02..5350b864832057b589090c7aaf457348
      case IDC_SHOW_APP_MENU:
        base::RecordAction(base::UserMetricsAction("Accel_Show_App_Menu"));
        ShowAppMenu(browser_);
-@@ -1966,6 +2032,15 @@ void BrowserCommandController::InitCommandState() {
+@@ -1966,6 +2015,9 @@
    }
  
    command_updater_->UpdateCommandEnabled(IDC_SHOW_BOOKMARK_SIDE_PANEL, true);
-+  command_updater_->UpdateCommandEnabled(
-+      IDC_SHOW_THIRD_PARTY_LLM_SIDE_PANEL,
-+      base::FeatureList::IsEnabled(features::kThirdPartyLlmPanel));
-+  command_updater_->UpdateCommandEnabled(
-+      IDC_CYCLE_THIRD_PARTY_LLM_PROVIDER,
-+      base::FeatureList::IsEnabled(features::kThirdPartyLlmPanel));
 +  command_updater_->UpdateCommandEnabled(
 +      IDC_TOGGLE_BROWSEROS_AGENT,
 +      browseros::IsActiveBrowserOSExtension(browseros::kAgentExtensionId));

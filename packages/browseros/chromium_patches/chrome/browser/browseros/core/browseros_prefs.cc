@@ -1,9 +1,8 @@
 diff --git a/chrome/browser/browseros/core/browseros_prefs.cc b/chrome/browser/browseros/core/browseros_prefs.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..68597d68ae413015f8783404d822d8a3f7dacb44
 --- /dev/null
 +++ b/chrome/browser/browseros/core/browseros_prefs.cc
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,125 @@
 +// Copyright 2025 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -24,8 +23,6 @@ index 0000000000000000000000000000000000000000..68597d68ae413015f8783404d822d8a3
 +void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
 +  const bool show_toolbar_controls_by_default = !IsBrowserClawProduct();
 +
-+  registry->RegisterBooleanPref(prefs::kShowLLMChat,
-+                                show_toolbar_controls_by_default);
 +  registry->RegisterBooleanPref(prefs::kShowAssistant,
 +                                show_toolbar_controls_by_default);
 +  registry->RegisterBooleanPref(prefs::kShowToolbarLabels,
@@ -43,10 +40,6 @@ index 0000000000000000000000000000000000000000..68597d68ae413015f8783404d822d8a3
 +  // default. BrowserOS keeps stock focus behaviour.
 +  registry->RegisterBooleanPref(prefs::kAutomationNeverStealsFocus,
 +                                IsBrowserClawProduct());
-+}
-+
-+bool ShouldShowLLMChat(PrefService* pref_service) {
-+  return pref_service->GetBoolean(prefs::kShowLLMChat);
 +}
 +
 +bool ShouldShowAssistant(PrefService* pref_service) {
@@ -114,8 +107,6 @@ index 0000000000000000000000000000000000000000..68597d68ae413015f8783404d822d8a3
 +
 +const char* GetVisibilityPrefForAction(actions::ActionId id) {
 +  switch (id) {
-+    case kActionSidePanelShowThirdPartyLlm:
-+      return prefs::kShowLLMChat;
 +    case kActionBrowserOSAgent:
 +      return prefs::kShowAssistant;
 +    default:
