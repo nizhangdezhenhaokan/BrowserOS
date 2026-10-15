@@ -8,6 +8,7 @@ overrides for genuine deviations. Product instances live in
 bos_build/products/<id>/product.py — one file answers "what is X".
 """
 
+import re
 from dataclasses import dataclass, fields
 from typing import Any, Dict, Optional, Tuple
 
@@ -133,6 +134,7 @@ class ProductDescriptor:
         support_url: str = "https://docs.browseros.com/",
         bugtracker_url: str = "https://github.com/browseros-ai/BrowserOS/issues",
         required_extensions: Tuple[Tuple[str, str], ...] = (),
+        previous_display_names: Tuple[str, ...] = (),
         **overrides,
     ) -> "ProductDescriptor":
         """Build a descriptor from irreducible inputs; derive the rest.
@@ -159,7 +161,9 @@ class ProductDescriptor:
             bugtracker_url=bugtracker_url,
             summary=summary,
             description=description,
-            string_replacements=_replacements(display_name),
+            string_replacements=tuple(
+                (re.escape(name), display_name) for name in previous_display_names
+            ) + _replacements(display_name),
             required_extension_ids=required_extensions,
             server_bundle_ids=(f"{id}-server",),
             mac=MacProductIdentity(

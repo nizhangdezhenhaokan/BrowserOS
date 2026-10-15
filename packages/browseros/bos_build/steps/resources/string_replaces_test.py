@@ -33,8 +33,11 @@ class ApplyStringReplacementsTest(unittest.TestCase):
         ).read_text()
         self.assertNotIn("Google Chrome", content)
         self.assertNotIn("Chromium", content)
-        self.assertIn("BrowserOS", content)
-        self.assertIn("The BrowserOS Authors. All rights reserved.", content)
+        self.assertIn(self.ctx.product.display_name, content)
+        self.assertIn(
+            f"The {self.ctx.product.display_name} Authors. All rights reserved.",
+            content,
+        )
 
     def test_google_play_is_preserved(self):
         self.chromium.with_branding_files()
@@ -45,7 +48,7 @@ class ApplyStringReplacementsTest(unittest.TestCase):
             self.chromium.src / "chrome" / "app" / "chromium_strings.grd"
         ).read_text()
         self.assertIn("Google Play", content)
-        self.assertNotIn("BrowserOS Play", content)
+        self.assertNotIn(f"{self.ctx.product.display_name} Play", content)
 
     def test_both_target_files_are_processed(self):
         self.chromium.with_branding_files()
@@ -56,7 +59,7 @@ class ApplyStringReplacementsTest(unittest.TestCase):
             self.chromium.src / "chrome" / "app" / "settings_chromium_strings.grdp"
         ).read_text()
         self.assertNotIn("Google Chrome", grdp)
-        self.assertIn("BrowserOS", grdp)
+        self.assertIn(self.ctx.product.display_name, grdp)
 
     def test_missing_target_file_is_tolerated(self):
         self.chromium.add_file(
@@ -69,7 +72,26 @@ class ApplyStringReplacementsTest(unittest.TestCase):
         content = (
             self.chromium.src / "chrome" / "app" / "chromium_strings.grd"
         ).read_text()
-        self.assertIn("BrowserOS", content)
+        self.assertIn(self.ctx.product.display_name, content)
+
+    def test_incremental_build_updates_previous_product_name(self):
+        for relative_path in (
+            "chrome/app/chromium_strings.grd",
+            "chrome/app/settings_chromium_strings.grdp",
+        ):
+            target = self.chromium.add_file(relative_path, "")
+            target.write_text(
+                '<message name="IDS_PRODUCT_NAME">智慧小财神</message>\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(apply_string_replacements_impl(self.ctx))
+            expected = (
+                f'<message name="IDS_PRODUCT_NAME">'
+                f'{self.ctx.product.display_name}</message>\n'
+            )
+            self.assertEqual(target.read_text(encoding="utf-8"), expected)
+            self.assertTrue(apply_string_replacements_impl(self.ctx))
+            self.assertEqual(target.read_text(encoding="utf-8"), expected)
 
     def test_all_targets_missing_still_succeeds(self):
         self.assertTrue(apply_string_replacements_impl(self.ctx))
