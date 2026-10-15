@@ -46,6 +46,22 @@ copy_operations:
     type: "directory"
     product: "browseros"
 
+  - name: "BrowserOS Setup Icon"
+    source: "resources/browseros/icons/win/chromium.ico"
+    destination: "chrome/installer/setup/setup.ico"
+    type: "file"
+    product: "browseros"
+    os: ["windows"]
+    required: true
+
+  - name: "BrowserOS Mini Installer Icon"
+    source: "resources/browseros/icons/win/chromium.ico"
+    destination: "chrome/installer/mini_installer/mini_installer.ico"
+    type: "file"
+    product: "browseros"
+    os: ["windows"]
+    required: true
+
   - name: "BrowserOS DPI 100% Icons"
     source: "resources/browseros/icons/default_100_percent"
     destination: "chrome/app/theme/default_100_percent/chromium"
