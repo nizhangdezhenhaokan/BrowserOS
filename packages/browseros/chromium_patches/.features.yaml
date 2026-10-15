@@ -15,6 +15,9 @@ features:
       - chrome/app/theme/default_200_percent/chromium/
       - chrome/browser/browseros/claw_server/resources/
       - chrome/browser/browseros/server/resources/
+      - chrome/app/theme/default_100_percent/common/browseros_agent_toolbar.png
+      - chrome/app/theme/default_200_percent/common/browseros_agent_toolbar.png
+      - chrome/app/theme/default_300_percent/common/browseros_agent_toolbar.png
       - chrome/browser/browseros/onboarding/resources/
       - chrome/enterprise_companion/branding.gni
       - chrome/updater/branding.gni
@@ -282,6 +285,7 @@ features:
   pin-assistant-toolbar:
     description: "feat: pin browseros assistant and extension actions"
     files:
+      - chrome/app/theme/theme_resources.grd
       - chrome/browser/ui/toolbar/pinned_toolbar/BUILD.gn
       - chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
       - chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.h

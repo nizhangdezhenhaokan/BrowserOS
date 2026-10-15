@@ -130,7 +130,7 @@ diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_ac
 +            .SetActionId(kActionBrowserOSAgent)
 +            .SetText(u"智慧小财神")
 +            .SetTooltipText(u"询问智慧小财神")
-+            .SetImage(ui::ImageModel::FromResourceId(IDR_PRODUCT_LOGO_16))
++            .SetImage(ui::ImageModel::FromResourceId(IDR_BROWSEROS_AGENT_TOOLBAR))
 +            .SetProperty(
 +                actions::kActionItemPinnableKey,
 +                std::underlying_type_t<actions::ActionPinnableState>(

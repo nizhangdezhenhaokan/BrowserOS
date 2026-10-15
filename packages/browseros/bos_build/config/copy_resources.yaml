@@ -1,4 +1,10 @@
 copy_operations:
+  - name: "Agent Toolbar Robot Icons"
+    source: "resources/agent_toolbar"
+    destination: "chrome/app/theme"
+    type: "directory"
+    required: true
+
   - name: "BrowserOS Version File"
     source: "resources/BROWSEROS_VERSION"
     destination: "chrome/BROWSEROS_VERSION"

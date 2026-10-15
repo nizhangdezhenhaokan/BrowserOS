@@ -269,6 +269,10 @@ class CopyResourcesTest(unittest.TestCase):
 
                     theme = self.chromium.src / "chrome" / "app" / "theme"
                     self.assertEqual(
+                        (theme / "default_200_percent/common/browseros_agent_toolbar.png").read_bytes(),
+                        b"robot-icon",
+                    )
+                    self.assertEqual(
                         (theme / "chromium" / "product_logo_16.png").read_text(),
                         f"{marker}-root",
                     )
@@ -565,6 +569,13 @@ class CopyResourcesTest(unittest.TestCase):
         self.assertEqual("debug-onboarding", destination.read_text())
 
     def _real_copy_config(self) -> dict:
+        for scale in (100, 200, 300):
+            icon = (
+                self.root.root / "resources/agent_toolbar"
+                / f"default_{scale}_percent/common/browseros_agent_toolbar.png"
+            )
+            icon.parent.mkdir(parents=True, exist_ok=True)
+            icon.write_bytes(b"robot-icon")
         config_path = (
             Path(__file__).resolve().parents[2] / "config" / "copy_resources.yaml"
         )
