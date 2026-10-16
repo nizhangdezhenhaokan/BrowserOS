@@ -222,7 +222,7 @@ export interface NewProviderDialogProps {
   onOpenChange: (open: boolean) => void
   initialValues?: Partial<LlmProviderConfig>
   onSave: (provider: LlmProviderConfig) => Promise<void>
-  /** 新建时限定可选类型；编辑既有配置时仍显示其原始类型。 */
+  /** 新建和编辑时均限定可选的提供商类型。 */
   allowedProviderTypes?: ProviderType[]
 }
 
@@ -245,7 +245,6 @@ export const NewProviderDialog: FC<NewProviderDialogProps> = ({
   const filteredProviderTypeOptions = getVisibleProviderTypeOptions(supports)
     .filter(
       (option) =>
-        Boolean(initialValues?.id) ||
         !allowedProviderTypes?.length ||
         allowedProviderTypes.includes(option.value),
     )
