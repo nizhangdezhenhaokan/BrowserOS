@@ -18,6 +18,7 @@ interface MentionState {
 }
 
 interface ChatInputProps {
+  brandName?: string
   input: string
   status: 'streaming' | 'submitted' | 'ready' | 'error'
   mode: ChatMode
@@ -40,9 +41,9 @@ export interface ChatInputHandle {
 export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
   (
     {
+      brandName = '智慧小财神',
       input,
       status,
-      mode,
       onInputChange,
       onSubmit: onSubmitProp,
       onStop,
@@ -308,11 +309,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           value={input}
           onChange={(e) => handleInputChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={
-            mode === 'chat'
-              ? '向智慧小财神发送任务指令或查询指令...'
-              : '向智慧小财神发送任务指令或查询指令...'
-          }
+          placeholder={`向${brandName}发送任务指令或查询指令...`}
           rows={1}
         />
         <div className="absolute right-1.5 bottom-1.5 flex items-center gap-1">

@@ -29,6 +29,7 @@ export interface ChatHeaderProps {
   hideHistory?: boolean
   /** Replaces the provider picker with a non-interactive brand label. */
   fixedBrandName?: string
+  brandIcon?: string
   /** Opens sidepanel history without navigating away from the chat. */
   onOpenHistory?: () => void
   isHistoryOpen?: boolean
@@ -46,6 +47,7 @@ export const ChatHeader: FC<ChatHeaderProps> = ({
   hasMessages,
   hideHistory,
   fixedBrandName,
+  brandIcon,
   onOpenHistory,
   isHistoryOpen,
   className,
@@ -78,11 +80,15 @@ export const ChatHeader: FC<ChatHeaderProps> = ({
                 'inline-flex items-center text-foreground',
               )}
             >
-              {financeStyle && (
+              {(financeStyle || brandIcon) && (
                 <img
-                  src={SmartFinanceAvatar}
-                  alt="智慧小财神"
-                  className="finance-sidebar-brand-avatar"
+                  src={brandIcon ?? SmartFinanceAvatar}
+                  alt={fixedBrandName}
+                  className={
+                    financeStyle
+                      ? 'finance-sidebar-brand-avatar'
+                      : 'mr-2 h-7 w-7 object-contain'
+                  }
                 />
               )}
               <span className="font-semibold text-base">{fixedBrandName}</span>

@@ -34,6 +34,8 @@ export interface ChatMessagesProps {
   onClickDislike: (messageId: string, comment?: string) => void
   /** 仅 Assistant 侧边栏使用财务原型头像。 */
   financeStyle?: boolean
+  assistantName?: string
+  assistantAvatar?: string
 }
 
 export const ChatMessages: FC<ChatMessagesProps> = ({
@@ -45,6 +47,8 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
   onClickLike,
   onClickDislike,
   financeStyle = true,
+  assistantName = '智慧小财神',
+  assistantAvatar = SmartFinanceAvatar,
 }) => {
   const isStreaming = status === 'streaming' || status === 'submitted'
 
@@ -77,8 +81,8 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
                 <Message from={message.role}>
                   {message.role === 'assistant' && (
                     <img
-                      src={SmartFinanceAvatar}
-                      alt="智慧小财神"
+                      src={assistantAvatar}
+                      alt={assistantName}
                       className={
                         financeStyle
                           ? 'finance-sidebar-message-avatar'

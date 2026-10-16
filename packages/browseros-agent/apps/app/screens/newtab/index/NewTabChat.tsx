@@ -28,7 +28,7 @@ import { ChatMessages } from '@/screens/sidepanel/index/ChatMessages'
 
 const fixedHeaderProvider: Provider = {
   id: 'browseros-fixed-vllm',
-  name: '智慧小财神',
+  name: 'GensideAI',
   type: 'browseros',
   kind: 'llm',
 }
@@ -150,7 +150,8 @@ export const NewTabChat: FC = () => {
         onNewConversation={handleNewConversation}
         hasMessages={messages.length > 0}
         hideHistory
-        fixedBrandName="智慧小财神"
+        fixedBrandName="GensideAI"
+        brandIcon="/gensideai-favicon.ico"
         financeStyle={false}
         className="shrink-0 px-4 sm:px-8"
       />
@@ -181,6 +182,8 @@ export const NewTabChat: FC = () => {
               </h1>
             )}
             <ChatMessages
+              assistantName="GensideAI"
+              assistantAvatar="/gensideai-favicon.ico"
               messages={messages}
               status={status}
               getActionForMessage={getActionForMessage}
@@ -232,6 +235,7 @@ export const NewTabChat: FC = () => {
 
       <div className="mx-auto w-full max-w-5xl flex-shrink-0 px-4 pb-2 sm:w-[calc(100%-4rem)]">
         <ChatFooter
+          brandName="GensideAI"
           mode={mode}
           onModeChange={handleModeChange}
           input={input}

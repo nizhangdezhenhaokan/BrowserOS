@@ -22,6 +22,7 @@ const SHOW_CONTEXT_CONTROLS = false
 
 export interface ChatFooterProps {
   className?: string
+  brandName?: string
   mode: ChatMode
   onModeChange?: (mode: ChatMode) => void
   input: string
@@ -37,6 +38,7 @@ export interface ChatFooterProps {
 
 export const ChatFooter: FC<ChatFooterProps> = ({
   className,
+  brandName,
   mode,
   onModeChange,
   input,
@@ -216,6 +218,7 @@ export const ChatFooter: FC<ChatFooterProps> = ({
         </div>
 
         <ChatInput
+          brandName={brandName}
           input={input}
           status={status}
           mode={mode}
