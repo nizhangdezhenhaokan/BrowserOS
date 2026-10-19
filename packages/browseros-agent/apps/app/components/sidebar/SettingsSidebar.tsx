@@ -56,9 +56,10 @@ const sectionLabelClassName =
 
 const primarySettingsSections: NavSection[] = [
   {
-    label: '模型提供商设置',
+    label: '管理模型、工具与技能',
     items: [
-      { name: 'AI 与智能体', to: '/settings/ai', icon: Bot },
+      { name: '模型与运行配置', to: '/settings/ai', icon: Bot },
+      { name: '工具与技能', to: '/settings/mcp', icon: Server },
     ],
   },
   {
@@ -69,7 +70,6 @@ const primarySettingsSections: NavSection[] = [
         to: '/settings/customization',
         icon: Palette,
       },
-      { name: '将 GensideAI 用作 MCP', to: '/settings/mcp', icon: Server },
     ],
   },
 ]

@@ -62,9 +62,9 @@ export const IntegrationsSection: FC<IntegrationsSectionProps> = ({
           surfaces the most useful at-a-glance metric. */}
       <div className="flex items-end justify-between gap-4">
         <div className="space-y-1">
-          <h2 className="font-semibold text-lg leading-tight">已连接智能体</h2>
+          <h2 className="font-semibold text-lg leading-tight">专业智能体</h2>
           <p className="text-muted-foreground text-sm">
-            将 GensideAI 添加为 AI 智能体中的 MCP 服务器，无需手动复制粘贴。
+            接入已部署的专业智能体，让浏览器智能体协同完成专业任务
           </p>
         </div>
         {detectedCount > 0 && (

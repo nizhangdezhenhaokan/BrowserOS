@@ -1,10 +1,4 @@
-import {
-  Check,
-  Copy,
-  Loader2,
-  RefreshCw,
-  Server,
-} from 'lucide-react'
+import { Check, Copy, Loader2, RefreshCw } from 'lucide-react'
 import { type FC, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -65,63 +59,54 @@ export const MCPServerHeader: FC<MCPServerHeaderProps> = ({
 
   return (
     <div className="rounded-xl border border-border bg-card p-6 shadow-sm transition-all hover:shadow-md">
-      <div className="flex items-start gap-4">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-orange)]/10">
-          <Server className="h-6 w-6 text-[var(--accent-orange)]" />
-        </div>
-        <div className="flex-1">
-          <div className="mb-1 flex items-center justify-between">
-            <h2 className="font-semibold text-xl">GensideAI MCP 服务器</h2>
-          </div>
-          <p className="mb-6 text-muted-foreground text-sm">
-            将 GensideAI 连接到 Claude Code、Gemini CLI 等 MCP 客户端。
-          </p>
+      <h3 className="font-semibold text-lg">MCP 服务器</h3>
+      <p className="mb-4 text-muted-foreground text-sm">
+        通过 MCP 协议，将 GensideAI 的浏览器能力提供给其他智能体和应用。
+      </p>
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <span className="whitespace-nowrap font-medium text-sm">
-              服务器 URL：
-            </span>
-            <div className="flex flex-1 items-center gap-2">
-              <div className="flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm sm:max-w-md">
-                {isLoading ? (
-                  <span className="text-muted-foreground">正在加载……</span>
-                ) : error ? (
-                  <span className="text-destructive">{error}</span>
-                ) : (
-                  serverUrl
-                )}
-              </div>
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={handleCopy}
-                disabled={!serverUrl || isLoading}
-                className="shrink-0"
-                title="复制 URL"
-              >
-                {isCopied ? (
-                  <Check className="h-4 w-4 text-green-600" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={handleRestart}
-                disabled={isLoading || isRestarting}
-                className="shrink-0"
-                title="重启服务器"
-              >
-                {isRestarting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-4 w-4" />
-                )}
-              </Button>
-              <ServerPortEditor onPortChanged={onServerRestart} />
-            </div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <span className="whitespace-nowrap font-medium text-sm">
+          服务器 URL：
+        </span>
+        <div className="flex flex-1 items-center gap-2">
+          <div className="flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm sm:max-w-md">
+            {isLoading ? (
+              <span className="text-muted-foreground">正在加载……</span>
+            ) : error ? (
+              <span className="text-destructive">{error}</span>
+            ) : (
+              serverUrl
+            )}
           </div>
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={handleCopy}
+            disabled={!serverUrl || isLoading}
+            className="shrink-0"
+            title="复制 URL"
+          >
+            {isCopied ? (
+              <Check className="h-4 w-4 text-green-600" />
+            ) : (
+              <Copy className="h-4 w-4" />
+            )}
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={handleRestart}
+            disabled={isLoading || isRestarting}
+            className="shrink-0"
+            title="重启服务器"
+          >
+            {isRestarting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <RefreshCw className="h-4 w-4" />
+            )}
+          </Button>
+          <ServerPortEditor onPortChanged={onServerRestart} />
         </div>
       </div>
     </div>

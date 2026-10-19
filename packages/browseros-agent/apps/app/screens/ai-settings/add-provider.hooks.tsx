@@ -9,10 +9,7 @@ import {
 } from '@/lib/constants/analyticsEvents'
 import { CHATGPT_PROVIDER_DISPLAY_NAME } from '@/lib/llm-providers/provider-display-names'
 import type { ProviderTemplate } from '@/lib/llm-providers/providerTemplates'
-import type {
-  LlmProviderConfig,
-  ProviderType,
-} from '@/lib/llm-providers/types'
+import type { LlmProviderConfig, ProviderType } from '@/lib/llm-providers/types'
 import type { AcpAgent, AcpAgentType } from '@/modules/agents/acp-agent-types'
 import { useAgentServerUrl } from '@/modules/browseros/agent-server-url.hooks'
 import {
@@ -61,11 +58,6 @@ export interface AddProviderController {
   onUseTemplate: (template: ProviderTemplate) => void
   onCreateAgent: (type: AcpAgentType) => void
   onCreateCustomAgent: () => void
-  /**
-   * Opens the provider form directly. No argument is the "+ Add" case; the
-   * settings page passes prefill when completing a synced-but-keyless provider.
-   */
-  openProviderForm: (values?: Partial<LlmProviderConfig>) => void
   openCustomAgentEditor: (agent: AcpAgent) => void
   /** Consumed by the settings page's delete path to revoke a token. */
   oauthFlows: Record<string, OAuthFlowEntry>
@@ -150,8 +142,7 @@ export function useAddProvider(input: {
     saveProvider,
   )
   const activeDeviceCode =
-    chatgptPro.pendingDeviceCode ??
-    copilot.pendingDeviceCode
+    chatgptPro.pendingDeviceCode ?? copilot.pendingDeviceCode
 
   const oauthFlows: Record<string, OAuthFlowEntry> = {
     'chatgpt-pro': {
@@ -192,10 +183,6 @@ export function useAddProvider(input: {
     onCreateCustomAgent: () => {
       setEditingCustomAgent(null)
       setCustomAgentDialogOpen(true)
-    },
-    openProviderForm: (values) => {
-      setTemplateValues(values)
-      setIsNewDialogOpen(true)
     },
     openCustomAgentEditor: (agent) => {
       setEditingCustomAgent(agent)

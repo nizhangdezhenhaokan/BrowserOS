@@ -1,4 +1,3 @@
-import { Plus } from 'lucide-react'
 import { type FC, useState } from 'react'
 import { toast } from 'sonner'
 import { CloudSyncRetiredNotice } from '@/components/cloud-sync/CloudSyncRetiredNotice'
@@ -13,7 +12,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
 import { testProvider } from '@/lib/llm-providers/testProvider'
 import type { LlmProviderConfig } from '@/lib/llm-providers/types'
 import { track } from '@/lib/metrics/track'
@@ -27,7 +25,7 @@ import { useDefaultChatTarget } from './default-chat-target.hooks'
 import { NewProviderDialog } from './NewProviderDialog'
 
 /**
- * AI 与智能体设置页。
+ * 模型与运行配置设置页。
  *
  * 恢复 BrowserOS 原有的提供商、智能体和默认模型管理入口；智慧小财神
  * 侧边栏继续使用这里选择的默认模型。
@@ -111,9 +109,9 @@ export const BrowserOsAiPane: FC = () => {
   return (
     <div className="fade-in slide-in-from-bottom-5 animate-in space-y-6 duration-500">
       <div>
-        <h2 className="font-semibold text-xl">AI 与智能体</h2>
+        <h2 className="font-semibold text-xl">模型与运行配置</h2>
         <p className="text-muted-foreground text-sm">
-          选择用于对话的模型，并连接您正在使用的其他 AI 服务。
+          配置模型提供商、默认模型和智能体运行方式。
         </p>
       </div>
 
@@ -127,10 +125,6 @@ export const BrowserOsAiPane: FC = () => {
               （{providers.length + coding.agents.length}）
             </span>
           </h3>
-          <Button onClick={() => addProvider.openProviderForm()}>
-            <Plus className="size-4" />
-            添加
-          </Button>
         </div>
 
         {providersUnavailable ? (
