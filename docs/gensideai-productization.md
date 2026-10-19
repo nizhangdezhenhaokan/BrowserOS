@@ -146,14 +146,14 @@ uv run browseros build `
   --no-clean `
   --no-sign `
   --no-upload `
-  --skip winsparkle_setup,series_patches,patches
+  --skip winsparkle_setup,series_patches
 ```
 
 这是当前本机增量场景的命令，使用前确认：
 
 - 当前终端已配置 Bun、uv、编译工具链及 `BROWSEROS_AGENT_V2_KEY`；密钥从现有安全配置读取，不写入文档或 Git。
 - WinSparkle 已在 checkout 配置好，才可跳过 `winsparkle_setup`。设置压缩包路径本身不会执行安装步骤。
-- 原生补丁已经同步到上述 checkout，才可跳过 `patches` 和 `series_patches`。新 checkout 或未同步的补丁不能照抄跳过选项。
+- 上述命令保留 `patches` 步骤，用于同步仓库中的原生功能补丁（包括技能安装目录配置）。只有确认 checkout 已与当前仓库补丁一致时，才可以额外跳过 `patches`。`series_patches` 仍要求此前已完成对应基线补丁同步。
 - source 模式可能复用已验证的 prepared resources；确认资源对应最新提交。更新提交后重新获取 `$sourceSha`，不要沿用旧值。
 - `--no-clean` 保留增量产物；此命令会准备源码资源和编译打包，并不是只压缩旧文件。先关闭正在使用构建产物的浏览器进程。
 

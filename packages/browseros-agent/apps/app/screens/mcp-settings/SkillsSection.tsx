@@ -60,8 +60,20 @@ export function SkillsSection() {
           }
         : {}),
     })
-    const data = await response.json()
-    if (!response.ok) throw new Error(data.message ?? '技能操作失败')
+    const data = await response.json().catch(() => null)
+    if (!response.ok) {
+      if (typeof data?.message === 'string') throw new Error(data.message)
+      if (response.status === 404) {
+        throw new Error(
+          '当前智能体服务未提供技能管理接口，请更新服务端并重启浏览器。',
+        )
+      }
+      throw new Error(
+        data?.message ?? `技能操作失败（HTTP ${response.status}）`,
+      )
+    }
+    if (!data || typeof data !== 'object')
+      throw new Error('技能服务返回的数据格式不正确')
     return data as T
   }
 

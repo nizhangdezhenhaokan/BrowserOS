@@ -15,6 +15,7 @@ import { createSkillsRoutes } from '../../src/api/routes/skills'
 import {
   configureSkillsDirectory,
   deleteSkill,
+  ensureSkillsDirectory,
   readSkill,
   saveSkill,
   scanSkills,
@@ -36,6 +37,11 @@ afterEach(async () => {
 })
 
 describe('local skill registry', () => {
+  it('creates the fixed installation directory before any skill is scanned', async () => {
+    expect(configureSkillsDirectory(directory)).toBe(join(directory, '.skills'))
+    await ensureSkillsDirectory()
+    expect(await readdir(join(directory, '.skills'))).toEqual([])
+  })
   it('discovers disk changes, parses YAML, toggles and preserves deleted packages', async () => {
     const saved = await saveSkill('review', content, true)
     expect(saved.description).toBe('Review code for defects.')

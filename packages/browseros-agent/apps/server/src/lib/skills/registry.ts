@@ -13,8 +13,9 @@ import { join, resolve } from 'node:path'
 const MAX_BYTES = 256 * 1024
 let skillsDirectory = resolve('.skills')
 
-export function configureSkillsDirectory(installationDir: string): void {
+export function configureSkillsDirectory(installationDir: string): string {
   skillsDirectory = resolve(installationDir, '.skills')
+  return skillsDirectory
 }
 
 export class SkillError extends Error {
@@ -77,7 +78,7 @@ export function parseSkill(content: string): {
   return { name: fields.name.trim(), description: fields.description.trim() }
 }
 
-async function ensureDirectory(): Promise<void> {
+export async function ensureSkillsDirectory(): Promise<void> {
   await mkdir(skillsDirectory, { recursive: true })
   const info = await lstat(skillsDirectory)
   if (!info.isDirectory() || info.isSymbolicLink())
@@ -86,7 +87,7 @@ async function ensureDirectory(): Promise<void> {
 
 async function skillDirectory(id: string): Promise<string> {
   validateId(id)
-  await ensureDirectory()
+  await ensureSkillsDirectory()
   const directory = join(skillsDirectory, id)
   const info = await lstat(directory).catch(() => null)
   if (!info) throw new SkillError('技能不存在', 404)
@@ -117,7 +118,7 @@ export async function readSkill(id: string): Promise<Skill> {
 }
 
 export async function scanSkills() {
-  await ensureDirectory()
+  await ensureSkillsDirectory()
   const skills: Skill[] = []
   const errors: { id: string; message: string }[] = []
   for (const entry of await readdir(skillsDirectory, { withFileTypes: true })) {
@@ -143,7 +144,7 @@ export async function saveSkill(
 ): Promise<Skill> {
   validateId(id)
   parseSkill(content)
-  await ensureDirectory()
+  await ensureSkillsDirectory()
   const directory = join(skillsDirectory, id)
   if (create) {
     try {

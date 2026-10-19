@@ -26,7 +26,10 @@ import { logger } from './lib/logger'
 import { selfHealMcpLinks } from './lib/mcp-manager'
 import { isPortInUseError } from './lib/port-binding'
 import { removeRetiredAutoConfiguredProvider } from './lib/providers/retired-provider-cleanup'
-import { configureSkillsDirectory } from './lib/skills/registry'
+import {
+  configureSkillsDirectory,
+  ensureSkillsDirectory,
+} from './lib/skills/registry'
 import { VERSION } from './version'
 
 export class Application {
@@ -37,9 +40,18 @@ export class Application {
   }
 
   async start(): Promise<void> {
-    configureSkillsDirectory(
+    const skillsDirectory = configureSkillsDirectory(
       this.config.installationDir ?? this.config.resourcesDir,
     )
+    try {
+      await ensureSkillsDirectory()
+      logger.info('Local skills directory ready', { skillsDirectory })
+    } catch (error) {
+      logger.warn('Unable to initialize local skills directory', {
+        skillsDirectory,
+        error: String(error),
+      })
+    }
     logger.info(`Starting BrowserOS Server v${VERSION}`)
     logger.debug('Directory config', {
       executionDir: path.resolve(this.config.executionDir),

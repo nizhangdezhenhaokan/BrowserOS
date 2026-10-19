@@ -144,6 +144,11 @@ def copy_resources_impl(ctx: Context, commit_each: bool = False) -> bool:
                     dst_path = dst_base
                     dst_path.mkdir(parents=True, exist_ok=True)
                     shutil.copytree(src_path, dst_path, dirs_exist_ok=True)
+                    # GN's server resource copy target tracks this directory,
+                    # not its descendants. copytree preserves the source root
+                    # mtime, which need not change when a nested binary or SQL
+                    # file changes. Invalidate the directory input explicitly.
+                    dst_path.touch()
                     copied = True
                     log_info(f"    ✓ Copied directory: {source} → {destination}")
                     if commit_each:

@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -64,6 +65,36 @@ class CopyResourcesTest(unittest.TestCase):
         dest = self.chromium.src / "chrome" / "app" / "theme" / "browseros"
         self.assertEqual((dest / "app.png").read_text(), "png-bytes")
         self.assertEqual((dest / "nested" / "small.png").read_text(), "small-bytes")
+
+    def test_nested_resource_update_invalidates_directory_copy_input(self):
+        source = self.root.root / "resources" / "server"
+        binary = source / "bin" / "browseros_server.exe"
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b"old-server")
+        self.root.write_copy_config(
+            {
+                "copy_operations": [
+                    {
+                        "name": "Server",
+                        "source": "resources/server",
+                        "destination": "chrome/server/resources",
+                        "type": "directory",
+                    }
+                ]
+            }
+        )
+        self.assertTrue(copy_resources_impl(self.ctx))
+        destination = self.chromium.src / "chrome/server/resources"
+        # Replacing a nested file doesn't update the root directory's mtime.
+        old_time = 1_700_000_000
+        binary.write_bytes(b"new-server")
+        os.utime(source, (old_time, old_time))
+        os.utime(destination, (old_time + 1, old_time + 1))
+        self.assertTrue(copy_resources_impl(self.ctx))
+        self.assertEqual(
+            (destination / "bin/browseros_server.exe").read_bytes(), b"new-server"
+        )
+        self.assertGreater(destination.stat().st_mtime, old_time + 1)
 
     def test_optional_rename_skips_when_target_already_exists(self):
         src_dir = self.root.root / "resources" / "server"
