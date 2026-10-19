@@ -67,6 +67,31 @@ describe('resolveStaticFeatureSupport', () => {
 })
 
 describe('resolveFeatureStaticSupport', () => {
+  it('enables local history in production without alpha flags or version discovery', () => {
+    expect(
+      resolveFeatureStaticSupport({
+        feature: Feature.NEWTAB_CHAT_HISTORY_SUPPORT,
+        isDevelopment: false,
+        alphaFeaturesEnabled: false,
+      }),
+    ).toBe(true)
+    expect(
+      checkFeatureSupport(
+        { browserOSVersion: null, serverVersion: null },
+        Feature.NEWTAB_CHAT_HISTORY_SUPPORT,
+      ),
+    ).toBe(true)
+  })
+
+  it('keeps production browser-version checks for features that require them', () => {
+    expect(
+      resolveFeatureStaticSupport({
+        feature: Feature.NEWTAB_CHAT_SUPPORT,
+        isDevelopment: false,
+        alphaFeaturesEnabled: false,
+      }),
+    ).toBeNull()
+  })
   it('preserves alpha-gated support for alpha features', () => {
     expect(
       resolveFeatureStaticSupport({

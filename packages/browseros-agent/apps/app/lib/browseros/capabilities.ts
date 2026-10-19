@@ -28,7 +28,8 @@ export enum Feature {
 const FEATURE_CONFIG: { [K in Feature]: FeatureConfig } = {
   [Feature.ALPHA_FEATURES_SUPPORT]: { requiresAlphaFlag: true },
   [Feature.NEWTAB_CHAT_SUPPORT]: { minBrowserOSVersion: '0.40.0.0' },
-  [Feature.NEWTAB_CHAT_HISTORY_SUPPORT]: { requiresAlphaFlag: true },
+  // Local conversation history is available in production builds too.
+  [Feature.NEWTAB_CHAT_HISTORY_SUPPORT]: {},
   [Feature.VERTICAL_TABS_SUPPORT]: { minBrowserOSVersion: '0.42.0.0' },
   [Feature.CHATGPT_PRO_SUPPORT]: { minServerVersion: '0.0.77' },
   [Feature.GITHUB_COPILOT_SUPPORT]: { minServerVersion: '0.0.77' },
@@ -122,6 +123,7 @@ export function resolveFeatureStaticSupport({
     requiresDevelopmentFlag: config.requiresDevelopmentFlag,
     requiresAlphaFlag: config.requiresAlphaFlag,
   })
+  if (staticSupport === null && !hasVersionConstraints(config)) return true
   if (staticSupport !== true) return staticSupport
   if (hasVersionConstraints(config) && !isDevelopment) return null
   return true
