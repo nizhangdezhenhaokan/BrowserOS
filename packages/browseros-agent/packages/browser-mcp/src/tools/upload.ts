@@ -4,22 +4,22 @@ import { defineTool, errorResult, textResult } from './framework'
 export const upload = defineTool({
   name: 'upload',
   description:
-    'Set local file path(s) on a file input using a ref from the last snapshot. Use for <input type="file"> upload flows; files must exist on the server filesystem.',
+    '使用上一次快照中的元素引用，为文件输入框设置一个或多个本地文件路径。用于 <input type="file"> 文件上传流程，文件必须存在于服务端文件系统中。',
   input: z
     .object({
-      page: z.number().int().describe('Page id from `tabs`.'),
+      page: z.number().int().describe('来自 `tabs` 的页面 ID。'),
       ref: z
         .string()
-        .describe('Ref of the <input type="file"> element, e.g. "e12".'),
-      file: z.string().optional().describe('Single local file path to upload.'),
+        .describe('<input type="file"> 元素的引用标识，例如 "e12"。'),
+      file: z.string().optional().describe('要上传的单个本地文件路径。'),
       files: z
         .array(z.string())
         .optional()
-        .describe('Local file paths to upload.'),
+        .describe('要上传的本地文件路径列表。'),
     })
     .strict(),
   annotations: {
-    title: 'Upload file to page',
+    title: '向页面上传文件',
     destructiveHint: true,
   },
   handler: async (args, ctx) => {

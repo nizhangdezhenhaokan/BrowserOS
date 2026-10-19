@@ -91,7 +91,7 @@ describe('registerBrowserTools', () => {
       'windowId',
     ])
     expect(fake.configs.get('snapshot')?.annotations).toEqual({
-      title: 'Snapshot accessibility tree',
+      title: '获取页面无障碍快照',
       readOnlyHint: true,
     })
     expect(fake.configs.get('tabs')?.outputSchema).toBeUndefined()

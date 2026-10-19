@@ -10,17 +10,15 @@ import { recordBrowserOutputFile } from './output-file'
 export const download = defineTool({
   name: 'download',
   description:
-    'Click an element (by ref from the last snapshot) to trigger a file download, and save it to a BrowserOS output file. Returns the saved path and filename.',
+    '使用上一次快照中的元素引用点击目标，触发文件下载并保存到 BrowserOS 输出文件。返回保存路径和文件名。',
   input: z
     .object({
-      page: z.number().int().describe('Page id from `tabs`.'),
-      ref: z
-        .string()
-        .describe('Ref of the element that triggers the download, e.g. "e12".'),
+      page: z.number().int().describe('来自 `tabs` 的页面 ID。'),
+      ref: z.string().describe('触发下载的元素引用标识，例如 "e12"。'),
     })
     .strict(),
   annotations: {
-    title: 'Download from page',
+    title: '下载页面文件',
     destructiveHint: true,
   },
   handler: async (args, ctx) => {

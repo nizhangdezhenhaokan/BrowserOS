@@ -22,7 +22,7 @@ import { BROWSER_TOOLS } from './registry'
 const SESSION_META_KEY = 'com.browseros/session'
 
 const SESSION_ARG_DESCRIPTION =
-  'Opaque session handle for this browser session. The server returns it in every tool result under `_meta` at the key `com.browseros/session`; read it from there and pass it back as this `session` argument on every later call to keep the same browser session and its tab ownership. Omit it only on the first call to start a new session.'
+  '当前浏览器会话的标识，请按原值传递。服务器在每次工具返回结果的 `_meta` 中以 `com.browseros/session` 为键返回该值；后续每次调用都应将其作为 `session` 参数传回，以保持同一浏览器会话及其标签页归属。仅在首次调用、创建新会话时省略。'
 
 function resolveSessionHandle(
   args: Record<string, unknown>,

@@ -4,16 +4,16 @@ import { defineTool, errorResult } from './framework'
 export const navigate = defineTool({
   name: 'navigate',
   description:
-    'Navigate a page: load a url, or go back/forward/reload. Returns a fresh snapshot of the resulting page (navigation invalidates refs, so old [ref=eN] handles no longer apply).',
+    '导航页面：加载 URL、后退、前进或刷新。返回操作后页面的新快照。导航会使之前的元素引用失效，旧的 [ref=eN] 不能继续使用。',
   input: z
     .object({
-      page: z.number().int().describe('Page id from `tabs`.'),
+      page: z.number().int().describe('来自 `tabs` 的页面 ID。'),
       action: z.enum(['url', 'back', 'forward', 'reload']).default('url'),
-      url: z.string().optional().describe('Required when action is "url".'),
+      url: z.string().optional().describe('action="url" 时必须提供的网址。'),
     })
     .strict(),
   annotations: {
-    title: 'Navigate page',
+    title: '导航页面',
     destructiveHint: true,
   },
   handler: async (args, ctx, response) => {

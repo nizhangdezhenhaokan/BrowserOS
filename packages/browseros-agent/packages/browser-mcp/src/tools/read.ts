@@ -20,27 +20,30 @@ function expressionFor(
 export const read = defineTool({
   name: 'read',
   description:
-    'Extract page content as markdown (default), plain text, or a list of links. For reading/scraping, not acting.',
+    '提取页面内容，可返回 Markdown（默认）、纯文本或链接列表。用于阅读和内容采集，不执行页面交互。',
   input: z
     .object({
       page: z.number().int(),
       format: z.enum(['markdown', 'text', 'links']).default('markdown'),
-      selector: z.string().optional().describe('Restrict to a CSS subtree.'),
+      selector: z
+        .string()
+        .optional()
+        .describe('仅提取 CSS 选择器指定子树中的内容。'),
       viewportOnly: z
         .boolean()
         .optional()
-        .describe('For markdown reads, include only visible viewport content.'),
+        .describe('读取 Markdown 时仅包含当前可见视口中的内容。'),
       includeLinks: z
         .boolean()
         .optional()
-        .describe('For markdown reads, render links as markdown links.'),
+        .describe('读取 Markdown 时将链接转换为 Markdown 链接。'),
       includeImages: z
         .boolean()
         .optional()
-        .describe('For markdown reads, include image references.'),
+        .describe('读取 Markdown 时包含图像引用。'),
     })
     .strict(),
-  annotations: { title: 'Read page content', readOnlyHint: true },
+  annotations: { title: '读取页面内容', readOnlyHint: true },
   handler: async (args, ctx) => {
     const { session } = await ctx.session.pages.getSession(args.page)
     const code =

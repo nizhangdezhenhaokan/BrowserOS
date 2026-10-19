@@ -85,16 +85,13 @@ function formatEntries(
 export function createLsTool(cwd: string): Tool {
   return tool({
     description:
-      'List directory contents. Shows directories (with trailing /) first, then files with sizes. Entries are sorted alphabetically.',
+      '列出目录内容。先显示目录（名称后带 /），再显示文件及其大小；同类条目按名称排序。',
     inputSchema: z.object({
-      path: z
-        .string()
-        .optional()
-        .describe('Directory path relative to the selected workspace'),
+      path: z.string().optional().describe('相对于所选工作区的目录路径'),
       limit: z
         .number()
         .optional()
-        .describe(`Maximum entries to return (default: ${DEFAULT_LS_LIMIT})`),
+        .describe(`最多返回的条目数，默认为 ${DEFAULT_LS_LIMIT}`),
     }),
     execute: (params) =>
       executeWithErrorHandling(TOOL_NAME, async () => {

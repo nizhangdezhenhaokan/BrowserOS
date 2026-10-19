@@ -75,11 +75,11 @@ function generateDiff(oldStr: string, newStr: string): string {
 export function createEditTool(cwd: string): Tool {
   return tool({
     description:
-      'Make a targeted edit to a file by replacing an exact string match. The old_string must match exactly one location in the file. If exact match fails, a whitespace-tolerant match is attempted.',
+      '通过替换精确匹配的字符串定点修改文件。old_string 必须在文件中仅匹配一处；精确匹配失败时，会尝试忽略空白差异的匹配。',
     inputSchema: z.object({
-      path: z.string().describe('File path relative to the selected workspace'),
-      old_string: z.string().describe('Exact text to find in the file'),
-      new_string: z.string().describe('Replacement text'),
+      path: z.string().describe('相对于所选工作区的文件路径'),
+      old_string: z.string().describe('要在文件中精确查找的文本'),
+      new_string: z.string().describe('替换后的文本'),
     }),
     execute: (params) =>
       executeWithErrorHandling(TOOL_NAME, async () => {

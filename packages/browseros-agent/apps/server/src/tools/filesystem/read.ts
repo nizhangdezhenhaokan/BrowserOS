@@ -162,26 +162,18 @@ export function createReadTool(
 
   return tool({
     description: cwd
-      ? `Read a file from the filesystem. Returns text content with line numbers, or image data for image files. Text reads are limited to ${MAX_READ_LINES} lines and ${MAX_READ_CHARS} characters per call. Use offset and limit to paginate through large files.${supportsGeneratedOutputs ? ' Also accepts absolute BrowserOS-generated output file paths returned by browser tools.' : ''}`
-      : `Read BrowserOS-generated tool output files by absolute path. Returns text content with line numbers, or image data for image files. Text reads are limited to ${MAX_READ_LINES} lines and ${MAX_READ_CHARS} characters per call. Use offset and limit to paginate through large files.`,
+      ? `读取文件系统中的文件。文本文件返回带行号的内容，图像文件返回图像数据。每次文本读取最多 ${MAX_READ_LINES} 行、${MAX_READ_CHARS} 个字符。使用 offset 和 limit 分页读取大文件。${supportsGeneratedOutputs ? ' 也可读取浏览器工具返回的 BrowserOS 生成输出文件的绝对路径。' : ''}`
+      : `通过绝对路径读取 BrowserOS 生成的工具输出文件。文本文件返回带行号的内容，图像文件返回图像数据。每次文本读取最多 ${MAX_READ_LINES} 行、${MAX_READ_CHARS} 个字符。使用 offset 和 limit 分页读取大文件。`,
     inputSchema: z.object({
       path: z
         .string()
         .describe(
           cwd
-            ? `File path relative to the selected workspace${supportsGeneratedOutputs ? ', or an absolute BrowserOS-generated output path returned by a browser tool' : ''}`
-            : 'Absolute BrowserOS-generated tool output path returned by a browser tool',
+            ? `相对于所选工作区的文件路径${supportsGeneratedOutputs ? '，或浏览器工具返回的 BrowserOS 生成输出文件的绝对路径' : ''}`
+            : '浏览器工具返回的 BrowserOS 生成工具输出文件的绝对路径',
         ),
-      offset: z
-        .number()
-        .optional()
-        .describe('Starting line number (1-indexed)'),
-      limit: z
-        .number()
-        .int()
-        .positive()
-        .optional()
-        .describe('Maximum number of lines to read'),
+      offset: z.number().optional().describe('起始行号，从 1 开始'),
+      limit: z.number().int().positive().optional().describe('最多读取的行数'),
     }),
     execute: (params) =>
       executeWithErrorHandling(TOOL_NAME, async () => {

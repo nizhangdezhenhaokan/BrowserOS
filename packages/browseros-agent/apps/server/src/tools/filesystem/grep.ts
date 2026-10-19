@@ -117,36 +117,28 @@ function formatMatches(matches: GrepMatch[], context: number): string {
 export function createGrepTool(cwd: string): Tool {
   return tool({
     description:
-      'Search file contents using a regular expression. Returns matching lines with file paths and line numbers. Searches recursively, skipping binary files and common build directories (node_modules, .git, dist, etc.).',
+      '使用正则表达式递归搜索文件内容，返回匹配行及其文件路径和行号。跳过二进制文件，以及 node_modules、.git、dist 等常见构建目录。',
     inputSchema: z.object({
       pattern: z
         .string()
         .describe(
-          'Search pattern (regex by default, or literal string if literal=true)',
+          '搜索模式，默认使用正则表达式；literal=true 时按原样文本匹配',
         ),
-      path: z
-        .string()
-        .optional()
-        .describe(
-          'Directory or file to search relative to the selected workspace',
-        ),
+      path: z.string().optional().describe('相对于所选工作区的搜索目录或文件'),
       glob: z
         .string()
         .optional()
-        .describe('Filter files by glob pattern (e.g., "*.ts", "*.{js,jsx}")'),
-      ignore_case: z.boolean().optional().describe('Case-insensitive search'),
+        .describe('按文件匹配模式筛选，例如 "*.ts"、"*.{js,jsx}"'),
+      ignore_case: z.boolean().optional().describe('搜索时忽略大小写'),
       literal: z
         .boolean()
         .optional()
-        .describe('Treat pattern as a literal string, not regex'),
-      context: z
-        .number()
-        .optional()
-        .describe('Lines of context before and after each match'),
+        .describe('将 pattern 作为原样文本匹配，不作为正则表达式'),
+      context: z.number().optional().describe('每处匹配前后显示的上下文行数'),
       limit: z
         .number()
         .optional()
-        .describe(`Maximum matches to return (default: ${DEFAULT_GREP_LIMIT})`),
+        .describe(`最多返回的匹配数，默认为 ${DEFAULT_GREP_LIMIT}`),
     }),
     execute: (params) =>
       // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: grep tool has many output mode and filtering branches

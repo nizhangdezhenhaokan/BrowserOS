@@ -51,7 +51,7 @@ async function buildScreenshotClip(
 export const screenshot = defineTool({
   name: 'screenshot',
   description:
-    'Capture a screenshot of the page, returned inline. Defaults to JPEG quality 80 around 1024x768; prefer snapshot for structure/actions.',
+    '截取页面图像并直接返回。默认使用 JPEG 格式、质量 80，尺寸约为 1024×768。查看页面结构或准备操作时优先使用 snapshot。',
   input: z
     .object({
       page: z.number().int(),
@@ -59,17 +59,15 @@ export const screenshot = defineTool({
       quality: z.number().int().min(0).max(100).optional(),
       size: screenshotSize
         .optional()
-        .describe('Max viewport capture size. Defaults to 1024x768.'),
-      fullPage: z.boolean().optional().describe('Capture beyond the viewport.'),
+        .describe('视口截图的最大尺寸，默认为 1024x768。'),
+      fullPage: z.boolean().optional().describe('截取超出视口范围的页面内容。'),
       annotate: z
         .boolean()
         .optional()
-        .describe(
-          'Overlay numbered refs from a fresh snapshot. Defaults false.',
-        ),
+        .describe('叠加最新快照中的元素引用编号，默认为 false。'),
     })
     .strict(),
-  annotations: { title: 'Take screenshot', readOnlyHint: true },
+  annotations: { title: '截取页面图像', readOnlyHint: true },
   handler: async (args, ctx) => {
     const fullPage = args.fullPage ?? false
     const captureOptions: ScreenshotCaptureOptions = {

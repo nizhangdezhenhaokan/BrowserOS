@@ -13,35 +13,35 @@ const MAX_TIMEOUT_MS = 30_000
 // flood the model's context.
 const MAX_INLINE_OVERRIDE_CHARS = 200_000
 
-const DESCRIPTION = `Evaluate JavaScript in a page context through CDP Runtime.evaluate. Use this for page-state reads or small DOM scripts that are awkward with read/grep. Return a value to read it back. \`timeout\` is capped at 30000 ms; for page work that needs longer, start it on the page and poll with short follow-up calls rather than one long evaluate. A result larger than the inline limit is truncated and its full text is written to a local file whose path a remote MCP client cannot read; return only what you need, or raise \`maxChars\` to receive more of the value inline.`
+const DESCRIPTION = `通过 CDP Runtime.evaluate 在页面上下文中执行 JavaScript。适合读取页面状态，或运行不便使用 read/grep 完成的小型 DOM 脚本。通过返回值读取执行结果。\`timeout\` 最多为 30000 毫秒；耗时更长的页面任务应先在页面中启动，再通过多次短调用轮询结果，避免一次长时间执行。超过直接返回长度限制的结果会被截断，完整文本会写入本地文件，远程 MCP 客户端无法读取该文件路径；应仅返回所需内容，或增大 \`maxChars\` 以直接接收更多内容。`
 
 export const evaluate = defineTool({
   name: 'evaluate',
   description: DESCRIPTION,
   input: z
     .object({
-      page: z.number().int().describe('Page id from `tabs`.'),
+      page: z.number().int().describe('来自 `tabs` 的页面 ID。'),
       code: z
         .string()
         .describe(
-          'Async-capable JS body evaluated inside the page. Use `return` to read a value.',
+          '在页面中执行的 JavaScript 代码，支持异步操作，使用 `return` 返回结果。',
         ),
       timeout: z
         .number()
         .optional()
         .describe(
-          'Max evaluation time in ms. Hard cap: 30000 (larger values are clamped to it). For work longer than 30s, start it on the page and poll the result with short follow-up calls instead of one long evaluate.',
+          '最长执行时间，单位为毫秒，上限为 30000，超出时会被限制为该值。超过 30 秒的任务应先在页面中启动，再通过多次短调用轮询结果。',
         ),
       maxChars: z
         .number()
         .optional()
         .describe(
-          'Max size of the result kept inline, in characters (default 5000, max 200000). A larger result is truncated inline and its full text is written to a local file, whose path a remote MCP client cannot open; raise this to receive more of the value inline.',
+          '直接返回的结果字符数上限，默认为 5000，最大为 200000。超出后会截断结果，并将完整文本写入本地文件；远程 MCP 客户端无法读取该路径，可增大此值以直接接收更多内容。',
         ),
     })
     .strict(),
   annotations: {
-    title: 'Run JavaScript in page',
+    title: '在页面中运行 JavaScript',
     destructiveHint: true,
     openWorldHint: true,
   },

@@ -64,7 +64,7 @@ interface LeaseRecord extends BrowserToolLeaseInput {
 const readOnlyTabs: ToolDefinition = {
   ...tabs,
   description:
-    'Inspect browser tabs. `list` returns every open page and `active` returns the front page. Read-only mode cannot open or close tabs.',
+    '查看浏览器标签页：`list` 返回所有已打开页面，`active` 返回当前前台页面。只读模式下不能打开或关闭标签页。',
   input: z
     .object({ action: z.enum(['list', 'active']).default('list') })
     .strict(),

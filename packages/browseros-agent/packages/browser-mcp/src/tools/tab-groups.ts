@@ -27,7 +27,7 @@ function formatGroup(group: TabGroupWithPages): string {
 export const tab_groups = defineTool({
   name: 'tab_groups',
   description:
-    'Manage tab groups: list groups, group pages, update a group (title/color/collapsed), ungroup pages, or close a group. Page ids come from the tabs tool.',
+    '管理标签页分组：列出分组、将页面加入分组、更新分组标题/颜色/折叠状态、取消页面分组或关闭分组。页面 ID 从 tabs 工具获取。',
   input: z
     .object({
       action: z
@@ -36,29 +36,26 @@ export const tab_groups = defineTool({
       pages: z
         .array(z.number().int())
         .optional()
-        .describe('Page ids for action="create" or "ungroup".'),
+        .describe('action="create" 或 "ungroup" 时操作的页面 ID 列表。'),
       groupId: z
         .string()
         .optional()
         .describe(
-          'Group id. Required for "update"/"close". Optional on "create" to add pages to an existing group.',
+          '分组 ID。"update"/"close" 时必填；"create" 时可选，用于将页面加入已有分组。',
         ),
       title: z
         .string()
         .optional()
-        .describe('Group title for "create"/"update".'),
+        .describe('"create"/"update" 时设置的分组标题。'),
       color: z
         .enum(TAB_GROUP_COLORS)
         .optional()
-        .describe('Group color for "update".'),
-      collapsed: z
-        .boolean()
-        .optional()
-        .describe('Collapse/expand the group for "update".'),
+        .describe('"update" 时设置的分组颜色。'),
+      collapsed: z.boolean().optional().describe('"update" 时折叠或展开分组。'),
     })
     .strict(),
   annotations: {
-    title: 'Manage tab groups',
+    title: '管理标签页分组',
     destructiveHint: true,
     openWorldHint: true,
   },

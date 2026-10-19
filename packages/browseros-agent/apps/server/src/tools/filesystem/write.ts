@@ -13,10 +13,10 @@ const TOOL_NAME = 'filesystem_write'
 export function createWriteTool(cwd: string): Tool {
   return tool({
     description:
-      "Create or overwrite a file. Automatically creates parent directories if they don't exist. Use this to create new files or completely replace file contents.",
+      '创建或覆盖文件，父目录不存在时会自动创建。用于新增文件或完整替换文件内容。',
     inputSchema: z.object({
-      path: z.string().describe('File path relative to the selected workspace'),
-      content: z.string().describe('Complete file content to write'),
+      path: z.string().describe('相对于所选工作区的文件路径'),
+      content: z.string().describe('要写入的完整文件内容'),
     }),
     execute: (params) =>
       executeWithErrorHandling(TOOL_NAME, async () => {

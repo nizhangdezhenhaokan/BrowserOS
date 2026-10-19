@@ -18,13 +18,13 @@ function getShellArgs(): [string, string] {
 export function createBashTool(cwd: string): Tool {
   return tool({
     description:
-      'Execute a shell command and return its output. Commands run in a shell (sh/bash on Unix, cmd on Windows). Output is truncated to the last 2000 lines if too large.',
+      '执行 Shell 命令并返回输出。Unix 系统使用 sh/bash，Windows 使用 cmd。输出过长时仅保留最后 2000 行。',
     inputSchema: z.object({
-      command: z.string().describe('Shell command to execute'),
+      command: z.string().describe('要执行的 Shell 命令'),
       timeout: z
         .number()
         .optional()
-        .describe(`Timeout in seconds (default: ${DEFAULT_BASH_TIMEOUT})`),
+        .describe(`超时时间，单位为秒，默认为 ${DEFAULT_BASH_TIMEOUT}`),
     }),
     execute: (params) =>
       executeWithErrorHandling(TOOL_NAME, async () => {

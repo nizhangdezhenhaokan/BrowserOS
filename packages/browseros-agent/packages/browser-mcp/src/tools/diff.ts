@@ -5,9 +5,9 @@ import { defineTool, textResult } from './framework'
 export const diff = defineTool({
   name: 'diff',
   description:
-    "Show what changed on the page since the last snapshot/diff - a cheap way to see an action's effect without re-dumping the whole tree.",
+    '显示自上次快照或差异读取以来的页面变化，无需重新输出完整页面结构即可检查操作效果。',
   input: z.object({ page: z.number().int() }).strict(),
-  annotations: { title: 'Diff page state', readOnlyHint: true },
+  annotations: { title: '查看页面变化', readOnlyHint: true },
   handler: async (args, ctx) => {
     const d = await ctx.session.observe(args.page).diff()
     const origin =

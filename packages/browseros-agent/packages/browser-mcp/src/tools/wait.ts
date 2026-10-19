@@ -18,27 +18,27 @@ const MAX_WAIT_TIMEOUT_MS = 30_000
 export const wait = defineTool({
   name: 'wait',
   description:
-    'Pause before continuing. Prefer acting directly and reading the diff; use wait only when there is no reliable UI signal yet. for="time" (default) pauses for value ms; "text" waits for a substring to appear; "selector" waits for a CSS selector to match. value is optional — for "time" it defaults to 2000ms, so calling wait with just a page pauses ~2s.',
+    '等待指定条件后继续。优先直接操作并读取差异；仅在尚无可靠界面信号时使用 wait。for="time"（默认）等待 value 指定的毫秒数；for="text" 等待指定文本出现；for="selector" 等待 CSS 选择器匹配元素。value 可省略；时间模式下默认等待 2000 毫秒，因此只传入 page 时约等待 2 秒。',
   input: z
     .object({
       page: z.number().int(),
       for: z
         .enum(['text', 'selector', 'time'])
         .default('time')
-        .describe('What to wait for. Defaults to "time" (a fixed pause).'),
+        .describe('等待的目标，默认为 "time"，即暂停指定时长。'),
       value: z
         .union([z.string(), z.number()])
         .optional()
         .describe(
-          'Optional. For for="time", ms to pause (default 2000). For "text"/"selector", the substring or CSS selector to wait for.',
+          '可选。for="time" 时为暂停的毫秒数，默认为 2000；for="text"/"selector" 时为等待出现的文本片段或 CSS 选择器。',
         ),
       timeout: z
         .number()
         .optional()
-        .describe('Max wait in ms before giving up (default 2000).'),
+        .describe('最长等待时间，单位为毫秒，默认为 2000。'),
     })
     .strict(),
-  annotations: { title: 'Wait', readOnlyHint: true },
+  annotations: { title: '等待', readOnlyHint: true },
   handler: async (args, ctx) => {
     const timeout = clampTimeout(
       args.timeout,

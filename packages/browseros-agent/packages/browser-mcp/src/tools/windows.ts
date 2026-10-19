@@ -6,8 +6,7 @@ const ACTIONS = ['list', 'create', 'close', 'activate'] as const
 
 export const windows = defineTool({
   name: 'windows',
-  description:
-    'Manage browser windows: list, create, close, or activate a window.',
+  description: '管理浏览器窗口：列出、新建、关闭或激活窗口。',
   input: z
     .object({
       action: z.enum(ACTIONS).default('list'),
@@ -15,11 +14,11 @@ export const windows = defineTool({
         .number()
         .int()
         .optional()
-        .describe('Window id for close and activate.'),
+        .describe('close 和 activate 操作使用的窗口 ID。'),
     })
     .strict(),
   annotations: {
-    title: 'Manage windows',
+    title: '管理窗口',
     destructiveHint: true,
     openWorldHint: true,
   },

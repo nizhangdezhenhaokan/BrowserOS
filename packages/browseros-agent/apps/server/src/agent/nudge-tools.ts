@@ -15,23 +15,17 @@ export function buildNudgeToolSet(): ToolSet {
   return {
     suggest_schedule: tool({
       description:
-        'Call this to suggest scheduling a task. Use in two cases: (1) MANDATORY after completing a task that could run on a recurring schedule (news, monitoring, reports, price tracking, data gathering). (2) Immediately when the user explicitly asks to schedule, automate, or repeat the current task - do NOT ask for clarification, infer all parameters from context. Do NOT call if the task requires real-time user interaction.',
+        '建议将任务设为定时执行。适用于两种情况：（1）完成适合周期运行的任务（新闻、监控、报告、价格追踪、数据采集）后必须调用；（2）用户明确要求定时、自动化或重复执行当前任务时立即调用，无需再次澄清，应根据上下文推断全部参数。任务需要用户实时交互时不得调用。',
       inputSchema: z.object({
-        query: z.string().describe('The original user query to schedule'),
+        query: z.string().describe('要定时执行的用户原始请求'),
         suggestedName: z
           .string()
-          .describe(
-            'A short, descriptive name for the scheduled task (e.g. "Morning News Briefing")',
-          ),
-        scheduleType: z
-          .enum(['daily', 'hourly'])
-          .describe('How often the task should run'),
+          .describe('简短且能说明用途的定时任务名称，例如“早间新闻简报”'),
+        scheduleType: z.enum(['daily', 'hourly']).describe('任务执行频率'),
         scheduleTime: z
           .string()
           .optional()
-          .describe(
-            'Suggested time for daily tasks in HH:MM format (e.g. "09:00").',
-          ),
+          .describe('每日任务的建议执行时间，使用 HH:MM 格式，例如 "09:00"。'),
       }),
       execute: async (args) =>
         sentinel({

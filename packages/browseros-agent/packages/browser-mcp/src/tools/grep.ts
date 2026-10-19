@@ -11,16 +11,16 @@ const REF_SUFFIX_PATTERN = / \[ref=e\d+\]$/
 export const grep = defineTool({
   name: 'grep',
   description:
-    'Search the page without dumping it. over="ax" greps the snapshot lines (matches keep their [ref=eN]); over="content" greps visible text. Returns matching lines.',
+    '搜索页面内容，无需输出完整页面。over="ax" 搜索快照中的行，匹配结果保留 [ref=eN] 元素引用；over="content" 搜索可见文本。返回匹配的行。',
   input: z
     .object({
       page: z.number().int(),
-      pattern: z.string().describe('Case-insensitive regular expression.'),
+      pattern: z.string().describe('不区分大小写的正则表达式。'),
       over: z.enum(['ax', 'content']).default('ax'),
-      limit: z.number().optional().describe('Max matching lines (default 50).'),
+      limit: z.number().optional().describe('最多返回的匹配行数，默认为 50。'),
     })
     .strict(),
-  annotations: { title: 'Search page', readOnlyHint: true },
+  annotations: { title: '搜索页面', readOnlyHint: true },
   handler: async (args, ctx) => {
     let regex: RegExp
     try {

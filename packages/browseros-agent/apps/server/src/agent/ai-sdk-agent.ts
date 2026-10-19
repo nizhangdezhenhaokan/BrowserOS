@@ -262,7 +262,7 @@ export class AiSdkAgent {
         ? {
             load_skill: tool({
               description:
-                'Read a user-configured local skill by id before following its workflow. Returns its SKILL.md and base directory.',
+                '根据技能 id 读取用户配置的本地技能，执行其流程前应先调用此工具。返回 SKILL.md 内容及文件路径，技能引用的相对路径以该文件所在目录为基准。',
               inputSchema: z.object({ id: z.string() }),
               execute: async ({ id }) => {
                 if (!enabledSkills.some((skill) => skill.id === id))

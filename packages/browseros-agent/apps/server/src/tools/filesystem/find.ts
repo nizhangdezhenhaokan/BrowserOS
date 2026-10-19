@@ -13,21 +13,16 @@ const TOOL_NAME = 'filesystem_find'
 export function createFindTool(cwd: string): Tool {
   return tool({
     description:
-      'Find files matching a glob pattern. Searches recursively, skipping common build directories (node_modules, .git, dist, etc.). Returns relative file paths.',
+      '使用 glob 模式递归查找文件，跳过 node_modules、.git、dist 等常见构建目录。返回相对文件路径。',
     inputSchema: z.object({
       pattern: z
         .string()
-        .describe(
-          'Glob pattern (e.g., "*.ts", "**/*.json", "src/**/*.test.ts")',
-        ),
-      path: z
-        .string()
-        .optional()
-        .describe('Directory to search relative to the selected workspace'),
+        .describe('文件匹配模式，例如 "*.ts"、"**/*.json"、"src/**/*.test.ts"'),
+      path: z.string().optional().describe('相对于所选工作区的搜索目录'),
       limit: z
         .number()
         .optional()
-        .describe(`Maximum results (default: ${DEFAULT_FIND_LIMIT})`),
+        .describe(`最多返回的结果数，默认为 ${DEFAULT_FIND_LIMIT}`),
     }),
     execute: (params) =>
       executeWithErrorHandling(TOOL_NAME, async () => {

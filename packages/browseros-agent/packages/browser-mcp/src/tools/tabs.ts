@@ -4,23 +4,27 @@ import { defineTool, errorResult, textResult } from './framework'
 export const tabs = defineTool({
   name: 'tabs',
   description:
-    'Manage browser tabs. `list` returns every open page, `active` shows the current front page, `new` opens a fresh page, and `close` closes a page. When a task would disrupt a tab the user is actively using, prefer cloning it: copy its URL from `list` into `tabs new`, then work in the new page.',
+    '管理浏览器标签页：`list` 返回所有已打开页面，`active` 显示当前前台页面，`new` 打开新页面，`close` 关闭页面。如果任务会干扰用户正在使用的标签页，应优先复制该页面：从 `list` 取得其 URL，再通过 `tabs new` 打开副本并在其中操作。',
   input: z
     .object({
       action: z.enum(['list', 'active', 'new', 'close']).default('list'),
       url: z
         .string()
         .optional()
-        .describe('URL for action="new" (defaults to about:blank).'),
+        .describe('action="new" 时打开的网址，默认为 about:blank。'),
       background: z
         .boolean()
         .default(true)
-        .describe('Open without stealing focus for action="new".'),
-      page: z.number().int().optional().describe('Page id for action="close".'),
+        .describe('action="new" 时在后台打开，不抢占焦点。'),
+      page: z
+        .number()
+        .int()
+        .optional()
+        .describe('action="close" 时要关闭的页面 ID。'),
     })
     .strict(),
   annotations: {
-    title: 'Manage tabs',
+    title: '管理标签页',
     destructiveHint: true,
     openWorldHint: true,
   },
