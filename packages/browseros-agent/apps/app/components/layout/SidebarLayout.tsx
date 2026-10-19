@@ -1,7 +1,7 @@
 import { Menu } from 'lucide-react'
 import type { FC } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Outlet, useLocation } from 'react-router'
+import { Outlet, useLocation, useNavigate } from 'react-router'
 import { AppSidebar } from '@/components/sidebar/AppSidebar'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
@@ -15,14 +15,29 @@ const COLLAPSE_DELAY = 150
 
 const SidebarLayoutContent: FC = () => {
   const location = useLocation()
+  const navigate = useNavigate()
   const isChatPage = location.pathname === '/home/chat'
   const isMobile = useIsMobile()
-  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => location.state?.expandSidebar === true,
+  )
   const [mobileOpen, setMobileOpen] = useState(false)
   const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false)
   const sidebarRef = useRef<HTMLDivElement>(null)
   const collapseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const historyInteractionRef = useRef(false)
+
+  useEffect(() => {
+    if (location.state?.expandSidebar !== true) return
+    setSidebarOpen(true)
+    // Consume the one-time handoff so refreshing this page doesn't reopen a
+    // sidebar that the user has subsequently collapsed by moving away.
+    const { expandSidebar: _expandSidebar, ...state } = location.state
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state,
+    })
+  }, [location, navigate])
 
   const openShortcuts = useCallback(() => {
     setShortcutsDialogOpen(true)
@@ -64,9 +79,10 @@ const SidebarLayoutContent: FC = () => {
 
   const handleHistoryInteractionChange = useCallback(
     (active: boolean) => {
+      const wasActive = historyInteractionRef.current
       historyInteractionRef.current = active
       if (active) handleMouseEnter()
-      else handleMouseLeave()
+      else if (wasActive) handleMouseLeave()
     },
     [handleMouseEnter, handleMouseLeave],
   )

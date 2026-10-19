@@ -11,7 +11,7 @@ import type { FC } from 'react'
 import { NavLink } from 'react-router'
 import { toast } from 'sonner'
 import { ThemeToggle } from '@/components/elements/theme-toggle'
-import { Feature } from '@/lib/browseros/capabilities'
+import type { Feature } from '@/lib/browseros/capabilities'
 import { cn } from '@/lib/utils'
 import { useCapabilities } from '@/modules/browseros/capabilities.hooks'
 
@@ -140,6 +140,7 @@ export const SettingsSidebar: FC = () => {
       <div className="flex h-14 items-center justify-between border-b px-2">
         <NavLink
           to="/home"
+          state={{ expandSidebar: true }}
           className="flex h-9 items-center gap-2 overflow-hidden whitespace-nowrap rounded-md px-3 font-medium text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         >
           <ArrowLeft className="size-4 shrink-0" />
