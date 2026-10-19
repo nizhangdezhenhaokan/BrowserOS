@@ -36,6 +36,7 @@ describe('loadServerConfig', () => {
         proxy: 9444,
       },
       directories: {
+        installation: 'browser-installation',
         resources: 'resources',
         execution: 'execution',
       },
@@ -60,6 +61,10 @@ describe('loadServerConfig', () => {
     assert.strictEqual(result.ok, true)
     if (!result.ok) return
     assert.strictEqual(result.value.cdpPort, 9222)
+    assert.strictEqual(
+      result.value.installationDir,
+      path.join(tempDir, 'browser-installation'),
+    )
     assert.strictEqual(result.value.serverPort, 9223)
     assert.strictEqual(result.value.agentPort, 9223)
     assert.strictEqual(result.value.extensionPort, null)

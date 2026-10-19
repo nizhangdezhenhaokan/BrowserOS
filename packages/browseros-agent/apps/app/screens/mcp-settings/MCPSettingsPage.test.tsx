@@ -14,6 +14,10 @@ mock.module('./MCPToolsSection', () => ({
   MCPToolsSection: () => createElement('div', null, 'tools'),
 }))
 
+mock.module('./SkillsSection', () => ({
+  SkillsSection: () => createElement('div', null, 'skills'),
+}))
+
 mock.module('@/lib/browseros/helpers', () => ({
   getMcpServerUrl: async () => 'http://127.0.0.1:9200/mcp',
 }))
@@ -31,5 +35,6 @@ describe('MCPSettingsPage', () => {
     expect(html).toContain('server-header')
     expect(html).toContain('integrations')
     expect(html).toContain('tools')
+    expect(html).toContain('skills')
   })
 })

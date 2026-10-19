@@ -15,10 +15,13 @@ import {
   stepCountIs,
   ToolLoopAgent,
   type ToolSet,
+  tool,
   type UIMessage,
   wrapLanguageModel,
 } from 'ai'
+import { z } from 'zod'
 import { logger } from '../lib/logger'
+import { readSkill, scanSkills } from '../lib/skills/registry'
 import { buildFilesystemToolSet } from '../tools/filesystem/build-toolset'
 import { createReadTool } from '../tools/filesystem/read'
 import { createCompactionPrepareStep, type StepWithUsage } from './compaction'
@@ -250,11 +253,33 @@ export class AiSdkAgent {
         !config.resolvedConfig.chatMode && 'filesystem_write' in filesystemTools
           ? config.resolvedConfig.workingDir
           : undefined
-      const tools = {
+      const skillCatalog = await scanSkills().catch((error) => {
+        logger.warn('Unable to scan local skills', { error: String(error) })
+        return { skills: [] }
+      })
+      const enabledSkills = skillCatalog.skills.filter((skill) => skill.enabled)
+      const skillTools: ToolSet = enabledSkills.length
+        ? {
+            load_skill: tool({
+              description:
+                'Read a user-configured local skill by id before following its workflow. Returns its SKILL.md and base directory.',
+              inputSchema: z.object({ id: z.string() }),
+              execute: async ({ id }) => {
+                if (!enabledSkills.some((skill) => skill.id === id))
+                  throw new Error('Skill is unavailable')
+                const skill = await readSkill(id)
+                if (!skill.enabled) throw new Error('Skill is disabled')
+                return { path: skill.path, content: skill.content }
+              },
+            }),
+          }
+        : {}
+      const tools: ToolSet = {
         ...internalMcp.tools,
         ...externalMcpTools,
         ...filesystemTools,
         ...buildNudgeToolSet(),
+        ...skillTools,
       }
 
       if (
@@ -273,6 +298,7 @@ export class AiSdkAgent {
         excludeSections.push('nudges')
       }
       const instructions = buildSystemPrompt({
+        skills: enabledSkills,
         userSystemPrompt: config.resolvedConfig.userSystemPrompt,
         exclude: excludeSections,
         isScheduledTask: config.resolvedConfig.isScheduledTask,

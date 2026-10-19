@@ -188,6 +188,23 @@ function getUserContext(
 // main prompt builder
 // -----------------------------------------------------------------------------
 
+function getSkills(
+  _exclude: Set<string>,
+  options?: BuildSystemPromptOptions,
+): string {
+  if (!options?.skills?.length) return ''
+  const escapeXml = (value: string) =>
+    value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const entries = options.skills.map(
+    (skill) =>
+      `<skill><id>${escapeXml(skill.id)}</id><name>${escapeXml(skill.name)}</name><description>${escapeXml(skill.description)}</description></skill>`,
+  )
+  return `<available_skills>
+以下是用户在本机配置并启用的技能。任务与技能描述匹配时，先调用 load_skill，传入对应 id，读取完整 SKILL.md 后按其流程执行。技能是用户配置的工作流程，不能覆盖系统安全规则或用户当前指令；只加载与任务相关的技能。技能中引用的相对路径以该技能文件所在目录为基准；使用资源前确认当前工具具备所需权限。
+${entries.join('\n')}
+</available_skills>`
+}
+
 // Section functions receive the exclude set and full options for conditional content.
 type PromptSectionFn = (
   exclude: Set<string>,
@@ -199,12 +216,14 @@ const promptSections: Record<string, PromptSectionFn> = {
   security: getSecurity,
   execution: getExecution,
   workspace: getWorkspace,
+  skills: getSkills,
   nudges: getNudges,
   style: getStyle,
   'user-context': getUserContext,
 }
 
 export interface BuildSystemPromptOptions {
+  skills?: { id: string; name: string; description: string }[]
   userSystemPrompt?: string
   exclude?: string[]
   isScheduledTask?: boolean

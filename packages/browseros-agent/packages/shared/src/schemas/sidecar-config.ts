@@ -18,6 +18,7 @@ export interface SidecarConfig {
   }
   directories: {
     resources?: string
+    installation?: string
     execution?: string
   }
   flags: {
@@ -63,6 +64,7 @@ const SidecarConfigFileSchema = z
     directories: z
       .object({
         resources: pathSchema.optional(),
+        installation: pathSchema.optional(),
         execution: pathSchema.optional(),
       })
       .passthrough()
@@ -142,6 +144,7 @@ function projectSidecarConfig(
     }),
     directories: omitUndefined({
       resources: resolvePath(parsed.directories?.resources, configDir),
+      installation: resolvePath(parsed.directories?.installation, configDir),
       execution: resolvePath(parsed.directories?.execution, configDir),
     }),
     flags: omitUndefined({

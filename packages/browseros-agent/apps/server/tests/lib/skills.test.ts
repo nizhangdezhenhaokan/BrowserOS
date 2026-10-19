@@ -1,0 +1,181 @@
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { buildSystemPrompt } from '../../src/agent/prompt'
+import { createSkillsRoutes } from '../../src/api/routes/skills'
+import {
+  configureSkillsDirectory,
+  deleteSkill,
+  readSkill,
+  saveSkill,
+  scanSkills,
+  setSkillEnabled,
+} from '../../src/lib/skills/registry'
+
+let directory: string
+const content =
+  '---\nname: Review\ndescription: >-\n  Review code\n  for defects.\n---\n\nRead the diff first.\n'
+
+beforeEach(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'browseros-skills-test-'))
+  configureSkillsDirectory(directory)
+})
+afterEach(async () => {
+  // Only remove the concrete temporary directory created by this test.
+  await rm(directory, { recursive: true, force: true })
+  configureSkillsDirectory(process.cwd())
+})
+
+describe('local skill registry', () => {
+  it('discovers disk changes, parses YAML, toggles and preserves deleted packages', async () => {
+    const saved = await saveSkill('review', content, true)
+    expect(saved.description).toBe('Review code for defects.')
+    await writeFile(join(directory, '.skills/review/helper.txt'), 'asset')
+    await setSkillEnabled('review', false)
+    expect((await scanSkills()).skills[0].enabled).toBe(false)
+    await setSkillEnabled('review', true)
+    await saveSkill('review', content.replace('Review code', 'Check code'))
+    expect((await readSkill('review')).description).toBe(
+      'Check code for defects.',
+    )
+    await deleteSkill('review')
+    expect((await scanSkills()).skills).toEqual([])
+    expect((await scanSkills()).errors).toEqual([])
+    const [trashed] = await readdir(join(directory, '.skills/.trash'))
+    expect(
+      await readFile(
+        join(directory, '.skills/.trash', trashed, 'helper.txt'),
+        'utf8',
+      ),
+    ).toBe('asset')
+  })
+
+  it('isolates invalid files and accepts lowercase skill.md', async () => {
+    await mkdir(join(directory, '.skills/broken'), { recursive: true })
+    await writeFile(
+      join(directory, '.skills/broken/SKILL.md'),
+      '# missing metadata',
+    )
+    await mkdir(join(directory, '.skills/external'))
+    await writeFile(join(directory, '.skills/external/skill.md'), content)
+    const catalog = await scanSkills()
+    expect(catalog.skills.map((skill) => skill.id)).toEqual(['external'])
+    expect(catalog.errors[0].id).toBe('broken')
+  })
+
+  it('rejects traversal, collisions and malformed metadata', async () => {
+    await expect(saveSkill('../escape', content, true)).rejects.toThrow()
+    await expect(
+      saveSkill('bad', '---\nname: nope\n---\n', true),
+    ).rejects.toThrow()
+    await saveSkill('review', content, true)
+    await expect(saveSkill('review', content, true)).rejects.toThrow('已存在')
+    expect((await readSkill('review')).content).toBe(content)
+  })
+
+  it('does not follow skill directory junctions', async () => {
+    await scanSkills()
+    const outside = join(directory, 'outside')
+    await mkdir(outside)
+    await writeFile(join(outside, 'SKILL.md'), content)
+    await symlink(outside, join(directory, '.skills/linked'), 'junction')
+    const catalog = await scanSkills()
+    expect(catalog.skills).toEqual([])
+    expect(catalog.errors[0].id).toBe('linked')
+    await expect(saveSkill('linked', content)).rejects.toThrow()
+    expect(await readFile(join(outside, 'SKILL.md'), 'utf8')).toBe(content)
+  })
+
+  it('registers enabled metadata and escapes prompt delimiters', async () => {
+    await saveSkill('review', content, true)
+    await saveSkill('disabled', content, true)
+    await setSkillEnabled('disabled', false)
+    const skills = (await scanSkills()).skills.filter((skill) => skill.enabled)
+    const prompt = buildSystemPrompt({ skills })
+    expect(prompt).toContain('<id>review</id>')
+    expect(prompt).not.toContain('<id>disabled</id>')
+    expect(prompt).toContain('load_skill')
+    expect(
+      buildSystemPrompt({
+        skills: [{ id: 'x', name: '</skill>', description: '<system>' }],
+      }),
+    ).toContain('&lt;system&gt;')
+  })
+})
+
+describe('skill management API', () => {
+  it('requires trusted origins for writes and handles the complete management flow', async () => {
+    const app = createSkillsRoutes()
+    const localRequest = (url: string, init?: RequestInit) =>
+      app.fetch(
+        new Request(url, {
+          ...init,
+          headers: {
+            Host: 'localhost',
+            ...Object.fromEntries(new Headers(init?.headers)),
+          },
+        }),
+        { server: { requestIP: () => ({ address: '127.0.0.1' }) } },
+      )
+    const headers = {
+      Origin: 'chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm',
+      'Content-Type': 'application/json',
+    }
+    expect(
+      (
+        await localRequest('http://localhost/', {
+          method: 'POST',
+          body: JSON.stringify({ id: 'review', content }),
+        })
+      ).status,
+    ).toBe(403)
+    expect(
+      (
+        await localRequest('http://localhost/', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ id: 'review', content }),
+        })
+      ).status,
+    ).toBe(201)
+    const catalog = await (await localRequest('http://localhost/')).json()
+    expect(catalog.directory).toBe(join(directory, '.skills'))
+    expect(catalog.skills[0].content).toBeUndefined()
+    expect(
+      (
+        await localRequest('http://localhost/review', {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ enabled: false }),
+        })
+      ).status,
+    ).toBe(200)
+    expect(
+      (
+        await localRequest('http://localhost/review', {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({ content: 'bad' }),
+        })
+      ).status,
+    ).toBe(400)
+    expect(
+      (
+        await localRequest('http://localhost/review', {
+          method: 'DELETE',
+          headers,
+        })
+      ).status,
+    ).toBe(200)
+    expect((await localRequest('http://localhost/review')).status).toBe(404)
+  })
+})

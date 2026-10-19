@@ -1,0 +1,199 @@
+import { randomUUID } from 'node:crypto'
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+
+const MAX_BYTES = 256 * 1024
+let skillsDirectory = resolve('.skills')
+
+export function configureSkillsDirectory(installationDir: string): void {
+  skillsDirectory = resolve(installationDir, '.skills')
+}
+
+export class SkillError extends Error {
+  constructor(
+    message: string,
+    public status: 400 | 404 | 409 = 400,
+  ) {
+    super(message)
+  }
+}
+
+export interface Skill {
+  id: string
+  name: string
+  description: string
+  enabled: boolean
+  path: string
+  content: string
+}
+
+function validateId(id: string): void {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(id)) {
+    throw new SkillError(
+      '技能文件夹名称只能包含字母、数字、连字符和下划线（最多 100 字符）',
+    )
+  }
+}
+
+export function parseSkill(content: string): {
+  name: string
+  description: string
+} {
+  if (Buffer.byteLength(content, 'utf8') > MAX_BYTES)
+    throw new SkillError('技能文件不能超过 256 KB')
+  const match = content
+    .replace(/^\uFEFF/, '')
+    .match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
+  if (!match)
+    throw new SkillError('SKILL.md 需要 YAML 元数据：name 和 description')
+  let metadata: unknown
+  try {
+    metadata = Bun.YAML.parse(match[1])
+  } catch {
+    throw new SkillError('技能 YAML 元数据格式错误')
+  }
+  const fields = metadata as Record<string, unknown> | null
+  if (
+    !fields ||
+    typeof fields.name !== 'string' ||
+    !fields.name.trim() ||
+    fields.name.length > 200 ||
+    typeof fields.description !== 'string' ||
+    !fields.description.trim() ||
+    fields.description.length > 4000
+  ) {
+    throw new SkillError(
+      '技能需要有效的 name（最多 200 字符）和 description（最多 4000 字符）',
+    )
+  }
+  return { name: fields.name.trim(), description: fields.description.trim() }
+}
+
+async function ensureDirectory(): Promise<void> {
+  await mkdir(skillsDirectory, { recursive: true })
+  const info = await lstat(skillsDirectory)
+  if (!info.isDirectory() || info.isSymbolicLink())
+    throw new SkillError('技能根目录不能是符号链接')
+}
+
+async function skillDirectory(id: string): Promise<string> {
+  validateId(id)
+  await ensureDirectory()
+  const directory = join(skillsDirectory, id)
+  const info = await lstat(directory).catch(() => null)
+  if (!info) throw new SkillError('技能不存在', 404)
+  if (!info.isDirectory() || info.isSymbolicLink())
+    throw new SkillError('技能必须保存在真实文件夹中')
+  return directory
+}
+
+async function skillFile(directory: string): Promise<string> {
+  const files = (await readdir(directory)).filter(
+    (name) => name.toLowerCase() === 'skill.md',
+  )
+  if (files.length !== 1)
+    throw new SkillError('技能文件夹必须包含一个 SKILL.md 文件')
+  const path = join(directory, files[0])
+  const info = await lstat(path)
+  if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_BYTES)
+    throw new SkillError('技能文件无效、过大或为符号链接')
+  return path
+}
+
+export async function readSkill(id: string): Promise<Skill> {
+  const directory = await skillDirectory(id)
+  const path = await skillFile(directory)
+  const content = await readFile(path, 'utf8')
+  const enabled = !(await lstat(join(directory, '.disabled')).catch(() => null))
+  return { id, ...parseSkill(content), enabled, path, content }
+}
+
+export async function scanSkills() {
+  await ensureDirectory()
+  const skills: Skill[] = []
+  const errors: { id: string; message: string }[] = []
+  for (const entry of await readdir(skillsDirectory, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
+    try {
+      skills.push(await readSkill(entry.name))
+    } catch (error) {
+      errors.push({
+        id: entry.name,
+        message: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+  skills.sort((a, b) => a.id.localeCompare(b.id))
+  return { directory: skillsDirectory, skills, errors }
+}
+
+export async function saveSkill(
+  id: string,
+  content: string,
+  create = false,
+): Promise<Skill> {
+  validateId(id)
+  parseSkill(content)
+  await ensureDirectory()
+  const directory = join(skillsDirectory, id)
+  if (create) {
+    try {
+      await mkdir(directory)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+        throw new SkillError('技能文件夹已存在', 409)
+      throw error
+    }
+    await writeFile(join(directory, 'SKILL.md'), content, { flag: 'wx' })
+  } else {
+    const path = await skillFile(await skillDirectory(id))
+    const temporary = join(directory, `.skill-${randomUUID()}.tmp`)
+    try {
+      await writeFile(temporary, content, { flag: 'wx' })
+      await rename(temporary, path)
+    } finally {
+      await unlink(temporary).catch(() => {})
+    }
+  }
+  return readSkill(id)
+}
+
+export async function setSkillEnabled(
+  id: string,
+  enabled: boolean,
+): Promise<Skill> {
+  await readSkill(id)
+  const marker = join(await skillDirectory(id), '.disabled')
+  if (enabled)
+    await unlink(marker).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+  else
+    await writeFile(marker, '', { flag: 'wx' }).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'EEXIST') throw error
+      },
+    )
+  return readSkill(id)
+}
+
+export async function deleteSkill(id: string): Promise<void> {
+  const directory = await skillDirectory(id)
+  // Move the entire package out of the scanned root, preserving scripts/assets
+  // for recovery and avoiding recursive deletion of user-provided paths.
+  const trash = join(skillsDirectory, '.trash')
+  await mkdir(trash, { recursive: true })
+  const info = await lstat(trash)
+  if (!info.isDirectory() || info.isSymbolicLink())
+    throw new SkillError('技能回收目录无效')
+  await rename(directory, join(trash, `${id}-${randomUUID()}`))
+}

@@ -3,6 +3,7 @@ import { getMcpServerUrl } from '@/lib/browseros/helpers'
 import { IntegrationsSection } from './IntegrationsSection'
 import { MCPServerHeader } from './MCPServerHeader'
 import { MCPToolsSection } from './MCPToolsSection'
+import { SkillsSection } from './SkillsSection'
 
 /** @public */
 export const MCPSettingsPage: FC = () => {
@@ -38,6 +39,7 @@ export const MCPSettingsPage: FC = () => {
       <IntegrationsSection serverUrl={serverUrl} />
 
       <MCPToolsSection />
+      <SkillsSection />
     </div>
   )
 }

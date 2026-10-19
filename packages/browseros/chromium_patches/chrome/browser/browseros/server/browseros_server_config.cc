@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000000000..6fe71062a9c96
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_config.cc
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,187 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -11,6 +11,8 @@ index 0000000000000..6fe71062a9c96
 +#include "chrome/browser/browseros/server/browseros_server_config.h"
 +
 +#include "base/strings/stringprintf.h"
++#include "base/base_paths.h"
++#include "base/path_service.h"
 +#include "chrome/browser/browseros/core/browseros_product.h"
 +
 +namespace browseros {
@@ -87,6 +89,10 @@ index 0000000000000..6fe71062a9c96
 +  root.Set("ports", std::move(ports_dict));
 +
 +  base::DictValue directories;
++  base::FilePath installation_dir;
++  if (base::PathService::Get(base::DIR_EXE, &installation_dir)) {
++    directories.Set("installation", installation_dir.AsUTF8Unsafe());
++  }
 +  directories.Set("resources", actual_resources_dir.AsUTF8Unsafe());
 +  directories.Set("execution", config.paths.execution.AsUTF8Unsafe());
 +  root.Set("directories", std::move(directories));
