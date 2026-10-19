@@ -22,6 +22,7 @@ const SidebarLayoutContent: FC = () => {
   const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false)
   const sidebarRef = useRef<HTMLDivElement>(null)
   const collapseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const historyInteractionRef = useRef(false)
 
   const openShortcuts = useCallback(() => {
     setShortcutsDialogOpen(true)
@@ -48,12 +49,27 @@ const SidebarLayoutContent: FC = () => {
   }, [])
 
   const handleMouseLeave = useCallback(() => {
+    if (collapseTimeoutRef.current) clearTimeout(collapseTimeoutRef.current)
     collapseTimeoutRef.current = setTimeout(() => {
+      collapseTimeoutRef.current = null
+      if (historyInteractionRef.current) return
       // Keyboard focus keeps the rail open even when the pointer leaves it.
-      if (!sidebarRef.current?.contains(document.activeElement))
+      if (
+        !sidebarRef.current?.contains(document.activeElement) &&
+        !sidebarRef.current?.matches(':hover')
+      )
         setSidebarOpen(false)
     }, COLLAPSE_DELAY)
   }, [])
+
+  const handleHistoryInteractionChange = useCallback(
+    (active: boolean) => {
+      historyInteractionRef.current = active
+      if (active) handleMouseEnter()
+      else handleMouseLeave()
+    },
+    [handleMouseEnter, handleMouseLeave],
+  )
 
   if (isMobile) {
     return (
@@ -125,7 +141,11 @@ const SidebarLayoutContent: FC = () => {
               handleMouseLeave()
           }}
         >
-          <AppSidebar expanded={sidebarOpen} onOpenShortcuts={openShortcuts} />
+          <AppSidebar
+            expanded={sidebarOpen}
+            onOpenShortcuts={openShortcuts}
+            onHistoryInteractionChange={handleHistoryInteractionChange}
+          />
         </div>
 
         {isChatPage ? (

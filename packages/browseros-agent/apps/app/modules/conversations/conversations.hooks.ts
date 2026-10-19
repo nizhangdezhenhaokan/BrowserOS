@@ -10,6 +10,7 @@ export const SERVER_CONVERSATIONS_QUERY_KEY = 'server-conversations'
 
 export interface ServerConversationSummary {
   id: string
+  title?: string
   lastMessagedAt: number
   lastUserMessage: string
 }
@@ -26,17 +27,22 @@ async function conversationsClient() {
   return hc<ConversationRoutes>(`${baseUrl}/conversations`)
 }
 
-export async function fetchServerConversations(): Promise<
-  ServerConversationSummary[]
-> {
+export async function fetchServerConversations(
+  search = '',
+  signal?: AbortSignal,
+): Promise<ServerConversationSummary[]> {
   const client = await conversationsClient()
-  const response = await client.index.$get()
+  const response = await client.index.$get(
+    { query: search.trim() ? { q: search.trim() } : {} },
+    { init: { signal } },
+  )
   if (!response.ok) {
     throw new Error(`Failed to load conversations (${response.status})`)
   }
   const { conversations } = await response.json()
   return conversations.map((conversation) => ({
     id: conversation.id,
+    title: conversation.title,
     lastMessagedAt: conversation.lastMessagedAt,
     lastUserMessage: conversation.lastUserMessage ?? '',
   }))
@@ -90,14 +96,38 @@ export async function deleteServerConversation(
   await removeConversationExecutionHistory(conversationId)
 }
 
+export async function renameServerConversation(input: {
+  conversationId: string
+  title: string
+}): Promise<void> {
+  const client = await conversationsClient()
+  const response = await client[':conversationId'].$patch({
+    param: { conversationId: input.conversationId },
+    json: { title: input.title },
+  })
+  if (!response.ok) throw new Error(`重命名失败（${response.status}）`)
+}
+
+export function useRenameServerConversation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: renameServerConversation,
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: [SERVER_CONVERSATIONS_QUERY_KEY],
+      }),
+  })
+}
+
 export function useServerConversations(
   enabled = true,
   refetchInterval?: number,
+  search = '',
 ) {
   const { baseUrl, isLoading } = useAgentServerUrl()
   return useQuery({
-    queryKey: [SERVER_CONVERSATIONS_QUERY_KEY, baseUrl],
-    queryFn: fetchServerConversations,
+    queryKey: [SERVER_CONVERSATIONS_QUERY_KEY, baseUrl, search.trim()],
+    queryFn: ({ signal }) => fetchServerConversations(search, signal),
     // Even if discovery failed, let the query report/retry that failure instead
     // of leaving history in a permanently disabled "pending" state.
     enabled: !isLoading && enabled,

@@ -92,6 +92,13 @@
       "when": 1788724664440,
       "tag": "0012_add_provider_headers",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1792378540386,
+      "tag": "0013_add_conversation_title",
+      "breakpoints": true
     }
   ]
 }

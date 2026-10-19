@@ -17,7 +17,7 @@ import { ConversationIdParamSchema } from '../utils/validation'
 
 type ConversationRouteStore = Pick<
   ConversationStore,
-  'list' | 'get' | 'delete' | 'insertIfAbsent'
+  'list' | 'get' | 'delete' | 'insertIfAbsent' | 'rename'
 >
 
 const ImportConversationSchema = z.object({
@@ -31,12 +31,39 @@ const ImportConversationSchema = z.object({
 })
 
 export function createConversationRoutes(
-  options: { store?: ConversationRouteStore } = {},
+  options: {
+    store?: ConversationRouteStore
+    beforeDelete?: (id: string) => Promise<void>
+  } = {},
 ) {
   const store = options.store ?? new DbConversationStore()
 
   return new Hono<Env>()
-    .get('/', async (c) => c.json({ conversations: await store.list() }))
+    .get(
+      '/',
+      zValidator(
+        'query',
+        z.object({ q: z.string().trim().max(500).optional() }),
+      ),
+      async (c) =>
+        c.json({ conversations: await store.list(c.req.valid('query').q) }),
+    )
+    .patch(
+      '/:conversationId',
+      zValidator('param', ConversationIdParamSchema),
+      zValidator(
+        'json',
+        z.object({ title: z.string().trim().min(1).max(200) }),
+      ),
+      async (c) => {
+        const conversation = await store.rename(
+          c.req.valid('param').conversationId,
+          c.req.valid('json').title,
+        )
+        if (!conversation) return c.json({ error: 'Unknown conversation' }, 404)
+        return c.json({ conversation })
+      },
+    )
     .get(
       '/:conversationId',
       zValidator('param', ConversationIdParamSchema),
@@ -72,7 +99,9 @@ export function createConversationRoutes(
       '/:conversationId',
       zValidator('param', ConversationIdParamSchema),
       async (c) => {
-        const deleted = await store.delete(c.req.valid('param').conversationId)
+        const { conversationId } = c.req.valid('param')
+        await options.beforeDelete?.(conversationId)
+        const deleted = await store.delete(conversationId)
         if (!deleted) return c.json({ error: 'Unknown conversation' }, 404)
         return c.json({ success: true })
       },

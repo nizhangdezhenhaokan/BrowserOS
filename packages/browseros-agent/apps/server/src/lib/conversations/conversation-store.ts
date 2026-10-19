@@ -5,7 +5,7 @@
  */
 
 import type { UIMessage } from 'ai'
-import { desc, eq } from 'drizzle-orm'
+import { desc, eq, or, sql } from 'drizzle-orm'
 import { type BrowserOsDatabase, getDb } from '../db'
 import { type ConversationRow, conversations } from '../db/schema'
 import { logger } from '../logger'
@@ -15,6 +15,7 @@ export type ConversationTargetType = 'browseros' | 'claude' | 'codex' | 'custom'
 /** Row metadata without the message blob, for cheap history listing. */
 export interface ConversationSummary {
   id: string
+  title?: string
   lastUserMessage?: string
   origin?: string
   targetType: ConversationTargetType
@@ -39,7 +40,7 @@ export interface SaveConversationInput {
 }
 
 export interface ConversationStore {
-  list(): Promise<ConversationSummary[]>
+  list(search?: string): Promise<ConversationSummary[]>
   get(id: string): Promise<ConversationDetail | null>
   save(input: SaveConversationInput): Promise<ConversationSummary>
   /**
@@ -50,10 +51,12 @@ export interface ConversationStore {
     input: SaveConversationInput,
   ): Promise<ConversationSummary | null>
   delete(id: string): Promise<boolean>
+  rename(id: string, title: string): Promise<ConversationSummary | null>
 }
 
 const SUMMARY_COLUMNS = {
   id: conversations.id,
+  title: conversations.title,
   lastUserMessage: conversations.lastUserMessage,
   origin: conversations.origin,
   targetType: conversations.targetType,
@@ -79,10 +82,28 @@ export class DbConversationStore implements ConversationStore {
     return this.injectedDb ?? getDb()
   }
 
-  async list(): Promise<ConversationSummary[]> {
+  async list(search = ''): Promise<ConversationSummary[]> {
+    const query = search.trim().toLowerCase()
     return this.db
       .select(SUMMARY_COLUMNS)
       .from(conversations)
+      .where(
+        query
+          ? or(
+              sql`instr(lower(coalesce(${conversations.title}, '')), ${query}) > 0`,
+              sql`instr(lower(coalesce(${conversations.lastUserMessage}, '')), ${query}) > 0`,
+              // Search actual message text, rather than serialized JSON keys, tool
+              // payloads or attachments. Only matching summaries leave the server.
+              sql`exists (
+          select 1 from json_each(${conversations.messages}) as message,
+            json_each(message.value, '$.parts') as part
+          where json_extract(message.value, '$.role') in ('user', 'assistant')
+            and json_extract(part.value, '$.type') = 'text'
+            and instr(lower(json_extract(part.value, '$.text')), ${query}) > 0
+        )`,
+            )
+          : undefined,
+      )
       .orderBy(desc(conversations.lastMessagedAt))
       .all()
       .map(toSummary)
@@ -130,18 +151,34 @@ export class DbConversationStore implements ConversationStore {
     })
   }
 
+  async rename(id: string, title: string): Promise<ConversationSummary | null> {
+    return this.withWriteLock(async () => {
+      const row = this.db
+        .update(conversations)
+        .set({ title, updatedAt: Date.now() })
+        .where(eq(conversations.id, id))
+        .returning(SUMMARY_COLUMNS)
+        .get()
+      return row ? toSummary(row) : null
+    })
+  }
+
   private upsert(
     input: SaveConversationInput,
     messages: UIMessage[],
   ): ConversationSummary {
     const now = Date.now()
     const existing = this.db
-      .select({ createdAt: conversations.createdAt })
+      .select({
+        createdAt: conversations.createdAt,
+        title: conversations.title,
+      })
       .from(conversations)
       .where(eq(conversations.id, input.id))
       .get()
     const row: ConversationRow = {
       id: input.id,
+      title: existing?.title ?? null,
       messages,
       lastUserMessage: extractLastUserText(messages) ?? null,
       origin: input.origin ?? null,
@@ -185,6 +222,7 @@ type SummaryFields = Omit<ConversationRow, 'messages'>
 function toSummary(row: SummaryFields): ConversationSummary {
   return {
     id: row.id,
+    title: row.title ?? undefined,
     lastUserMessage: row.lastUserMessage ?? undefined,
     origin: row.origin ?? undefined,
     targetType: row.targetType,

@@ -12,6 +12,7 @@ export const conversations = sqliteTable(
   'conversations',
   {
     id: text('id').primaryKey(),
+    title: text('title'),
     messages: text('messages', { mode: 'json' }).$type<UIMessage[]>().notNull(),
     lastUserMessage: text('last_user_message'),
     origin: text('origin'),

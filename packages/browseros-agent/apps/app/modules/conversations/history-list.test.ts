@@ -14,6 +14,18 @@ const row = (id: string, date: Date, text = id) => ({
 })
 
 describe('local history navigation', () => {
+  it('prefers a custom title for display and search, preserving the original snippet', () => {
+    const conversation = {
+      ...row('renamed', now, 'original question'),
+      title: '财务审核',
+    }
+    expect(
+      conversationTitle(conversation.lastUserMessage, conversation.title),
+    ).toBe('财务审核')
+    expect(historyList([conversation], '财务', 6, now).total).toBe(1)
+    expect(historyList([conversation], 'original', 6, now).total).toBe(0)
+    expect(conversation.lastUserMessage).toBe('original question')
+  })
   it('sorts recent first, caps the combined groups, and searches older rows before capping', () => {
     const conversations = [
       row('old', new Date(2026, 8, 1), 'Weekend trip'),

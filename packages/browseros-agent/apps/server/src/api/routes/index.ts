@@ -129,7 +129,16 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
       .use('/scheduled-job-runs/*', requireTrustedAppOrigin())
       .route('/acpx/probe', createAcpxProbeRoutes({ resourcesDir }))
       .route('/agents', resolvedAgentRoutes)
-      .route('/conversations', createConversationRoutes())
+      .route(
+        '/conversations',
+        createConversationRoutes({
+          // Stop any live run before removing its row so its final save cannot
+          // recreate the deleted conversation. Route types live in rpc.ts.
+          beforeDelete: async (id) => {
+            await conversationRuns.delete(id)
+          },
+        }) as Hono<Env>,
+      )
       .route('/providers', createProvidersRoutes())
       .route('/test-provider', createProviderRoutes({ browserosId }))
       .route('/refine-prompt', createRefinePromptRoutes({ browserosId }))

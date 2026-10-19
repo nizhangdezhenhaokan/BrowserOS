@@ -10,7 +10,7 @@ export const SidebarBranding: FC<SidebarBrandingProps> = ({
   expanded = true,
 }) => {
   return (
-    <div className="flex h-14 items-center justify-between border-b px-2">
+    <div className="flex h-14 shrink-0 items-center justify-between border-b px-2">
       <div className="flex min-w-0 items-center gap-2 rounded-lg p-1.5">
         <span
           className={cn(

@@ -26,6 +26,22 @@ describe('conversation routes', () => {
     })
   })
 
+  it('accepts a trimmed content search and rejects overly long queries', async () => {
+    const store = new MemoryConversationStore([detail(CONVERSATION_ID, 'hi')])
+    let search: string | undefined
+    const list = store.list.bind(store)
+    store.list = async (query?: string) => {
+      search = query
+      return list()
+    }
+    const routes = createConversationRoutes({ store })
+    expect((await routes.request('/?q=%20%E5%8F%91%E7%A5%A8%20')).status).toBe(
+      200,
+    )
+    expect(search).toBe('发票')
+    expect((await routes.request(`/?q=${'x'.repeat(501)}`)).status).toBe(400)
+  })
+
   it('loads a conversation with its full message blob', async () => {
     const store = new MemoryConversationStore([detail(CONVERSATION_ID, 'hi')])
     const routes = createConversationRoutes({ store })
@@ -62,6 +78,46 @@ describe('conversation routes', () => {
     expect(
       (await routes.request(`/${CONVERSATION_ID}`, { method: 'DELETE' }))
         .status,
+    ).toBe(404)
+  })
+
+  it('waits for a live run to finish teardown before deleting its saved row', async () => {
+    const store = new MemoryConversationStore([detail(CONVERSATION_ID, 'hi')])
+    const routes = createConversationRoutes({
+      store,
+      beforeDelete: async (id) => {
+        // Model a final save during asynchronous run cancellation.
+        await Promise.resolve()
+        expect(await store.get(id)).not.toBeNull()
+        await store.save({ id, messages: [], targetType: 'browseros' })
+      },
+    })
+    expect(
+      (await routes.request(`/${CONVERSATION_ID}`, { method: 'DELETE' }))
+        .status,
+    ).toBe(200)
+    expect(await store.get(CONVERSATION_ID)).toBeNull()
+  })
+
+  it('renames a conversation without changing messages and validates titles', async () => {
+    const store = new MemoryConversationStore([detail(CONVERSATION_ID, 'hi')])
+    const routes = createConversationRoutes({ store })
+    const rename = (id: string, title: string) =>
+      routes.request(`/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title }),
+      })
+    expect((await rename(CONVERSATION_ID, '  财务审核  ')).status).toBe(200)
+    expect(await store.get(CONVERSATION_ID)).toMatchObject({
+      title: '财务审核',
+      messages: [{ id: 'u1' }],
+    })
+    expect((await rename(CONVERSATION_ID, '   ')).status).toBe(400)
+    expect((await rename(CONVERSATION_ID, 'x'.repeat(201))).status).toBe(400)
+    expect((await rename('not-a-uuid', 'title')).status).toBe(400)
+    expect(
+      (await rename('00000000-0000-4000-8000-000000000099', 'title')).status,
     ).toBe(404)
   })
 
@@ -180,5 +236,12 @@ class MemoryConversationStore
 
   async delete(id: string): Promise<boolean> {
     return this.byId.delete(id)
+  }
+
+  async rename(id: string, title: string): Promise<ConversationSummary | null> {
+    const conversation = this.byId.get(id)
+    if (!conversation) return null
+    conversation.title = title
+    return conversation
   }
 }

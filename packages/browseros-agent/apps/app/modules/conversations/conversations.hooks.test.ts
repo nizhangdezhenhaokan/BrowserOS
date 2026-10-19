@@ -13,6 +13,7 @@ const {
   fetchServerConversations,
   fetchServerConversation,
   deleteServerConversation,
+  renameServerConversation,
 } = await import('./conversations.hooks')
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -50,9 +51,11 @@ describe('server conversations api', () => {
       { id: 'a', lastMessagedAt: 2, lastUserMessage: 'hi' },
       { id: 'b', lastMessagedAt: 1, lastUserMessage: '' },
     ])
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+    const url = new URL(fetchMock.mock.calls[0]?.[0] as string)
+    expect(`${url.origin}${url.pathname}`).toBe(
       'http://127.0.0.1:9999/conversations',
     )
+    expect(url.search).toBe('')
   })
 
   it('loads a conversation and returns null on 404', async () => {
@@ -70,6 +73,47 @@ describe('server conversations api', () => {
       jsonResponse({ error: 'Unknown conversation' }, 404),
     ) as never
     expect(await fetchServerConversation('missing')).toBeNull()
+  })
+
+  it('passes the search term to the server without filtering content-only matches by title', async () => {
+    const fetchMock = mock(async () =>
+      jsonResponse({
+        conversations: [
+          {
+            id: 'a',
+            title: '季度审查',
+            lastUserMessage: '谢谢',
+            lastMessagedAt: 1,
+          },
+        ],
+      }),
+    )
+    globalThis.fetch = fetchMock as never
+    const results = await fetchServerConversations('  采购发票  ')
+    const requestUrl = new URL(
+      (fetchMock.mock.calls[0] as unknown as [string])[0],
+    )
+    expect(requestUrl.searchParams.get('q')).toBe('采购发票')
+    expect(results).toMatchObject([{ id: 'a', title: '季度审查' }])
+  })
+
+  it('sends title changes through PATCH and reports failures', async () => {
+    const fetchMock = mock(async () =>
+      jsonResponse({ conversation: { id: 'a', title: 'Review' } }),
+    )
+    globalThis.fetch = fetchMock as never
+    await renameServerConversation({ conversationId: 'a', title: 'Review' })
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ]
+    expect(url).toBe('http://127.0.0.1:9999/conversations/a')
+    expect(init.method).toBe('PATCH')
+    expect(JSON.parse(init.body as string)).toEqual({ title: 'Review' })
+    globalThis.fetch = mock(async () => jsonResponse({}, 500)) as never
+    await expect(
+      renameServerConversation({ conversationId: 'a', title: 'Review' }),
+    ).rejects.toThrow()
   })
 
   it('deletes then clears execution history, tolerating a 404', async () => {

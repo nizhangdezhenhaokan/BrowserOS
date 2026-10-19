@@ -50,7 +50,7 @@ function client() {
 
 describe('conversations routes via typed hc', () => {
   it('lists conversations with typed summaries', async () => {
-    const res = await client().index.$get()
+    const res = await client().index.$get({ query: {} })
     expect(res.status).toBe(200)
     const data = await res.json()
     expect(data.conversations[0]?.id).toBe(ID)

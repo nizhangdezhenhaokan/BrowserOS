@@ -18,8 +18,17 @@ describe('database initialization', () => {
 
   afterEach(async () => {
     closeDb()
+    // Release Bun's remaining SQLite statements before Windows removes the files.
+    if (process.platform === 'win32') Bun.gc(true)
     await Promise.all(
-      tempDirs.map((dir) => rm(dir, { recursive: true, force: true })),
+      tempDirs.map((dir) =>
+        rm(dir, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 50,
+        }),
+      ),
     )
     tempDirs.length = 0
   })
@@ -51,9 +60,10 @@ describe('database initialization', () => {
       const dbPath = join(mkTempDir(), 'browseros.sqlite')
       const old = initializeDb({ dbPath })
       old.sqlite.exec('ALTER TABLE providers DROP COLUMN headers')
+      old.sqlite.exec('ALTER TABLE conversations DROP COLUMN title')
       old.sqlite
-        .query('DELETE FROM __drizzle_migrations WHERE created_at = ?')
-        .run(expectedMigrationHistory.at(-1).createdAt)
+        .query('DELETE FROM __drizzle_migrations WHERE created_at >= ?')
+        .run(1788724664440)
       old.sqlite.exec(
         "INSERT INTO providers (id, kind, type, name, model_id, context_window, api_key, is_default, created_at, updated_at) VALUES ('existing', 'llm', 'openai', 'Existing', 'model', 128000, 'local-key', 1, 1, 1)",
       )
@@ -84,6 +94,40 @@ describe('database initialization', () => {
     expectCurrentSchema(handle)
     expect(handle.db.select().from(providers).all()).toEqual([])
   })
+
+  it.each([false, true])(
+    'adds titles to existing conversation rows without data loss (missing migrations: %s)',
+    (missingMigrations) => {
+      const dbPath = join(mkTempDir(), 'browseros.sqlite')
+      const old = initializeDb({ dbPath })
+      old.sqlite.exec('ALTER TABLE conversations DROP COLUMN title')
+      old.sqlite
+        .query('DELETE FROM __drizzle_migrations WHERE created_at = ?')
+        .run(1792378540386)
+      old.sqlite.exec(
+        "INSERT INTO conversations (id, messages, last_user_message, target_type, last_messaged_at, created_at, updated_at) VALUES ('old', '[]', 'hello', 'browseros', 123, 123, 123)",
+      )
+      closeDb()
+      const upgraded = initializeDb({
+        dbPath,
+        ...(missingMigrations && {
+          migrationsDir: join(mkTempDir(), 'missing'),
+        }),
+      })
+      expect(
+        upgraded.sqlite
+          .query(
+            'SELECT title, last_user_message, messages, last_messaged_at FROM conversations',
+          )
+          .get(),
+      ).toEqual({
+        title: null,
+        last_user_message: 'hello',
+        messages: '[]',
+        last_messaged_at: 123,
+      })
+    },
+  )
 
   it('bootstraps the current schema when a migration directory is empty', () => {
     const dir = mkTempDir()
@@ -275,7 +319,8 @@ const expectedMigrationHistory = JSON.parse(
           import.meta.dir,
           `../../../src/lib/db/migrations/${entry.tag}.sql`,
         ),
-      ),
+        'utf8',
+      ).replace(/\r\n/g, '\n'),
     )
     .digest('hex'),
   createdAt: entry.when,

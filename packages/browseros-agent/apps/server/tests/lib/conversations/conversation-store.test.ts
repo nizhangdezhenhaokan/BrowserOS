@@ -12,8 +12,17 @@ describe('DbConversationStore', () => {
 
   afterEach(async () => {
     closeDb()
+    // Release Bun's remaining SQLite statements before Windows removes the files.
+    if (process.platform === 'win32') Bun.gc(true)
     await Promise.all(
-      tempDirs.map((dir) => rm(dir, { recursive: true, force: true })),
+      tempDirs.map((dir) =>
+        rm(dir, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 50,
+        }),
+      ),
     )
     tempDirs.length = 0
   })
@@ -47,6 +56,84 @@ describe('DbConversationStore', () => {
     expect(summaries.map((s) => s.id)).toEqual([idFor(2), idFor(1)])
     expect('messages' in summaries[0]).toBe(false)
     expect(summaries[0].lastUserMessage).toBe('second')
+  })
+
+  test('search finds older user text, assistant replies and custom titles, returning only summaries', async () => {
+    const store = createStore()
+    await store.save({
+      id: idFor(1),
+      targetType: 'browseros',
+      lastMessagedAt: 1,
+      messages: [
+        userMessage('u1', `${'前文'.repeat(120)}需要核对采购发票`),
+        assistantMessage('a1', 'The invoice REFERENCE is 审核编号甲'),
+        userMessage('u2', '谢谢，下一步呢'),
+      ],
+    })
+    await store.rename(idFor(1), '季度审查')
+    await store.save({
+      id: idFor(2),
+      targetType: 'browseros',
+      lastMessagedAt: 2,
+      messages: [userMessage('u3', '普通聊天')],
+    })
+    for (const query of ['采购发票', '审核编号甲', ' reference ', '季度审查']) {
+      const results = await store.list(query)
+      expect(results.map((item) => item.id)).toEqual([idFor(1)])
+      expect('messages' in results[0]).toBe(false)
+    }
+    expect((await store.list('普通聊天')).map((item) => item.id)).toEqual([
+      idFor(2),
+    ])
+    expect((await store.list('   ')).map((item) => item.id)).toEqual([
+      idFor(2),
+      idFor(1),
+    ])
+    expect(await store.list('不存在的内容')).toEqual([])
+  })
+
+  test('search uses literal text rather than JSON keys, attachments or wildcard syntax', async () => {
+    const store = createStore()
+    await store.save({
+      id: CONVERSATION_ID,
+      targetType: 'browseros',
+      messages: [
+        {
+          id: 'secret-message-id',
+          role: 'assistant',
+          parts: [
+            { type: 'text', text: '费率 5%_ 特殊字符\n第二行 "精确内容"' },
+            {
+              type: 'file',
+              mediaType: 'text/plain',
+              url: 'https://example.test/attachment-only-token',
+            },
+          ],
+        },
+      ],
+    })
+    expect((await store.list('5%_')).map((item) => item.id)).toEqual([
+      CONVERSATION_ID,
+    ])
+    expect((await store.list('"精确内容"')).map((item) => item.id)).toEqual([
+      CONVERSATION_ID,
+    ])
+    for (const query of [
+      'secret-message-id',
+      'attachment-only-token',
+      'parts',
+      "' OR 1=1 --",
+    ]) {
+      expect(await store.list(query)).toEqual([])
+    }
+    await store.save({
+      id: CONVERSATION_ID,
+      targetType: 'browseros',
+      messages: [userMessage('new', '新内容')],
+    })
+    expect(await store.list('精确内容')).toEqual([])
+    await store.delete(CONVERSATION_ID)
+    expect(await store.list('新内容')).toEqual([])
   })
 
   test('save upserts messages while preserving createdAt', async () => {
@@ -160,6 +247,30 @@ describe('DbConversationStore', () => {
     expect(await store.get(CONVERSATION_ID)).toBeNull()
   })
 
+  test('rename preserves messages and ordering, and survives subsequent turns', async () => {
+    const store = createStore()
+    const messages = [userMessage('u1', 'original question')]
+    await store.save({
+      id: CONVERSATION_ID,
+      messages,
+      targetType: 'browseros',
+      lastMessagedAt: 123,
+    })
+    expect(await store.rename('missing', 'title')).toBeNull()
+    expect(await store.rename(CONVERSATION_ID, '财务审核')).toMatchObject({
+      title: '财务审核',
+      lastMessagedAt: 123,
+    })
+    expect((await store.get(CONVERSATION_ID))?.messages).toEqual(messages)
+    await store.save({
+      id: CONVERSATION_ID,
+      messages: [...messages, userMessage('u2', 'follow up')],
+      targetType: 'browseros',
+    })
+    expect((await store.list())[0].title).toBe('财务审核')
+    expect((await store.get(CONVERSATION_ID))?.title).toBe('财务审核')
+  })
+
   test('history survives closing and reopening the database', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'browseros-conversations-durable-'))
     tempDirs.push(dir)
@@ -172,6 +283,10 @@ describe('DbConversationStore', () => {
       messages,
       targetType: 'browseros',
     })
+    await new DbConversationStore({ db: first.db }).rename(
+      CONVERSATION_ID,
+      '持久化标题',
+    )
     closeDb()
 
     const reopened = initializeDb({ dbPath })
@@ -179,6 +294,7 @@ describe('DbConversationStore', () => {
       CONVERSATION_ID,
     )
     expect(detail?.messages).toEqual(messages)
+    expect(detail?.title).toBe('持久化标题')
   })
 
   function createStore(): DbConversationStore {

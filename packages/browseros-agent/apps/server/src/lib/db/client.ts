@@ -164,6 +164,12 @@ function bootstrapCurrentSchema(sqlite: BunDatabase): void {
     if (!providerColumns.some((column) => column.name === 'headers')) {
       sqlite.exec('ALTER TABLE providers ADD COLUMN headers text')
     }
+    const conversationColumns = sqlite
+      .query<{ name: string }, []>('PRAGMA table_info(conversations)')
+      .all()
+    if (!conversationColumns.some((column) => column.name === 'title')) {
+      sqlite.exec('ALTER TABLE conversations ADD COLUMN title text')
+    }
     const insertMigration = sqlite.prepare(`
       INSERT INTO __drizzle_migrations ("hash", "created_at")
       SELECT ?, ?
@@ -251,6 +257,11 @@ const currentMigrationHistory = [
     tag: '0012_add_provider_headers',
     hash: '5e1894d0aebf4a5b708425f565795b01e4efdb997a1e1e6fc6479f229bd022da',
     createdAt: 1788724664440,
+  },
+  {
+    tag: '0013_add_conversation_title',
+    hash: 'c09609b353eb425d35a0cf0e6eb17c6477459d02475d115f5120bfa422b5be82',
+    createdAt: 1792378540386,
   },
 ]
 
@@ -368,6 +379,7 @@ const currentSchemaStatements = [
   `
     CREATE TABLE IF NOT EXISTS conversations (
       id text PRIMARY KEY NOT NULL,
+      title text,
       messages text NOT NULL,
       last_user_message text,
       origin text,

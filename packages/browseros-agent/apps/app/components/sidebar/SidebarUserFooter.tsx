@@ -78,7 +78,7 @@ export const SidebarUserFooter: FC<SidebarUserFooterProps> = ({
 
   return (
     <TooltipProvider delayDuration={0}>
-      <div className="mt-auto space-y-1 border-t p-2">
+      <div className="mt-auto shrink-0 space-y-1 border-t p-2">
         {expanded ? (
           shortcutsButton
         ) : (

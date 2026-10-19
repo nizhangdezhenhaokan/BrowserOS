@@ -1,9 +1,12 @@
 import type { ServerConversationSummary } from './conversations.hooks'
 
-export const HISTORY_PAGE_SIZE = 6
+export const HISTORY_PAGE_SIZE = 30
 
-export function conversationTitle(lastUserMessage: string): string {
-  return lastUserMessage.trim() || '未命名对话'
+export function conversationTitle(
+  lastUserMessage: string,
+  title?: string,
+): string {
+  return title?.trim() || lastUserMessage.trim() || '未命名对话'
 }
 
 /** Group by local calendar days, not elapsed hours (which breaks at midnight/DST). */
@@ -51,7 +54,7 @@ export function historyList(
   const query = search.trim().toLocaleLowerCase()
   const matching = conversations
     .filter((item) =>
-      conversationTitle(item.lastUserMessage)
+      conversationTitle(item.lastUserMessage, item.title)
         .toLocaleLowerCase()
         .includes(query),
     )
