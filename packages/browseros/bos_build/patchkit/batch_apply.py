@@ -1,7 +1,7 @@
 """Non-interactive batch application of chromium_patches/.
 
-The build pipeline's patch step runs this on pristine pinned trees;
-patches either apply cleanly or the build fails loudly. Interactive
+The build pipeline's patch step handles pristine and incremental trees;
+patches apply cleanly, are already present, or fail loudly. Interactive
 conflict workflows belong to the Rust bpatch tool — runners must never
 need it, so this stays in Python.
 """
@@ -82,6 +82,23 @@ def check_patch_applies(
     return False, result.stderr
 
 
+def _patch_is_applied(patch_path: Path, chromium_src: Path) -> bool:
+    """Check the working tree without changing files or the Git index."""
+    result = run_git_command(
+        [
+            "git",
+            "apply",
+            "--check",
+            "--reverse",
+            "--ignore-whitespace",
+            "-p1",
+            str(patch_path),
+        ],
+        cwd=chromium_src,
+    )
+    return result.returncode == 0
+
+
 def apply_single_patch(
     patch_path: Path,
     chromium_src: Path,
@@ -115,6 +132,12 @@ def apply_single_patch(
             if target_file.exists():
                 log_info(f"  Deleting (not in {reset_to[:8]}): {file_path}")
                 target_file.unlink()
+
+    # Check first: insertion-only patches can apply again even when present,
+    # duplicating entire C++ declarations or definitions on incremental builds.
+    if _patch_is_applied(patch_path, chromium_src):
+        log_success(f"  ✓ Already applied: {display_path}")
+        return True, None
 
     if dry_run:
         success, error = check_patch_applies(patch_path, chromium_src)
@@ -228,9 +251,9 @@ def process_patch_list(
     for i, (patch_path, display_name) in enumerate(patch_list, 1):
         if interactive and not dry_run:
             # Show patch info and ask for confirmation
-            log_info(f"\n{'='*60}")
+            log_info(f"\n{'=' * 60}")
             log_info(f"Patch {i}/{total}: {display_name}")
-            log_info(f"{'='*60}")
+            log_info(f"{'=' * 60}")
 
             while True:
                 choice = input(

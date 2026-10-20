@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for non-interactive batch patch application."""
 
+import os
 import subprocess
 import tempfile
 import unittest
@@ -23,11 +24,11 @@ def _git(cwd: Path, *args: str) -> None:
         check=True,
         capture_output=True,
         env={
+            **os.environ,
             "GIT_AUTHOR_NAME": "t",
             "GIT_AUTHOR_EMAIL": "t@t",
             "GIT_COMMITTER_NAME": "t",
             "GIT_COMMITTER_EMAIL": "t@t",
-            "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
             "HOME": str(cwd),
         },
     )
@@ -96,6 +97,75 @@ class BatchApplyTest(unittest.TestCase):
         self.assertEqual(applied, 0)
         self.assertEqual(len(failed), 1)
 
+    def test_repeated_apply_preserves_worktree_and_index(self):
+        _make_patch(self.repo, self.patches_dir)
+        self.assertEqual(apply_all_patches(self._ctx()), (1, []))
+        # Keep a separate local edit outside the patch's context.
+        unrelated = self.repo / "local.txt"
+        unrelated.write_text("keep this local change\n")
+        before = (self.repo / "chrome" / "a.txt").read_bytes()
+        index_before = (self.repo / ".git" / "index").read_bytes()
+
+        self.assertEqual(apply_all_patches(self._ctx()), (1, []))
+
+        self.assertEqual((self.repo / "chrome" / "a.txt").read_bytes(), before)
+        self.assertEqual((self.repo / ".git" / "index").read_bytes(), index_before)
+        self.assertEqual(unrelated.read_text(), "keep this local change\n")
+
+    def test_repeated_apply_of_new_file(self):
+        patch = self.patches_dir / "chrome" / "new.txt"
+        patch.parent.mkdir(parents=True)
+        patch.write_text(
+            "diff --git a/chrome/new.txt b/chrome/new.txt\n"
+            "new file mode 100644\n"
+            "--- /dev/null\n+++ b/chrome/new.txt\n"
+            "@@ -0,0 +1 @@\n+new file\n"
+        )
+        self.assertEqual(apply_all_patches(self._ctx()), (1, []))
+        self.assertEqual(apply_all_patches(self._ctx()), (1, []))
+        self.assertEqual((self.repo / "chrome" / "new.txt").read_text(), "new file\n")
+
+    def test_dry_run_accepts_already_applied_patch(self):
+        _make_patch(self.repo, self.patches_dir)
+        self.assertEqual(apply_all_patches(self._ctx()), (1, []))
+        before = (self.repo / "chrome" / "a.txt").read_bytes()
+
+        self.assertEqual(apply_all_patches(self._ctx(), dry_run=True), (1, []))
+
+        self.assertEqual((self.repo / "chrome" / "a.txt").read_bytes(), before)
+
+    def test_insertion_only_patch_is_not_duplicated(self):
+        target = self.repo / "chrome" / "a.txt"
+        target.write_text("line one\nnew declaration\nline two\n")
+        diff = subprocess.run(
+            ["git", "diff"],
+            cwd=self.repo,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        _git(self.repo, "checkout", "--", "chrome/a.txt")
+        patch = self.patches_dir / "chrome" / "a.txt"
+        patch.parent.mkdir(parents=True)
+        patch.write_text(diff)
+
+        self.assertEqual(apply_all_patches(self._ctx()), (1, []))
+        self.assertEqual(apply_all_patches(self._ctx()), (1, []))
+        self.assertEqual(apply_all_patches(self._ctx(), dry_run=True), (1, []))
+
+        self.assertEqual(target.read_text().count("new declaration"), 1)
+
+    def test_conflicting_local_edit_still_fails(self):
+        _make_patch(self.repo, self.patches_dir)
+        target = self.repo / "chrome" / "a.txt"
+        target.write_text("line one\nconflicting local edit\n")
+
+        applied, failed = apply_all_patches(self._ctx())
+
+        self.assertEqual(applied, 0)
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(target.read_text(), "line one\nconflicting local edit\n")
+
     def test_missing_patches_dir_is_a_noop(self):
         ctx = cast(
             Context,
@@ -126,7 +196,7 @@ class BatchApplyTest(unittest.TestCase):
         (nested / "features.yaml").write_text("x")
 
         names = [
-            str(p.relative_to(self.patches_dir))
+            p.relative_to(self.patches_dir).as_posix()
             for p in find_patch_files(self.patches_dir)
         ]
         self.assertEqual(names, ["chrome/app/features.yaml"])

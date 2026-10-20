@@ -153,9 +153,21 @@ uv run browseros build `
 
 - 当前终端已配置 Bun、uv、编译工具链及 `BROWSEROS_AGENT_V2_KEY`；密钥从现有安全配置读取，不写入文档或 Git。
 - WinSparkle 已在 checkout 配置好，才可跳过 `winsparkle_setup`。设置压缩包路径本身不会执行安装步骤。
-- 上述命令保留 `patches` 步骤，用于同步仓库中的原生功能补丁（包括技能安装目录配置）。只有确认 checkout 已与当前仓库补丁一致时，才可以额外跳过 `patches`。`series_patches` 仍要求此前已完成对应基线补丁同步。
+- 上述命令保留 `patches` 步骤，用于同步仓库中的原生功能补丁（包括技能安装目录配置）。增量构建会先以 `git apply --reverse --check` 验证补丁是否已存在；已应用的补丁会跳过，不重复插入代码，也不要求工作区与 Git 索引一致。真正的补丁冲突仍会导致构建失败。`series_patches` 仍要求此前已完成对应基线补丁同步。
 - source 模式可能复用已验证的 prepared resources；确认资源对应最新提交。更新提交后重新获取 `$sourceSha`，不要沿用旧值。
 - `--no-clean` 保留增量产物；此命令会准备源码资源和编译打包，并不是只压缩旧文件。先关闭正在使用构建产物的浏览器进程。
+
+如果一次 source 构建已经完成资源准备和复制，仅在 `patches` 阶段失败，可在修复补丁问题后运行以下命令继续编译打包。此命令复用前次准备的智能体服务、扩展和 Python 资源，适用于源码资源未再改动的当前 checkout；显式模块列表不包含签名或上传。
+
+```powershell
+cd D:\src\BrowserOS\packages\browseros
+uv run browseros build `
+  --modules patches,configure,compile,mini_installer,package_windows `
+  --product browseros `
+  --arch x64 `
+  --chromium-src 'D:\src\chromium\src' `
+  --build-type release
+```
 
 ## 8. 交付前检查
 
