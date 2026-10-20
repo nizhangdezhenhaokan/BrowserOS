@@ -4,6 +4,8 @@
 
 目前接入 GensideAI Windows x64 构建。生产目标 `//chrome/browser/browseros/python` 只依赖 Chromium `base`，没有新进程框架、常驻 Python 服务或全局任务队列。
 
+内置智能体通过 [`run_python`](gensideai-run-python.md) 使用本模块执行技能脚本；CDP 适配器位于 `chrome/browser/devtools/protocol/python_handler.*`。
+
 | 文件 | 用途 |
 | --- | --- |
 | `python_process.h` | 路径定位、执行参数、完成结果及异步控制接口 |
@@ -33,6 +35,7 @@ std::unique_ptr<browseros::PythonProcess> python_process_;
 python_process_ = std::make_unique<browseros::PythonProcess>();
 browseros::PythonProcessOptions options;
 options.script_path = script_path;  // 已存在脚本的绝对路径。
+options.skill_directory = skill_directory;  // 必填，技能目录的绝对路径。
 options.arguments = {"--input", "中文 文件.txt"};
 options.timeout = base::Seconds(30);
 bool accepted = python_process_->Start(
@@ -54,6 +57,7 @@ python_process_->Terminate();
 - `GetBundledPythonExecutablePath()` 返回 `base::DIR_EXE/python_runtime/python.exe`。使用 EXE 所在目录，适用于安装后的版本化 DLL 布局和构建输出目录，不查询宿主机 PATH、注册表或用户 Python。存在性在后台启动任务中校验。
 - 脚本路径必须绝对且指向存在的文件。参数为 UTF-8 字符串，逐项经 `base::CommandLine` 转义，支持中文、空格、引号和空参数；不调用 shell，不接受参数中的 NUL 或无效 UTF-8。
 - `working_directory` 默认是脚本目录；显式设置时须为已存在目录的绝对路径。
+- `skill_directory` 必填。浏览器再次解析规范路径，脚本和工作目录必须位于其中，并且不得与内置 Python 运行时目录重叠。Windows LPAC 在运行期间执行权限隔离：技能业务文件可读写，解释器/依赖及必要系统运行库只读；目录中的重解析点和硬链接会使启动失败。详见 [`run_python` 文件权限说明](gensideai-run-python.md)。
 - 运行参数为 `-I -B -u -X utf8 -- <script> <args...>`，启用隔离、禁止写入字节码缓存、使用无缓冲 UTF-8 文本输出。stdin 重定向至 NUL，读取立即得到 EOF。
 - stdout、stderr 经独立管道持续排空，完成时一次性返回。每路默认保留前 4 MiB，可通过 `max_output_bytes_per_stream` 调整。超出部分丢弃并设置相应 `stdout_truncated` / `stderr_truncated`，避免脚本因管道写满而死锁或耗尽浏览器内存。输出保留原始字节，截断可能处于 UTF-8 字符中间。
 
@@ -69,7 +73,7 @@ python_process_->Terminate();
 | `kLaunchFailed` | stdio、Job Object 或 `base::LaunchProcess()` 启动失败 |
 | `kIoError` | 输出传输失败；若已观察到退出，仍保留退出码 |
 
-默认执行期限为启动后 5 分钟，`base::TimeDelta::Max()` 可关闭期限。等待和输出收集在 `base::ThreadPool` 的阻塞任务上进行，调用方序列保持响应。超时或终止后最多再等待 5 秒确认进程退出，最终输出排空额外限制为 1 秒，因此清理可能略晚于执行期限。
+默认执行期限为启动后 5 分钟，必须大于零且不超过 10 分钟；不允许关闭超时。等待和输出收集在 `base::ThreadPool` 的阻塞任务上进行，调用方序列保持响应。超时或终止后最多再等待 5 秒确认进程退出，最终输出排空额外限制为 1 秒，因此清理可能略晚于执行期限。
 
 通过 `base::Process::Terminate()` 终止主 Python 进程，Windows Job Object 的 kill-on-close 语义负责清理派生进程。正常脚本结束时也会清理残留子进程，完成回调不会等待后代关闭所有输出句柄。销毁 `PythonProcess` 会请求终止，且取消完成回调；浏览器退出时操作系统也会关闭 Job Object 句柄并清理其中的进程。
 
@@ -85,4 +89,4 @@ autoninja -C out/Default_browseros_x64 -j 8 python_process_unittests
 
 测试目标显式依赖已有 `//chrome/installer/python_runtime`，直接执行 GensideAI 内置解释器和预置依赖。测试覆盖定位及宿主机隔离、Unicode 路径与输出、参数转义、工作目录、真实第三方包、Python 异常、启动失败、并发拒绝与复用、大量双路输出、输出限额、超时、持续输出时的超时、主动终止、进程树清理、对象销毁和启动前取消。
 
-验证结果：`python_process_unittests` 已使用 Chromium 工具链完成构建，16 项真实 Python 进程测试全部通过。另有 8 项补丁和构建配置测试通过；5 个补丁已在独立目录中验证可应用，生成的源码与 Chromium 工作目录一致。
+验证结果：使用 Chromium 工具链构建并运行 22 项进程测试和 7 项协议测试，全部通过。新增检查包括原生崩溃、CPU 无限循环、运行时文件权限、原生文件 API、权限修改、默认私有存储、硬链接、目录联接及并发技能隔离。另有 8 项补丁和构建配置测试通过；补丁应用后的源码与 Chromium 工作目录一致。

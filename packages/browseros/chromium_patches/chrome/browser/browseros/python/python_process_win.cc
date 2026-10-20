@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/python/python_process_win.cc b/chrome/brow
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/python/python_process_win.cc
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,420 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -30,6 +30,7 @@ new file mode 100644
 +#include "base/task/thread_pool.h"
 +#include "base/threading/scoped_blocking_call.h"
 +#include "base/win/scoped_handle.h"
++#include "chrome/browser/browseros/python/python_sandbox_win.h"
 +
 +namespace browseros {
 +namespace {
@@ -196,10 +197,13 @@ new file mode 100644
 +    return result;
 +  }
 +  if (!options.script_path.IsAbsolute() || !IsFile(options.script_path) ||
-+      options.timeout <= base::TimeDelta()) {
++      options.timeout <= base::TimeDelta() ||
++      options.timeout > base::Minutes(10) ||
++      !options.skill_directory.IsAbsolute()) {
 +    result.status = PythonProcessStatus::kInvalidOptions;
 +    result.error_message =
-+        "An absolute script file and positive timeout are required";
++        "An absolute script, skill directory and timeout of 1..600000 ms are "
++        "required";
 +    return result;
 +  }
 +  for (const auto& argument : options.arguments) {
@@ -224,6 +228,47 @@ new file mode 100644
 +  if (interpreter.empty() || !IsFile(interpreter)) {
 +    result.status = PythonProcessStatus::kInterpreterNotFound;
 +    result.error_message = "Bundled python_runtime/python.exe was not found";
++    return result;
++  }
++
++  base::FilePath root;
++  base::FilePath script;
++  base::FilePath working_directory;
++  base::FilePath runtime_directory;
++  if (!base::NormalizeFilePath(options.skill_directory, &root) ||
++      !base::DirectoryExists(root) ||
++      !base::NormalizeFilePath(options.script_path, &script) ||
++      !base::NormalizeFilePath(options.working_directory, &working_directory) ||
++      !base::NormalizeFilePath(interpreter.DirName(), &runtime_directory) ||
++      !root.IsParent(script) ||
++      (root != working_directory && !root.IsParent(working_directory)) ||
++      root == runtime_directory || root.IsParent(runtime_directory) ||
++      runtime_directory.IsParent(root)) {
++    result.status = PythonProcessStatus::kInvalidOptions;
++    result.error_message =
++        "Script and working directory must stay inside the skill directory";
++    return result;
++  }
++  options.script_path = script;
++  options.working_directory = working_directory;
++  if (!options.skill_catalog_directory.empty()) {
++    base::FilePath catalog;
++    const auto manifest = root.AppendASCII("SKILL.md");
++    if (base::IsLink(options.skill_catalog_directory) ||
++        base::IsLink(options.skill_directory) ||
++        !base::NormalizeFilePath(options.skill_catalog_directory, &catalog) ||
++        root.DirName() != catalog || !IsFile(manifest) ||
++        base::IsLink(manifest) ||
++        base::PathExists(root.AppendASCII(".disabled"))) {
++      result.status = PythonProcessStatus::kInvalidOptions;
++      result.error_message =
++          "An enabled skill inside the browser's skill catalog is required";
++      return result;
++    }
++  }
++  PythonSandbox sandbox;
++  if (!sandbox.Initialize(root, runtime_directory, &result.error_message)) {
++    result.status = PythonProcessStatus::kLaunchFailed;
 +    return result;
 +  }
 +
@@ -269,11 +314,17 @@ new file mode 100644
 +  launch_options.current_directory = options.working_directory;
 +  launch_options.start_hidden = true;
 +  launch_options.job_handle = job.get();
++  launch_options.app_container_capabilities = sandbox.capabilities();
++  launch_options.low_privilege_app_container = true;
 +  launch_options.stdin_handle = stdin_handle.get();
 +  launch_options.stdout_handle = stdout_pipe.write.get();
 +  launch_options.stderr_handle = stderr_pipe.write.get();
 +  launch_options.handles_to_inherit = {
 +      stdin_handle.get(), stdout_pipe.write.get(), stderr_pipe.write.get()};
++  if (state->terminate_requested.load(std::memory_order_relaxed)) {
++    result.status = PythonProcessStatus::kTerminated;
++    return result;
++  }
 +  base::Process process =
 +      base::LaunchProcess(SerializeCommandLine(command_line), launch_options);
 +  if (!process.IsValid()) {

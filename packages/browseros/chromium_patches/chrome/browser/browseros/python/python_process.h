@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/python/python_process.h b/chrome/browser/b
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/python/python_process.h
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,111 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -47,7 +47,15 @@ new file mode 100644
 +  // Empty means the script's directory; otherwise must be an absolute
 +  // directory.
 +  base::FilePath working_directory;
-+  // Execution time after launch. Max() disables the deadline.
++  // Required filesystem boundary. Script and working directory must be inside
++  // this existing directory. The child receives only this directory's write
++  // permission, plus read access to bundled Python and necessary OS resources.
++  base::FilePath skill_directory;
++  // Optional trusted catalog boundary set by the browser's CDP adapter, never
++  // by model input. If set, require an enabled direct child containing
++  // SKILL.md.
++  base::FilePath skill_catalog_directory;
++  // Execution time after launch. Must be positive and at most ten minutes.
 +  base::TimeDelta timeout = base::Minutes(5);
 +  // Excess output is drained and discarded so the child cannot block on a full
 +  // pipe. The result flags report truncation independently for each stream.

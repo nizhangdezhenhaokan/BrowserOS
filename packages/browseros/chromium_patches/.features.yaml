@@ -168,7 +168,12 @@ features:
   python-process:
     description: "feat: lightweight bundled Python process runner"
     files:
+      - base/process/launch.h
+      - base/process/launch_win.cc
       - chrome/browser/browseros/python/
+      - chrome/browser/devtools/protocol/python_handler.cc
+      - chrome/browser/devtools/protocol/python_handler.h
+      - chrome/browser/devtools/protocol/python_handler_unittest.cc
 
   server:
     description: "feat: browseros server"

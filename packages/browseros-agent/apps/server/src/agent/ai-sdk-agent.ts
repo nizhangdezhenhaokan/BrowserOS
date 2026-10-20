@@ -15,15 +15,14 @@ import {
   stepCountIs,
   ToolLoopAgent,
   type ToolSet,
-  tool,
   type UIMessage,
   wrapLanguageModel,
 } from 'ai'
-import { z } from 'zod'
 import { logger } from '../lib/logger'
-import { readSkill, scanSkills } from '../lib/skills/registry'
+import { scanSkills } from '../lib/skills/registry'
 import { buildFilesystemToolSet } from '../tools/filesystem/build-toolset'
 import { createReadTool } from '../tools/filesystem/read'
+import type { PythonCdp } from '../tools/python/run-python'
 import { createCompactionPrepareStep, type StepWithUsage } from './compaction'
 import {
   buildInternalBrowserMcpSpec,
@@ -38,6 +37,7 @@ import { buildNudgeToolSet } from './nudge-tools'
 import { buildSystemPrompt } from './prompt'
 import { createLanguageModel } from './provider-factory'
 import { buildAgentReasoningConfig } from './reasoning-config'
+import { buildSkillToolSet } from './skill-tools'
 import type { ResolvedAgentConfig } from './types'
 
 export interface AiSdkAgentConfig {
@@ -48,6 +48,7 @@ export interface AiSdkAgentConfig {
   browserosId?: string
   aiSdkDevtoolsEnabled?: boolean
   outputFileAccess?: BrowserOutputFileAccess
+  pythonCdp?: PythonCdp
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -177,6 +178,8 @@ export class AiSdkAgent {
       const internalMcp = await createMcpClients([internalSpec])
       connectedMcpClients.push(...internalMcp.clients)
       const reservedInternalToolNames = new Set(Object.keys(internalMcp.tools))
+      reservedInternalToolNames.add('load_skill')
+      reservedInternalToolNames.add('run_python')
 
       const customSpecs = await buildMcpServerSpecs({
         browserContext: config.browserContext,
@@ -258,22 +261,10 @@ export class AiSdkAgent {
         return { skills: [] }
       })
       const enabledSkills = skillCatalog.skills.filter((skill) => skill.enabled)
-      const skillTools: ToolSet = enabledSkills.length
-        ? {
-            load_skill: tool({
-              description:
-                '根据技能 id 读取用户配置的本地技能，执行其流程前应先调用此工具。返回 SKILL.md 内容及文件路径，技能引用的相对路径以该文件所在目录为基准。',
-              inputSchema: z.object({ id: z.string() }),
-              execute: async ({ id }) => {
-                if (!enabledSkills.some((skill) => skill.id === id))
-                  throw new Error('Skill is unavailable')
-                const skill = await readSkill(id)
-                if (!skill.enabled) throw new Error('Skill is disabled')
-                return { path: skill.path, content: skill.content }
-              },
-            }),
-          }
-        : {}
+      const skillTools = buildSkillToolSet(enabledSkills, {
+        pythonCdp: config.pythonCdp,
+        readOnly: config.resolvedConfig.chatMode,
+      })
       const tools: ToolSet = {
         ...internalMcp.tools,
         ...externalMcpTools,
@@ -299,6 +290,7 @@ export class AiSdkAgent {
       }
       const instructions = buildSystemPrompt({
         skills: enabledSkills,
+        pythonExecutionAvailable: 'run_python' in skillTools,
         userSystemPrompt: config.resolvedConfig.userSystemPrompt,
         exclude: excludeSections,
         isScheduledTask: config.resolvedConfig.isScheduledTask,

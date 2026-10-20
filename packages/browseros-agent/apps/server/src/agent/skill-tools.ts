@@ -1,0 +1,43 @@
+import { dirname } from 'node:path'
+import { type ToolSet, tool } from 'ai'
+import { z } from 'zod/v4'
+import { readSkill } from '../lib/skills/registry'
+import { createRunPythonTool, type PythonCdp } from '../tools/python/run-python'
+
+export function buildSkillToolSet(
+  skills: { id: string; enabled: boolean }[],
+  options: { pythonCdp?: PythonCdp; readOnly?: boolean } = {},
+): ToolSet {
+  const enabledSkillIds = new Set(
+    skills.filter((skill) => skill.enabled).map((skill) => skill.id),
+  )
+  if (!enabledSkillIds.size) return {}
+  const loadedSkillIds = new Set<string>()
+  const tools: ToolSet = {
+    load_skill: tool({
+      description:
+        '根据技能 id 读取用户配置的本地技能，执行其流程前应先调用此工具。返回 SKILL.md 内容及技能目录；引用的相对路径以该目录为基准。',
+      inputSchema: z.object({ id: z.string() }),
+      execute: async ({ id }) => {
+        if (!enabledSkillIds.has(id)) throw new Error('Skill is unavailable')
+        const skill = await readSkill(id)
+        if (!skill.enabled) throw new Error('Skill is disabled')
+        loadedSkillIds.add(id)
+        return {
+          id,
+          path: skill.path,
+          directory: dirname(skill.path),
+          content: skill.content,
+        }
+      },
+    }),
+  }
+  if (options.pythonCdp && !options.readOnly) {
+    tools.run_python = createRunPythonTool({
+      cdp: options.pythonCdp,
+      enabledSkillIds,
+      loadedSkillIds,
+    })
+  }
+  return tools
+}

@@ -2,12 +2,14 @@ diff --git a/chrome/browser/browseros/python/python_process_unittest.cc b/chrome
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/python/python_process_unittest.cc
-@@ -0,0 +1,358 @@
+@@ -0,0 +1,577 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
 +
 +#include "chrome/browser/browseros/python/python_process.h"
++
++#include <windows.h>
 +
 +#include <memory>
 +#include <string>
@@ -15,10 +17,13 @@ new file mode 100644
 +#include <utility>
 +
 +#include "base/base_paths.h"
++#include "base/command_line.h"
 +#include "base/files/file_util.h"
 +#include "base/files/scoped_temp_dir.h"
 +#include "base/functional/callback_helpers.h"
 +#include "base/location.h"
++#include "base/path_service.h"
++#include "base/process/launch.h"
 +#include "base/process/process.h"
 +#include "base/strings/string_number_conversions.h"
 +#include "base/strings/stringprintf.h"
@@ -28,6 +33,8 @@ new file mode 100644
 +#include "base/test/test_future.h"
 +#include "base/threading/thread_restrictions.h"
 +#include "base/timer/timer.h"
++#include "base/win/security_util.h"
++#include "base/win/sid.h"
 +#include "testing/gtest/include/gtest/gtest.h"
 +
 +namespace browseros {
@@ -65,6 +72,7 @@ new file mode 100644
 +
 +  PythonProcessOptions Script(std::string_view source) {
 +    PythonProcessOptions options;
++    options.skill_directory = temp_.GetPath();
 +    options.script_path = temp_.GetPath().Append(
 +        base::FilePath::FromUTF8Unsafe("脚本 with spaces.py"));
 +    EXPECT_TRUE(base::WriteFile(options.script_path, source));
@@ -161,7 +169,7 @@ new file mode 100644
 +
 +TEST_F(PythonProcessTest, RejectsInvalidOptionsAsynchronously) {
 +  auto valid = Script("print('must not run')\n");
-+  for (int variant = 0; variant < 5; ++variant) {
++  for (int variant = 0; variant < 8; ++variant) {
 +    SCOPED_TRACE(variant);
 +    auto options = valid;
 +    switch (variant) {
@@ -180,6 +188,15 @@ new file mode 100644
 +      case 4:
 +        options.arguments = {std::string("nul\0argument", 12)};
 +        break;
++      case 5:
++        options.skill_directory = base::FilePath();
++        break;
++      case 6:
++        options.timeout = base::TimeDelta::Max();
++        break;
++      case 7:
++        options.timeout = base::Minutes(11);
++        break;
 +    }
 +    PythonProcess runner;
 +    ResultFuture future;
@@ -192,13 +209,215 @@ new file mode 100644
 +  }
 +}
 +
++TEST_F(PythonProcessTest, EnforcesRuntimeFileBoundaryIncludingNativeApi) {
++  base::ScopedTempDir outside;
++  ASSERT_TRUE(outside.CreateUniqueTempDir());
++  const auto secret = outside.GetPath().AppendASCII("secret.txt");
++  ASSERT_TRUE(base::WriteFile(secret, "host secret"));
++  std::vector<base::win::Sid> broad_read;
++  broad_read.push_back(base::win::Sid::FromKnownSid(
++      base::win::WellKnownSid::kAllApplicationPackages));
++  ASSERT_TRUE(base::win::GrantAccessToPath(
++      outside.GetPath(), broad_read,
++      FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE,
++      OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE));
++  auto options = Script(R"py(
++import ctypes, os, pathlib, sys
++secret = pathlib.Path(sys.argv[1])
++for operation in (lambda: secret.read_text(), lambda: secret.write_text('changed'),
++                  lambda: os.open(str(secret), os.O_RDONLY),
++                  lambda: secret.parent.joinpath('new.txt').write_text('escaped')):
++    try:
++        operation()
++        raise RuntimeError('outside access was allowed')
++    except PermissionError:
++        pass
++kernel = ctypes.WinDLL('kernel32', use_last_error=True)
++kernel.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_ulong, ctypes.c_ulong,
++    ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p]
++kernel.CreateFileW.restype = ctypes.c_void_p
++handle = kernel.CreateFileW(str(secret), 0x80000000, 7, None, 3, 0, None)
++assert handle == ctypes.c_void_p(-1).value
++assert ctypes.get_last_error() == 5
++for target in (str(secret), sys.argv[2]):
++    for permission in (0x40000000, 0x40000, 0x80000):
++        handle = kernel.CreateFileW(target, permission, 7, None, 3, 0, None)
++        assert handle == ctypes.c_void_p(-1).value
++        assert ctypes.get_last_error() == 5
++advapi = ctypes.WinDLL('advapi32', use_last_error=True)
++kernel.GetCurrentProcess.restype = ctypes.c_void_p
++advapi.OpenProcessToken.argtypes = [ctypes.c_void_p, ctypes.c_ulong,
++                                    ctypes.POINTER(ctypes.c_void_p)]
++token = ctypes.c_void_p()
++assert advapi.OpenProcessToken(kernel.GetCurrentProcess(), 8, ctypes.byref(token))
++advapi.GetTokenInformation.argtypes = [ctypes.c_void_p, ctypes.c_int,
++    ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong)]
++token_info = ctypes.create_string_buffer(256)
++needed = ctypes.c_ulong()
++assert advapi.GetTokenInformation(token, 31, token_info, 256, ctypes.byref(needed))
++package_sid = ctypes.c_void_p.from_buffer(token_info).value
++assert package_sid
++advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p,
++                                         ctypes.POINTER(ctypes.c_wchar_p)]
++sid_text = ctypes.c_wchar_p()
++assert advapi.ConvertSidToStringSidW(package_sid, ctypes.byref(sid_text))
++userenv = ctypes.WinDLL('userenv')
++userenv.GetAppContainerFolderPath.argtypes = [ctypes.c_wchar_p,
++                                             ctypes.POINTER(ctypes.c_wchar_p)]
++private_path = ctypes.c_wchar_p()
++assert userenv.GetAppContainerFolderPath(sid_text, ctypes.byref(private_path)) == 0
++for directory in (pathlib.Path(private_path.value), pathlib.Path(private_path.value).parent):
++    try:
++        directory.mkdir(parents=True, exist_ok=True)
++        directory.joinpath('escape.txt').write_text('outside skill')
++        raise RuntimeError('default private storage was writable')
++    except OSError:
++        pass
++try:
++    open(sys.argv[2], 'r+b').close()
++    raise RuntimeError('runtime was writable')
++except PermissionError:
++    pass
++pathlib.Path('allowed.txt').write_text('inside')
++assert pathlib.Path('allowed.txt').read_text() == 'inside'
++print('filesystem boundary enforced', end='')
++)py");
++  options.arguments = {secret.AsUTF8Unsafe(), GetBundledPythonExecutablePath()
++                                                  .DirName()
++                                                  .AppendASCII("python312._pth")
++                                                  .AsUTF8Unsafe()};
++  PythonProcess runner;
++  ResultFuture future;
++  ASSERT_TRUE(runner.Start(std::move(options), future.GetCallback()));
++  const auto& result = future.Get();
++  EXPECT_EQ(result.status, Status::kExited) << result.error_message;
++  EXPECT_EQ(result.exit_code, 0) << result.standard_error;
++  EXPECT_EQ(result.standard_output, "filesystem boundary enforced");
++  std::string original;
++  ASSERT_TRUE(base::ReadFileToString(secret, &original));
++  EXPECT_EQ(original, "host secret");
++  EXPECT_FALSE(base::PathExists(outside.GetPath().AppendASCII("new.txt")));
++}
++
++TEST_F(PythonProcessTest, RejectsHardLinksBeforeGrantingFileAccess) {
++  base::ScopedTempDir outside;
++  ASSERT_TRUE(outside.CreateUniqueTempDir());
++  const auto secret = outside.GetPath().AppendASCII("secret.txt");
++  ASSERT_TRUE(base::WriteFile(secret, "host secret"));
++  auto options = Script("print('must not run')\n");
++  const auto link = temp_.GetPath().AppendASCII("linked.txt");
++  ASSERT_TRUE(
++      ::CreateHardLinkW(link.value().c_str(), secret.value().c_str(), nullptr));
++  PythonProcess runner;
++  ResultFuture future;
++  ASSERT_TRUE(runner.Start(std::move(options), future.GetCallback()));
++  EXPECT_EQ(future.Get().status, Status::kLaunchFailed);
++  EXPECT_FALSE(future.Get().exit_code.has_value());
++}
++
++TEST_F(PythonProcessTest, ConcurrentSkillsCannotReadEachOthersFiles) {
++  const auto secret = temp_.GetPath().AppendASCII("secret.txt");
++  const auto ready = temp_.GetPath().AppendASCII("ready.txt");
++  ASSERT_TRUE(base::WriteFile(secret, "other skill secret"));
++  auto first_options = Script(
++      "import os, pathlib, time\n"
++      "pathlib.Path('ready.txt').write_text(str(os.getpid()))\n"
++      "time.sleep(30)\n");
++  PythonProcess first;
++  ResultFuture first_result;
++  ASSERT_TRUE(
++      first.Start(std::move(first_options), first_result.GetCallback()));
++  ASSERT_TRUE(WaitForPidFile(ready));
++
++  base::ScopedTempDir second_directory;
++  ASSERT_TRUE(second_directory.CreateUniqueTempDir());
++  PythonProcessOptions second_options;
++  second_options.skill_directory = second_directory.GetPath();
++  second_options.script_path =
++      second_directory.GetPath().AppendASCII("second.py");
++  second_options.arguments = {secret.AsUTF8Unsafe()};
++  ASSERT_TRUE(base::WriteFile(
++      second_options.script_path,
++      "import pathlib, sys\n"
++      "try:\n    pathlib.Path(sys.argv[1]).read_text()\n"
++      "except PermissionError:\n    print('isolated', end='')\n"
++      "else:\n    raise RuntimeError('other skill was readable')\n"));
++  PythonProcess second;
++  ResultFuture second_result;
++  ASSERT_TRUE(
++      second.Start(std::move(second_options), second_result.GetCallback()));
++  EXPECT_EQ(second_result.Get().exit_code, 0)
++      << second_result.Get().standard_error;
++  EXPECT_EQ(second_result.Get().standard_output, "isolated");
++  first.Terminate();
++  EXPECT_EQ(first_result.Get().status, Status::kTerminated);
++}
++
++TEST_F(PythonProcessTest, RejectsDirectoryJunctionsBeforeGrantingAccess) {
++  base::ScopedTempDir outside;
++  ASSERT_TRUE(outside.CreateUniqueTempDir());
++  auto options = Script("print('must not run')\n");
++  const auto link = temp_.GetPath().AppendASCII("linked-directory");
++  base::FilePath system;
++  ASSERT_TRUE(base::PathService::Get(base::DIR_SYSTEM, &system));
++  base::CommandLine command(system.AppendASCII("cmd.exe"));
++  command.AppendArg("/c");
++  command.AppendArg("mklink");
++  command.AppendArg("/J");
++  command.AppendArgPath(link);
++  command.AppendArgPath(outside.GetPath());
++  base::LaunchOptions launch;
++  launch.start_hidden = true;
++  auto process = base::LaunchProcess(command, launch);
++  int exit_code = -1;
++  {
++    base::ScopedAllowBaseSyncPrimitivesForTesting allow_wait;
++    ASSERT_TRUE(process.WaitForExitWithTimeout(base::Seconds(5), &exit_code));
++  }
++  ASSERT_EQ(exit_code, 0);
++  PythonProcess runner;
++  ResultFuture future;
++  ASSERT_TRUE(runner.Start(std::move(options), future.GetCallback()));
++  EXPECT_EQ(future.Get().status, Status::kLaunchFailed);
++  EXPECT_FALSE(future.Get().exit_code.has_value());
++}
++
++TEST_F(PythonProcessTest, StopsInfiniteCpuLoopAtDeadline) {
++  auto options =
++      Script("print('started', flush=True)\nwhile True:\n    pass\n");
++  options.timeout = base::Seconds(2);
++  PythonProcess runner;
++  ResultFuture future;
++  ASSERT_TRUE(runner.Start(std::move(options), future.GetCallback()));
++  EXPECT_EQ(future.Get().status, Status::kTimedOut);
++  EXPECT_TRUE(future.Get().exit_code.has_value());
++  EXPECT_EQ(future.Get().standard_output, "started\r\n");
++}
++
++TEST_F(PythonProcessTest, NativeCrashStaysInsidePythonProcess) {
++  auto options = Script(
++      "import ctypes, faulthandler\n"
++      "ctypes.windll.kernel32.SetErrorMode(0x8002)\n"
++      "faulthandler._sigsegv()\n");
++  PythonProcess runner;
++  ResultFuture future;
++  ASSERT_TRUE(runner.Start(std::move(options), future.GetCallback()));
++  EXPECT_EQ(future.Get().status, Status::kExited);
++  ASSERT_TRUE(future.Get().exit_code.has_value());
++  EXPECT_NE(*future.Get().exit_code, 0);
++}
++
 +TEST_F(PythonProcessTest, ReportsLaunchFailureWithoutAnExitCode) {
 +  auto options = Script("print('must not run')\n");
-+  const auto interpreter =
-+      temp_.GetPath().AppendASCII("python_runtime").AppendASCII("python.exe");
++  base::ScopedTempDir interpreter_directory;
++  ASSERT_TRUE(interpreter_directory.CreateUniqueTempDir());
++  const auto interpreter = interpreter_directory.GetPath()
++                               .AppendASCII("python_runtime")
++                               .AppendASCII("python.exe");
 +  ASSERT_TRUE(base::CreateDirectory(interpreter.DirName()));
 +  ASSERT_TRUE(base::WriteFile(interpreter, "not a Windows executable"));
-+  base::ScopedPathOverride directory(base::DIR_EXE, temp_.GetPath());
++  base::ScopedPathOverride directory(base::DIR_EXE,
++                                     interpreter_directory.GetPath());
 +  PythonProcess runner;
 +  ResultFuture future;
 +  ASSERT_TRUE(runner.Start(std::move(options), future.GetCallback()));
@@ -275,7 +494,7 @@ new file mode 100644
 +)py");
 +  const auto marker = temp_.GetPath().AppendASCII("child_pid.txt");
 +  options.arguments = {marker.AsUTF8Unsafe()};
-+  options.timeout = base::TimeDelta::Max();
++  options.timeout = base::Minutes(1);
 +  PythonProcess runner;
 +  ResultFuture future;
 +  ASSERT_TRUE(runner.Start(std::move(options), future.GetCallback()));

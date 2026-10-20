@@ -1,0 +1,49 @@
+diff --git a/chrome/browser/browseros/python/python_protocol.pdl b/chrome/browser/browseros/python/python_protocol.pdl
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/browseros/python/python_protocol.pdl
+@@ -0,0 +1,44 @@
++# Copyright 2026 The Chromium Authors
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++version
++  major 1
++  minor 3
++
++# Bundled Python execution for trusted browser-level automation clients.
++experimental domain Python
++
++  type ExecutionResult extends object
++    properties
++      string status
++      optional integer exitCode
++      string standardOutput
++      string standardError
++      string errorMessage
++      boolean stdoutTruncated
++      boolean stderrTruncated
++
++  # Starts a script without waiting for its completion.
++  command start
++    parameters
++      string executionId
++      string scriptPath
++      string skillDirectory
++      array of string arguments
++      optional string workingDirectory
++      optional integer timeoutMs
++      optional integer maxOutputBytes
++
++  # A completed result is consumed by this call.
++  command getResult
++    parameters
++      string executionId
++    returns
++      boolean running
++      optional ExecutionResult result
++
++  # Cancels an execution and releases its result slot. Safe to call repeatedly.
++  command terminate
++    parameters
++      string executionId

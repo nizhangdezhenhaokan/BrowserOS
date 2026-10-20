@@ -1,9 +1,16 @@
 diff --git a/chrome/browser/devtools/chrome_devtools_session.h b/chrome/browser/devtools/chrome_devtools_session.h
-index 59232dff240078b5d9d0d1dea7dddff3be512796..9786024c9020906cb3235f3393173c4124971422 100644
 --- a/chrome/browser/devtools/chrome_devtools_session.h
 +++ b/chrome/browser/devtools/chrome_devtools_session.h
-@@ -22,10 +22,12 @@ class DevToolsAgentHostClientChannel;
- 
+@@ -11,6 +11,7 @@
+ #include "base/containers/span.h"
+ #include "base/memory/raw_ptr.h"
+ #include "build/build_config.h"
++#include "chrome/browser/browseros/buildflags.h"
+ #include "chrome/browser/devtools/protocol/extensions_handler.h"
+ #include "chrome/browser/devtools/protocol/protocol.h"
+ #include "chrome/browser/devtools/protocol/storage_handler.h"
+@@ -22,11 +23,14 @@
+
  class AdsHandler;
  class AutofillHandler;
 +class BookmarksHandler;
@@ -13,9 +20,11 @@ index 59232dff240078b5d9d0d1dea7dddff3be512796..9786024c9020906cb3235f3393173c41
  class PageHandler;
 +class HistoryHandler;
  class PWAHandler;
++class PythonHandler;
  class SecurityHandler;
  class StorageHandler;
-@@ -61,10 +63,12 @@ class ChromeDevToolsSession : public protocol::FrontendChannel {
+ class SystemInfoHandler;
+@@ -61,12 +65,18 @@
    protocol::UberDispatcher dispatcher_;
    std::unique_ptr<AdsHandler> ads_handler_;
    std::unique_ptr<AutofillHandler> autofill_handler_;
@@ -27,4 +36,10 @@ index 59232dff240078b5d9d0d1dea7dddff3be512796..9786024c9020906cb3235f3393173c41
 +  std::unique_ptr<HistoryHandler> history_handler_;
    std::unique_ptr<PageHandler> page_handler_;
    std::unique_ptr<PWAHandler> pwa_handler_;
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64) && \
++    BUILDFLAG(BROWSEROS_PRODUCT_BROWSEROS)
++  std::unique_ptr<PythonHandler> python_handler_;
++#endif
    std::unique_ptr<SecurityHandler> security_handler_;
+   std::unique_ptr<StorageHandler> storage_handler_;
+   std::unique_ptr<SystemInfoHandler> system_info_handler_;

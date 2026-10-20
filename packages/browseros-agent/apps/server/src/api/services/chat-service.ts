@@ -835,6 +835,8 @@ export class ChatService {
         browserosId: this.deps.browserosId,
         aiSdkDevtoolsEnabled: this.deps.aiSdkDevtoolsEnabled,
         outputFileAccess,
+        pythonCdp:
+          process.platform === 'win32' ? this.deps.browser.session : undefined,
       })
       return { agent, browserToolLease }
     } catch (error) {

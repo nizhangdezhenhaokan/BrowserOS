@@ -1,8 +1,19 @@
 diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
-index 265dba91f9c7963b45158b37d0f1ccc8a39bd6d0..bf734690fbfcc94415e0ae22b9b66ac6816efbdc 100644
 --- a/chrome/browser/devtools/BUILD.gn
 +++ b/chrome/browser/devtools/BUILD.gn
-@@ -37,6 +37,10 @@ if (enable_devtools_frontend) {
+@@ -2,9 +2,11 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+
++import("//chrome/browser/browseros/buildflags.gni")
+ import("//content/browser/devtools/features.gni")
+ import("//extensions/buildflags/buildflags.gni")
+ import("//printing/buildflags/buildflags.gni")
++import("//testing/test.gni")
+ import("//third_party/blink/public/public_features.gni")
+
+ if (enable_devtools_frontend) {
+@@ -37,6 +39,12 @@
      "protocol/emulation.h",
      "protocol/page.cc",
      "protocol/page.h",
@@ -10,21 +21,48 @@ index 265dba91f9c7963b45158b37d0f1ccc8a39bd6d0..bf734690fbfcc94415e0ae22b9b66ac6
 +    "protocol/bookmarks.h",
 +    "protocol/history.cc",
 +    "protocol/history.h",
++    "protocol/python.cc",
++    "protocol/python.h",
      "protocol/pwa.cc",
      "protocol/pwa.h",
      "protocol/security.cc",
-@@ -399,7 +403,10 @@ static_library("devtools") {
+@@ -71,6 +79,9 @@
+   outputs = [ output_file ]
+
+   args = [ rebase_path(_blink_protocol_path, root_build_dir) ]
++  _python_protocol = "//chrome/browser/browseros/python/python_protocol.pdl"
++  inputs += [ _python_protocol ]
++  args += [ rebase_path(_python_protocol, root_build_dir) ]
+   if (is_chromeos) {
+     inputs += [ "cros_protocol.pdl" ]
+     args += [ rebase_path("cros_protocol.pdl", root_build_dir) ]
+@@ -110,6 +121,7 @@
+   public_deps = [
+     "//chrome/browser:browser_public_dependencies",
+     "//chrome/browser:primitives",
++    "//chrome/browser/browseros:buildflags",
+   ]
+
+   deps = [
+@@ -394,14 +406,17 @@
+       "//chrome/browser/first_party_sets",
+       "//chrome/browser/ui/media_router",
+       "//chrome/browser/ui/startup",
++      "//components/bookmarks/browser",
+       "//components/content_settings/core/common",
+       "//components/custom_handlers",
++      "//components/history/core/browser",
        "//components/media_router/browser",
        "//components/media_router/common/mojom:media_router",
        "//components/payments/content",
-+      "//components/bookmarks/browser",
-+      "//components/history/core/browser",
        "//components/privacy_sandbox/privacy_sandbox_attestations",
-+      "//components/tab_groups",
        "//components/security_state/content",
        "//components/subresource_filter/content/browser",
++      "//components/tab_groups",
        "//components/web_package",
-@@ -419,8 +426,12 @@ static_library("devtools") {
+       "//components/webapps/browser",
+       "//third_party/blink/public/common:headers",
+@@ -419,6 +434,8 @@
        "protocol/ads_handler.h",
        "protocol/autofill_handler.cc",
        "protocol/autofill_handler.h",
@@ -32,8 +70,53 @@ index 265dba91f9c7963b45158b37d0f1ccc8a39bd6d0..bf734690fbfcc94415e0ae22b9b66ac6
 +      "protocol/bookmarks_handler.h",
        "protocol/browser_handler.cc",
        "protocol/browser_handler.h",
+       "protocol/cast_handler.cc",
+@@ -427,6 +444,8 @@
+       "protocol/emulation_handler.h",
+       "protocol/extensions_handler.cc",
+       "protocol/extensions_handler.h",
 +      "protocol/history_handler.cc",
 +      "protocol/history_handler.h",
-       "protocol/cast_handler.cc",
-       "protocol/cast_handler.h",
-       "protocol/emulation_handler.cc",
+       "protocol/page_handler.cc",
+       "protocol/page_handler.h",
+       "protocol/pwa_handler.cc",
+@@ -461,6 +480,14 @@
+     }
+   }
+
++  if (is_win && current_cpu == "x64" && browseros_product_browseros &&
++      enable_devtools_frontend) {
++    sources += [
++      "protocol/python_handler.cc",
++      "protocol/python_handler.h",
++    ]
++    deps += [ "//chrome/browser/browseros/python" ]
++  }
+   sources += rebase_path(_protocol_generated, ".", target_gen_dir)
+
+   if (enable_extensions) {
+@@ -718,3 +745,24 @@
+     }
+   }
+ }
++
++if (is_win && current_cpu == "x64" && browseros_product_browseros &&
++    enable_devtools_frontend) {
++  test("python_handler_unittests") {
++    sources = [
++      "$target_gen_dir/protocol/python.cc",
++      "protocol/python_handler.cc",
++      "protocol/python_handler_unittest.cc",
++    ]
++    deps = [
++      ":protocol_generated_sources",
++      "//base",
++      "//base/test:run_all_unittests",
++      "//base/test:test_support",
++      "//chrome/browser/browseros/python",
++      "//testing/gtest",
++      "//third_party/inspector_protocol:crdtp",
++    ]
++    data_deps = [ "//chrome/installer/python_runtime" ]
++  }
++}
