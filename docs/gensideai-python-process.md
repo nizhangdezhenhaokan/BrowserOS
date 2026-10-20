@@ -1,0 +1,88 @@
+# GensideAI 内嵌 Python 进程模块
+
+模块位于 Chromium 的 `chrome/browser/browseros/python/`，与现有 `core`、`server` 等浏览器组件同级。安装器目录 `chrome/installer/python_runtime/` 继续负责资源打包；本模块负责由浏览器 C++ 调用方按需执行脚本。
+
+目前接入 GensideAI Windows x64 构建。生产目标 `//chrome/browser/browseros/python` 只依赖 Chromium `base`，没有新进程框架、常驻 Python 服务或全局任务队列。
+
+| 文件 | 用途 |
+| --- | --- |
+| `python_process.h` | 路径定位、执行参数、完成结果及异步控制接口 |
+| `python_process_win.cc` | `base::LaunchProcess()`、`base::Process`、管道和 Windows Job Object 实现 |
+| `python_process_unittest.cc` | 使用内置 Python 的真实进程集成测试 |
+| `BUILD.gn` | 生产组件及独立测试目标 |
+
+源码通过 `packages/browseros/chromium_patches/` 保存为补丁；`python-process` 已登记在 `.features.yaml`，组件已加入 BrowserOS 主构建组。
+
+## 调用接口
+
+调用方 GN 目标添加：
+
+```gn
+deps += [ "//chrome/browser/browseros/python" ]
+```
+
+在具有默认任务执行器的所属序列上使用对象，通常是浏览器 UI 序列。对象需要存活至完成回调；可保存为调用方成员：
+
+```cpp
+#include "chrome/browser/browseros/python/python_process.h"
+
+// 调用方成员；不要把 runner 作为立即销毁的局部变量。
+std::unique_ptr<browseros::PythonProcess> python_process_;
+
+// 开始一次调用。
+python_process_ = std::make_unique<browseros::PythonProcess>();
+browseros::PythonProcessOptions options;
+options.script_path = script_path;  // 已存在脚本的绝对路径。
+options.arguments = {"--input", "中文 文件.txt"};
+options.timeout = base::Seconds(30);
+bool accepted = python_process_->Start(
+    std::move(options),
+    base::BindOnce([](browseros::PythonProcessResult result) {
+      // 业务成功条件：status == kExited && exit_code == 0。
+      // stdout、stderr 和启动器错误分别位于 standard_output、
+      // standard_error、error_message；超时/终止仍保留已捕获输出。
+    }));
+
+// 同一所属序列上请求取消；立即返回，随后收到完成结果。
+python_process_->Terminate();
+```
+
+`Start()` 返回 `false` 表示对象仍有正在执行的调用、完成回调为空或后台任务无法投递；此时不调用回调。被接受的调用会异步完成，包含参数错误和启动失败。完成回调在原所属序列运行，回调内可以再次调用 `Start()` 或销毁对象。每个实例同时管理一次执行，需要并行时由调用方持有多个实例。
+
+## 路径、参数和输出
+
+- `GetBundledPythonExecutablePath()` 返回 `base::DIR_EXE/python_runtime/python.exe`。使用 EXE 所在目录，适用于安装后的版本化 DLL 布局和构建输出目录，不查询宿主机 PATH、注册表或用户 Python。存在性在后台启动任务中校验。
+- 脚本路径必须绝对且指向存在的文件。参数为 UTF-8 字符串，逐项经 `base::CommandLine` 转义，支持中文、空格、引号和空参数；不调用 shell，不接受参数中的 NUL 或无效 UTF-8。
+- `working_directory` 默认是脚本目录；显式设置时须为已存在目录的绝对路径。
+- 运行参数为 `-I -B -u -X utf8 -- <script> <args...>`，启用隔离、禁止写入字节码缓存、使用无缓冲 UTF-8 文本输出。stdin 重定向至 NUL，读取立即得到 EOF。
+- stdout、stderr 经独立管道持续排空，完成时一次性返回。每路默认保留前 4 MiB，可通过 `max_output_bytes_per_stream` 调整。超出部分丢弃并设置相应 `stdout_truncated` / `stderr_truncated`，避免脚本因管道写满而死锁或耗尽浏览器内存。输出保留原始字节，截断可能处于 UTF-8 字符中间。
+
+## 完成状态与生命周期
+
+| `PythonProcessStatus` | 含义 |
+| --- | --- |
+| `kExited` | 进程已退出；`exit_code == 0` 才表示脚本成功，Python 异常通常为非零退出码并在 stderr 中保留 traceback |
+| `kTimedOut` | 达到执行期限，终止脚本并保留已捕获输出 |
+| `kTerminated` | 调用方请求终止；排队阶段取消时没有进程退出码 |
+| `kInvalidOptions` | 脚本、参数、工作目录或超时无效 |
+| `kInterpreterNotFound` | 安装目录缺少自带解释器 |
+| `kLaunchFailed` | stdio、Job Object 或 `base::LaunchProcess()` 启动失败 |
+| `kIoError` | 输出传输失败；若已观察到退出，仍保留退出码 |
+
+默认执行期限为启动后 5 分钟，`base::TimeDelta::Max()` 可关闭期限。等待和输出收集在 `base::ThreadPool` 的阻塞任务上进行，调用方序列保持响应。超时或终止后最多再等待 5 秒确认进程退出，最终输出排空额外限制为 1 秒，因此清理可能略晚于执行期限。
+
+通过 `base::Process::Terminate()` 终止主 Python 进程，Windows Job Object 的 kill-on-close 语义负责清理派生进程。正常脚本结束时也会清理残留子进程，完成回调不会等待后代关闭所有输出句柄。销毁 `PythonProcess` 会请求终止，且取消完成回调；浏览器退出时操作系统也会关闭 Job Object 句柄并清理其中的进程。
+
+## 验证
+
+使用现有 Chromium checkout：
+
+```powershell
+$env:PYTHONUTF8 = '1'
+autoninja -C out/Default_browseros_x64 -j 8 python_process_unittests
+.\out\Default_browseros_x64\python_process_unittests.exe --test-launcher-jobs=1
+```
+
+测试目标显式依赖已有 `//chrome/installer/python_runtime`，直接执行 GensideAI 内置解释器和预置依赖。测试覆盖定位及宿主机隔离、Unicode 路径与输出、参数转义、工作目录、真实第三方包、Python 异常、启动失败、并发拒绝与复用、大量双路输出、输出限额、超时、持续输出时的超时、主动终止、进程树清理、对象销毁和启动前取消。
+
+验证结果：`python_process_unittests` 已使用 Chromium 工具链完成构建，16 项真实 Python 进程测试全部通过。另有 8 项补丁和构建配置测试通过；5 个补丁已在独立目录中验证可应用，生成的源码与 Chromium 工作目录一致。

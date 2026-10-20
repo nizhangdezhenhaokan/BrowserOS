@@ -1,6 +1,6 @@
 # GensideAI 内嵌 Python（Windows x64）
 
-GensideAI 的构建资源包含完整的 Python 3.12.6 Embeddable Package，以及指定目录中已适配的第三方依赖。安装 EXE 时将运行时与依赖一并释放到本地，不需要用户安装 Python，也不需要联网下载或执行 pip。此次不增加 Chromium 中的 Python 进程管理、IPC 或 Agent 工具。
+GensideAI 的构建资源包含完整的 Python 3.12.6 Embeddable Package，以及指定目录中已适配的第三方依赖。安装 EXE 时将运行时与依赖一并释放到本地，不需要用户安装 Python，也不需要联网下载或执行 pip。浏览器 C++ 按需执行脚本的接口见[Python 进程模块](gensideai-python-process.md)。
 
 ## 资源与构建
 

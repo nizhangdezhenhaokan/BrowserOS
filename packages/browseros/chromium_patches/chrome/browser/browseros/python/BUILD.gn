@@ -1,0 +1,36 @@
+diff --git a/chrome/browser/browseros/python/BUILD.gn b/chrome/browser/browseros/python/BUILD.gn
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/browseros/python/BUILD.gn
+@@ -0,0 +1,31 @@
++# Copyright 2026 The Chromium Authors
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++import("//chrome/browser/browseros/buildflags.gni")
++import("//testing/test.gni")
++
++assert(is_win, "The bundled Python process runner currently supports Windows")
++
++source_set("python") {
++  public = [ "python_process.h" ]
++  sources = [
++    "python_process.h",
++    "python_process_win.cc",
++  ]
++  public_deps = [ "//base" ]
++}
++
++if (current_cpu == "x64" && browseros_product_browseros) {
++  test("python_process_unittests") {
++    sources = [ "python_process_unittest.cc" ]
++    deps = [
++      ":python",
++      "//base",
++      "//base/test:run_all_unittests",
++      "//base/test:test_support",
++      "//testing/gtest",
++    ]
++    data_deps = [ "//chrome/installer/python_runtime" ]
++  }
++}

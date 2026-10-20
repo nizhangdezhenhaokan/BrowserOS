@@ -165,6 +165,11 @@ features:
       - chrome/installer/setup/install_worker.cc
       - chrome/tools/build/win/create_installer_archive.py
 
+  python-process:
+    description: "feat: lightweight bundled Python process runner"
+    files:
+      - chrome/browser/browseros/python/
+
   server:
     description: "feat: browseros server"
     files:
