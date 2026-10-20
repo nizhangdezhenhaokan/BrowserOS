@@ -1,4 +1,14 @@
 copy_operations:
+  - name: "GensideAI Python Embeddable Runtime - Windows x64"
+    source: "resources/python_runtime"
+    destination: "chrome/installer/python_runtime/resources"
+    type: "directory"
+    product: "browseros"
+    required: true
+    clear_destination: true
+    os: ["windows"]
+    arch: ["x64"]
+
   - name: "Agent Toolbar Robot Icons"
     source: "resources/agent_toolbar"
     destination: "chrome/app/theme"

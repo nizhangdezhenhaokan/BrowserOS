@@ -19,6 +19,7 @@ features:
       - chrome/app/theme/default_200_percent/common/browseros_agent_toolbar.png
       - chrome/app/theme/default_300_percent/common/browseros_agent_toolbar.png
       - chrome/browser/browseros/onboarding/resources/
+      - chrome/installer/python_runtime/resources/
       - chrome/enterprise_companion/branding.gni
       - chrome/updater/branding.gni
 
@@ -156,6 +157,13 @@ features:
     description: "feat: winsparkle third party library (downloaded on-the-fly)"
     files:
       - third_party/winsparkle/
+
+  python-runtime:
+    description: "build: bundle GensideAI Windows x64 embeddable Python"
+    files:
+      - chrome/installer/python_runtime/BUILD.gn
+      - chrome/installer/setup/install_worker.cc
+      - chrome/tools/build/win/create_installer_archive.py
 
   server:
     description: "feat: browseros server"

@@ -1,0 +1,74 @@
+diff --git a/chrome/installer/python_runtime/BUILD.gn b/chrome/installer/python_runtime/BUILD.gn
+new file mode 100644
+--- /dev/null
++++ b/chrome/installer/python_runtime/BUILD.gn
+@@ -0,0 +1,69 @@
++# Copyright 2026 The Chromium Authors
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++import("//chrome/browser/browseros/buildflags.gni")
++
++assert(is_win && current_cpu == "x64" && browseros_product_browseros,
++       "The bundled Python runtime is for GensideAI Windows x64 only")
++
++action("python_runtime") {
++  script = "resources/prepare_runtime.py"
++  _archive = "resources/python-3.12.6-embed-amd64.zip"
++  _packages_manifest = "resources/site-packages.json"
++  _packages = read_file(_packages_manifest, "json")
++  inputs = [
++    _archive,
++    _packages_manifest,
++    "resources/${_packages.archive}",
++  ]
++  outputs = [
++    "$root_out_dir/python_runtime/LICENSE.txt",
++    "$root_out_dir/python_runtime/Lib/site-packages/README.txt",
++    "$root_out_dir/python_runtime/_asyncio.pyd",
++    "$root_out_dir/python_runtime/_bz2.pyd",
++    "$root_out_dir/python_runtime/_ctypes.pyd",
++    "$root_out_dir/python_runtime/_decimal.pyd",
++    "$root_out_dir/python_runtime/_elementtree.pyd",
++    "$root_out_dir/python_runtime/_hashlib.pyd",
++    "$root_out_dir/python_runtime/_lzma.pyd",
++    "$root_out_dir/python_runtime/_msi.pyd",
++    "$root_out_dir/python_runtime/_multiprocessing.pyd",
++    "$root_out_dir/python_runtime/_overlapped.pyd",
++    "$root_out_dir/python_runtime/_queue.pyd",
++    "$root_out_dir/python_runtime/_socket.pyd",
++    "$root_out_dir/python_runtime/_sqlite3.pyd",
++    "$root_out_dir/python_runtime/_ssl.pyd",
++    "$root_out_dir/python_runtime/_uuid.pyd",
++    "$root_out_dir/python_runtime/_wmi.pyd",
++    "$root_out_dir/python_runtime/_zoneinfo.pyd",
++    "$root_out_dir/python_runtime/libcrypto-3.dll",
++    "$root_out_dir/python_runtime/libffi-8.dll",
++    "$root_out_dir/python_runtime/libssl-3.dll",
++    "$root_out_dir/python_runtime/pyexpat.pyd",
++    "$root_out_dir/python_runtime/python.cat",
++    "$root_out_dir/python_runtime/python.exe",
++    "$root_out_dir/python_runtime/python3.dll",
++    "$root_out_dir/python_runtime/python312._pth",
++    "$root_out_dir/python_runtime/python312.dll",
++    "$root_out_dir/python_runtime/python312.zip",
++    "$root_out_dir/python_runtime/pythonw.exe",
++    "$root_out_dir/python_runtime/select.pyd",
++    "$root_out_dir/python_runtime/sqlite3.dll",
++    "$root_out_dir/python_runtime/unicodedata.pyd",
++    "$root_out_dir/python_runtime/vcruntime140.dll",
++    "$root_out_dir/python_runtime/vcruntime140_1.dll",
++    "$root_out_dir/python_runtime/winsound.pyd",
++  ]
++  foreach(file, _packages.files) {
++    outputs += [ "$root_out_dir/python_runtime/Lib/site-packages/${file}" ]
++  }
++  args = [
++    "--archive",
++    rebase_path(_archive, root_build_dir),
++    "--packages-manifest",
++    rebase_path(_packages_manifest, root_build_dir),
++    "--destination",
++    rebase_path("$root_out_dir/python_runtime", root_build_dir),
++  ]
++}

@@ -1,8 +1,16 @@
 diff --git a/chrome/installer/mini_installer/chrome.release b/chrome/installer/mini_installer/chrome.release
-index 5add215198e878e161e75f1918aaf9826eb8e47c..b0a1c30e0bd667279eb188264f01fdeb7eff848e 100644
 --- a/chrome/installer/mini_installer/chrome.release
 +++ b/chrome/installer/mini_installer/chrome.release
-@@ -37,9 +37,11 @@ vk_swiftshader.dll: %(VersionDir)s\
+@@ -8,6 +8,8 @@
+ #
+ chrome.exe: %(ChromeDir)s\
+ chrome_proxy.exe: %(ChromeDir)s\
++# GensideAI Python lives beside the browser executable.
++python_runtime: %(ChromeDir)s\
+ #
+ # Chrome version dir assembly manifest.
+ # The name of this file must match the name of the version dir, so we cannot
+@@ -37,9 +39,11 @@
  vk_swiftshader_icd.json: %(VersionDir)s\
  vulkan-1.dll: %(VersionDir)s\
  v8_context_snapshot.bin: %(VersionDir)s\
@@ -13,11 +21,12 @@ index 5add215198e878e161e75f1918aaf9826eb8e47c..b0a1c30e0bd667279eb188264f01fdeb
 +browseros_extensions\*.*: %(VersionDir)s\browseros_extensions\
  Extensions\*.*: %(VersionDir)s\Extensions\
  locales\*.pak: %(VersionDir)s\Locales
- 
-@@ -64,6 +66,23 @@ PrivacySandboxAttestationsPreloaded\privacy-sandbox-attestations.dat: %(VersionD
+
+@@ -63,6 +67,23 @@
+ #
  MEIPreload\manifest.json: %(VersionDir)s\MEIPreload\
  MEIPreload\preloaded_data.pb: %(VersionDir)s\MEIPreload\
- 
++
 +#
 +# BrowserOS Server
 +#
@@ -34,7 +43,6 @@ index 5add215198e878e161e75f1918aaf9826eb8e47c..b0a1c30e0bd667279eb188264f01fdeb
 +BrowserClawServer\default\resources\bin\*.*: %(VersionDir)s\BrowserClawServer\default\resources\bin\
 +BrowserClawServer\default\resources\db\migrations\*.*: %(VersionDir)s\BrowserClawServer\default\resources\db\migrations\
 +BrowserClawServer\default\resources\db\migrations\meta\*.*: %(VersionDir)s\BrowserClawServer\default\resources\db\migrations\meta\
-+
+
  #
  # IWA Key Distribution
- #
