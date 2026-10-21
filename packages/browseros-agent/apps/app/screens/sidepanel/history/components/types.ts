@@ -1,5 +1,6 @@
 export interface HistoryConversation {
   id: string
+  title?: string
   lastMessagedAt: number
   lastUserMessage: string
 }

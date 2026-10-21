@@ -4,8 +4,10 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { UIMessage } from 'ai'
+import { eq } from 'drizzle-orm'
 import { DbConversationStore } from '../../../src/lib/conversations/conversation-store'
-import { closeDb, initializeDb } from '../../../src/lib/db'
+import { closeDb, getDb, initializeDb } from '../../../src/lib/db'
+import { conversations } from '../../../src/lib/db/schema'
 
 describe('DbConversationStore', () => {
   const tempDirs: string[] = []
@@ -171,6 +173,104 @@ describe('DbConversationStore', () => {
 
     const summaries = await store.list()
     expect(summaries[0].lastUserMessage).toBe('q2')
+    expect(summaries[0].title).toBe('q1')
+  })
+
+  test('default title stays on the first question after follow-ups and reopening', async () => {
+    const store = createStore()
+    const messages = [userMessage('u1', '你现在有什么技能')]
+    expect(
+      await store.save({
+        id: CONVERSATION_ID,
+        messages,
+        targetType: 'browseros',
+      }),
+    ).toMatchObject({ title: '你现在有什么技能' })
+    messages.push(
+      assistantMessage('a1', 'Here are my skills'),
+      userMessage('u2', '你执行了python代码了吗'),
+    )
+    await store.save({ id: CONVERSATION_ID, messages, targetType: 'browseros' })
+    const reopened = new DbConversationStore()
+    expect((await reopened.list())[0]).toMatchObject({
+      title: '你现在有什么技能',
+      lastUserMessage: '你执行了python代码了吗',
+    })
+    expect((await reopened.get(CONVERSATION_ID))?.title).toBe(
+      '你现在有什么技能',
+    )
+  })
+
+  test('legacy untitled rows derive the first nonempty user text without changing messages or timestamps', async () => {
+    const store = createStore()
+    const messages: UIMessage[] = [
+      assistantMessage('a0', 'Welcome'),
+      userMessage('u0', '   '),
+      {
+        id: 'file',
+        role: 'user',
+        parts: [
+          {
+            type: 'file',
+            mediaType: 'image/png',
+            url: 'data:image/png;base64,AA==',
+          },
+        ],
+      },
+      {
+        id: 'u1',
+        role: 'user',
+        parts: [
+          { type: 'text', text: '  First' },
+          { type: 'text', text: 'question  ' },
+        ],
+      },
+      userMessage('u2', 'Last question'),
+    ]
+    const saved = await store.save({
+      id: CONVERSATION_ID,
+      messages,
+      targetType: 'browseros',
+      lastMessagedAt: 123,
+    })
+    // Simulate a row written before automatic titles were introduced.
+    getDb()
+      .update(conversations)
+      .set({ title: null })
+      .where(eq(conversations.id, CONVERSATION_ID))
+      .run()
+    expect((await store.list())[0]).toMatchObject({
+      title: 'First question',
+      lastMessagedAt: 123,
+      updatedAt: saved.updatedAt,
+    })
+    expect(await store.get(CONVERSATION_ID)).toMatchObject({
+      title: 'First question',
+      messages,
+    })
+    expect((await store.rename(CONVERSATION_ID, 'Custom title'))?.title).toBe(
+      'Custom title',
+    )
+    expect((await store.list())[0].title).toBe('Custom title')
+  })
+
+  test('empty conversations get a title once user text arrives, limited to the summary length', async () => {
+    const store = createStore()
+    expect(
+      (
+        await store.save({
+          id: CONVERSATION_ID,
+          messages: [],
+          targetType: 'browseros',
+        })
+      ).title,
+    ).toBeUndefined()
+    await store.save({
+      id: CONVERSATION_ID,
+      messages: [userMessage('u1', '问'.repeat(250))],
+      targetType: 'browseros',
+    })
+    expect((await store.list())[0].title).toBe('问'.repeat(200))
   })
 
   test('save persists agent metadata for acp display copies', async () => {

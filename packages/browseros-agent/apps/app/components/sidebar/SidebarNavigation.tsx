@@ -15,7 +15,6 @@ import { SidebarHistory } from './SidebarHistory'
 export interface SidebarNavigationProps {
   expanded?: boolean
   onNavigate?: () => void
-  onHistoryInteractionChange?: (active: boolean) => void
 }
 
 type NavItem = {
@@ -45,7 +44,6 @@ function isNavItemActive(item: NavItem, pathname: string): boolean {
 export const SidebarNavigation: FC<SidebarNavigationProps> = ({
   expanded = true,
   onNavigate,
-  onHistoryInteractionChange,
 }) => {
   const location = useLocation()
   const { supports } = useCapabilities()
@@ -96,11 +94,7 @@ export const SidebarNavigation: FC<SidebarNavigationProps> = ({
         </nav>
         {/* The history list owns the remaining height and scrolls independently. */}
         {showHistory && (
-          <SidebarHistory
-            expanded={expanded}
-            onNavigate={onNavigate}
-            onInteractionChange={onHistoryInteractionChange}
-          />
+          <SidebarHistory expanded={expanded} onNavigate={onNavigate} />
         )}
       </div>
     </TooltipProvider>

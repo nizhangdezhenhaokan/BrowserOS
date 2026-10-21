@@ -1,6 +1,6 @@
 import { Menu } from 'lucide-react'
 import type { FC } from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { AppSidebar } from '@/components/sidebar/AppSidebar'
 import { Button } from '@/components/ui/button'
@@ -10,8 +10,6 @@ import { RpcClientProvider } from '@/lib/rpc/RpcClientProvider'
 import { cn } from '@/lib/utils'
 import { ActiveConversationProvider } from '@/modules/conversations/active-conversation-context'
 import { ShortcutsDialog } from '@/screens/newtab/index/ShortcutsDialog'
-
-const COLLAPSE_DELAY = 150
 
 const SidebarLayoutContent: FC = () => {
   const location = useLocation()
@@ -23,15 +21,12 @@ const SidebarLayoutContent: FC = () => {
   )
   const [mobileOpen, setMobileOpen] = useState(false)
   const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false)
-  const sidebarRef = useRef<HTMLDivElement>(null)
-  const collapseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const historyInteractionRef = useRef(false)
 
   useEffect(() => {
     if (location.state?.expandSidebar !== true) return
     setSidebarOpen(true)
     // Consume the one-time handoff so refreshing this page doesn't reopen a
-    // sidebar that the user has subsequently collapsed by moving away.
+    // sidebar that the user has subsequently collapsed with the toggle.
     const { expandSidebar: _expandSidebar, ...state } = location.state
     navigate(`${location.pathname}${location.search}${location.hash}`, {
       replace: true,
@@ -46,46 +41,6 @@ const SidebarLayoutContent: FC = () => {
   useEffect(() => {
     setMobileOpen(false)
   }, [])
-
-  useEffect(() => {
-    return () => {
-      if (collapseTimeoutRef.current) {
-        clearTimeout(collapseTimeoutRef.current)
-      }
-    }
-  }, [])
-
-  const handleMouseEnter = useCallback(() => {
-    if (collapseTimeoutRef.current) {
-      clearTimeout(collapseTimeoutRef.current)
-      collapseTimeoutRef.current = null
-    }
-    setSidebarOpen(true)
-  }, [])
-
-  const handleMouseLeave = useCallback(() => {
-    if (collapseTimeoutRef.current) clearTimeout(collapseTimeoutRef.current)
-    collapseTimeoutRef.current = setTimeout(() => {
-      collapseTimeoutRef.current = null
-      if (historyInteractionRef.current) return
-      // Keyboard focus keeps the rail open even when the pointer leaves it.
-      if (
-        !sidebarRef.current?.contains(document.activeElement) &&
-        !sidebarRef.current?.matches(':hover')
-      )
-        setSidebarOpen(false)
-    }, COLLAPSE_DELAY)
-  }, [])
-
-  const handleHistoryInteractionChange = useCallback(
-    (active: boolean) => {
-      const wasActive = historyInteractionRef.current
-      historyInteractionRef.current = active
-      if (active) handleMouseEnter()
-      else if (wasActive) handleMouseLeave()
-    },
-    [handleMouseEnter, handleMouseLeave],
-  )
 
   if (isMobile) {
     return (
@@ -139,40 +94,26 @@ const SidebarLayoutContent: FC = () => {
 
   return (
     <RpcClientProvider>
-      {/* pl-14 offsets all content by the collapsed sidebar width (w-14 = 56px) so it never sits under the rail */}
-      <div className="relative min-h-screen bg-background pl-14">
-        {/* Sidebar - fixed overlay */}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: hover interactions needed */}
-        <div
-          ref={sidebarRef}
+      <div
+        className={cn(
+          'relative min-h-screen bg-background transition-[padding] duration-200',
+          sidebarOpen ? 'pl-64' : 'pl-14',
+        )}
+      >
+        <aside
+          id="app-sidebar"
+          aria-label="导航侧边栏"
           className="fixed inset-y-0 left-0 z-40"
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
-          onFocusCapture={handleMouseEnter}
-          onBlurCapture={(event) => {
-            if (
-              !event.currentTarget.contains(event.relatedTarget) &&
-              !event.currentTarget.matches(':hover')
-            )
-              handleMouseLeave()
-          }}
         >
           <AppSidebar
             expanded={sidebarOpen}
             onOpenShortcuts={openShortcuts}
-            onHistoryInteractionChange={handleHistoryInteractionChange}
+            onToggle={() => setSidebarOpen((open) => !open)}
           />
-        </div>
+        </aside>
 
         {isChatPage ? (
-          // The expanded rail adds 200px beyond the 56px already reserved.
-          // Keep the transcript readable while browsing history in narrow windows.
-          <main
-            className={cn(
-              'relative h-dvh overflow-hidden transition-[margin] duration-200',
-              sidebarOpen && 'ml-[200px]',
-            )}
-          >
+          <main className="relative h-dvh overflow-hidden">
             <Outlet />
           </main>
         ) : (

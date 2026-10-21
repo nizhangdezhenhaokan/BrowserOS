@@ -59,11 +59,9 @@ import {
 export function SidebarHistory({
   expanded,
   onNavigate,
-  onInteractionChange,
 }: {
   expanded: boolean
   onNavigate?: () => void
-  onInteractionChange?: (active: boolean) => void
 }) {
   const [historyOpen, setHistoryOpen] = useState(true)
   const [search, setSearch] = useState('')
@@ -85,15 +83,6 @@ export function SidebarHistory({
   const [menuConversationId, setMenuConversationId] = useState<string | null>(
     null,
   )
-  const interacting =
-    menuConversationId !== null || renaming !== null || deleting !== null
-
-  useEffect(() => {
-    // Radix menus and dialogs live in portals outside the hovered sidebar.
-    // Keep its rail expanded while focus is in one of these owned overlays.
-    onInteractionChange?.(interacting)
-    return () => onInteractionChange?.(false)
-  }, [interacting, onInteractionChange])
   const busy = rename.isPending || deletion.isPending
   const contentId = useId()
   const visible = expanded && historyOpen

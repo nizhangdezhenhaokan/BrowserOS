@@ -8,14 +8,14 @@ export interface AppSidebarProps {
   expanded?: boolean
   onOpenShortcuts?: () => void
   onNavigate?: () => void
-  onHistoryInteractionChange?: (active: boolean) => void
+  onToggle?: () => void
 }
 
 export const AppSidebar: FC<AppSidebarProps> = ({
   expanded = false,
   onOpenShortcuts,
   onNavigate,
-  onHistoryInteractionChange,
+  onToggle,
 }) => {
   return (
     <div
@@ -24,12 +24,8 @@ export const AppSidebar: FC<AppSidebarProps> = ({
         expanded ? 'w-64' : 'w-14',
       )}
     >
-      <SidebarBranding expanded={expanded} />
-      <SidebarNavigation
-        expanded={expanded}
-        onNavigate={onNavigate}
-        onHistoryInteractionChange={onHistoryInteractionChange}
-      />
+      <SidebarBranding expanded={expanded} onToggle={onToggle} />
+      <SidebarNavigation expanded={expanded} onNavigate={onNavigate} />
       <SidebarUserFooter
         expanded={expanded}
         onOpenShortcuts={onOpenShortcuts}

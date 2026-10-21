@@ -54,9 +54,26 @@ export interface ConversationStore {
   rename(id: string, title: string): Promise<ConversationSummary | null>
 }
 
+const MAX_SNIPPET_CHARS = 200
+
+// Older rows have no title. Derive it in SQLite so listing history still
+// returns only summaries, without loading every transcript into the server.
+const summaryTitle = sql<string | null>`coalesce(${conversations.title}, (
+  select substr(trim((
+    select group_concat(json_extract(part.value, '$.text'), ' ')
+    from json_each(message.value, '$.parts') as part
+    where json_extract(part.value, '$.type') = 'text'
+  )), 1, ${MAX_SNIPPET_CHARS}) as first_text
+  from json_each(${conversations.messages}) as message
+  where json_extract(message.value, '$.role') = 'user'
+    and first_text <> ''
+  order by cast(message.key as integer)
+  limit 1
+))`
+
 const SUMMARY_COLUMNS = {
   id: conversations.id,
-  title: conversations.title,
+  title: summaryTitle,
   lastUserMessage: conversations.lastUserMessage,
   origin: conversations.origin,
   targetType: conversations.targetType,
@@ -65,8 +82,6 @@ const SUMMARY_COLUMNS = {
   createdAt: conversations.createdAt,
   updatedAt: conversations.updatedAt,
 } as const
-
-const MAX_SNIPPET_CHARS = 200
 
 export class DbConversationStore implements ConversationStore {
   private readonly injectedDb?: BrowserOsDatabase
@@ -178,7 +193,7 @@ export class DbConversationStore implements ConversationStore {
       .get()
     const row: ConversationRow = {
       id: input.id,
-      title: existing?.title ?? null,
+      title: existing?.title ?? extractFirstUserText(messages) ?? null,
       messages,
       lastUserMessage: extractLastUserText(messages) ?? null,
       origin: input.origin ?? null,
@@ -194,6 +209,7 @@ export class DbConversationStore implements ConversationStore {
       .onConflictDoUpdate({
         target: conversations.id,
         set: {
+          title: row.title,
           messages: row.messages,
           lastUserMessage: row.lastUserMessage,
           origin: row.origin,
@@ -234,7 +250,24 @@ function toSummary(row: SummaryFields): ConversationSummary {
 }
 
 function toDetail(row: ConversationRow): ConversationDetail {
-  return { ...toSummary(row), messages: row.messages }
+  return {
+    ...toSummary(row),
+    title: row.title ?? extractFirstUserText(row.messages),
+    messages: row.messages,
+  }
+}
+
+function extractFirstUserText(messages: UIMessage[]): string | undefined {
+  for (const message of messages) {
+    if (message.role !== 'user') continue
+    const text = message.parts
+      .filter((part) => part.type === 'text')
+      .map((part) => part.text)
+      .join(' ')
+      .trim()
+    if (text) return text.slice(0, MAX_SNIPPET_CHARS)
+  }
+  return undefined
 }
 
 function extractLastUserText(messages: UIMessage[]): string | undefined {

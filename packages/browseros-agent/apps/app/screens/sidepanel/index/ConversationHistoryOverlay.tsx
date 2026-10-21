@@ -18,6 +18,7 @@ import {
   useDeleteServerConversations,
   useServerConversations,
 } from '@/modules/conversations/conversations.hooks'
+import { conversationTitle } from '@/modules/conversations/history-list'
 import { groupConversations } from './conversation-history.helpers'
 
 const formatConversationTime = (timestamp: number) => {
@@ -55,7 +56,7 @@ export const ConversationHistoryOverlay: FC<
     )
     if (!normalizedQuery) return sorted
     return sorted.filter((conversation) =>
-      conversation.lastUserMessage
+      conversationTitle(conversation.lastUserMessage, conversation.title)
         .toLocaleLowerCase()
         .includes(normalizedQuery),
     )
@@ -253,7 +254,10 @@ export const ConversationHistoryOverlay: FC<
                           ) : null}
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-foreground text-sm">
-                              {conversation.lastUserMessage || '新对话'}
+                              {conversationTitle(
+                                conversation.lastUserMessage,
+                                conversation.title,
+                              )}
                             </span>
                             <span className="mt-0.5 block text-muted-foreground text-xs">
                               {formatConversationTime(

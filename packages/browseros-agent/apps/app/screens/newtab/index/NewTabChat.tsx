@@ -19,7 +19,6 @@ import { track } from '@/lib/metrics/track'
 import { consumePendingHomeMessage } from '@/modules/chat/pending-home-message'
 import { useChatActions } from '@/modules/chat-actions/chat-actions.hooks'
 import { useActiveConversation } from '@/modules/conversations/active-conversation-context'
-import { conversationTitle } from '@/modules/conversations/history-list'
 import { ChatEmptyState } from '@/screens/sidepanel/index/ChatEmptyState'
 import { ChatError } from '@/screens/sidepanel/index/ChatError'
 import { ChatFooter } from '@/screens/sidepanel/index/ChatFooter'
@@ -169,31 +168,18 @@ export const NewTabChat: FC = () => {
             onSuggestionClick={handleSuggestionClick}
           />
         ) : (
-          <>
-            {searchParams.has('conversationId') && messages.length > 0 && (
-              <h1 className="mb-2 line-clamp-2 font-semibold text-lg">
-                {conversationTitle(
-                  messages
-                    .findLast((message) => message.role === 'user')
-                    ?.parts.filter((part) => part.type === 'text')
-                    .map((part) => part.text)
-                    .join(' ') ?? '',
-                )}
-              </h1>
-            )}
-            <ChatMessages
-              assistantName="GensideAI"
-              assistantAvatar="/gensideai-favicon.ico"
-              messages={messages}
-              status={status}
-              getActionForMessage={getActionForMessage}
-              liked={liked}
-              onClickLike={onClickLike}
-              disliked={disliked}
-              onClickDislike={onClickDislike}
-              financeStyle={false}
-            />
-          </>
+          <ChatMessages
+            assistantName="GensideAI"
+            assistantAvatar="/gensideai-favicon.ico"
+            messages={messages}
+            status={status}
+            getActionForMessage={getActionForMessage}
+            liked={liked}
+            onClickLike={onClickLike}
+            disliked={disliked}
+            onClickDislike={onClickDislike}
+            financeStyle={false}
+          />
         )}
         {restoreError && (
           <div role="alert" className="rounded-lg border p-4 text-sm">

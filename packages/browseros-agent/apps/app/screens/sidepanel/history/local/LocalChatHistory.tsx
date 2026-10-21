@@ -17,6 +17,7 @@ export const LocalChatHistory: FC = () => {
   const conversations = useMemo<HistoryConversation[]>(() => {
     return serverConversations.map((conversation) => ({
       id: conversation.id,
+      title: conversation.title,
       lastMessagedAt: conversation.lastMessagedAt,
       lastUserMessage: conversation.lastUserMessage,
     }))
