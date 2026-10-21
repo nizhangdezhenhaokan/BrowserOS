@@ -48,6 +48,7 @@ export function openBrowserOsDatabase(options: OpenDbOptions): DbHandle {
 
   const db = drizzle(sqlite, { schema })
   if (options.runMigrations !== false) {
+    restoreProviderProfileColumn(sqlite)
     if (migrationsDir) {
       migrate(db, { migrationsFolder: migrationsDir })
     } else {
@@ -67,6 +68,31 @@ export function openBrowserOsDatabase(options: OpenDbOptions): DbHandle {
     sqlite,
     db,
   }
+}
+
+/** Some shipped databases dropped this reserved column without a matching journal change. */
+function restoreProviderProfileColumn(sqlite: BunDatabase): void {
+  const statement = sqlite.prepare<{ name: string }, []>(
+    'PRAGMA table_info(providers)',
+  )
+  let columns: { name: string }[]
+  try {
+    columns = statement.all()
+  } finally {
+    statement.finalize()
+  }
+  if (
+    columns.length === 0 ||
+    columns.some((column) => column.name === 'profile_id')
+  ) {
+    return
+  }
+  sqlite.transaction(() => {
+    sqlite.exec('ALTER TABLE providers ADD COLUMN profile_id text')
+    sqlite.exec(
+      'CREATE INDEX IF NOT EXISTS providers_profile_id_idx ON providers (profile_id)',
+    )
+  })()
 }
 
 /** Resolves migrations from explicit test paths, packaged resources, or the source tree. */

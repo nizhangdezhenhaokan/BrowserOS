@@ -7,7 +7,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
   AlertDialog,
@@ -59,9 +59,11 @@ import {
 export function SidebarHistory({
   expanded,
   onNavigate,
+  focusRequest = 0,
 }: {
   expanded: boolean
   onNavigate?: () => void
+  focusRequest?: number
 }) {
   const [historyOpen, setHistoryOpen] = useState(true)
   const [search, setSearch] = useState('')
@@ -86,6 +88,20 @@ export function SidebarHistory({
   const busy = rename.isPending || deletion.isPending
   const contentId = useId()
   const visible = expanded && historyOpen
+  const searchRef = useRef<HTMLInputElement>(null)
+  const handledFocusRequest = useRef(0)
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest === handledFocusRequest.current) return
+    if (!historyOpen) {
+      setHistoryOpen(true)
+      return
+    }
+    if (!expanded) return
+    searchRef.current?.focus()
+    searchRef.current?.select()
+    handledFocusRequest.current = focusRequest
+  }, [expanded, historyOpen, focusRequest])
   useEffect(() => {
     const timer = setTimeout(() => setSearchQuery(search.trim()), 250)
     return () => clearTimeout(timer)
@@ -188,6 +204,7 @@ export function SidebarHistory({
           <label className="flex h-8 shrink-0 items-center gap-2 rounded-md border bg-background px-2 focus-within:ring-2 focus-within:ring-ring">
             <Search className="size-3.5 shrink-0 text-muted-foreground" />
             <input
+              ref={searchRef}
               type="search"
               aria-label="搜索对话"
               placeholder="搜索标题或对话内容"

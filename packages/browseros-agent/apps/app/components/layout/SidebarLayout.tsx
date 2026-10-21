@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { RpcClientProvider } from '@/lib/rpc/RpcClientProvider'
+import { getPageShortcut } from '@/lib/shortcuts/page-shortcuts'
 import { cn } from '@/lib/utils'
 import { ActiveConversationProvider } from '@/modules/conversations/active-conversation-context'
 import { ShortcutsDialog } from '@/screens/newtab/index/ShortcutsDialog'
@@ -21,6 +22,39 @@ const SidebarLayoutContent: FC = () => {
   )
   const [mobileOpen, setMobileOpen] = useState(false)
   const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false)
+  const [newConversationKey, setNewConversationKey] = useState(0)
+  const [historyFocusRequest, setHistoryFocusRequest] = useState(0)
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const action = getPageShortcut(event)
+      if (
+        !action ||
+        document.querySelector(
+          '[role="dialog"][data-state="open"]:not([data-app-navigation]), [role="alertdialog"][data-state="open"]',
+        )
+      ) {
+        return
+      }
+      event.preventDefault()
+      if (event.repeat) return
+      if (action === 'new-conversation') {
+        setMobileOpen(false)
+        setNewConversationKey((value) => value + 1)
+        navigate('/home')
+      } else if (action === 'search-history') {
+        if (isMobile) setMobileOpen(true)
+        else setSidebarOpen(true)
+        setHistoryFocusRequest((value) => value + 1)
+      } else if (isMobile) {
+        setMobileOpen((value) => !value)
+      } else {
+        setSidebarOpen((value) => !value)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isMobile, navigate])
 
   useEffect(() => {
     if (location.state?.expandSidebar !== true) return
@@ -65,21 +99,22 @@ const SidebarLayoutContent: FC = () => {
           </header>
           {isChatPage ? (
             <main className="relative min-h-0 flex-1 overflow-hidden">
-              <Outlet />
+              <Outlet key={newConversationKey} />
             </main>
           ) : (
             <main className="flex-1 overflow-y-auto">
               <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
-                <Outlet />
+                <Outlet key={newConversationKey} />
               </div>
             </main>
           )}
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-            <SheetContent side="left" className="w-72 p-0">
+            <SheetContent side="left" className="w-72 p-0" data-app-navigation>
               <AppSidebar
                 expanded
                 onOpenShortcuts={openShortcuts}
                 onNavigate={() => setMobileOpen(false)}
+                historyFocusRequest={historyFocusRequest}
               />
             </SheetContent>
           </Sheet>
@@ -109,17 +144,18 @@ const SidebarLayoutContent: FC = () => {
             expanded={sidebarOpen}
             onOpenShortcuts={openShortcuts}
             onToggle={() => setSidebarOpen((open) => !open)}
+            historyFocusRequest={historyFocusRequest}
           />
         </aside>
 
         {isChatPage ? (
           <main className="relative h-dvh overflow-hidden">
-            <Outlet />
+            <Outlet key={newConversationKey} />
           </main>
         ) : (
           <main className="min-h-screen overflow-y-auto">
             <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
-              <Outlet />
+              <Outlet key={newConversationKey} />
             </div>
           </main>
         )}

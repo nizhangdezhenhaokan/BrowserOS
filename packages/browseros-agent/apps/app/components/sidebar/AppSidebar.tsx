@@ -9,6 +9,7 @@ export interface AppSidebarProps {
   onOpenShortcuts?: () => void
   onNavigate?: () => void
   onToggle?: () => void
+  historyFocusRequest?: number
 }
 
 export const AppSidebar: FC<AppSidebarProps> = ({
@@ -16,6 +17,7 @@ export const AppSidebar: FC<AppSidebarProps> = ({
   onOpenShortcuts,
   onNavigate,
   onToggle,
+  historyFocusRequest,
 }) => {
   return (
     <div
@@ -25,7 +27,11 @@ export const AppSidebar: FC<AppSidebarProps> = ({
       )}
     >
       <SidebarBranding expanded={expanded} onToggle={onToggle} />
-      <SidebarNavigation expanded={expanded} onNavigate={onNavigate} />
+      <SidebarNavigation
+        expanded={expanded}
+        onNavigate={onNavigate}
+        historyFocusRequest={historyFocusRequest}
+      />
       <SidebarUserFooter
         expanded={expanded}
         onOpenShortcuts={onOpenShortcuts}

@@ -44,7 +44,7 @@ export const SidebarUserFooter: FC<SidebarUserFooterProps> = ({
       onClick={() =>
         toast.info('正在开发中，敬请期待！', { position: 'top-center' })
       }
-      className="flex h-9 items-center gap-2 overflow-hidden whitespace-nowrap rounded-md px-3 font-medium text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+      className="flex h-9 w-full items-center justify-start gap-2 overflow-hidden whitespace-nowrap rounded-md px-3 font-medium text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
     >
       <Info className="size-4 shrink-0" />
       <span

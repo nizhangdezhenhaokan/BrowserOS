@@ -197,10 +197,7 @@ function isProviderTestable(input: {
     input.secretAccessKey || input.stored?.hasSecretAccessKey,
   )
 
-  if (
-    input.type === 'chatgpt-pro' ||
-    input.type === 'github-copilot'
-  ) {
+  if (input.type === 'chatgpt-pro' || input.type === 'github-copilot') {
     return true
   }
 
@@ -234,6 +231,7 @@ export const NewProviderDialog: FC<NewProviderDialogProps> = ({
   allowedProviderTypes,
 }) => {
   const [isTesting, setIsTesting] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [testResult, setTestResult] = useState<TestResult | null>(null)
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [modelSearch, setModelSearch] = useState('')
@@ -242,12 +240,13 @@ export const NewProviderDialog: FC<NewProviderDialogProps> = ({
   const { baseUrl: agentServerUrl } = useAgentServerUrl()
 
   const defaultProviderType = allowedProviderTypes?.[0] ?? 'openai'
-  const filteredProviderTypeOptions = getVisibleProviderTypeOptions(supports)
-    .filter(
-      (option) =>
-        !allowedProviderTypes?.length ||
-        allowedProviderTypes.includes(option.value),
-    )
+  const filteredProviderTypeOptions = getVisibleProviderTypeOptions(
+    supports,
+  ).filter(
+    (option) =>
+      !allowedProviderTypes?.length ||
+      allowedProviderTypes.includes(option.value),
+  )
 
   const form = useForm<ProviderFormValues>({
     resolver: zodResolver(providerFormSchema),
@@ -475,9 +474,11 @@ export const NewProviderDialog: FC<NewProviderDialogProps> = ({
       })
     }
     setTestResult(null)
+    setSaveError(null)
   }, [open, initialValues, form, defaultProviderType])
 
   const onSubmit = async (values: ProviderFormValues) => {
+    setSaveError(null)
     const isNewProvider = !initialValues?.id
     const normalizedValues = normalizeProviderFormValues(values)
     const provider: LlmProviderConfig = {
@@ -487,7 +488,14 @@ export const NewProviderDialog: FC<NewProviderDialogProps> = ({
       updatedAt: Date.now(),
     }
 
-    await onSave(provider)
+    try {
+      await onSave(provider)
+    } catch (error) {
+      setSaveError(
+        error instanceof Error ? error.message : '保存服务提供商失败，请重试。',
+      )
+      return
+    }
     if (isNewProvider) {
       track(AI_PROVIDER_ADDED_EVENT, {
         provider_type: normalizedValues.type,
@@ -1126,9 +1134,7 @@ export const NewProviderDialog: FC<NewProviderDialogProps> = ({
                         onCheckedChange={field.onChange}
                       />
                     </FormControl>
-                    <FormLabel className="font-normal">
-                      支持图片输入
-                    </FormLabel>
+                    <FormLabel className="font-normal">支持图片输入</FormLabel>
                   </FormItem>
                 )}
               />
@@ -1162,9 +1168,7 @@ export const NewProviderDialog: FC<NewProviderDialogProps> = ({
                         </FormDescription>
                       )}
                       {!contextExceedsMax && !contextIsCustom && (
-                        <FormDescription>
-                          根据模型自动填写
-                        </FormDescription>
+                        <FormDescription>根据模型自动填写</FormDescription>
                       )}
                       <FormMessage />
                     </FormItem>
@@ -1176,8 +1180,7 @@ export const NewProviderDialog: FC<NewProviderDialogProps> = ({
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>
-                        温度参数 ({temperatureRange.min}-
-                        {temperatureRange.max})
+                        温度参数 ({temperatureRange.min}-{temperatureRange.max})
                       </FormLabel>
                       <FormControl>
                         <Input
@@ -1230,6 +1233,15 @@ export const NewProviderDialog: FC<NewProviderDialogProps> = ({
               </div>
             )}
 
+            {saveError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-destructive text-sm"
+              >
+                {saveError}
+              </div>
+            )}
+
             <DialogFooter className="gap-3">
               <Button
                 type="button"
@@ -1242,13 +1254,25 @@ export const NewProviderDialog: FC<NewProviderDialogProps> = ({
                 type="button"
                 variant="outline"
                 onClick={handleTest}
-                disabled={!canTest || isTesting}
+                disabled={!canTest || isTesting || form.formState.isSubmitting}
               >
                 {isTesting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 {isTesting ? '正在测试…' : '测试连接'}
               </Button>
-              <Button type="submit" disabled={isTesting || contextExceedsMax}>
-                {initialValues?.id ? '更新' : '保存'}
+              <Button
+                type="submit"
+                disabled={
+                  isTesting || contextExceedsMax || form.formState.isSubmitting
+                }
+              >
+                {form.formState.isSubmitting && (
+                  <Loader2 className="mr-2 size-4 animate-spin" />
+                )}
+                {form.formState.isSubmitting
+                  ? '正在保存…'
+                  : initialValues?.id
+                    ? '更新'
+                    : '保存'}
               </Button>
             </DialogFooter>
           </form>

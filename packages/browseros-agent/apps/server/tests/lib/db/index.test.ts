@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { closeDb, initializeDb } from '../../../src/lib/db'
 import { providers } from '../../../src/lib/db/schema'
+import { dbProviderStore } from '../../../src/lib/providers/provider-store'
 
 describe('database initialization', () => {
   const tempDirs: string[] = []
@@ -53,6 +54,61 @@ describe('database initialization', () => {
 
     expect(second).toBe(first)
   })
+
+  it.each([false, true])(
+    'repairs a missing provider profile column even when migrations are already recorded (missing migrations: %s)',
+    async (missingMigrations) => {
+      const dbPath = join(mkTempDir(), 'browseros.sqlite')
+      const old = initializeDb({ dbPath })
+      old.sqlite.exec(
+        "INSERT INTO providers (id, kind, type, name, model_id, context_window, api_key, is_default, created_at, updated_at) VALUES ('existing', 'llm', 'openai-compatible', 'Existing', 'model', 128000, 'saved-key', 1, 1, 1)",
+      )
+      old.sqlite.exec('DROP INDEX providers_profile_id_idx')
+      old.sqlite.exec('ALTER TABLE providers DROP COLUMN profile_id')
+      closeDb()
+
+      const options = {
+        dbPath,
+        ...(missingMigrations && {
+          migrationsDir: join(mkTempDir(), 'missing'),
+        }),
+      }
+      initializeDb(options)
+      expect(await dbProviderStore.get('existing')).toMatchObject({
+        profileId: null,
+        isDefault: true,
+        hasApiKey: true,
+      })
+      await dbProviderStore.upsert({
+        id: 'new',
+        type: 'openai-compatible',
+        name: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com',
+        modelId: 'deepseek-flash',
+        contextWindow: 128000,
+        apiKey: 'new-key',
+      })
+      expect(await dbProviderStore.get('new')).toMatchObject({
+        profileId: null,
+        name: 'DeepSeek',
+        hasApiKey: true,
+      })
+      await dbProviderStore.upsert({
+        id: 'existing',
+        type: 'openai-compatible',
+        name: 'Renamed',
+        modelId: 'model',
+        contextWindow: 128000,
+        apiKey: '',
+      })
+      expect(
+        await dbProviderStore.getWithCredentials('existing'),
+      ).toMatchObject({ apiKey: 'saved-key', isDefault: true })
+      closeDb()
+      initializeDb(options)
+      expect(await dbProviderStore.list()).toHaveLength(2)
+    },
+  )
 
   it.each([false, true])(
     'upgrades an existing provider without changing credentials or selection (missing migrations: %s)',
