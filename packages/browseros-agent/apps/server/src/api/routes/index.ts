@@ -7,6 +7,7 @@ import { createDiagnosticsRoute } from './diagnostics'
 
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import type { A2AClientService } from '../../a2a'
 import { AcpAgentRuntime } from '../../lib/agents/acp/acp-agent-runtime'
 import type { OAuthTokenManager } from '../../lib/clients/oauth/token-manager'
 import { requireTrustedOrigin } from '../middleware/require-trusted-origin'
@@ -15,6 +16,7 @@ import { BrowserMcpModule } from '../services/mcp/browser-mcp-module'
 import type { Env, HttpServerConfig } from '../types'
 import { defaultCorsConfig } from '../utils/cors'
 import { requireTrustedAppOrigin } from '../utils/request-auth'
+import { createA2ARoutes } from './a2a'
 import { createAcpxProbeRoutes } from './acpx-probe'
 import { createAgentRoutes } from './agents'
 import { createChatRoutes } from './chat'
@@ -33,6 +35,7 @@ import { createSkillsRoutes } from './skills'
 import { createStatusRoute } from './status'
 
 interface CreateApiRoutesDeps {
+  a2aService?: A2AClientService
   agentRoutes?: Hono<Env>
   config: HttpServerConfig
   onShutdown: () => void
@@ -109,6 +112,7 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
       // mounted directly; the typed client derives per-route types from the
       // factories (see rpc.ts), not from this composition.
       .use('/acpx/probe/*', requireTrustedAppOrigin())
+      .use('/a2a/*', requireTrustedAppOrigin())
       .use('/agents/*', requireTrustedAppOrigin())
       .use('/conversations/*', requireTrustedAppOrigin())
       // These carry provider credentials in the clear, so they need the
@@ -123,6 +127,7 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
       .use('/scheduled-jobs/*', requireTrustedAppOrigin())
       .use('/scheduled-job-runs/*', requireTrustedAppOrigin())
       .route('/acpx/probe', createAcpxProbeRoutes({ resourcesDir }))
+      .route('/a2a', createA2ARoutes(deps.a2aService))
       .route('/agents', resolvedAgentRoutes)
       .route(
         '/conversations',

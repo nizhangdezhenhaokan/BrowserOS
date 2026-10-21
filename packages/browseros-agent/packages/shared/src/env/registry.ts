@@ -370,6 +370,18 @@ export const ENV_REGISTRY: readonly EnvKeySpec[] = [
     modes: { development: { value: 'true', commented: true } },
   },
   {
+    key: 'BROWSEROS_A2A_PRIVATE_HOSTS',
+    section: 'server',
+    description:
+      'Runtime A2A private destination allowlist: exact hosts, IPs or CIDRs, comma-separated. Empty denies private networks.',
+    secret: false,
+    schema: stringSchema,
+    modes: {
+      development: { value: '', commented: true },
+      production: { value: '', commented: true },
+    },
+  },
+  {
     key: 'BROWSEROS_TEST_HEADLESS',
     section: 'server',
     description: 'Headless browser setting for local server tests.',

@@ -5,7 +5,9 @@
 
 import { describe, expect, it, mock } from 'bun:test'
 import { Hono } from 'hono'
+import { A2AClientService } from '../../../src/a2a'
 import type { Env } from '../../../src/api/types'
+import { startA2AExpert } from '../../__helpers__/a2a-expert'
 
 const { createApiRoutes } = await import('../../../src/api/routes')
 
@@ -28,6 +30,9 @@ function createTestApp(
   onShutdown: () => void = () => {},
 ) {
   return createApiRoutes({
+    a2aService: new A2AClientService({
+      network: { allowedPrivateHosts: ['127.0.0.1'] },
+    }),
     agentRoutes,
     config: createTestConfig(),
     onShutdown,
@@ -42,6 +47,38 @@ const localServer = {
 } as never
 
 describe('createApiRoutes', () => {
+  it('mounts A2A discovery behind the trusted local app boundary', async () => {
+    const expert = startA2AExpert()
+    try {
+      const app = createTestApp()
+      const body = JSON.stringify({ remote: { baseUrl: expert.baseUrl } })
+      const init = {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      }
+      expect((await app.request('/a2a/discover', init)).status).toBe(403)
+      const trusted = {
+        ...init,
+        headers: {
+          ...init.headers,
+          Host: 'localhost',
+          Origin: 'chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm',
+        },
+      }
+      const blocked = await app.request('/a2a/discover', trusted, {
+        server: { requestIP: () => ({ address: '192.168.1.20' }) },
+      } as never)
+      expect(blocked.status).toBe(403)
+      expect(expert.requests).toHaveLength(0)
+      const allowed = await app.request('/a2a/discover', trusted, localServer)
+      expect(allowed.status).toBe(200)
+      expect(await allowed.json()).toMatchObject({ card: { name: 'Expert' } })
+    } finally {
+      expert.server.stop(true)
+    }
+  })
+
   it('mounts the canonical system health route', async () => {
     const response = await createTestApp().request('/system/health')
 

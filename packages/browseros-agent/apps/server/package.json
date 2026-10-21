@@ -11,6 +11,9 @@
     "start": "bun --watch --env-file=.env.development src/index.ts --config ../../config.dev.json",
     "start:ci": "bun --env-file=.env.development src/index.ts --config ../../config.dev.json",
     "build": "bun ../../scripts/build/server.ts --target=all",
+    "build:a2a": "bun ../../scripts/a2a/build-client.ts",
+    "verify:a2a-bundle": "bun ../../scripts/a2a/verify-bundle.ts",
+    "test:a2a": "bun test --preload ./tests/__helpers__/test-env.ts ./tests/a2a ./tests/api/routes/a2a.test.ts ./tests/api/routes/index.test.ts",
     "db:generate": "drizzle-kit generate --config drizzle.config.ts",
     "test": "bun run test:all",
     "test:all": "bun run ./tests/__helpers__/run-test-group.ts all",
@@ -31,6 +34,14 @@
     "devtools": "bunx @ai-sdk/devtools"
   },
   "exports": {
+    "./a2a/client": {
+      "types": "./src/a2a/client-entry.ts",
+      "default": "./src/a2a/client-entry.ts"
+    },
+    "./a2a": {
+      "types": "./src/a2a/index.ts",
+      "default": "./src/a2a/index.ts"
+    },
     ".": {
       "types": "./src/rpc.ts",
       "import": "./src/rpc.ts"
@@ -88,6 +99,7 @@
     "drizzle-orm": "^0.45.2",
     "hono": "^4.13.5",
     "jimp": "^1.6.1",
+    "jose": "^6.2.3",
     "jsonc-parser": "^3.3.1",
     "pino": "^9.14.0",
     "zod": "^4.5.2",

@@ -1,0 +1,88 @@
+{
+  "name": "@a2a-js/sdk",
+  "version": "1.3.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/a2aproject/a2a-js.git"
+  },
+  "license": "Apache-2.0",
+  "scope": "HTTP client (JSON-RPC, REST, SSE), shared types/errors/signatures, opt-in v0.3 compatibility",
+  "files": {
+    "client/auth-handler.ts": "19cde9a1e974bf609a1ae5df44271db20e2b5adff8974e7eb01bcf0510db1b72",
+    "client/card-resolver.ts": "58ae1fb0283f290174d6a4444afb75ced34390a161ed52e6efb0d4d7121a49ad",
+    "client/context.ts": "5294c740b037a14ebd85a946a908fa22cd22079329cd48fdab7be0486eb53896",
+    "client/factory.ts": "16b42cd71f0b4002014cbf29c2ee5bbc2195effe8b60f44c861fa8caa5eab6b4",
+    "client/index.ts": "4feb43dff16c62eb4898fa065ff99a82c57ae389761874f563f6fda5c9aa9807",
+    "client/interceptors.ts": "ab9817158e850caf705a015f0e9680dc71257495dd45aae5ccdd7803fb7b2e45",
+    "client/multitransport-client.ts": "aa2622324803cd22cd08727b52bec8b343d8e6965532c63b68d0b49728e75393",
+    "client/service-parameters.ts": "515ae1b10c48e21caee2cc88e212bc2b20b6425f2d15bf4ac0fc15a9e4eed53b",
+    "client/transports/json_rpc_transport.ts": "6e0e76fd84af141791f012fd3ebbf586d466a72256f858af5a9a5cf2024bd690",
+    "client/transports/pick_interface.ts": "e517953bf6cf6838ac3256c7fe23bad0dc9d8984fb38a082447218e03b878090",
+    "client/transports/rest_transport.ts": "56b24dda78a89d192e720d698dc33ad3979cad6282967dac746202a9842febed",
+    "client/transports/tenant_transport_decorator.ts": "f8e8ffa939205910870b7302bb57f18760c37da47982993d624e124e7a273959",
+    "client/transports/transport.ts": "65eabfecb9c3ae0c919035f6cff66d64550d156019c7dd38761cb61263fbe2bf",
+    "compat/v0_3/client/card-resolver.ts": "7beb013ec45c0791cadfc179c7319ed6a4c7e619cefaf825f28cf05023215af7",
+    "compat/v0_3/client/index.ts": "e89043b63a9014dda8594422bc59409c6a0f29440f74883c516d247226f65ae7",
+    "compat/v0_3/client/transports/json_rpc_transport.ts": "7f006cb76ac79ab0ea883fe50efde960a0e1c12c867e33e35d3cefdc651e50c0",
+    "compat/v0_3/client/transports/rest_transport.ts": "a0512534eb2eed953ea205daecfa915ceb0b058afd1304afbb0f23eb0257a0d0",
+    "compat/v0_3/constants.ts": "8275a9629c8c9a9e614ab47a6d081b01a016f33e95d37ae80fcae3a21bbf9767",
+    "compat/v0_3/index.ts": "524e697052a3d769b950a2668668db4ea40c4deb533fc57a69e321525780792e",
+    "compat/v0_3/push_notification.ts": "e1b419c3581c6fd2104206d2d90867f873648575d61f88cc4d4c8f97f08cbd8d",
+    "compat/v0_3/server/error.ts": "8c16234bea2a099a9dfd9e49d3df245ff7a3ddb636e00c276c9a3fbbe917b032",
+    "compat/v0_3/translate/_clone.ts": "8aef5cc50abb1bb13acd89ec65197c176d0f1d678582acae8445a5d3c7c657f7",
+    "compat/v0_3/translate/_validate.ts": "79747bbd0daf1326e014bb017c326107e80e4c8eab51be3db3b01304cda6569e",
+    "compat/v0_3/translate/agent_card.ts": "5fa666c9bfd0ae5943f0b053140a649aafc0a7f8f2374da7ca7701c491cca67f",
+    "compat/v0_3/translate/artifacts.ts": "d39ef152acefeb559360e9527ab229e0620976f9281bdb747550b5d499f1609a",
+    "compat/v0_3/translate/enums.ts": "24474d3f47db96559c19542511f32fdc3a4340e26d0def7ed90ec08b01372e55",
+    "compat/v0_3/translate/errors.ts": "0bf60186d698415b97e68544be9c996f3119d73666c420b3daa358bafcc90ee7",
+    "compat/v0_3/translate/index.ts": "9230f1f4c24ddf649b670d6a598ae02e7d2f7738392e10f86d33e31c0fd45013",
+    "compat/v0_3/translate/messages.ts": "dc97103960a88348fad612567e6756f863e6968cdc04d9ad6d289c32cc092b89",
+    "compat/v0_3/translate/parts.ts": "388951ae66eb31cf80cb218dc34580924f5d3e2acadd26f4ba6585e341241524",
+    "compat/v0_3/translate/push_notifications.ts": "518ab8a160ea0e594bd89b47972070604313899ce608f2b98cbd7e5603739966",
+    "compat/v0_3/translate/requests.ts": "d997f23ef8e466ab07819fa777225549233699b4059b3f7110d6704baa029701",
+    "compat/v0_3/translate/security.ts": "08dfcbd077c1ca05444449273bd5f3d8e9ca5271a6f99d7dfc0befca39068ac6",
+    "compat/v0_3/translate/tasks.ts": "a54a430bf8080aee0e4756e836c20069e711357bea1bdafc821fa64d1c4a67f0",
+    "compat/v0_3/translate/versions.ts": "9db986966f77b1841e745c62b15b0ca20d0693a8201a4b3593127db19a640259",
+    "compat/v0_3/types/README.md": "a03529fefa0f5de84dca6752befecaed7cc1561773e0e85e91fb9c6c057b128b",
+    "compat/v0_3/types/converters/from_proto.ts": "b5f7ad80c19643d573ed4ae905698bed3439c786265ca71b15cf5cb1e50eb982",
+    "compat/v0_3/types/converters/id_decoding.ts": "19464f489299b5e0c1fabde7b60954a6e87554ad6e20c21065c14660c66bda8b",
+    "compat/v0_3/types/converters/to_proto.ts": "61fa429aa6fca3441d601d07e7ded60ce337029f50405b06d269165d2d466810",
+    "compat/v0_3/types/pb/a2a.ts": "9156490e95afd04a5dd7167436a378f650a8a1d2c61435aa3279346f848e9136",
+    "compat/v0_3/types/types.ts": "fce4dabec231879c016060b37c3f50fda7e6273c040d10a71f61a7c7b95020bc",
+    "constants.ts": "e4be8ce9a637ef0d4f6e42ba92929764b233dce84f9e8599a754c8ae6c122da1",
+    "core.ts": "cd2c8d175e27dab3d5521e83ee606f175c3fb1d6932ae258abe8e5c437af6a69",
+    "errors/base.ts": "7f48aeef33d2725f8390e5eab9e0955453d9c057357f91a066b3f49104f1657c",
+    "errors/index.ts": "e1f4451aafda2922bf0e0b973b10451ce8c8bf40404b48fa2401be464c420efb",
+    "errors/json_rpc.ts": "77a42a4f9d5fc46fe762632981a51e4cb93260fae637733511de8e6daffeeba3",
+    "errors/rest.ts": "a6a8e96c22e9072d64bbd9666708ce4067f8d523be99bc56558f8257a164ece6",
+    "extensions.ts": "6c5be3bb5c8deb6284575ad602e41a313967de489531feb5b59d348745810706",
+    "index.ts": "f6ebd0ba12d386f2031164c2fc7b418fe149906411e57ab629482cb30b405eb9",
+    "signature.ts": "d9c1fe790279e2d5cd8dddcb0466c7d215cc85f6ab1c2a0dcc653c7ae03b3566",
+    "sse_utils.ts": "de437d7913fe3ce228631e89e4863ea8041e4b8f2531f66958cdfcf81f288616",
+    "types/README.md": "facd444c9cd377392a8e8c878e41cf7fa326c739fb24abb6fa7a1583b65294e3",
+    "types/converters/from_proto.ts": "dc11a72e74b793c0f4bc76eeecb21dbda81d8107f52d254ee9feccd4a3f4daf0",
+    "types/converters/to_proto.ts": "b69b4ed296c2798f34e81b758c33d6f4bc97b3982c402c4ba96b99d1dfa0f6ac",
+    "types/index.ts": "4842b4468f33dae55a43e9bf4a07b9dabd8ce6c5cf2a6699062c5d76d14bb320",
+    "types/pb/a2a.ts": "a78305f9fd83861c35dd0618bb957821a5df962b13f3fc31866d9b9ce015054b",
+    "types/protojson.ts": "20034efd1a483c6d8d474279508ce7bc373095e1e01494e27353a8da34252270",
+    "version_utils.ts": "091a4f7004f19f6f712ead7346098c72a398ea1466819ff678ac05b1ad261b74"
+  },
+  "patchedFiles": {
+    "client/auth-handler.ts": {
+      "sha256": "f8d154e161af8699f759739c872bc81611e8d660a417d2d7038db52b4bf44682",
+      "reason": "Bun fetch includes preconnect; upstream copies its descriptors at runtime."
+    },
+    "client/multitransport-client.ts": {
+      "sha256": "5cdc409c007eed9d094576e298b090303438578c939607284a72565532f7605c",
+      "reason": "Explicit undefined return for host noImplicitReturns."
+    },
+    "compat/v0_3/types/converters/to_proto.ts": {
+      "sha256": "eea3203985fe4288dfe08774fa5fbbd488c1de11f4955347483d3c73514a95ae",
+      "reason": "Explicit undefined return for host noImplicitReturns."
+    },
+    "errors/base.ts": {
+      "sha256": "8cfdb2bc081827e7d64313a01ca5995530afab1a3bdb876687b5394f148d0834",
+      "reason": "Override annotation for host noImplicitOverride."
+    }
+  }
+}

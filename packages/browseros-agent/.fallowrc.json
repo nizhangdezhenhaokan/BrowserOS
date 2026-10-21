@@ -3,6 +3,10 @@
   "entry": [
     "apps/server/src/index.ts",
     "apps/server/src/compiled-bootstrap.ts",
+    "apps/server/src/a2a/client-entry.ts",
+    "apps/server/src/a2a/index.ts",
+    "scripts/a2a/build-client.ts",
+    "scripts/a2a/verify-bundle.ts",
     "apps/claw-onboard/src/main.tsx",
     "apps/app-onboard/src/main.tsx",
     "apps/app/entrypoints/app/main.tsx",
@@ -47,6 +51,7 @@
     "apps/app/generated/**",
     "apps/app/public/**",
     "apps/server/src/lib/db/migrations/**",
+    "apps/server/src/a2a/sdk/**",
     "packages/cdp-protocol/src/generated/**",
     ".agents/skills/**",
     ".claude/skills/**"

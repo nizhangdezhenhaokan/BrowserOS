@@ -1,3 +1,4 @@
+import type { createA2ARoutes } from './api/routes/a2a'
 import type { createAgentRoutes } from './api/routes/agents'
 import type { createConversationRoutes } from './api/routes/conversations'
 import type { createProvidersRoutes } from './api/routes/providers'
@@ -15,6 +16,7 @@ import type { createScheduledJobRoutes } from './api/routes/scheduled-jobs'
 // runtime, no wrapper) while tracking the route definitions automatically.
 export type ConversationRoutes = ReturnType<typeof createConversationRoutes>
 export type AgentRoutes = ReturnType<typeof createAgentRoutes>
+export type A2ARoutes = ReturnType<typeof createA2ARoutes>
 export type ProviderRoutes = ReturnType<typeof createProvidersRoutes>
 export type ScheduledJobRoutes = ReturnType<typeof createScheduledJobRoutes>
 export type ScheduledJobRunRoutes = ReturnType<
