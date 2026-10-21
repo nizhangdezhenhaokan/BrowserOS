@@ -9,7 +9,6 @@ export interface ChatActionsConfig {
   events: {
     modeChanged: string
     stopClicked: string
-    suggestionClicked: string
     tabToggled: string
     tabRemoved: string
     aiTriggered: string
@@ -98,11 +97,6 @@ export function useChatActions(config: ChatActionsConfig) {
     executeMessage()
   }
 
-  const handleSuggestionClick = (suggestion: string) => {
-    track(config.events.suggestionClicked, { mode })
-    executeMessage(suggestion)
-  }
-
   const { stop: _stop, ...restSession } = session
 
   return {
@@ -118,6 +112,5 @@ export function useChatActions(config: ChatActionsConfig) {
     removeTab,
     executeMessage,
     handleSubmit,
-    handleSuggestionClick,
   }
 }

@@ -71,7 +71,6 @@
     "@ai-sdk/openai-compatible": "^3.0.40",
     "@ai-sdk/provider": "^4.0.0",
     "@browseros/acpx-ai-provider": "workspace:*",
-    "@browseros/agent-mcp-manager": "workspace:*",
     "@browseros/browser-core": "workspace:*",
     "@browseros/browser-mcp": "workspace:*",
     "@browseros/cdp-protocol": "workspace:*",

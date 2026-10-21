@@ -11,7 +11,6 @@ import {
   NEWTAB_CHAT_MODE_CHANGED_EVENT,
   NEWTAB_CHAT_RESET_EVENT,
   NEWTAB_CHAT_STOPPED_EVENT,
-  NEWTAB_CHAT_SUGGESTION_CLICKED_EVENT,
   NEWTAB_TAB_REMOVED_EVENT,
   NEWTAB_TAB_TOGGLED_EVENT,
 } from '@/lib/constants/analyticsEvents'
@@ -66,13 +65,11 @@ export const NewTabChat: FC = () => {
     toggleTabSelection,
     removeTab,
     handleSubmit,
-    handleSuggestionClick,
     retryLastTurn,
   } = useChatActions({
     events: {
       modeChanged: NEWTAB_CHAT_MODE_CHANGED_EVENT,
       stopClicked: NEWTAB_CHAT_STOPPED_EVENT,
-      suggestionClicked: NEWTAB_CHAT_SUGGESTION_CLICKED_EVENT,
       tabToggled: NEWTAB_TAB_TOGGLED_EVENT,
       tabRemoved: NEWTAB_TAB_REMOVED_EVENT,
       aiTriggered: NEWTAB_AI_TRIGGERED_EVENT,
@@ -162,11 +159,7 @@ export const NewTabChat: FC = () => {
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
         ) : messages.length === 0 && !restoreError ? (
-          <ChatEmptyState
-            mode={mode}
-            mounted={mounted}
-            onSuggestionClick={handleSuggestionClick}
-          />
+          <ChatEmptyState mode={mode} mounted={mounted} />
         ) : (
           <ChatMessages
             assistantName="GensideAI"

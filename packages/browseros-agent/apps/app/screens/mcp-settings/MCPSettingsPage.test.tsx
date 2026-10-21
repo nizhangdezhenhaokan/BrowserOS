@@ -6,10 +6,6 @@ mock.module('./MCPServerHeader', () => ({
   MCPServerHeader: () => createElement('div', null, 'server-header'),
 }))
 
-mock.module('./IntegrationsSection', () => ({
-  IntegrationsSection: () => createElement('div', null, 'integrations'),
-}))
-
 mock.module('./MCPToolsSection', () => ({
   MCPToolsSection: () => createElement('div', null, 'tools'),
 }))
@@ -33,7 +29,11 @@ describe('MCPSettingsPage', () => {
     const html = renderToStaticMarkup(createElement(MCPSettingsPage))
 
     expect(html).toContain('server-header')
-    expect(html).toContain('integrations')
+    expect(html).toContain('专业智能体')
+    expect(html).toContain('A2A 接入即将开放')
+    expect(html).not.toContain('Claude Code')
+    expect(html).not.toContain('Codex')
+    expect(html).not.toContain('VS Code')
     expect(html).toContain('tools')
     expect(html).toContain('skills')
   })

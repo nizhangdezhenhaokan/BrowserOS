@@ -36,7 +36,7 @@ export const MCPSettingsPage: FC = () => {
         onServerRestart={loadServerUrl}
       />
 
-      <IntegrationsSection serverUrl={serverUrl} />
+      <IntegrationsSection />
 
       <MCPToolsSection />
       <SkillsSection />

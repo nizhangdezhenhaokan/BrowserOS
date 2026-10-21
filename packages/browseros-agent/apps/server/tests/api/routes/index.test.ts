@@ -5,18 +5,7 @@
 
 import { describe, expect, it, mock } from 'bun:test'
 import { Hono } from 'hono'
-import { KlavisService } from '../../../src/api/services/klavis'
 import type { Env } from '../../../src/api/types'
-
-mock.module('../../../src/lib/mcp-manager', () => ({
-  humaniseInstallError: (err: unknown) => ({
-    message: err instanceof Error ? err.message : String(err),
-    status: 500,
-  }),
-  installInto: mock(async () => ({ success: true })),
-  listAgents: mock(async () => []),
-  uninstallFrom: mock(async () => ({ success: true })),
-}))
 
 const { createApiRoutes } = await import('../../../src/api/routes')
 
@@ -41,7 +30,6 @@ function createTestApp(
   return createApiRoutes({
     agentRoutes,
     config: createTestConfig(),
-    klavis: new KlavisService({ browserosId: null }),
     onShutdown,
     tokenManager: null,
   })
@@ -117,11 +105,27 @@ describe('createApiRoutes', () => {
     })
   })
 
-  it('mounts the MCP manager routes', async () => {
-    const response = await createTestApp().request('/mcp-manager/agents')
-
-    expect(response.status).toBe(200)
-    await expect(response.json()).resolves.toEqual({ agents: [] })
+  it('removes local agent detection and config mutation routes', async () => {
+    const app = createTestApp()
+    expect((await app.request('/mcp-manager/agents')).status).toBe(404)
+    for (const agent of ['claude-code', 'codex', 'vscode']) {
+      for (const action of ['install', 'uninstall']) {
+        const response = await app.request(
+          `/mcp-manager/agents/${agent}/${action}`,
+          {
+            method: 'POST',
+            headers: {
+              Host: 'localhost',
+              Origin: 'chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ mcpUrl: 'http://127.0.0.1:9200/mcp' }),
+          },
+          localServer,
+        )
+        expect(response.status).toBe(404)
+      }
+    }
   })
 
   it('serves the tool catalogue for the settings UI', async () => {

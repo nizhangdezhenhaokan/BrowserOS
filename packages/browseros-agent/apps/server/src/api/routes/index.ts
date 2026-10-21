@@ -88,12 +88,7 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
           browserMcp,
         }),
       )
-      .route(
-        '/mcp-manager',
-        createMcpManagerRoutes({
-          getMcpUrl: () => `http://127.0.0.1:${port}/mcp`,
-        }),
-      )
+      .route('/mcp-manager', createMcpManagerRoutes())
       .route(
         '/chat',
         createChatRoutes({

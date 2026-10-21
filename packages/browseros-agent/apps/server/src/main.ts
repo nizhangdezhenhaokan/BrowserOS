@@ -23,7 +23,6 @@ import { initializeDb } from './lib/db'
 import { identity } from './lib/identity'
 import { loadOrCreateInstallationId } from './lib/installation-id'
 import { logger } from './lib/logger'
-import { selfHealMcpLinks } from './lib/mcp-manager'
 import { isPortInUseError } from './lib/port-binding'
 import { removeRetiredAutoConfiguredProvider } from './lib/providers/retired-provider-cleanup'
 import {
@@ -108,29 +107,6 @@ export class Application {
       logger.warn('Failed to write server config for auto-discovery', {
         error: error instanceof Error ? error.message : String(error),
       })
-    }
-
-    // Boot self-heal for the MCP integration. First drops BrowserOS
-    // from any agent no longer in the curated surface, then repairs
-    // every remaining agent's BrowserOS MCP URL against the proxy URL
-    // external clients actually reach. The agent server's own
-    // `serverPort` is NOT that URL: in production the browser proxies
-    // `/mcp` from a separately-configured proxy port. The URL repair
-    // only runs when the launching process passes the public URL via
-    // `BROWSEROS_MCP_PUBLIC_URL`; otherwise we'd rewrite every agent
-    // config with the wrong port. The non-curated cleanup needs no URL
-    // and always runs. The UI's install flow records the correct URL
-    // per click; this is the boot-time recovery path.
-    const publicMcpUrl = process.env.BROWSEROS_MCP_PUBLIC_URL
-    selfHealMcpLinks({ currentUrl: publicMcpUrl }).catch((err) => {
-      logger.warn('MCP manager self-heal failed; agent configs may be stale', {
-        error: err instanceof Error ? err.message : String(err),
-      })
-    })
-    if (!publicMcpUrl) {
-      logger.debug(
-        'MCP manager URL reconcile skipped — BROWSEROS_MCP_PUBLIC_URL not set',
-      )
     }
 
     logger.info(
