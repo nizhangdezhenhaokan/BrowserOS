@@ -1,4 +1,4 @@
-import { Monitor, Moon, Sun } from 'lucide-react'
+import { ChevronDown, Monitor, Moon, Sun } from 'lucide-react'
 import type { FC } from 'react'
 import type { ClassNameValue } from 'tailwind-merge'
 import { useTheme } from '@/components/theme-provider'
@@ -48,7 +48,12 @@ export const ThemeToggle: FC<ThemeToggleProps> = ({
           className={cn(className)}
         >
           <CurrentIcon className={cn('h-5 w-5', iconClassName)} />
-          {!hideLabel && <span>{currentTheme?.label || '主题'}</span>}
+          {!hideLabel && (
+            <>
+              <span>{currentTheme?.label || '主题'}</span>
+              <ChevronDown className="ml-auto size-4" />
+            </>
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

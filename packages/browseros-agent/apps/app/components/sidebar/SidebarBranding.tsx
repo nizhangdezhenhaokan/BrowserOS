@@ -1,6 +1,5 @@
 import { PanelLeft } from 'lucide-react'
 import type { FC } from 'react'
-import { ThemeToggle } from '@/components/elements/theme-toggle'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -33,7 +32,7 @@ export const SidebarBranding: FC<SidebarBrandingProps> = ({
       >
         <span
           className={cn(
-            'truncate font-semibold transition-opacity duration-200',
+            'truncate font-semibold text-lg leading-none transition-opacity duration-200',
             expanded ? 'opacity-100' : 'hidden',
           )}
         >
@@ -41,9 +40,6 @@ export const SidebarBranding: FC<SidebarBrandingProps> = ({
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        {expanded && (
-          <ThemeToggle className="h-8 w-8" iconClassName="h-4 w-4" />
-        )}
         {onToggle && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -51,13 +47,13 @@ export const SidebarBranding: FC<SidebarBrandingProps> = ({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-9 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                className="size-8 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                 aria-label={expanded ? '隐藏侧边栏' : '显示侧边栏'}
                 aria-expanded={expanded}
                 aria-controls="app-sidebar"
                 onClick={onToggle}
               >
-                <PanelLeft className="size-5" />
+                <PanelLeft className="size-4.5" />
               </Button>
             </TooltipTrigger>
             <TooltipContent side={expanded ? 'bottom' : 'right'}>

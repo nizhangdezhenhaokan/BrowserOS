@@ -10,7 +10,6 @@ import {
 import type { FC } from 'react'
 import { NavLink } from 'react-router'
 import { toast } from 'sonner'
-import { ThemeToggle } from '@/components/elements/theme-toggle'
 import type { Feature } from '@/lib/browseros/capabilities'
 import { cn } from '@/lib/utils'
 import { useCapabilities } from '@/modules/browseros/capabilities.hooks'
@@ -66,7 +65,7 @@ const primarySettingsSections: NavSection[] = [
     label: '其他',
     items: [
       {
-        name: '自定义 GensideAI',
+        name: '个性化',
         to: '/settings/customization',
         icon: Palette,
       },
@@ -146,10 +145,6 @@ export const SettingsSidebar: FC = () => {
           <ArrowLeft className="size-4 shrink-0" />
           <span className="truncate">返回</span>
         </NavLink>
-        <ThemeToggle
-          className="mr-1 h-8 w-8 shrink-0"
-          iconClassName="h-4 w-4"
-        />
       </div>
 
       <div className="flex flex-1 flex-col overflow-y-auto overflow-x-hidden p-2">
