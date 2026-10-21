@@ -10,6 +10,10 @@
     "zod": "^4.5.2"
   },
   "exports": {
+    "./schemas/a2a-agent": {
+      "types": "./src/schemas/a2a-agent.ts",
+      "default": "./src/schemas/a2a-agent.ts"
+    },
     "./constants/exit-codes": {
       "types": "./src/constants/exit-codes.ts",
       "default": "./src/constants/exit-codes.ts"

@@ -47,6 +47,20 @@ const localServer = {
 } as never
 
 describe('createApiRoutes', () => {
+  it('protects every A2A registry operation at the trusted local app boundary', async () => {
+    const app = createTestApp()
+    const id = crypto.randomUUID()
+    for (const [path, method] of [
+      ['/a2a/agents', 'GET'],
+      ['/a2a/agents', 'POST'],
+      [`/a2a/agents/${id}`, 'GET'],
+      [`/a2a/agents/${id}`, 'PUT'],
+      [`/a2a/agents/${id}`, 'DELETE'],
+      [`/a2a/agents/${id}/refresh`, 'POST'],
+    ])
+      expect((await app.request(path, { method })).status).toBe(403)
+  })
+
   it('mounts A2A discovery behind the trusted local app boundary', async () => {
     const expert = startA2AExpert()
     try {

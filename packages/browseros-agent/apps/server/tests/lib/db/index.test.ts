@@ -117,6 +117,10 @@ describe('database initialization', () => {
       const old = initializeDb({ dbPath })
       old.sqlite.exec('ALTER TABLE providers DROP COLUMN headers')
       old.sqlite.exec('ALTER TABLE conversations DROP COLUMN title')
+      // Recreate the schema before these migrations, including tables added later.
+      old.sqlite.exec('DROP TABLE a2a_expert_tasks')
+      old.sqlite.exec('DROP TABLE a2a_expert_contexts')
+      old.sqlite.exec('DROP TABLE a2a_experts')
       old.sqlite
         .query('DELETE FROM __drizzle_migrations WHERE created_at >= ?')
         .run(1788724664440)
@@ -157,8 +161,11 @@ describe('database initialization', () => {
       const dbPath = join(mkTempDir(), 'browseros.sqlite')
       const old = initializeDb({ dbPath })
       old.sqlite.exec('ALTER TABLE conversations DROP COLUMN title')
+      old.sqlite.exec('DROP TABLE a2a_expert_tasks')
+      old.sqlite.exec('DROP TABLE a2a_expert_contexts')
+      old.sqlite.exec('DROP TABLE a2a_experts')
       old.sqlite
-        .query('DELETE FROM __drizzle_migrations WHERE created_at = ?')
+        .query('DELETE FROM __drizzle_migrations WHERE created_at >= ?')
         .run(1792378540386)
       old.sqlite.exec(
         "INSERT INTO conversations (id, messages, last_user_message, target_type, last_messaged_at, created_at, updated_at) VALUES ('old', '[]', 'hello', 'browseros', 123, 123, 123)",

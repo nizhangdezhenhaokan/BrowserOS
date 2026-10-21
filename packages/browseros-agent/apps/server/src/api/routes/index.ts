@@ -8,6 +8,7 @@ import { createDiagnosticsRoute } from './diagnostics'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { A2AClientService } from '../../a2a'
+import { createExpertRegistry } from '../../a2a/experts/runtime'
 import { AcpAgentRuntime } from '../../lib/agents/acp/acp-agent-runtime'
 import type { OAuthTokenManager } from '../../lib/clients/oauth/token-manager'
 import { requireTrustedOrigin } from '../middleware/require-trusted-origin'
@@ -17,6 +18,7 @@ import type { Env, HttpServerConfig } from '../types'
 import { defaultCorsConfig } from '../utils/cors'
 import { requireTrustedAppOrigin } from '../utils/request-auth'
 import { createA2ARoutes } from './a2a'
+import { createA2AExpertRoutes } from './a2a-experts'
 import { createAcpxProbeRoutes } from './acpx-probe'
 import { createAgentRoutes } from './agents'
 import { createChatRoutes } from './chat'
@@ -128,6 +130,10 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
       .use('/scheduled-job-runs/*', requireTrustedAppOrigin())
       .route('/acpx/probe', createAcpxProbeRoutes({ resourcesDir }))
       .route('/a2a', createA2ARoutes(deps.a2aService))
+      .route(
+        '/a2a/agents',
+        createA2AExpertRoutes(createExpertRegistry(deps.a2aService)),
+      )
       .route('/agents', resolvedAgentRoutes)
       .route(
         '/conversations',

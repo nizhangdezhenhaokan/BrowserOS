@@ -24,6 +24,7 @@ import { buildFilesystemToolSet } from '../tools/filesystem/build-toolset'
 import { createReadTool } from '../tools/filesystem/read'
 import type { PythonCdp } from '../tools/python/run-python'
 import { createCompactionPrepareStep, type StepWithUsage } from './compaction'
+import { buildExpertToolSet, EXPERT_TOOL_NAMES } from './expert-tools'
 import {
   buildInternalBrowserMcpSpec,
   buildMcpServerSpecs,
@@ -180,6 +181,7 @@ export class AiSdkAgent {
       const reservedInternalToolNames = new Set(Object.keys(internalMcp.tools))
       reservedInternalToolNames.add('load_skill')
       reservedInternalToolNames.add('run_python')
+      for (const name of EXPERT_TOOL_NAMES) reservedInternalToolNames.add(name)
 
       const customSpecs = await buildMcpServerSpecs({
         browserContext: config.browserContext,
@@ -271,6 +273,10 @@ export class AiSdkAgent {
         ...filesystemTools,
         ...buildNudgeToolSet(),
         ...skillTools,
+        ...buildExpertToolSet({
+          conversationId: config.resolvedConfig.conversationId,
+          readOnly: config.resolvedConfig.chatMode,
+        }),
       }
 
       if (

@@ -15,9 +15,13 @@ apps/server/src/
     agent-card.ts         Card 校验与大小限制
     network-policy.ts     内网白名单、DNS 校验与 IP 固定
     errors.ts             标准化错误
+    experts/              本地专家注册表、持久化与按会话隔离的委派服务
+    server-service.ts     Bun Server 网络策略与日志接线
     index.ts              供应用代码、未来 harness 使用的公共入口
   api/routes/a2a.ts       浏览器 HTTP/SSE 适配器
-  api/services/a2a.ts     服务端运行时策略与现有日志系统接线
+  api/routes/a2a-experts.ts 专家注册管理 API
+  agent/expert-tools.ts   GensideAI 模型工具适配
+  api/services/a2a.ts     原有服务工厂的兼容导出
 ```
 
 `sdk/` 来自开发机 `D:\GensideAI\a2a`，版本为 `@a2a-js/sdk@1.3.0`。
@@ -213,10 +217,59 @@ const response = await fetch(`${serverUrl}/a2a/messages/stream`, {
 // 从 response.body 增量解析 SSE。此接口使用 POST，不能直接用原生 EventSource。
 ```
 
-凭据不会被服务缓存或写入数据库，Task 状态仍由远端管理。每次 HTTP 调用会重新
+上述底层 HTTP 接口不会缓存凭据或写入数据库，Task 状态仍由远端管理。每次 HTTP 调用会重新
 发现 Card；harness 同进程调用可以复用一次 `connect()` 得到的 Client。
 默认只允许 baseUrl 的 origin。Card 指向其他服务域名时，需要在 `allowedOrigins`
 中显式配置；HTTP 重定向会被拒绝。
+
+## 动态注册与 GensideAI 委派
+
+在现有 AI 设置页的“专家智能体”区域，可以添加多个 A2A 专家、编辑、启停、刷新能力及删除。
+保存时发现并校验 Agent Card，再使用官方 ClientFactory 选择共同支持的 HTTP 协议；
+默认优先 v1.0，v0.3 需显式开启。支持 Bearer Token；其他认证头和协议偏好可通过 API 配置。
+本机测试服务仍需要预先设置 `BROWSEROS_A2A_PRIVATE_HOSTS=127.0.0.1`，注册请求不能扩大白名单。
+
+注册表是 GensideAI 应用状态；A2A 标准定义的是发现、通信与任务生命周期，并不定义本地注册 CRUD。
+参考 [A2A v1.0 规范](https://a2a-protocol.org/v1.0.0/specification/) 和
+[Task 生命周期](https://a2a-protocol.org/latest/topics/life-of-a-task/)。
+
+以下管理接口与底层接口共用可信本地应用校验：
+
+| 方法 | 路径 | 行为 |
+| --- | --- | --- |
+| GET | `/a2a/agents` | 列出已注册专家 |
+| POST | `/a2a/agents` | 发现、验证并注册；请求为 `{baseUrl,name?,headers?,...remoteOptions}` |
+| GET / PUT / DELETE | `/a2a/agents/:id` | 获取、更新、删除注册信息 |
+| POST | `/a2a/agents/:id/refresh` | 重新发现并刷新 Agent Card |
+
+记录保存在本机 SQLite，服务重启后仍可使用。认证头值仅由服务端保存和使用，列表与编辑响应
+只返回头名称，模型工具不返回认证信息。UI 编辑 Token 留空保留原凭据，也可显式清除。
+当前凭据与现有本地 Provider 配置一样依赖本机数据库访问权限，未增加独立密钥保险库。
+
+GensideAI 的 AiSdkAgent 挂载固定工具，每次执行查询当前注册表，因此添加、禁用或删除后，
+已有会话的下一次调用就会生效，无需重建工具或重新启动聊天：
+
+| 工具 | 用途 |
+| --- | --- |
+| `list_expert_agents` | 获取启用的专家及 Agent Card skills，供模型选择 |
+| `call_expert_agent` | 发送文本 Message，返回即时 Message 或异步 Task |
+| `get_expert_task` | 查询当前会话创建的 Task 状态、消息与 artifacts |
+| `cancel_expert_task` | 显式取消当前会话创建的远端 Task |
+
+调用使用 `SendMessage.configuration.returnImmediately=true`，长期任务通过 GetTask 跟进，
+避免模型工具长时间占用连接。原有 SendStreamingMessage/SSE API 仍可供前端或 harness 使用。
+`skills` 用于发现和选择专家，并不直接转换为远端函数名。
+`contextId` 按本地 conversationId 和专家隔离保存；需要补充输入时沿用 taskId，终态 Task
+不可续写，新任务可以复用同一 contextId。远端地址或认证配置变更后，旧任务绑定失效，避免串用。
+仅保存 Task 路由与状态，不在注册表重复保存 artifacts、消息正文或 metadata。
+删除注册会级联清理关联，但不会自动取消远端执行；本地 AbortSignal 也不等于 CancelTask。
+聊天只读模式只提供列表和查询。远端能力描述与结果始终作为外部数据交给模型，不拼入系统指令。
+
+快速验证：启动一个 A2A 专家服务，在设置页添加其地址；进入 GensideAI 的智能体执行模式，
+发送“查询已注册专家，调用其中的某某专家分析……”。工具轨迹应依次出现列表、委派和需要时的任务查询。
+自动化测试启动本机 HTTP 专家，通过真实 SDK 验证注册、认证、动态启停、会话隔离、取消、
+并发发送、队列中止、持久化、数据库升级，以及 AI SDK 模型工具循环；模型部分使用脚本桩，
+不替代真实模型的选择质量与实际专家业务验收。
 
 ## 错误与执行日志
 
@@ -241,14 +294,15 @@ timestamp、durationMs、错误 code 或 SSE eventType。事件级日志使用 d
 
 ## 后续 harness 接入边界
 
-同进程 TypeScript harness 直接使用 `@browseros/server/a2a`，把专家配置与
-conversationId / contextId / taskId 的关联交给 harness 的状态层。
+同进程 TypeScript harness 可直接使用 `@browseros/server/a2a`，并自己维护任务关联；
+也可组合应用层的 `experts/registry.ts` 与 `experts/delegation.ts`，复用注册与会话隔离。
+这些业务模块独立于 `sdk/`，不会进入无数据库依赖的 Client Bundle。
 协议 SDK 不保存应用会话，也不负责工具权限、预算、审批或调度。
 
 本仓库现有 `crates/harness-integrations` 和 `apps/claw-server-rust` 中的 harness
 管理代码属于独立 Rust/MCP 路径，不能直接 import TypeScript。接入这些外部 harness
 时，应增加受控的 MCP/RPC 工具适配器，仍由此 Client 服务完成 A2A 通信。
-当前没有注册这些 harness 工具，也没有增加专家配置界面或自动专家调度。
+当前已接入 GensideAI 的 AI SDK 工具循环和专家配置界面，尚未接入这些外部 harness 的 MCP/RPC 工具。
 
 如果以后出现多个独立 TypeScript 服务需要直接复用协议实现，再将
 `sdk` 和 Client 服务提取到 workspace package；现在保留 `src/a2a` 的模块边界即可。

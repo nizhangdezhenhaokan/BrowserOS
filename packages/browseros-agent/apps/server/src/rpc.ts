@@ -1,4 +1,5 @@
 import type { createA2ARoutes } from './api/routes/a2a'
+import type { createA2AExpertRoutes } from './api/routes/a2a-experts'
 import type { createAgentRoutes } from './api/routes/agents'
 import type { createConversationRoutes } from './api/routes/conversations'
 import type { createProvidersRoutes } from './api/routes/providers'
@@ -17,6 +18,7 @@ import type { createScheduledJobRoutes } from './api/routes/scheduled-jobs'
 export type ConversationRoutes = ReturnType<typeof createConversationRoutes>
 export type AgentRoutes = ReturnType<typeof createAgentRoutes>
 export type A2ARoutes = ReturnType<typeof createA2ARoutes>
+export type A2AExpertRoutes = ReturnType<typeof createA2AExpertRoutes>
 export type ProviderRoutes = ReturnType<typeof createProvidersRoutes>
 export type ScheduledJobRoutes = ReturnType<typeof createScheduledJobRoutes>
 export type ScheduledJobRunRoutes = ReturnType<

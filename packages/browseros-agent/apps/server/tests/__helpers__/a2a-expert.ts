@@ -21,6 +21,10 @@ export function startA2AExpert(
     cardPayload?: unknown
     interfaceVersions?: string[]
     responseDelayMs?: number
+    taskState?: string
+    name?: string
+    skills?: { id: string; name: string; description: string; tags: string[] }[]
+    messageOnly?: boolean
   } = {},
 ) {
   const requests: {
@@ -28,7 +32,7 @@ export function startA2AExpert(
     headers: Headers
     body: ExpertRequestBody
   }[] = []
-  const task = (state = 'TASK_STATE_WORKING') => ({
+  const task = (state = options.taskState ?? 'TASK_STATE_WORKING') => ({
     id: 'task-1',
     contextId: 'context-1',
     status: { state },
@@ -61,13 +65,13 @@ export function startA2AExpert(
           return Response.json(options.cardPayload)
         const base = options.endpointOrigin ?? server.url.origin
         const common = {
-          name: 'Expert',
+          name: options.name ?? 'Expert',
           version: '1.0.0',
           description: 'Test expert',
           capabilities: { streaming: options.streaming ?? true },
           defaultInputModes: ['text/plain'],
           defaultOutputModes: ['text/plain'],
-          skills: [],
+          skills: options.skills ?? [],
         }
         return Response.json(
           options.legacy
@@ -177,6 +181,17 @@ export function startA2AExpert(
         method === 'SendMessage' ||
         method === 'message/send' ||
         path.endsWith('/message:send')
+      if (send && options.messageOnly)
+        return Response.json(
+          envelope({
+            message: {
+              messageId: 'reply-1',
+              contextId: 'message-context',
+              role: 'ROLE_AGENT',
+              parts: [{ text: 'Expert reply' }],
+            },
+          }),
+        )
       return Response.json(
         envelope(send && !options.legacy ? { task: result } : result),
       )

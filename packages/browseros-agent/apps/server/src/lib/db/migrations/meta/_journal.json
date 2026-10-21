@@ -99,6 +99,13 @@
       "when": 1792378540386,
       "tag": "0013_add_conversation_title",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1792570145265,
+      "tag": "0014_a2a_experts",
+      "breakpoints": true
     }
   ]
 }

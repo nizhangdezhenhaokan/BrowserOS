@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { type BunSQLiteDatabase, drizzle } from 'drizzle-orm/bun-sqlite'
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 import { logger } from '../logger'
+import { a2aExpertSchemaStatements } from './a2a-bootstrap'
 import * as schema from './schema'
 
 export type BrowserOsDatabase = BunSQLiteDatabase<typeof schema>
@@ -289,10 +290,16 @@ const currentMigrationHistory = [
     hash: 'c09609b353eb425d35a0cf0e6eb17c6477459d02475d115f5120bfa422b5be82',
     createdAt: 1792378540386,
   },
+  {
+    tag: '0014_a2a_experts',
+    hash: 'e2892e07629b88c53a33dda9e8e980a6f91ee0be5b2dce333f2ed3258d48b1ac',
+    createdAt: 1792570145265,
+  },
 ]
 
 // TODO(nikhil): Remove this fallback once Windows/Linux packaging always includes Drizzle migrations.
 const currentSchemaStatements = [
+  ...a2aExpertSchemaStatements,
   `
     CREATE TABLE IF NOT EXISTS providers (
       id text PRIMARY KEY NOT NULL,
