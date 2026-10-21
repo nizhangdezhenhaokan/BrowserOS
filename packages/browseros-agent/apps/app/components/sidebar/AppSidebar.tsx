@@ -29,6 +29,7 @@ export const AppSidebar: FC<AppSidebarProps> = ({
       <SidebarBranding expanded={expanded} onToggle={onToggle} />
       <SidebarNavigation
         expanded={expanded}
+        onExpand={onToggle}
         onNavigate={onNavigate}
         historyFocusRequest={historyFocusRequest}
       />

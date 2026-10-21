@@ -58,10 +58,12 @@ import {
 /** Compact navigation into SQLite history. It never queries the legacy cloud archive. */
 export function SidebarHistory({
   expanded,
+  onExpand,
   onNavigate,
   focusRequest = 0,
 }: {
   expanded: boolean
+  onExpand?: () => void
   onNavigate?: () => void
   focusRequest?: number
 }) {
@@ -165,7 +167,14 @@ export function SidebarHistory({
       aria-label="历史对话"
       aria-expanded={visible}
       aria-controls={contentId}
-      onClick={() => setHistoryOpen((value) => (expanded ? !value : true))}
+      onClick={() => {
+        if (!expanded) {
+          setHistoryOpen(true)
+          onExpand?.()
+          return
+        }
+        setHistoryOpen((value) => !value)
+      }}
       className={cn(
         'flex h-9 w-full shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap rounded-md px-3 font-medium text-muted-foreground text-sm transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
       )}

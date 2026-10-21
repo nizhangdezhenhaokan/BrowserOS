@@ -14,6 +14,7 @@ import { SidebarHistory } from './SidebarHistory'
 
 export interface SidebarNavigationProps {
   expanded?: boolean
+  onExpand?: () => void
   onNavigate?: () => void
   historyFocusRequest?: number
 }
@@ -44,6 +45,7 @@ function isNavItemActive(item: NavItem, pathname: string): boolean {
 
 export const SidebarNavigation: FC<SidebarNavigationProps> = ({
   expanded = true,
+  onExpand,
   onNavigate,
   historyFocusRequest,
 }) => {
@@ -98,6 +100,7 @@ export const SidebarNavigation: FC<SidebarNavigationProps> = ({
         {showHistory && (
           <SidebarHistory
             expanded={expanded}
+            onExpand={onExpand}
             onNavigate={onNavigate}
             focusRequest={historyFocusRequest}
           />
