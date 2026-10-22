@@ -1,3 +1,4 @@
+import { A2A_DEFAULT_PRIVATE_HOSTS } from '../env'
 import { logger } from '../lib/logger'
 import { A2AClientService } from './client-service'
 
@@ -5,7 +6,9 @@ import { A2AClientService } from './client-service'
 export function createServerA2AService() {
   return new A2AClientService({
     network: {
-      allowedPrivateHosts: (process.env.BROWSEROS_A2A_PRIVATE_HOSTS ?? '')
+      allowedPrivateHosts: (
+        process.env.BROWSEROS_A2A_PRIVATE_HOSTS ?? A2A_DEFAULT_PRIVATE_HOSTS
+      )
         .split(',')
         .map((value) => value.trim())
         .filter(Boolean),

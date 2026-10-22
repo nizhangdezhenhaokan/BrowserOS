@@ -373,12 +373,23 @@ export const ENV_REGISTRY: readonly EnvKeySpec[] = [
     key: 'BROWSEROS_A2A_PRIVATE_HOSTS',
     section: 'server',
     description:
-      'Runtime A2A private destination allowlist: exact hosts, IPs or CIDRs, comma-separated. Empty denies private networks.',
+      'Runtime override for the A2A private destination allowlist: exact hosts, IPs or CIDRs, comma-separated. Unset uses the bundled default; empty denies private networks.',
     secret: false,
     schema: stringSchema,
     modes: {
       development: { value: '', commented: true },
       production: { value: '', commented: true },
+    },
+  },
+  {
+    key: 'BROWSEROS_A2A_DEFAULT_PRIVATE_HOSTS',
+    section: 'server',
+    description:
+      'A2A private destination allowlist embedded in the Server at production build time. Comma-separated hosts, IPs or CIDRs; unset denies private networks. Runtime BROWSEROS_A2A_PRIVATE_HOSTS overrides it.',
+    secret: false,
+    schema: stringSchema,
+    modes: {
+      production: { value: '127.0.0.1,localhost', commented: true },
     },
   },
   {

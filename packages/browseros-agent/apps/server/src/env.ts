@@ -16,4 +16,9 @@
 
 export const INLINED_ENV = {} as const
 
-export const REQUIRED_FOR_PRODUCTION = [] as const satisfies readonly (keyof typeof INLINED_ENV)[]
+/** Bundled default; the runtime override is read separately at the A2A boundary. */
+export const A2A_DEFAULT_PRIVATE_HOSTS =
+  process.env.BROWSEROS_A2A_DEFAULT_PRIVATE_HOSTS ?? ''
+
+export const REQUIRED_FOR_PRODUCTION =
+  [] as const satisfies readonly (keyof typeof INLINED_ENV)[]

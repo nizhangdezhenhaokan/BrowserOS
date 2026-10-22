@@ -156,6 +156,9 @@
 
 .finance-sidebar-content {
   position: relative;
+  min-width: 0;
+  /* 装饰层超出边界时只裁切，避免输入框聚焦触发隐藏容器的横向滚动。 */
+  overflow: clip;
   isolation: isolate;
   background: linear-gradient(
     160deg,
@@ -257,8 +260,9 @@
 
 .finance-sidebar-messages {
   position: relative;
+  min-width: 0;
   margin-top: 0;
-  padding: 8px 10px 74px 4px;
+  padding: 8px 12px 74px;
   gap: 8px;
   scrollbar-width: thin;
   scrollbar-color: rgba(0, 157, 143, 0.25) transparent;
@@ -297,22 +301,19 @@
 .finance-sidebar-messages [role="log"] .is-assistant {
   display: grid;
   max-width: 100%;
-  grid-template-columns: 24px minmax(0, 1fr);
+  grid-template-columns: 28px minmax(0, 1fr);
   align-items: start;
-  column-gap: 6px;
-  transform: translateX(-6px);
+  column-gap: 8px;
 }
 
 .finance-sidebar-message-avatar,
 .finance-prototype-avatar {
   display: block;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
   margin-top: 1px;
   object-fit: contain;
-  transform: scale(1.25);
-  transform-origin: left top;
 }
 
 .finance-sidebar-messages [role="log"] .is-assistant > div {
@@ -341,7 +342,7 @@
 .finance-sidebar-messages .finance-message-actions {
   margin-top: -6px;
   margin-bottom: 4px;
-  margin-left: 30px;
+  margin-left: 36px;
 }
 
 .finance-sidebar-messages [role="log"] p,
@@ -486,6 +487,7 @@
 }
 
 .finance-sidebar-footer textarea {
+  min-width: 0;
   min-height: 28px;
   max-height: 68px;
   padding: 2px 38px 2px 0;

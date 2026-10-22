@@ -8,8 +8,13 @@ export async function readA2AResponse<T>(response: {
   if (!response.ok) {
     const error =
       body && typeof body === 'object'
-        ? (body as { error?: { message?: unknown } }).error
+        ? (body as { error?: { code?: unknown; message?: unknown } }).error
         : undefined
+    if (error?.code === 'A2A_PRIVATE_NETWORK_BLOCKED') {
+      throw new Error(
+        '此智能体地址未获本地服务的内网访问授权。请在打包配置 BROWSEROS_A2A_DEFAULT_PRIVATE_HOSTS 中加入该主机或 IP 后重新打包；也可通过运行时 BROWSEROS_A2A_PRIVATE_HOSTS 覆盖，完整退出后重新启动。',
+      )
+    }
     if (
       error &&
       typeof error === 'object' &&

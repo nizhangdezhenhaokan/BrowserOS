@@ -175,8 +175,50 @@ $env:BROWSEROS_A2A_PRIVATE_HOSTS = 'expert.internal,127.0.0.1,10.20.0.0/16'
 ```
 
 支持精确主机名、IP 和 CIDR，不支持域名通配符。精确主机名授权代表信任该域名
-解析出的目标；CIDR 授权仅允许该网段。环境变量在创建服务时读取，不内联进发布
-Bundle。也可以在嵌入式调用时通过 `network.allowedPrivateHosts` 注入可信配置。
+解析出的目标；CIDR 授权仅允许该网段。也可以在嵌入式调用时通过
+`network.allowedPrivateHosts` 注入可信配置。
+
+### 打包时预设白名单
+
+在 `packages/browseros-agent/.env.production` 中配置：
+
+```dotenv
+BROWSEROS_A2A_DEFAULT_PRIVATE_HOSTS=127.0.0.1,localhost
+```
+
+其他内网专家可按需加入，例如 `127.0.0.1,localhost,192.168.1.100,10.20.0.0/16`。
+填写主机名、IP 或 CIDR，不填写协议、端口、路径或通配符。
+
+重新构建 Bun Server 并将新 Server 资源打入安装包。此值会内联到发布 Server，用户
+安装后无需设置 PowerShell 环境变量。只重新构建扩展界面不会更新内置 Server。
+安装后的运行不依赖源码目录或 `.env.production` 文件。
+
+优先级为：运行时 `BROWSEROS_A2A_PRIVATE_HOSTS` > 打包时
+`BROWSEROS_A2A_DEFAULT_PRIVATE_HOSTS` > 空白名单（拒绝内网）。运行时变量覆盖整份
+白名单，不与打包值合并；显式设为空字符串可禁用预设授权。注册请求不能修改白名单。
+
+### Windows 安装版访问本机专家
+
+已按上一节打包预设白名单的安装版可直接注册 `http://127.0.0.1:9999`。
+对于未预设白名单的旧安装包，或需要临时覆盖白名单时，可为启动浏览器的进程设置
+环境变量。先通过浏览器菜单“退出”完整关闭 GensideAI，再在 PowerShell 执行：
+
+```powershell
+$env:BROWSEROS_A2A_PRIVATE_HOSTS = '127.0.0.1'
+Start-Process -FilePath "$env:LOCALAPPDATA\BrowserOS\Application\chrome.exe"
+```
+
+若希望持久保存为当前用户配置，还可以执行：
+
+```powershell
+[Environment]::SetEnvironmentVariable('BROWSEROS_A2A_PRIVATE_HOSTS', '127.0.0.1', 'User')
+```
+
+持久设置不会更新已经运行的浏览器、Server、PowerShell 或启动器的环境。当前测试优先
+使用上面的 `$env:` 命令启动；后续登录 Windows 后，新进程会继承用户配置。只关窗口
+可能仍保留后台进程，已有浏览器进程也会复用旧环境。这种情况下无须重新打包，需完整
+退出后重新启动。该授权仅包含 `127.0.0.1`；使用 `localhost`、IPv6 或其他内网地址时，
+需要在可信启动配置中另外明确加入对应主机或 IP。
 
 请求里的 `allowedOrigins` 只授权 Card 访问不同的 origin，不能覆盖服务端内网
 白名单。白名单不接受 HTTP 请求传值。凭据只传给已通过这些检查的目的地。
@@ -231,7 +273,8 @@ const response = await fetch(`${serverUrl}/a2a/messages/stream`, {
 断开的专家重新连接时会先验证服务，失败则保持断开。
 保存时发现并校验 Agent Card，再使用官方 ClientFactory 选择共同支持的 HTTP 协议；
 默认优先 v1.0，v0.3 需显式开启。支持 Bearer Token；其他认证头和协议偏好可通过 API 配置。
-本机测试服务仍需要预先设置 `BROWSEROS_A2A_PRIVATE_HOSTS=127.0.0.1`，注册请求不能扩大白名单。
+本机测试需通过打包预设或运行时 `BROWSEROS_A2A_PRIVATE_HOSTS` 授权 `127.0.0.1`，
+注册请求不能扩大白名单。
 
 开发扩展使用 `.env.development` 中 `BROWSEROS_SERVER_PORT` 指定的源码 Bun Server；
 正式扩展仍读取浏览器发布的内置服务端口。修改端口配置后需重启 WXT。
