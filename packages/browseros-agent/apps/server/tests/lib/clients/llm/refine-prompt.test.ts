@@ -9,6 +9,7 @@ import { LLM_PROVIDERS } from '@browseros/shared/schemas/llm'
 import { refinePrompt } from '../../../../src/lib/clients/llm/refine-prompt'
 
 interface StreamTextArgs {
+  system?: string
   onError?: (event: { error: unknown }) => void
 }
 type StreamFactory = (args: StreamTextArgs) => {
@@ -116,9 +117,19 @@ describe('refinePrompt', () => {
       { ...BASE_CONFIG },
       REQUEST,
       undefined,
-      streamTextWith(
-        streamOfChunks(['Open ', 'linkedin.com', ' and ', 'read']),
-      ),
+      streamTextFrom((args) => {
+        expect(args.system).toContain('你正在帮助用户')
+        expect(args.system).toContain(REQUEST.name)
+        expect(args.system).toContain('只返回改写后的提示词')
+        return {
+          textStream: streamOfChunks([
+            'Open ',
+            'linkedin.com',
+            ' and ',
+            'read',
+          ]),
+        }
+      }),
     )
     expect(result.success).toBe(true)
     expect(result.refined).toBe('Open linkedin.com and read')

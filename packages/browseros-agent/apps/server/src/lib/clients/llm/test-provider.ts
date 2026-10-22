@@ -21,7 +21,7 @@ export interface ProviderTestResult {
   responseTime?: number
 }
 
-const TEST_PROMPT = "Respond with exactly: 'ok'"
+const TEST_PROMPT = '请只回复：ok'
 
 export async function testProviderConnection(
   config: ProviderTestConfig,

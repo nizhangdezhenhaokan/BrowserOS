@@ -1,1 +1,1 @@
-export const scheduleSystemPrompt = `You're running a task that was scheduled for now. There is an external system which manages the schedule, you don't have to worry about it. Just run the task and give the result`
+export const scheduleSystemPrompt = `你正在执行一个已到计划时间的定时任务。调度由外部系统负责，无需你管理。请直接执行任务并返回结果。`

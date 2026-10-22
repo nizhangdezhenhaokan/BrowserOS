@@ -495,7 +495,16 @@ describe('ChatService browser tool config', () => {
     klavisStatus = { state: 'ready', toolCount: 0 }
 
     await service.processMessage(
-      { ...request, message: 'check integrations again' },
+      {
+        ...request,
+        message: 'check integrations again',
+        browserContext: {
+          activeTab: { id: 3, url: 'https://example.com', title: 'Example' },
+          customMcpServers: [
+            { name: 'slack', url: 'https://slack.example.com/mcp' },
+          ],
+        },
+      },
       new AbortController().signal,
     )
 
@@ -516,8 +525,8 @@ describe('ChatService browser tool config', () => {
   })
 })
 
-describe('ChatService Klavis session rebuilds', () => {
-  it('rebuilds a managed-app session when Klavis becomes ready', async () => {
+describe('ChatService MCP session rebuilds', () => {
+  it('rebuilds a session when a custom MCP server is added', async () => {
     const firstAgent = createFakeAgent()
     const secondAgent = createFakeAgent()
     agentToReturn = firstAgent
@@ -568,7 +577,16 @@ describe('ChatService Klavis session rebuilds', () => {
     klavisStatus = { state: 'ready', toolCount: 0 }
 
     await service.processMessage(
-      { ...request, message: 'check integrations again' },
+      {
+        ...request,
+        message: 'check integrations again',
+        browserContext: {
+          activeTab: { id: 3, url: 'https://example.com', title: 'Example' },
+          customMcpServers: [
+            { name: 'slack', url: 'https://slack.example.com/mcp' },
+          ],
+        },
+      },
       new AbortController().signal,
     )
 
@@ -593,7 +611,7 @@ describe('ChatService Klavis session rebuilds', () => {
     const promptRebuiltMessage =
       lastPromptUiMessages?.at(-1)?.parts[0]?.text ?? ''
     expect(promptRebuiltMessage).toContain(
-      'Klavis app integration tools are now available for the following connected apps: slack.',
+      '以下自定义 MCP 服务已添加：https://slack.example.com/mcp。它们的工具现已可用。',
     )
     expect(promptRebuiltMessage).not.toContain('klavis:connecting')
     expect(promptRebuiltMessage).not.toContain('klavis:ready')
@@ -743,7 +761,7 @@ describe('ChatService chat/agent mode switches', () => {
     expect(secondConfig?.resolvedConfig?.chatMode).toBe(false)
 
     const promptText = lastPromptUiMessages?.at(-1)?.parts[0]?.text ?? ''
-    expect(promptText).toContain('The user switched to agent mode')
+    expect(promptText).toContain('用户已在本次会话中切换到智能体模式')
     expect(secondAgent.messages.at(-1)?.parts[0]?.text).toBe(
       'please open a new tab and go to github.com',
     )
@@ -878,7 +896,17 @@ describe('ChatService single-rebuild reconciliation', () => {
     agentToReturn = secondAgent
     klavis = { state: 'ready', toolCount: 0 }
     await service.processMessage(
-      { ...base, message: 'now act', mode: 'agent' } as never,
+      {
+        ...base,
+        message: 'now act',
+        mode: 'agent',
+        browserContext: {
+          ...base.browserContext,
+          customMcpServers: [
+            { name: 'slack', url: 'https://slack.example.com/mcp' },
+          ],
+        },
+      } as never,
       new AbortController().signal,
     )
 
@@ -887,9 +915,9 @@ describe('ChatService single-rebuild reconciliation', () => {
 
     const text = captured.prompt?.at(-1)?.parts[0]?.text ?? ''
     expect(text).toContain(
-      'Klavis app integration tools are now available for the following connected apps: slack.',
+      '以下自定义 MCP 服务已添加：https://slack.example.com/mcp。它们的工具现已可用。',
     )
-    expect(text).toContain('The user switched to agent mode')
+    expect(text).toContain('用户已在本次会话中切换到智能体模式')
   })
 
   it('rebuilds once and emits both notices when workspace and mode change together', async () => {
@@ -930,10 +958,8 @@ describe('ChatService single-rebuild reconciliation', () => {
     expect(firstAgent.dispose).toHaveBeenCalledTimes(1)
 
     const text = captured.prompt?.at(-1)?.parts[0]?.text ?? ''
-    expect(text).toContain(
-      'The user connected a workspace during this conversation, but read-only chat mode',
-    )
-    expect(text).toContain('The user switched to read-only chat mode')
+    expect(text).toContain('用户已在本次会话中连接工作区，但只读聊天模式')
+    expect(text).toContain('用户已在本次会话中切换到只读聊天模式')
   })
 
   it('keeps the workspace notice when MCP servers also change in the same turn', async () => {
@@ -969,6 +995,12 @@ describe('ChatService single-rebuild reconciliation', () => {
         message: 'connect a workspace',
         mode: 'agent',
         userWorkingDir: '/ws',
+        browserContext: {
+          ...base.browserContext,
+          customMcpServers: [
+            { name: 'slack', url: 'https://slack.example.com/mcp' },
+          ],
+        },
       } as never,
       new AbortController().signal,
     )
@@ -978,10 +1010,10 @@ describe('ChatService single-rebuild reconciliation', () => {
 
     const text = captured.prompt?.at(-1)?.parts[0]?.text ?? ''
     expect(text).toContain(
-      'Klavis app integration tools are now available for the following connected apps: slack.',
+      '以下自定义 MCP 服务已添加：https://slack.example.com/mcp。它们的工具现已可用。',
     )
     expect(text).toContain(
-      'The user connected a workspace during this conversation. Filesystem tools are now available. Working directory: /ws',
+      '用户已在本次会话中连接工作区。文件系统工具现已可用。工作目录：/ws',
     )
   })
 })

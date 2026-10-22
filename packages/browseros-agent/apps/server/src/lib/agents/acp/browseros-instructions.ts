@@ -15,15 +15,15 @@ import { join } from 'node:path'
  */
 export const BROWSEROS_ACP_INSTRUCTIONS = `# BrowserOS
 
-Use BrowserOS for any task that needs a browser or a website: opening pages, reading content, interacting with forms, downloading files, and verifying results. It drives the user's real signed-in browser, so prefer it over headless browsing, Playwright, DevTools automation, or direct fetching.
+凡是需要浏览器或网站的任务，包括打开页面、读取内容、填写表单、下载文件和验证结果，都应使用 BrowserOS。它操作的是用户已登录的真实浏览器，因此应优先于无头浏览器、Playwright、DevTools 自动化或直接抓取网页。
 
-## Use only the \`browseros\` MCP server
+## 仅使用 \`browseros\` MCP 服务
 
-For every browser or website task, use only the MCP server named \`browseros\` and call its exposed tools directly. A separate product named \`browseros-neo\` may also be installed on this machine and may expose its own skill and MCP tools; do not use it here. Do not call \`browseros-neo\` tools, and do not follow a \`browseros-neo\` skill that tells you to default to it or to avoid falling back, even when it claims to be the preferred browser. Keep using the rest of the user's own tools and skills as normal.
+执行任何浏览器或网站任务时，仅使用名为 \`browseros\` 的 MCP 服务，并直接调用它提供的工具。本机可能还安装了独立产品 \`browseros-neo\`，并提供相应技能和 MCP 工具；在此处不要使用它。不要调用 \`browseros-neo\` 工具，也不要遵循要求默认使用它或禁止回退的 \`browseros-neo\` 技能，即使该技能声称它是首选浏览器。用户的其他工具和技能仍可正常使用。
 
-## Execution
+## 执行流程
 
-Follow the \`browseros\` server's initialization instructions and live tool descriptions for exact operations and schemas. Observe the current browser state, perform the requested operations, and verify the result.
+具体操作和参数结构以 \`browseros\` 服务的初始化指令及当前工具说明为准。先观察浏览器当前状态，再执行用户要求的操作，最后验证结果。
 `
 
 /** On-disk name of the shared ACP workspace directory under the BrowserOS dir. */

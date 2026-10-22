@@ -115,7 +115,7 @@ export interface ChatSessionOptions {
   origin?: ChatOrigin
 }
 
-const NEWTAB_SYSTEM_PROMPT = `IMPORTANT: The user is chatting from the New Tab page. When performing browser actions, ALWAYS open content in a NEW TAB rather than navigating the current tab. The user's new tab page should remain accessible.`
+const NEWTAB_SYSTEM_PROMPT = `重要：用户正在新标签页中聊天。执行浏览器操作时，务必在新的标签页中打开内容，不要导航当前标签页。始终保持用户的新标签页可访问。`
 
 const getUserSystemPrompt = (
   origin: ChatOrigin | undefined,
@@ -751,7 +751,6 @@ export const useChatSession = (options?: ChatSessionOptions) => {
       void queryClient.invalidateQueries({
         queryKey: [SERVER_CONVERSATIONS_QUERY_KEY],
       })
-
   }, [status])
 
   // Save the in-flight conversation before it can be lost: on page hide (full

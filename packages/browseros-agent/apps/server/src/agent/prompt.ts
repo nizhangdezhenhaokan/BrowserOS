@@ -81,7 +81,7 @@ function getExecution(
   if (isNewTab) {
     execution += `
 
-你当前位于用户的新标签页：活动标签页（Browser Context 中的 Page ID）就是聊天界面本身。绝不要对活动标签页执行 \`navigate\`，也不要关闭它。对于所有浏览任务（包括只需查看一个页面的任务），都要打开后台标签页（\`tabs\` action="new", background=true），在其中操作，并在完成后将其关闭。`
+你当前位于用户的新标签页：活动标签页（浏览器上下文中的页面 ID）就是聊天界面本身。绝不要对活动标签页执行 \`navigate\`，也不要关闭它。对于所有浏览任务（包括只需查看一个页面的任务），都要打开后台标签页（\`tabs\` action="new", background=true），在其中操作，并在完成后将其关闭。`
   }
 
   execution += `
@@ -168,12 +168,12 @@ function getUserContext(
 
   if (!options?.chatMode) {
     let pageCtx =
-      '<page_context>\n直接使用 Browser Context 中的页面 ID 作为起始页面；不要调用 `tabs` action="list" 来查找它。'
+      '<page_context>\n直接使用浏览器上下文中的页面 ID 作为起始页面；不要调用 `tabs` action="list" 来查找它。'
 
     if (options?.isScheduledTask) {
       const pageRef = options.scheduledTaskPageId
         ? `\`${options.scheduledTaskPageId}\``
-        : 'Browser Context 中的页面 ID'
+        : '浏览器上下文中的页面 ID'
       pageCtx += `\n这是在系统管理页面上运行的定时后台任务。直接使用起始页面 ID ${pageRef}；如需浏览其他内容，请使用 \`tabs\` action="new" (background=true)。不要关闭起始页面，也不要创建窗口。完成后关闭额外的后台页面。端到端完成任务并报告结果。`
     }
 

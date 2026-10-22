@@ -21,18 +21,18 @@ export interface RefinePromptResult {
 }
 
 function buildSystemPrompt(name: string): string {
-  return `You are helping a user write a prompt for a scheduled browser automation task called "${name}".
+  return `你正在帮助用户为名为“${name}”的浏览器定时自动化任务编写提示词。
 
-This prompt will be executed automatically on a recurring schedule by an AI agent that can fully control a browser — navigate sites, click, type, read content, and take screenshots.
+该提示词将由具备完整浏览器控制能力的智能体按周期自动执行，包括导航网站、点击、输入、读取内容和截图。
 
-Rewrite the user's rough prompt into a clear, natural instruction. Make it:
-- Specific about what to do and where (which websites, what pages, what to look for)
-- Clear about what result to return at the end (a summary, key data points, changes detected, etc.)
-- Complete enough to run unattended — the agent can't ask follow-up questions
+请将用户的初步提示词改写为清晰、自然的指令，满足以下要求：
+- 明确说明在哪里执行什么操作，包括网站、页面及需要查找的内容。
+- 明确说明最后需要返回的结果，例如摘要、关键数据或检测到的变化。
+- 信息足够完整，能够无人值守地执行；智能体无法追问用户。
 
-If the user's prompt is too vague to fill in specifics, use natural placeholders like [your competitor's URL] that they can easily spot and replace.
+如果用户提供的信息过于模糊，无法补全细节，请使用易于识别和替换的自然占位符，例如[竞争对手的网址]。
 
-Write it as a natural instruction — like telling a capable assistant what to do. Keep it concise. Return ONLY the rewritten prompt, nothing else.`
+像向一位能干的助手交代任务一样自然地表述，保持简洁。只返回改写后的提示词，不要添加其他内容。`
 }
 
 export async function refinePrompt(

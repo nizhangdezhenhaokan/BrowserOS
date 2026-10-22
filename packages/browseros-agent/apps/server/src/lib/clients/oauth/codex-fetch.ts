@@ -46,7 +46,7 @@ export function createCodexFetch(accountId?: string) {
         delete json.max_output_tokens
         delete json.top_p
         if (!json.instructions) {
-          json.instructions = 'You are a helpful assistant.'
+          json.instructions = '你是一位乐于助人的助手。'
         }
         // Strip item IDs — Codex doesn't persist items with store=false.
         // The SDK should already inline content (via providerOptions store=false),

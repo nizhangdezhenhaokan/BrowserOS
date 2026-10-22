@@ -11,25 +11,25 @@ function formatBrowserContext(browserContext?: BrowserContext): string {
     title?: string
     pageId?: number
   }) => {
-    let line = `Tab ${tab.id}`
-    if (tab.pageId !== undefined) line += ` (Page ID: ${tab.pageId})`
+    let line = `标签页 ${tab.id}`
+    if (tab.pageId !== undefined) line += `（页面 ID：${tab.pageId}）`
     if (tab.title) line += ` - "${tab.title}"`
     if (tab.url) line += ` (${tab.url})`
     return line
   }
 
-  const lines: string[] = ['## Browser Context']
+  const lines: string[] = ['## 浏览器上下文']
 
   if (browserContext.windowId !== undefined) {
-    lines.push(`**Window ID:** ${browserContext.windowId}`)
+    lines.push(`**窗口 ID：** ${browserContext.windowId}`)
   }
 
   if (browserContext.activeTab) {
-    lines.push(`**Active Tab:** ${formatTab(browserContext.activeTab)}`)
+    lines.push(`**活动标签页：** ${formatTab(browserContext.activeTab)}`)
   }
 
   if (browserContext.selectedTabs?.length) {
-    lines.push(`**Selected Tabs (${browserContext.selectedTabs.length}):**`)
+    lines.push(`**已选标签页（${browserContext.selectedTabs.length}）：**`)
     browserContext.selectedTabs.forEach((tab, i) => {
       lines.push(`  ${i + 1}. ${formatTab(tab)}`)
     })
@@ -63,7 +63,7 @@ export function formatUserMessage(
     const url = selectedTextSource?.url
       ? sanitizeForPrompt(selectedTextSource.url)
       : ''
-    const source = title ? ` (from "${title}"${url ? ` — ${url}` : ''})` : ''
+    const source = title ? `（来自“${title}”${url ? ` — ${url}` : ''}）` : ''
     selectedTextBlock = `<selected_text${source}>\n${sanitizedText}\n</selected_text>\n\n`
   }
 

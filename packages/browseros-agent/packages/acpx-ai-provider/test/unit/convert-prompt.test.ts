@@ -353,11 +353,9 @@ describe('JSON response format', () => {
       [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
       { responseFormat: { type: 'json' } },
     )
-    expect(out.text).toContain('[Structured Output Instruction]')
-    expect(out.text).toContain(
-      'You MUST respond with a single valid JSON value.',
-    )
-    expect(out.text).toContain('[End Structured Output Instruction]')
+    expect(out.text).toContain('[结构化输出指令]')
+    expect(out.text).toContain('必须只返回一个有效的 JSON 值。')
+    expect(out.text).toContain('[结构化输出指令结束]')
     expect(out.text.endsWith('User: hi')).toBe(true)
   })
 
@@ -372,8 +370,8 @@ describe('JSON response format', () => {
         },
       },
     )
-    expect(out.text).toContain('Output name: Person')
-    expect(out.text).toContain('Output description: a single person record')
+    expect(out.text).toContain('输出名称：Person')
+    expect(out.text).toContain('输出说明：a single person record')
   })
 
   test('json response format embeds the schema when provided', () => {
@@ -386,9 +384,7 @@ describe('JSON response format', () => {
       [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
       { responseFormat: { type: 'json', schema } },
     )
-    expect(out.text).toContain(
-      'The JSON value MUST conform to this JSON Schema:',
-    )
+    expect(out.text).toContain('JSON 值必须符合以下 JSON Schema：')
     expect(out.text).toContain('"name"')
   })
 
@@ -398,7 +394,7 @@ describe('JSON response format', () => {
       { responseFormat: { type: 'json' } },
     )
     const lines = out.text.split('\n')
-    expect(lines[0]).toBe('[Structured Output Instruction]')
+    expect(lines[0]).toBe('[结构化输出指令]')
     expect(lines.at(-1)).toBe('User: hi')
   })
 })

@@ -25,7 +25,7 @@ afterEach(async () => {
 describe('acpWorkspaceDir', () => {
   it('is a stable path under the BrowserOS dir', () => {
     expect(acpWorkspaceDir('/home/x/.browseros')).toBe(
-      '/home/x/.browseros/agents/acp-workspace',
+      join('/home/x/.browseros', 'agents', 'acp-workspace'),
     )
   })
 })
@@ -42,7 +42,7 @@ describe('ensureAcpWorkspace', () => {
     const agents = await readFile(join(workspace, 'AGENTS.md'), 'utf8')
     expect(claude).toBe(BROWSEROS_ACP_INSTRUCTIONS)
     expect(agents).toBe(BROWSEROS_ACP_INSTRUCTIONS)
-    expect(claude).toContain('use only the MCP server named')
+    expect(claude).toContain('仅使用名为 `browseros` 的 MCP 服务')
     expect(claude).toContain('browseros-neo')
   })
 

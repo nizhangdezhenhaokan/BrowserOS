@@ -407,7 +407,7 @@ export class ChatService {
 
     const contextPrefix =
       contextChanges.length > 0
-        ? `${contextChanges.map((c) => `[Context: ${c}]`).join('\n')}\n\n`
+        ? `${contextChanges.map((c) => `[上下文变化：${c}]`).join('\n')}\n\n`
         : ''
 
     // Persist the *raw* user text in session.agent.messages so it

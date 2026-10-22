@@ -1,63 +1,63 @@
 export const templates = {
   aboutYou: {
-    template: `# About Me
+    template: `# 关于我
 
-- **Name:** [Your name]
-- **Role:** [Your job title or role]
-- **Interests:** [Your hobbies and interests]
-- **Location:** [Your city/country]
-- **Background:** [Brief description of your background]`,
-    example: `**Example:**
-- **Name:** Alex Johnson
-- **Role:** Software Developer
-- **Interests:** Reading, hiking, photography
-- **Location:** San Francisco, CA
-- **Background:** I've been coding for 5 years and love building web applications`,
+- **姓名：** [你的姓名]
+- **职业：** [你的职位或角色]
+- **兴趣：** [你的爱好和兴趣]
+- **所在地：** [你的城市或国家]
+- **背景：** [简要介绍你的背景]`,
+    example: `**示例：**
+- **姓名：** 张明
+- **职业：** 软件开发工程师
+- **兴趣：** 阅读、徒步、摄影
+- **所在地：** 中国上海
+- **背景：** 我有五年编程经验，喜欢开发网页应用`,
   },
 
   expectations: {
-    template: `## What I Expect from the Browser
+    template: `## 我对浏览器的期望
 
-- **Primary use case:** [What you mainly use the browser for]
-- **Productivity needs:** [Tools and features that help you work]
-- **Privacy preferences:** [Your privacy and security expectations]
-- **Customization:** [How you like to personalize your experience]`,
-    example: `**Example:**
-- **Primary use case:** Research and development work
-- **Productivity needs:** Fast tab switching, quick search, AI assistance
-- **Privacy preferences:** Strong tracking protection, secure browsing
-- **Customization:** Dark mode, minimal UI, keyboard shortcuts`,
+- **主要用途：** [你主要用浏览器做什么]
+- **效率需求：** [有助于你工作的工具和功能]
+- **隐私偏好：** [你对隐私和安全的期望]
+- **个性化设置：** [你喜欢的使用体验]`,
+    example: `**示例：**
+- **主要用途：** 研究和开发工作
+- **效率需求：** 快速切换标签页、快捷搜索、智能助手
+- **隐私偏好：** 强化跟踪保护、安全浏览
+- **个性化设置：** 深色模式、简洁界面、键盘快捷键`,
   },
 
   commonActions: {
-    template: `## Commonly Performed Actions
+    template: `## 常用操作
 
-- **Daily tasks:**
-  - [Task 1]
-  - [Task 2]
-  - [Task 3]
+- **日常任务：**
+  - [任务一]
+  - [任务二]
+  - [任务三]
 
-- **Frequent websites:**
-  - [Website 1] - [Why you visit]
-  - [Website 2] - [Why you visit]
+- **常用网站：**
+  - [网站一] - [访问目的]
+  - [网站二] - [访问目的]
 
-- **Typical workflows:**
-  - [Workflow 1]
-  - [Workflow 2]`,
-    example: `**Example:**
-- **Daily tasks:**
-  - Checking emails and messages
-  - Reading tech news and articles
-  - Writing code and documentation
+- **常用流程：**
+  - [流程一]
+  - [流程二]`,
+    example: `**示例：**
+- **日常任务：**
+  - 查看邮件和消息
+  - 阅读科技新闻和文章
+  - 编写代码和文档
 
-- **Frequent websites:**
-  - GitHub - Code collaboration
-  - Stack Overflow - Problem solving
-  - Medium - Learning and reading
+- **常用网站：**
+  - GitHub - 代码协作
+  - Stack Overflow - 解决问题
+  - Medium - 学习和阅读
 
-- **Typical workflows:**
-  - Morning: Check email → Read news → Plan day
-  - Work: Code → Test → Review → Deploy
-  - Evening: Learn new tech → Read articles → Relax`,
+- **常用流程：**
+  - 早晨：查看邮件 → 阅读新闻 → 安排当天计划
+  - 工作：编写代码 → 测试 → 审查 → 部署
+  - 晚上：学习新技术 → 阅读文章 → 放松休息`,
   },
 }

@@ -62,6 +62,15 @@ function agentArgv(
 ): string[] {
   const override = policy.agentRegistryOverrides[type]
   if (!Array.isArray(override)) throw new Error(`Expected ${type} argv`)
+  if (override[1] === '--eval' && override[2]?.includes('base64url')) {
+    const payload = JSON.parse(
+      Buffer.from(override[3], 'base64url').toString('utf8'),
+    ) as { argv: string[]; env: Record<string, string> }
+    return [
+      ...Object.entries(payload.env).map(([key, value]) => `${key}=${value}`),
+      ...payload.argv,
+    ]
+  }
   return override
 }
 
@@ -91,8 +100,10 @@ describe('buildAcpAgentPolicy', () => {
     expect(policy.adapter).toBe('claude')
     expect(policy.cwd).toBe('/work/project')
     expect(policy.sessionKey).toBe('acp:claude-agent-id:conversation-1')
-    expect(agentArgv(policy, 'claude')).toContain(
-      '@agentclientprotocol/claude-agent-acp@^0.75.1',
+    expect(agentArgv(policy, 'claude').join(' ')).toContain(
+      process.platform === 'win32'
+        ? '@agentclientprotocol/claude-agent-acp@^^0.75.1'
+        : '@agentclientprotocol/claude-agent-acp@^0.75.1',
     )
     expect(policy.mcpServers.map((server) => server.name)).toEqual([
       'browseros',
@@ -168,7 +179,7 @@ describe('buildAcpAgentPolicy', () => {
     await store.save(record)
     expect(await store.load(record.acpxRecordId)).toBeDefined()
     // No workingDirectory set, so cwd defaults to the shared ACP workspace.
-    expect(policy.cwd).toBe('/state/browseros/agents/acp-workspace')
+    expect(policy.cwd).toBe(join('/state/browseros', 'agents', 'acp-workspace'))
     expect(policy.sessionOptions).toEqual({})
     const renderedArgv = codexArgv.join('\n')
     expect(renderedArgv).not.toContain('CODEX_HOME')
@@ -176,6 +187,7 @@ describe('buildAcpAgentPolicy', () => {
     expect(renderedArgv).toContain('INITIAL_AGENT_MODE=agent-full-access')
     expect(renderedArgv).toContain('"developer_instructions":"# BrowserOS')
     expect(renderedArgv).toContain('browseros-neo')
+    expect(renderedArgv).toContain('凡是需要浏览器或网站的任务')
     expect(renderedArgv).toContain('"model":"gpt-5.4"')
     expect(renderedArgv).toContain('"model_reasoning_effort":"high"')
     expect(renderedArgv).toContain('"browser@openai-bundled":{"enabled":false}')
@@ -214,9 +226,13 @@ describe('buildAcpAgentPolicy', () => {
     expect(policy.adapter).toBe('custom:custom-1')
     const override = policy.agentRegistryOverrides['custom:custom-1']
     if (!Array.isArray(override)) throw new Error('Expected custom argv')
-    expect(override.join(' ')).toContain('@scope/my-agent-acp')
+    expect(agentArgv(policy, 'custom:custom-1').join(' ')).toContain(
+      '@scope/my-agent-acp',
+    )
     // Custom env rides at the process-launch boundary.
-    expect(override.join(' ')).toContain('MY_AGENT_KEY=secret')
+    expect(agentArgv(policy, 'custom:custom-1').join(' ')).toContain(
+      'MY_AGENT_KEY=secret',
+    )
     expect(policy.sessionOptions).toEqual({
       model: 'gpt-x',
       systemPrompt: { append: 'Extra instructions.' },

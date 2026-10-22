@@ -236,24 +236,24 @@ function decodeTextFile(part: LanguageModelV2FilePart): string {
 
 function buildJsonSchemaPrompt(responseFormat: JsonResponseFormat): string {
   const parts = [
-    '[Structured Output Instruction]',
-    'You MUST respond with a single valid JSON value.',
-    'Do NOT wrap JSON in markdown fences (no ```json blocks).',
-    'Do NOT add explanations, comments, or any other text before or after the JSON.',
-    'Your entire response must be ONLY the JSON value, nothing else.',
+    '[结构化输出指令]',
+    '必须只返回一个有效的 JSON 值。',
+    '不要用 Markdown 代码围栏包裹 JSON，不要使用 ```json 代码块。',
+    '不要在 JSON 前后添加解释、注释或任何其他文本。',
+    '整个回复只能包含该 JSON 值，不得包含其他内容。',
   ]
   if (responseFormat.name) {
-    parts.push(`Output name: ${responseFormat.name}`)
+    parts.push(`输出名称：${responseFormat.name}`)
   }
   if (responseFormat.description) {
-    parts.push(`Output description: ${responseFormat.description}`)
+    parts.push(`输出说明：${responseFormat.description}`)
   }
   if (responseFormat.schema) {
     parts.push(
-      'The JSON value MUST conform to this JSON Schema:',
+      'JSON 值必须符合以下 JSON Schema：',
       JSON.stringify(responseFormat.schema, null, 2),
     )
   }
-  parts.push('[End Structured Output Instruction]')
+  parts.push('[结构化输出指令结束]')
   return parts.join('\n')
 }
