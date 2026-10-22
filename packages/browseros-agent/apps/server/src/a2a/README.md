@@ -224,10 +224,19 @@ const response = await fetch(`${serverUrl}/a2a/messages/stream`, {
 
 ## 动态注册与 GensideAI 委派
 
-在现有 AI 设置页的“专家智能体”区域，可以添加多个 A2A 专家、编辑、启停、刷新能力及删除。
+在 `#/settings/mcp` 页的“专业智能体”区域，点击“注册”添加专家 URL，可以管理多个专家、
+编辑、连接/断开、健康检测及删除。智能体中心按钮已预留，中心地址开放后再接入跳转。
+注册弹窗支持服务地址或完整的 JSON Agent Card 地址，认证与高级配置可按需展开。
+健康检测仅重新发现并验证 Agent Card 和共同协议，不发送任务，也不改变连接开关。
+断开的专家重新连接时会先验证服务，失败则保持断开。
 保存时发现并校验 Agent Card，再使用官方 ClientFactory 选择共同支持的 HTTP 协议；
 默认优先 v1.0，v0.3 需显式开启。支持 Bearer Token；其他认证头和协议偏好可通过 API 配置。
 本机测试服务仍需要预先设置 `BROWSEROS_A2A_PRIVATE_HOSTS=127.0.0.1`，注册请求不能扩大白名单。
+
+开发扩展使用 `.env.development` 中 `BROWSEROS_SERVER_PORT` 指定的源码 Bun Server；
+正式扩展仍读取浏览器发布的内置服务端口。修改端口配置后需重启 WXT。
+只启动专家服务还不够：提供 `/a2a/agents` 注册接口的 GensideAI Bun Server 也必须启动，
+并且扩展需要连接到这个版本。旧内置服务返回 `404 Not Found` 时，界面会明确提示服务尚未提供 A2A 接口。
 
 注册表是 GensideAI 应用状态；A2A 标准定义的是发现、通信与任务生命周期，并不定义本地注册 CRUD。
 参考 [A2A v1.0 规范](https://a2a-protocol.org/v1.0.0/specification/) 和

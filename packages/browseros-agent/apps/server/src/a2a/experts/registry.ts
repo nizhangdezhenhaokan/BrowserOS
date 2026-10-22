@@ -92,9 +92,11 @@ export class ExpertRegistry {
       ...remotePatch,
     })
     const changed = JSON.stringify(remote) !== JSON.stringify(record.remote)
-    const connection = changed
-      ? await this.client.createClient(remote, { signal })
-      : null
+    // Reconnecting must verify discovery and protocol negotiation before enabling delegation.
+    const connection =
+      changed || (enabled === true && !record.enabled)
+        ? await this.client.createClient(remote, { signal })
+        : null
     // Re-read after discovery so a concurrent delete cannot be undone by a save.
     const current = await this.get(id)
     if (current.revision !== record.revision)

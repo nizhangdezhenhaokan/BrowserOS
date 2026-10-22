@@ -81,6 +81,11 @@ export default defineConfig({
     host_permissions: ['http://127.0.0.1/*'],
   }),
   vite: () => ({
+    define: {
+      'import.meta.env.BROWSEROS_SERVER_PORT': JSON.stringify(
+        env.BROWSEROS_SERVER_PORT ?? '',
+      ),
+    },
     build: {
       sourcemap: 'hidden',
     },

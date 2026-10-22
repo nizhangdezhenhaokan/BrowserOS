@@ -14,6 +14,19 @@ mock.module('./SkillsSection', () => ({
   SkillsSection: () => createElement('div', null, 'skills'),
 }))
 
+mock.module('@/modules/agents/a2a-agents.hooks', () => ({
+  useA2AExperts: () => ({
+    agents: [],
+    ready: true,
+    loading: false,
+    error: null,
+    create: {},
+    update: {},
+    refresh: {},
+    remove: {},
+  }),
+}))
+
 mock.module('@/lib/browseros/helpers', () => ({
   getMcpServerUrl: async () => 'http://127.0.0.1:9200/mcp',
 }))
@@ -30,7 +43,9 @@ describe('MCPSettingsPage', () => {
 
     expect(html).toContain('server-header')
     expect(html).toContain('专业智能体')
-    expect(html).toContain('A2A 接入即将开放')
+    expect(html).toContain('注册')
+    expect(html).toContain('智能体中心')
+    expect(html).not.toContain('A2A 接入即将开放')
     expect(html).not.toContain('Claude Code')
     expect(html).not.toContain('Codex')
     expect(html).not.toContain('VS Code')

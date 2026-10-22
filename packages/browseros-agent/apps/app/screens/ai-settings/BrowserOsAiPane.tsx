@@ -17,7 +17,6 @@ import type { LlmProviderConfig } from '@/lib/llm-providers/types'
 import { track } from '@/lib/metrics/track'
 import { useAgentServerUrl } from '@/modules/browseros/agent-server-url.hooks'
 import { useLlmProviders } from '@/modules/llm-providers/llm-providers.hooks'
-import { A2AExpertsSection } from './A2AExpertsSection'
 import { AddProviderSection } from './AddProviderSection'
 import { AddProviderDialogs, useAddProvider } from './add-provider.hooks'
 import { ConfiguredTargetsList } from './ConfiguredTargetsList'
@@ -153,7 +152,6 @@ export const BrowserOsAiPane: FC = () => {
       </section>
 
       <AddProviderSection onUseTemplate={addProvider.onUseTemplate} />
-      <A2AExpertsSection />
 
       <AddProviderDialogs
         controller={addProvider}

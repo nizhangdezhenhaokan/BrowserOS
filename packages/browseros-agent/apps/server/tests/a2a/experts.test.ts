@@ -76,6 +76,35 @@ async function invoke(tools: ToolSet, name: string, input: unknown) {
 }
 
 describe('dynamic A2A expert registry', () => {
+  it('health-checks without enabling a disconnected expert and verifies authentication before reconnecting', async () => {
+    const { registry, request } = fixture()
+    const options = { requireAuth: false }
+    const remote = expert(options)
+    const agent = await registry.register({ baseUrl: remote.baseUrl })
+    expect(
+      (await request(`/${agent.id}`, { enabled: false }, 'PUT')).status,
+    ).toBe(200)
+    expect((await request(`/${agent.id}/refresh`)).status).toBe(200)
+    expect((await registry.get(agent.id)).enabled).toBe(false)
+    options.requireAuth = true
+    expect((await request(`/${agent.id}/refresh`)).status).toBe(401)
+    expect(
+      (await request(`/${agent.id}`, { enabled: true }, 'PUT')).status,
+    ).toBe(401)
+    expect((await registry.get(agent.id)).enabled).toBe(false)
+    const response = await request(
+      `/${agent.id}`,
+      { headers: { Authorization: 'Bearer fresh' }, enabled: true },
+      'PUT',
+    )
+    expect(response.status).toBe(200)
+    expect((await registry.get(agent.id)).enabled).toBe(true)
+    expect(
+      remote.requests.every((request) => request.body.method === undefined),
+    ).toBe(true)
+    expect(JSON.stringify(await response.json())).not.toContain('Bearer fresh')
+  })
+
   it('executes discovery and delegation in the model tool loop against a real HTTP expert', async () => {
     const { registry } = fixture()
     const tools = buildExpertToolSet({ registry, conversationId: 'model-loop' })

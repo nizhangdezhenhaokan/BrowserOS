@@ -1,4 +1,5 @@
 import { getBrowserOSAdapter } from './adapter'
+import { devAgentServerUrl } from './dev-agent-server'
 import { BROWSEROS_PREFS } from './prefs'
 
 class McpPortError extends Error {
@@ -13,6 +14,11 @@ class McpPortError extends Error {
  * BrowserOS publishes this through the unified MCP/server-port preference.
  */
 export async function getAgentServerUrl(): Promise<string> {
+  const developmentUrl = devAgentServerUrl(
+    import.meta.env.DEV,
+    import.meta.env.BROWSEROS_SERVER_PORT,
+  )
+  if (developmentUrl) return developmentUrl
   const port = await getMcpPort()
   return `http://127.0.0.1:${port}`
 }

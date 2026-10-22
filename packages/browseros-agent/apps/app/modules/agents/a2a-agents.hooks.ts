@@ -6,20 +6,9 @@ import type {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { hc } from 'hono/client'
 import { useAgentServerUrl } from '@/modules/browseros/agent-server-url.hooks'
+import { readA2AResponse as readResult } from './a2a-response'
 
 const KEY = 'a2a-experts'
-async function readResult<T>(response: {
-  ok: boolean
-  json(): Promise<T>
-}): Promise<T> {
-  const body = await response.json()
-  if (!response.ok) {
-    const error = body as { error?: { message?: string } }
-    throw new Error(error.error?.message ?? '无法完成专家智能体操作')
-  }
-  return body
-}
-
 export function useA2AExperts() {
   const { baseUrl, isLoading, error: urlError } = useAgentServerUrl()
   const cache = useQueryClient()
@@ -31,8 +20,23 @@ export function useA2AExperts() {
   const query = useQuery({
     queryKey: [KEY, baseUrl],
     enabled: Boolean(baseUrl) && !isLoading,
-    queryFn: async () => readResult(await client().index.$get()),
-    refetchInterval: 15_000,
+    queryFn: async ({ signal }) =>
+      readResult(
+        await client().index.$get(
+          {},
+          {
+            init: {
+              signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+            },
+          },
+        ),
+      ),
+    retry: false,
+    retryOnMount: false,
+    refetchInterval: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
   const create = useMutation({
     mutationFn: async (input: RegisterA2AExpert) =>
