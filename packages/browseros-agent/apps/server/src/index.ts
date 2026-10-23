@@ -5,7 +5,7 @@
  *
  * BrowserOS Server - Entry Point
  */
-
+// 判断当前运行环境是否为 Bun
 if (typeof Bun === 'undefined') {
   console.error('Error: This application requires Bun runtime.')
   console.error(
@@ -14,7 +14,6 @@ if (typeof Bun === 'undefined') {
   process.exit(1)
 }
 
-// Import polyfills first
 import './lib/polyfill'
 import { EXIT_CODES } from '@browseros/shared/constants/exit-codes'
 import { CommanderError } from 'commander'
@@ -22,6 +21,7 @@ import { loadServerConfig } from './config'
 import { isPortInUseError } from './lib/port-binding'
 import { Application } from './main'
 
+// 加载服务器配置
 const configResult = loadServerConfig()
 
 if (!configResult.ok) {
@@ -44,5 +44,7 @@ try {
   process.exit(EXIT_CODES.GENERAL_ERROR)
 }
 
+// SIGINT->通知程序中断运行
+// SIGTERM->通知程序终止运行
 process.on('SIGINT', () => app.stop('SIGINT'))
 process.on('SIGTERM', () => app.stop('SIGTERM'))

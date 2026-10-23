@@ -1,5 +1,5 @@
 # agent-mcp-manager
-
+为不同 AI 编程工具添加、关联、移除 MCP 服务配置
 > Programmatic add/link/unlink for **Model Context Protocol** servers
 > across 23 AI coding agents. Functional API, dry-run capable, 23-client
 > catalog with per-client shape declarations.

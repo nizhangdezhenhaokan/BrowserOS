@@ -105,59 +105,31 @@ Chat Completions 调用模型；模型需要支持 vLLM 的 `/v1/chat/completion
 
 ## 目录结构
 
-```text
-apps/server/
+| 目录或文件 | 作用 |
+|---|---|
+| `src/index.ts` | 服务启动入口 |
+| `src/main.ts` | 应用生命周期：初始化数据库、连接 CDP、启动 HTTP 服务和关闭清理 |
+| `src/config.ts` | 读取和校验启动配置 |
+| `src/env.ts` | 构建时内联的环境配置 |
+| `src/compiled-bootstrap.ts` | 编译成独立可执行程序时的入口 |
+| `src/rpc.ts` | 向前端导出强类型接口定义 |
+| `src/version.ts` | 服务版本信息 |
+| `src/agent/` | 内置智能体、系统提示词、工具循环、上下文管理 |
+| `src/api/` | HTTP 路由、中间件和业务服务 |
+| `src/a2a/` | A2A Client、专业智能体注册、任务委派、网络策略 |
+| `src/a2a/sdk/` | 引入的上游 A2A SDK 源码 |
+| `src/a2a/experts/` | GensideAI 自己的专家注册、持久化和委派逻辑 |
+| `src/lib/clients/` | 模型提供商、OAuth 和相关客户端 |
+| `src/lib/agents/` | ACP 智能体运行与宿主进程接入 |
+| `src/lib/db/` | 数据库、表结构和迁移 |
+| `src/lib/conversations/` | 会话持久化 |
+| `src/lib/providers/` | 模型提供商配置管理 |
+| `src/lib/schedules/` | 定时任务相关逻辑 |
+| `src/lib/skills/` | 技能发现、加载和运行支持 |
+| `src/tools/filesystem/` | 文件系统工具 |
+| `src/tools/python/` | Python 执行能力 |
+| `tests/` | 单元测试、接口测试、浏览器测试和测试资源 |
 
-├── src/
-
-│   ├── index.ts                # 服务器入口
-
-│   ├── main.ts                 # 服务器初始化
-
-│   ├── api/                    # HTTP 路由处理器
-
-│   ├── agent/                  # 智能体循环
-
-│   │   ├── ai-sdk-agent.ts     # 智能体主要实现
-
-│   │   ├── provider-factory.ts # LLM Provider 工厂
-
-│   │   ├── session-store.ts    # 对话持久化
-
-│   │   ├── compaction.ts       # 上下文窗口管理
-
-│   │   └── mcp-builder.ts      # 内部与外部 MCP 客户端配置
-
-│   ├── api/services/mcp/
-
-│   │   └── browser-tool-runtime.ts # 浏览器工具租约、保护、执行和副作用管理
-
-│   ├── browser/                # 浏览器连接层
-
-│   ├── tools/                  # MCP 工具实现
-
-│   │   ├── navigation.ts
-
-│   │   ├── input.ts
-
-│   │   ├── snapshot.ts
-
-│   │   ├── filesystem/
-
-│   │   └── ...
-
-│   ├── lib/                    # 共享工具
-
-│   └── rpc.ts                  # JSON-RPC 类型定义
-
-├── tests/
-
-│   ├── tools/                  # 工具级测试
-
-│   └── server.integration.test.ts
-
-└── package.json
-```
 
 ## 开发
 

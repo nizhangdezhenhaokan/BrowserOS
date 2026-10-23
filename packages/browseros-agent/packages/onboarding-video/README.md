@@ -1,4 +1,5 @@
 # @browseros/onboarding-video
+Remotion 动画组件，用于首次使用演示
 
 Remotion compositions for the BrowserOS neo cockpit first-run motion demo.
 

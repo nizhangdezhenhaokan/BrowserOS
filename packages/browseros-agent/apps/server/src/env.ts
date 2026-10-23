@@ -1,18 +1,4 @@
-/**
- * @license
- * Copyright 2025 BrowserOS
- *
- * Build-time inlined environment variables.
- *
- * IMPORTANT: Values here are replaced at build time by Bun's `--env inline` flag.
- * The `process.env.X` access MUST be direct (not via a variable) for inlining to work.
- *
- * These variables are:
- * - Replaced with literal strings in production builds
- * - Read from actual env vars during development
- *
- * Runtime-only feature toggles should be read at their feature boundary.
- */
+// 哪些环境变量需要在构建时写入程序，以及哪些配置可以在运行时读取
 
 export const INLINED_ENV = {} as const
 

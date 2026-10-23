@@ -1,4 +1,5 @@
 # @browseros/cdp-protocol
+Chrome DevTools Protocol 的类型及生成代码
 
 Type-safe Chrome DevTools Protocol bindings for BrowserOS.
 

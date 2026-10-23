@@ -1,8 +1,8 @@
 tmp-shot-*/
 tmp-upload-*/
 .devtools
-# Runtime directories at the app root. Anchored with a leading slash: an
-# unanchored `db/` also matches src/lib/db/ and tests/lib/db/, which silently
-# swallowed new schema files and migrations until they were force-added.
+# 应用根目录下的运行时目录。通过在路径前添加 /，将忽略规则限定在根目录。
+# 如果使用没有前导斜杠的 db/，Git 也会匹配 src/lib/db/ 和 tests/lib/db/，导致新添加的数据库 Schema 文件和迁移文件被 Git 静默忽略，
+# 直到通过强制添加命令才能将它们纳入版本管理
 /db/
 /identity/

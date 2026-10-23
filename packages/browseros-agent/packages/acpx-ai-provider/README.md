@@ -1,4 +1,5 @@
 # @browseros/acpx-ai-provider
+将 ACP 智能体运行时适配为 AI SDK 模型接口，支持消息转换和流式输出
 
 > Vercel AI SDK provider on top of [`acpx/runtime`](https://www.npmjs.com/package/acpx).
 > One install, any ACP agent — Claude Code, Codex, Gemini, Copilot, Cursor, Pi, and more.

@@ -1,3 +1,4 @@
+// 规定 Server 的 TypeScript 代码如何检查类型、解析模块和生成编译产物
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {

@@ -1,0 +1,1 @@
+## 根据 API 契约生成的 TypeScript DTO、枚举等通信类型
