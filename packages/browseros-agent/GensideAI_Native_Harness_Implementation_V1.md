@@ -376,7 +376,7 @@ Scope 层次为 Host -> Profile -> Thread -> Agent；Turn 另有短期执行 sco
 
 Hook 是进程内调用，不是持久事件。EventStore 中已提交的事件是事实；Hook 不得静默改写历史。强制策略失败一律拒绝执行，不能按“观察者失败忽略”的规则处理。
 
-HookMap/注册句柄等纯契约放在 core-api，`packages/harness/core/src/hooks` 实现 HookRegistry 和执行管线。CoreReady 前只实现实际使用的扩展点和错误处理，不实现通用插件容器。Cordis 接入后，`packages/harness/cordis/src/bindings` 将插件 owner/scope 转成同一个 Registry 的注册与 disposer，不另外建立第二套 Hook 总线。
+实现放在 `packages/harness/core/src/hooks`，先定义普通 TypeScript 的 HookMap、HookRegistry、执行管线及注册句柄，CoreReady 前只实现实际使用的扩展点和错误处理，不实现通用插件容器。Cordis 接入后，`packages/harness/cordis/src/bindings` 将插件 owner/scope 转成同一个 Registry 的注册与 disposer，不另外建立第二套 Hook 总线。
 
 注册项至少包含 hookName、handlerId、owner、scope、priority、timeout 和适用能力；服务端检查作用域与注册冲突，以 priority + handlerId 确定稳定顺序。Turn admission 固定扩展 revision 和适用 handler 集合，后续变更只影响新 Turn；卸载先禁止新 admission，再 drain/interrupt 和撤销注册，不能悄悄跳过在途 Turn 已冻结的必需检查。
 
@@ -1146,8 +1146,8 @@ packages/browseros-agent/
     │       ├── approval/                 # 审批的权威状态与决定验证
     │       ├── budgets/                  # step/token/time、父子预算与并发配额
     │       ├── state/                    # 类型化状态与事务更新规则
-    │       ├── thread-store/             # Thread 绑定/元数据规则与查询编排
-    │       ├── persistence/              # 持久提交/事务协调；端口在 core-api，无 SQL
+    │       ├── thread-store/             # Thread 仓储端口、绑定和元数据规则
+    │       ├── persistence/              # HarnessPersistence/事务端口；不含 SQL
     │       ├── events/                   # 持久事件提交、projectors、投递与背压
     │       ├── rollout/                  # 权威日志读取、检查点和只读回放/导出
     │       ├── history/                  # 授权列表、搜索、transcript、父子导航
@@ -1390,7 +1390,7 @@ packages/browseros-agent/
 
 各领域包用窄 `api` 子入口公开纯类型/服务端口，服务本体用明确构造参数注入依赖，具体 SDK/OS I/O 留在本领域 adapters/backends。Core 只依赖 core-api/protocol 的执行契约；它直接需要的模型、Context、Persistence 等端口定义在 core-api，其他领域业务类型留在各包 API，不把整个业务平台塞入 Core。
 
-模型每次只完成一次规范请求，step/attempt 仍归 Core Loop；ContextService 调用 CompactionService 形成受版本约束的上下文，不能自行开始第二轮 Agent 推理。压缩如果需要模型调用，使用 Core 监督的辅助模型请求端口，记录独立 attempt/usage、服从同一预算，不直接绕过模型/凭据治理。辅助压缩请求只产出摘要，不注册可执行工具；校验后记录摘要及来源。
+模型每次只完成一次规范请求，step/attempt 仍归 Core Loop；ContextService 调用 CompactionService 形成受版本约束的上下文，不能自行开始第二轮 Agent 推理。压缩如果需要模型调用，使用 Core 监督的辅助模型请求端口，记录独立 attempt/usage、服从同一预算，不直接绕过模型/凭据治理。
 
 工作流和后台任务通过下列链路接入统一控制面：
 
