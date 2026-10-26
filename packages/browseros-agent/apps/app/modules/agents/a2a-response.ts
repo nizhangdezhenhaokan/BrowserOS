@@ -1,3 +1,9 @@
+const REQUEST_ERRORS: Record<string, string> = {
+  A2A_REMOTE_ERROR: '无法连接专业智能体服务，请检查服务地址和认证信息。',
+  A2A_TIMEOUT: '专业智能体请求超时，请检查服务地址或稍后重试。',
+  A2A_ABORTED: '专业智能体请求已取消。',
+}
+
 /** Do not expose HTML/plain-text server responses as JSON parser errors in the UI. */
 export async function readA2AResponse<T>(response: {
   ok: boolean
@@ -14,6 +20,15 @@ export async function readA2AResponse<T>(response: {
       throw new Error(
         '此智能体地址未获本地服务的内网访问授权。请在打包配置 BROWSEROS_A2A_DEFAULT_PRIVATE_HOSTS 中加入该主机或 IP 后重新打包；也可通过运行时 BROWSEROS_A2A_PRIVATE_HOSTS 覆盖，完整退出后重新启动。',
       )
+    }
+    if (
+      typeof error?.code === 'string' &&
+      Object.hasOwn(REQUEST_ERRORS, error.code)
+    ) {
+      throw new Error(REQUEST_ERRORS[error.code])
+    }
+    if (error?.message === 'Unable to complete the remote A2A request') {
+      throw new Error(REQUEST_ERRORS.A2A_REMOTE_ERROR)
     }
     if (
       error &&

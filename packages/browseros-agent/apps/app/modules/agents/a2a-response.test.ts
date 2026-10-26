@@ -2,6 +2,38 @@ import { describe, expect, it } from 'bun:test'
 import { readA2AResponse } from './a2a-response'
 
 describe('A2A local server responses', () => {
+  it('localizes unreachable remote services, including older responses without an error code', async () => {
+    for (const code of ['A2A_REMOTE_ERROR', undefined]) {
+      await expect(
+        readA2AResponse(
+          Response.json(
+            {
+              error: {
+                code,
+                message: 'Unable to complete the remote A2A request',
+              },
+            },
+            { status: 502 },
+          ),
+        ),
+      ).rejects.toThrow('无法连接专业智能体服务，请检查服务地址和认证信息。')
+    }
+  })
+  it('localizes timeout and cancellation failures', async () => {
+    for (const [code, expected] of [
+      ['A2A_TIMEOUT', '请求超时'],
+      ['A2A_ABORTED', '请求已取消'],
+    ]) {
+      await expect(
+        readA2AResponse(
+          Response.json(
+            { error: { code, message: 'Upstream request failed' } },
+            { status: 504 },
+          ),
+        ),
+      ).rejects.toThrow(expected)
+    }
+  })
   it('explains private network authorization separately from page access permissions', async () => {
     await expect(
       readA2AResponse(

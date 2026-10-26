@@ -1,5 +1,6 @@
 import type { A2AExpert } from '@browseros/shared/schemas/a2a-agent'
-import { useRef, useState } from 'react'
+import { Bot } from 'lucide-react'
+import { useReducer, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -11,11 +12,8 @@ import {
 } from '@/components/ui/dialog'
 import { useA2AExperts } from '@/modules/agents/a2a-agents.hooks'
 import { A2AExpertDialog } from './A2AExpertDialog'
-import {
-  type ExpertAction,
-  ExpertAgentRow,
-  type ExpertHealth,
-} from './ExpertAgentRow'
+import { ExpertAgentRow } from './ExpertAgentRow'
+import { type ExpertAction, expertAgentReducer } from './expert-agent-state'
 
 export function IntegrationsSection() {
   const registry = useA2AExperts()
@@ -23,56 +21,41 @@ export function IntegrationsSection() {
     null,
   )
   const [deleting, setDeleting] = useState<A2AExpert | null>(null)
-  const [active, setActive] = useState<
-    Record<string, ExpertAction | undefined>
-  >({})
+  const [states, dispatch] = useReducer(expertAgentReducer, {})
   const busyIds = useRef(new Set<string>())
-  const [health, setHealth] = useState<
-    Record<string, ExpertHealth | undefined>
-  >({})
-  const [errors, setErrors] = useState<Record<string, string | undefined>>({})
 
   async function perform(expert: A2AExpert, action: ExpertAction) {
     if (busyIds.current.has(expert.id)) return
     busyIds.current.add(expert.id)
-    setActive((value) => ({ ...value, [expert.id]: action }))
-    setErrors((value) => ({ ...value, [expert.id]: undefined }))
+    dispatch({ type: 'start', id: expert.id, action })
     try {
       if (action === 'health') {
         await registry.refresh.mutateAsync(expert.id)
-        setHealth((value) => ({
-          ...value,
-          [expert.id]: { ok: true, checkedAt: Date.now() },
-        }))
       } else if (action === 'delete') {
         await registry.remove.mutateAsync(expert.id)
         setDeleting(null)
-        setHealth((value) => ({ ...value, [expert.id]: undefined }))
       } else {
         await registry.update.mutateAsync({
           id: expert.id,
           patch: { enabled: action === 'connect' },
         })
-        if (action === 'connect')
-          setHealth((value) => ({
-            ...value,
-            [expert.id]: { ok: true, checkedAt: Date.now() },
-          }))
       }
+      dispatch({
+        type: 'success',
+        id: expert.id,
+        action,
+        checkedAt: Date.now(),
+      })
     } catch (error) {
-      setErrors((value) => ({
-        ...value,
-        [expert.id]:
-          error instanceof Error ? error.message : '操作失败，请重试',
-      }))
-      if (action === 'health' || action === 'connect')
-        setHealth((value) => ({
-          ...value,
-          [expert.id]: { ok: false, checkedAt: Date.now() },
-        }))
+      dispatch({
+        type: 'failure',
+        id: expert.id,
+        action,
+        checkedAt: Date.now(),
+        message: error instanceof Error ? error.message : '操作失败，请重试',
+      })
     } finally {
       busyIds.current.delete(expert.id)
-      setActive((value) => ({ ...value, [expert.id]: undefined }))
     }
   }
 
@@ -102,30 +85,40 @@ export function IntegrationsSection() {
           </Button>
         </div>
       </div>
-      <section
-        aria-label="专业智能体列表"
-        className="min-h-24 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card"
-      >
-        {registry.agents.map((expert) => (
-          <ExpertAgentRow
-            key={expert.id}
-            expert={expert}
-            action={active[expert.id]}
-            ready={registry.ready}
-            health={health[expert.id]}
-            error={errors[expert.id]}
-            onConnect={() =>
-              void perform(expert, expert.enabled ? 'disconnect' : 'connect')
-            }
-            onCheck={() => void perform(expert, 'health')}
-            onEdit={() => setEditor({ expert })}
-            onDelete={() => {
-              setErrors((value) => ({ ...value, [expert.id]: undefined }))
-              setDeleting(expert)
-            }}
-          />
-        ))}
-      </section>
+      {(registry.agents.length > 0 ||
+        (registry.ready && !registry.loading && !registry.error)) && (
+        <section
+          aria-label="专业智能体列表"
+          className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card shadow-sm transition-all hover:shadow-md"
+        >
+          {registry.agents.length === 0 && (
+            <div className="flex items-center gap-3 px-4 py-5 text-muted-foreground">
+              <Bot className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <p className="text-sm">
+                尚未注册专业智能体，点击右上角“注册”添加。
+              </p>
+            </div>
+          )}
+          {registry.agents.map((expert) => (
+            <ExpertAgentRow
+              key={expert.id}
+              expert={expert}
+              action={states[expert.id]?.action}
+              ready={registry.ready}
+              feedback={states[expert.id]?.feedback}
+              onConnect={() =>
+                void perform(expert, expert.enabled ? 'disconnect' : 'connect')
+              }
+              onCheck={() => void perform(expert, 'health')}
+              onEdit={() => setEditor({ expert })}
+              onDelete={() => {
+                dispatch({ type: 'clear-delete-error', id: expert.id })
+                setDeleting(expert)
+              }}
+            />
+          ))}
+        </section>
+      )}
       {editor ? (
         <A2AExpertDialog
           open
@@ -137,8 +130,7 @@ export function IntegrationsSection() {
             if (editor.expert) {
               const id = editor.expert.id
               await registry.update.mutateAsync({ id, patch: input })
-              setHealth((value) => ({ ...value, [id]: undefined }))
-              setErrors((value) => ({ ...value, [id]: undefined }))
+              dispatch({ type: 'reset', id })
             } else await registry.create.mutateAsync(input)
           }}
         />
@@ -146,7 +138,8 @@ export function IntegrationsSection() {
       <Dialog
         open={!!deleting}
         onOpenChange={(open) => {
-          if (!open && deleting && !active[deleting.id]) setDeleting(null)
+          if (!open && deleting && !states[deleting.id]?.action)
+            setDeleting(null)
         }}
       >
         <DialogContent>
@@ -156,27 +149,27 @@ export function IntegrationsSection() {
               删除后，GensideAI 将无法再调用它。已经在远端运行的任务会继续执行。
             </DialogDescription>
           </DialogHeader>
-          {deleting && errors[deleting.id] ? (
+          {deleting && states[deleting.id]?.deleteError ? (
             <p role="alert" className="text-destructive text-sm">
-              {errors[deleting.id]}
+              {states[deleting.id]?.deleteError}
             </p>
           ) : null}
           <DialogFooter>
             <Button
               variant="outline"
-              disabled={!!deleting && !!active[deleting.id]}
+              disabled={!!deleting && !!states[deleting.id]?.action}
               onClick={() => setDeleting(null)}
             >
               取消
             </Button>
             <Button
               variant="destructive"
-              disabled={!!deleting && !!active[deleting.id]}
+              disabled={!!deleting && !!states[deleting.id]?.action}
               onClick={() => {
                 if (deleting) void perform(deleting, 'delete')
               }}
             >
-              {deleting && active[deleting.id] ? '删除中…' : '确认删除'}
+              {deleting && states[deleting.id]?.action ? '删除中…' : '确认删除'}
             </Button>
           </DialogFooter>
         </DialogContent>

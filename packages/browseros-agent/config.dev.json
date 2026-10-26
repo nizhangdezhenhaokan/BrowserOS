@@ -1,7 +1,7 @@
 {
   "ports": {
     "server": 9105,
-    "cdp": 9005,
+    "cdp": 9100,
     "proxy": 9105
   },
   "directories": {

@@ -76,6 +76,76 @@ async function invoke(tools: ToolSet, name: string, input: unknown) {
 }
 
 describe('dynamic A2A expert registry', () => {
+  it('keeps registration order through disconnect, reconnect, health checks and edits', async () => {
+    const { registry, store, request, handle } = fixture()
+    const first = await registry.register({ baseUrl: expert().baseUrl })
+    const second = await registry.register({ baseUrl: expert().baseUrl })
+    for (const [index, agent] of [first, second].entries()) {
+      const record = await registry.get(agent.id)
+      await store.save(
+        { ...record, createdAt: index + 1, updatedAt: index + 1 },
+        record.revision,
+      )
+    }
+    const expected = [first.id, second.id]
+    const assertOrder = async () => {
+      const response = await request('/', undefined, 'GET')
+      expect(response.status).toBe(200)
+      const { agents } = await response.json()
+      expect(agents.map((agent: { id: string }) => agent.id)).toEqual(expected)
+    }
+    await assertOrder()
+    for (const agent of [first, second]) {
+      expect(
+        (await request(`/${agent.id}`, { enabled: false }, 'PUT')).status,
+      ).toBe(200)
+      expect((await registry.get(agent.id)).enabled).toBe(false)
+      await assertOrder()
+      expect((await request(`/${agent.id}/refresh`)).status).toBe(200)
+      await assertOrder()
+      expect(
+        (await request(`/${agent.id}`, { enabled: true }, 'PUT')).status,
+      ).toBe(200)
+      expect((await registry.get(agent.id)).enabled).toBe(true)
+      await assertOrder()
+      expect(
+        (await request(`/${agent.id}`, { name: '重命名专家' }, 'PUT')).status,
+      ).toBe(200)
+      await assertOrder()
+    }
+    const reopened = openBrowserOsDatabase({ dbPath: handle.path })
+    handles.push(reopened)
+    expect(
+      (await new DbExpertStore(reopened.db).list()).map((agent) => agent.id),
+    ).toEqual(expected)
+  })
+
+  it('keeps a deterministic order for registrations with the same timestamp', async () => {
+    const { registry, store, handle } = fixture()
+    const first = await registry.register({ baseUrl: expert().baseUrl })
+    const second = await registry.register({ baseUrl: expert().baseUrl })
+    const expected = [first.id, second.id].sort()
+    for (const [index, id] of expected.entries()) {
+      const record = await registry.get(id)
+      await store.save(
+        { ...record, createdAt: 1, updatedAt: index + 1 },
+        record.revision,
+      )
+    }
+    expect((await store.list()).map((agent) => agent.id)).toEqual(expected)
+    const later = await registry.get(expected[1])
+    await store.save(
+      { ...later, enabled: false, updatedAt: 100 },
+      later.revision,
+    )
+    expect((await store.list()).map((agent) => agent.id)).toEqual(expected)
+    const reopened = openBrowserOsDatabase({ dbPath: handle.path })
+    handles.push(reopened)
+    expect(
+      (await new DbExpertStore(reopened.db).list()).map((agent) => agent.id),
+    ).toEqual(expected)
+  })
+
   it('health-checks without enabling a disconnected expert and verifies authentication before reconnecting', async () => {
     const { registry, request } = fixture()
     const options = { requireAuth: false }

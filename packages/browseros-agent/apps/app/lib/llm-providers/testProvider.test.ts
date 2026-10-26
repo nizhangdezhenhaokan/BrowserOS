@@ -61,6 +61,33 @@ describe('testProvider — request body', () => {
 })
 
 describe('testProvider — client-side fetch failure (issue #1844)', () => {
+  it('does not accept a success flag on an HTTP error response', async () => {
+    globalThis.fetch = (async () =>
+      Response.json(
+        { success: true, message: 'ok' },
+        { status: 500 },
+      )) as unknown as typeof fetch
+    const result = await testProvider(baseProvider(), 'http://127.0.0.1:9200')
+    expect(result.success).toBe(false)
+    expect(result.message).toContain('HTTP 500')
+  })
+
+  it('rejects missing fields and truthy non-boolean success flags', async () => {
+    for (const body of [
+      { success: 'false', message: 'failed' },
+      { success: true },
+      { success: true, message: '' },
+      { message: 'ok' },
+      null,
+    ]) {
+      globalThis.fetch = (async () =>
+        Response.json(body)) as unknown as typeof fetch
+      const result = await testProvider(baseProvider(), 'http://127.0.0.1:9200')
+      expect(result.success).toBe(false)
+      expect(result.message).toContain('无效的测试结果')
+    }
+  })
+
   it('提示本地 GensideAI 服务连接失败', async () => {
     globalThis.fetch = (async () => {
       throw new TypeError('Failed to fetch')

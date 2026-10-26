@@ -39,8 +39,8 @@ type StoredProvider = {
  *
  * A reused stored secret is bound to the stored destination: whenever a blank
  * credential is filled in, the connection settings (base URL / resource name /
- * region) are taken from the saved row too, so the secret can only ever be sent
- * to the endpoint it was saved against, never a caller-supplied URL. A caller
+ * region) must still match the saved row. A changed destination requires a
+ * freshly supplied secret, rather than silently testing the old URL. A caller
  * that supplies its own credential keeps its own settings, since no stored
  * secret is at risk. The type must still match, so an openrouter key is never
  * reused as, say, an azure provider.
@@ -63,6 +63,14 @@ export function mergeStoredCredentials<
     }
   }
   if (reusedStoredSecret) {
+    for (const field of ['baseUrl', 'resourceName', 'region'] as const) {
+      if (
+        config[field] !== undefined &&
+        (config[field] ?? '') !== (stored[field] ?? '')
+      ) {
+        throw new Error('连接地址或区域已更改，请重新输入密钥后测试当前配置。')
+      }
+    }
     merged.baseUrl = stored.baseUrl ?? undefined
     merged.resourceName = stored.resourceName ?? undefined
     merged.region = stored.region ?? undefined
@@ -80,7 +88,18 @@ export function createProviderRoutes(deps: ProviderRouteDeps = {}) {
       const stored = config.providerId
         ? await store.getWithCredentials(config.providerId)
         : null
-      const resolved = mergeStoredCredentials(config, stored)
+      let resolved: typeof config
+      try {
+        resolved = mergeStoredCredentials(config, stored)
+      } catch (error) {
+        return c.json(
+          {
+            success: false,
+            message: error instanceof Error ? error.message : '提供商配置无效',
+          },
+          400,
+        )
+      }
 
       logger.info('Testing provider connection', {
         provider: resolved.provider,

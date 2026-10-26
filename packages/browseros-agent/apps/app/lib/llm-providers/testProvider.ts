@@ -1,3 +1,4 @@
+import { TIMEOUTS } from '@browseros/shared/constants/timeouts'
 import type { LlmProviderConfig } from './types'
 
 /**
@@ -11,7 +12,7 @@ export interface TestResult {
 
 /**
  * Test a provider connection via the agent server's /test-provider endpoint.
- * This uses the same code path as actual chat requests, ensuring accurate validation.
+ * Sends a model request through the local server using the supplied configuration.
  * @public
  */
 export async function testProvider(
@@ -23,6 +24,9 @@ export async function testProvider(
   try {
     const response = await fetch(`${agentServerUrl}/test-provider`, {
       method: 'POST',
+      signal: AbortSignal.timeout(
+        TIMEOUTS.TEST_PROVIDER + TIMEOUTS.LOCAL_SERVICE_REQUEST,
+      ),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         // Lets the server fill a blank key from this provider's saved,
@@ -43,13 +47,37 @@ export async function testProvider(
       }),
     })
 
-    const result = (await response.json()) as TestResult
-
-    if (!result.responseTime) {
-      result.responseTime = Math.round(performance.now() - startTime)
+    const result: unknown = await response.json()
+    const responseTime = Math.round(performance.now() - startTime)
+    if (
+      !result ||
+      typeof result !== 'object' ||
+      !('success' in result) ||
+      typeof result.success !== 'boolean' ||
+      !('message' in result) ||
+      typeof result.message !== 'string' ||
+      !result.message.trim()
+    ) {
+      return {
+        success: false,
+        message: `本地 GensideAI 服务返回了无效的测试结果（HTTP ${response.status}）。`,
+        responseTime,
+      }
     }
-
-    return result
+    return {
+      success: response.ok && result.success === true,
+      message:
+        !response.ok && result.success
+          ? `连接测试失败（HTTP ${response.status}），请检查服务状态。`
+          : result.message,
+      responseTime:
+        'responseTime' in result &&
+        typeof result.responseTime === 'number' &&
+        Number.isFinite(result.responseTime) &&
+        result.responseTime >= 0
+          ? result.responseTime
+          : responseTime,
+    }
   } catch (error) {
     // Any throw at this layer means the client could not complete the
     // round-trip to the local BrowserOS server that hosts

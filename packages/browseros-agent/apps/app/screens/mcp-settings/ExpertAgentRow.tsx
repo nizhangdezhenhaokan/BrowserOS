@@ -1,4 +1,5 @@
 import type { A2AExpert } from '@browseros/shared/schemas/a2a-agent'
+import dayjs from 'dayjs'
 import {
   Activity,
   AlertCircle,
@@ -9,19 +10,13 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-
-export type ExpertAction = 'connect' | 'disconnect' | 'health' | 'delete'
-export interface ExpertHealth {
-  ok: boolean
-  checkedAt: number
-}
+import type { ExpertAction, ExpertFeedback } from './expert-agent-state'
 
 export function ExpertAgentRow({
   expert,
   action,
   ready,
-  health,
-  error,
+  feedback,
   onConnect,
   onCheck,
   onEdit,
@@ -30,17 +25,17 @@ export function ExpertAgentRow({
   expert: A2AExpert
   action?: ExpertAction
   ready: boolean
-  health?: ExpertHealth
-  error?: string
+  feedback?: ExpertFeedback
   onConnect: () => void
   onCheck: () => void
   onEdit: () => void
   onDelete: () => void
 }) {
   const busy = !!action || !ready
+  const connectionPending = action === 'connect' || action === 'disconnect'
   const connection = !expert.enabled
     ? 'disconnected'
-    : health?.ok === false
+    : feedback?.healthy === false
       ? 'unhealthy'
       : 'connected'
   const connectionLabel = {
@@ -102,30 +97,24 @@ export function ExpertAgentRow({
               ) : null}
             </div>
           ) : null}
-          {health ? (
+          {feedback ? (
             <p
-              role="status"
+              role={feedback.ok ? 'status' : 'alert'}
               className={
-                health.ok
-                  ? 'text-emerald-600 text-xs dark:text-emerald-400'
-                  : 'text-destructive text-xs'
+                feedback.ok
+                  ? 'flex items-start gap-1 text-emerald-600 text-xs dark:text-emerald-400'
+                  : 'flex items-start gap-1 text-destructive text-xs'
               }
             >
-              {health.ok
-                ? '检测通过 · 服务可访问，A2A 协议兼容'
-                : '检测失败 · 请检查服务地址和认证信息'}
-              <span className="ml-2 text-muted-foreground">
-                {new Date(health.checkedAt).toLocaleTimeString()}
+              {!feedback.ok ? (
+                <AlertCircle className="mt-0.5 size-3 shrink-0" />
+              ) : null}
+              <span className="min-w-0 break-words">
+                {feedback.message}
+                <span className="ml-2 whitespace-nowrap text-muted-foreground tabular-nums">
+                  {dayjs(feedback.checkedAt).format('HH:mm:ss')}
+                </span>
               </span>
-            </p>
-          ) : null}
-          {error ? (
-            <p
-              role="alert"
-              className="flex items-start gap-1 text-destructive text-xs"
-            >
-              <AlertCircle className="mt-0.5 size-3 shrink-0" />
-              {error}
             </p>
           ) : null}
         </div>
@@ -134,7 +123,9 @@ export function ExpertAgentRow({
         <Button
           variant={expert.enabled ? 'outline' : 'default'}
           size="sm"
+          className="w-28"
           disabled={busy}
+          aria-busy={connectionPending}
           onClick={onConnect}
           aria-label={`${expert.enabled ? '断开' : '连接'} ${expert.name}`}
           title={
@@ -143,7 +134,7 @@ export function ExpertAgentRow({
               : '验证服务后允许 GensideAI 调用'
           }
         >
-          {action === 'connect' || action === 'disconnect' ? (
+          {connectionPending ? (
             <Loader2 className="size-3.5 animate-spin" />
           ) : null}
           {action === 'connect'
@@ -157,7 +148,9 @@ export function ExpertAgentRow({
         <Button
           variant="ghost"
           size="sm"
+          className="w-28"
           disabled={busy}
+          aria-busy={action === 'health'}
           onClick={onCheck}
           aria-label={`健康检测 ${expert.name}`}
           title="检查 Agent Card 和协议兼容性，不会发送任务"

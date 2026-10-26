@@ -18,26 +18,22 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useAgentServerUrl } from '@/modules/browseros/agent-server-url.hooks'
-
-interface Skill {
-  id: string
-  name: string
-  description: string
-  enabled: boolean
-  path: string
-  content?: string
-}
-interface Catalog {
-  directory: string
-  skills: Skill[]
-  errors: { id: string; message: string }[]
-}
+import {
+  requestSkills,
+  SKILLS_QUERY_KEY,
+  type Skill,
+  type SkillCatalog,
+} from './skills-api'
 
 export function SkillsSection() {
   const [isOpen, setIsOpen] = useState(false)
-  const { baseUrl } = useAgentServerUrl()
+  const {
+    baseUrl,
+    isLoading: isResolvingServer,
+    error: serverError,
+  } = useAgentServerUrl()
   const queryClient = useQueryClient()
-  const queryKey = ['local-skills', baseUrl]
+  const queryKey = [SKILLS_QUERY_KEY, baseUrl]
   const [editor, setEditor] = useState<{
     id: string
     content: string
@@ -50,38 +46,17 @@ export function SkillsSection() {
     method = 'GET',
     body?: unknown,
   ): Promise<T> {
-    if (!baseUrl) throw new Error('智能体服务尚未连接')
-    const response = await fetch(`${baseUrl}/skills${path}`, {
-      method,
-      ...(body !== undefined
-        ? {
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          }
-        : {}),
-    })
-    const data = await response.json().catch(() => null)
-    if (!response.ok) {
-      if (typeof data?.message === 'string') throw new Error(data.message)
-      if (response.status === 404) {
-        throw new Error(
-          '当前智能体服务未提供技能管理接口，请更新服务端并重启浏览器。',
-        )
-      }
-      throw new Error(
-        data?.message ?? `技能操作失败（HTTP ${response.status}）`,
-      )
-    }
-    if (!data || typeof data !== 'object')
-      throw new Error('技能服务返回的数据格式不正确')
-    return data as T
+    return requestSkills<T>(baseUrl, path, method, body)
   }
 
   const catalog = useQuery({
     queryKey,
     enabled: !!baseUrl,
-    queryFn: () => request<Catalog>(),
-    refetchInterval: 10_000,
+    queryFn: ({ signal }) =>
+      requestSkills<SkillCatalog>(baseUrl, '', 'GET', undefined, signal),
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.status === 'error' ? false : 10_000,
   })
   const mutation = useMutation({
     mutationFn: async (action: {
@@ -113,7 +88,15 @@ export function SkillsSection() {
 
   const busy = mutation.isPending
   const errorMessage =
-    error ?? (catalog.error instanceof Error ? catalog.error.message : null)
+    error ??
+    (serverError
+      ? '无法连接智能体服务，请先启动服务，然后刷新此页面。'
+      : null) ??
+    (catalog.error instanceof Error ? catalog.error.message : null)
+  const scanning = Boolean(baseUrl) && catalog.isFetching
+  const directory =
+    catalog.data?.directory ??
+    (!baseUrl ? '等待服务连接…' : catalog.isError ? '暂不可用' : '读取中…')
   const errorView = errorMessage && (
     <p role="alert" className="mt-3 text-destructive text-sm">
       {errorMessage}
@@ -122,7 +105,7 @@ export function SkillsSection() {
 
   return (
     <Collapsible open={isOpen} onOpenChange={setIsOpen} asChild>
-      <section className="rounded-xl border border-border bg-card p-6 shadow-sm">
+      <section className="rounded-xl border border-border bg-card p-6 shadow-sm transition-all hover:shadow-md">
         <div className="flex items-start justify-between gap-3">
           <CollapsibleTrigger className="flex flex-1 items-center justify-between text-left">
             <div>
@@ -148,7 +131,7 @@ export function SkillsSection() {
               title="刷新技能"
               aria-label="刷新技能"
             >
-              {catalog.isFetching ? (
+              {scanning ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <RefreshCw className="h-4 w-4" />
@@ -166,18 +149,20 @@ export function SkillsSection() {
         {!editor && !deleting && errorView}
         <CollapsibleContent className="pt-4">
           <p className="break-all text-muted-foreground text-xs">
-            技能目录：{catalog.data?.directory ?? '等待服务连接…'}
+            技能目录：{directory}
           </p>
           <p className="mt-1 text-muted-foreground text-xs">
             每个子文件夹放置一个
             SKILL.md。启用后，名称和描述将在下次任务开始时自动注册。
           </p>
-          {!baseUrl && (
+          {!baseUrl && !serverError && (
             <p className="mt-3 text-muted-foreground text-sm">
-              请先启动智能体服务。
+              {isResolvingServer
+                ? '正在连接智能体服务…'
+                : '请先启动智能体服务，然后刷新此页面。'}
             </p>
           )}
-          {catalog.isLoading && (
+          {scanning && !catalog.data && (
             <p className="mt-3 text-muted-foreground text-sm">正在扫描技能…</p>
           )}
           {catalog.data?.errors.map((item) => (

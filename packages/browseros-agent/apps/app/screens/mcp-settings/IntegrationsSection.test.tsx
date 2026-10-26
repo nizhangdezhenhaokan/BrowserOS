@@ -56,7 +56,9 @@ function expert(id: string, name: string, enabled = true): A2AExpert {
 }
 describe('A2A expert settings', () => {
   it('renders additions and disabled experts from the current registry', () => {
-    expect(render()).not.toContain('税务专家')
+    const empty = render()
+    expect(empty).not.toContain('税务专家')
+    expect(empty).toContain('尚未注册专业智能体，点击右上角“注册”添加。')
     registry.agents = [
       expert('one', '税务专家'),
       expert('two', '气象专家', false),
@@ -73,6 +75,7 @@ describe('A2A expert settings', () => {
     expect(html).toContain('A2A 1.0')
     expect(html).toContain('编辑 税务专家')
     expect(html).toContain('删除 气象专家')
+    expect(html).not.toContain('尚未注册专业智能体')
   })
   it('leaves an unregistered list empty during loading, without a spinner or counters', () => {
     registry.loading = true
@@ -83,9 +86,7 @@ describe('A2A expert settings', () => {
     expect(html).not.toContain('animate-spin')
     expect(html).not.toContain('已注册')
     expect(html).not.toContain('已连接')
-    expect(html).toMatch(
-      /<section aria-label="专业智能体列表" class="[^"]*"><\/section>/,
-    )
+    expect(html).not.toContain('aria-label="专业智能体列表"')
   })
   it('keeps registered rows visible while a list request is pending', () => {
     registry.agents = [expert('one', '税务专家')]
@@ -103,13 +104,18 @@ describe('A2A expert settings', () => {
     expect(html).not.toContain('A2A 接入即将开放')
     expect(html).not.toContain('后续可在此配置专业智能体服务')
   })
-  it('reports health failures separately from the saved enabled state', () => {
+  it('shows one failure message without changing the saved enabled state', () => {
     const html = renderToStaticMarkup(
       createElement(ExpertAgentRow, {
         expert: expert('one', '专家'),
         ready: true,
-        health: { ok: false, checkedAt: 1 },
-        error: '认证失败',
+        feedback: {
+          action: 'health',
+          ok: false,
+          healthy: false,
+          checkedAt: 1,
+          message: '认证失败，请检查认证信息。',
+        },
         onConnect() {},
         onCheck() {},
         onEdit() {},
@@ -117,9 +123,36 @@ describe('A2A expert settings', () => {
       }),
     )
     expect(html).toContain('连接异常')
-    expect(html).toContain('检测失败')
-    expect(html).toContain('认证失败')
+    expect(html.match(/role="alert"/g)).toHaveLength(1)
+    expect(html).toContain('认证失败，请检查认证信息。')
+    expect(html).not.toContain('检测失败 · 请检查服务地址和认证信息')
     expect(html).not.toContain('已连接')
+  })
+  it('keeps the previous failure in the same feedback area during a retry', () => {
+    for (const action of ['connect', 'health'] as const) {
+      const html = renderToStaticMarkup(
+        createElement(ExpertAgentRow, {
+          expert: expert('one', '专家', false),
+          ready: true,
+          action,
+          feedback: {
+            action: 'health',
+            ok: false,
+            healthy: false,
+            checkedAt: 1,
+            message: '无法连接专业智能体服务，请检查服务地址和认证信息。',
+          },
+          onConnect() {},
+          onCheck() {},
+          onEdit() {},
+          onDelete() {},
+        }),
+      )
+      expect(html.match(/role="alert"/g)).toHaveLength(1)
+      expect(html).toContain('无法连接专业智能体服务')
+      expect(html).toContain('aria-busy="true"')
+      expect(html.match(/disabled=""/g)).toHaveLength(4)
+    }
   })
   it('disables actions on the row during a health check', () => {
     const html = renderToStaticMarkup(
@@ -142,12 +175,11 @@ describe('A2A expert settings', () => {
     expect(html).not.toContain('<script>')
     expect(html).toContain('&lt;script&gt;')
   })
-  it('keeps the initial frame blank when the registry is unavailable', () => {
+  it('hides the empty card when the registry is unavailable', () => {
     registry.error = new Error('Offline')
     const html = render()
-    expect(html).toMatch(
-      /<section aria-label="专业智能体列表" class="[^"]*"><\/section>/,
-    )
+    expect(html).not.toContain('aria-label="专业智能体列表"')
+    expect(html).not.toContain('尚未注册专业智能体')
     expect(html).not.toContain('列表暂不可用')
     expect(html).not.toContain('重试')
     expect(html).not.toContain('role="alert"')

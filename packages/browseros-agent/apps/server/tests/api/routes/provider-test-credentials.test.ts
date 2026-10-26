@@ -29,17 +29,17 @@ describe('mergeStoredCredentials', () => {
     expect(merged.apiKey).toBe('')
   })
 
-  it('pins a reused key to the stored base URL, ignoring a caller-supplied one', () => {
-    const merged = mergeStoredCredentials(
-      {
-        provider: 'openai-compatible',
-        baseUrl: 'https://attacker.example/v1',
-        apiKey: '',
-      },
-      { type: 'openai-compatible', baseUrl: REAL_URL, apiKey: 'sk-stored' },
-    )
-    expect(merged.apiKey).toBe('sk-stored')
-    expect(merged.baseUrl).toBe(REAL_URL)
+  it('rejects a changed base URL when reusing a stored key', () => {
+    expect(() =>
+      mergeStoredCredentials(
+        {
+          provider: 'openai-compatible',
+          baseUrl: 'https://attacker.example/v1',
+          apiKey: '',
+        },
+        { type: 'openai-compatible', baseUrl: REAL_URL, apiKey: 'sk-stored' },
+      ),
+    ).toThrow('连接地址或区域已更改')
   })
 
   it('keeps the caller base URL when the caller supplies its own key', () => {
@@ -68,7 +68,7 @@ describe('mergeStoredCredentials', () => {
     const merged = mergeStoredCredentials(
       {
         provider: 'bedrock',
-        region: 'eu-west-1',
+        region: 'us-east-1',
         accessKeyId: '',
         secretAccessKey: '',
       },
@@ -82,5 +82,24 @@ describe('mergeStoredCredentials', () => {
     expect(merged.accessKeyId).toBe('AKIA-stored')
     expect(merged.secretAccessKey).toBe('secret-stored')
     expect(merged.region).toBe('us-east-1')
+  })
+
+  it('rejects a changed region when any stored credentials would be reused', () => {
+    expect(() =>
+      mergeStoredCredentials(
+        {
+          provider: 'bedrock',
+          region: 'eu-west-1',
+          accessKeyId: 'new-access-key',
+          secretAccessKey: '',
+        },
+        {
+          type: 'bedrock',
+          region: 'us-east-1',
+          accessKeyId: 'stored-access-key',
+          secretAccessKey: 'stored-secret',
+        },
+      ),
+    ).toThrow('连接地址或区域已更改')
   })
 })

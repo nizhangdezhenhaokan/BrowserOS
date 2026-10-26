@@ -1,5 +1,5 @@
 import type { A2AExpertRemote } from '@browseros/shared/schemas/a2a-agent'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { type BrowserOsDatabase, getDb } from '../../lib/db'
 import {
   a2aExpertContexts,
@@ -44,7 +44,7 @@ export class DbExpertStore implements ExpertStore {
     return this.db
       .select()
       .from(a2aExperts)
-      .orderBy(desc(a2aExperts.updatedAt))
+      .orderBy(asc(a2aExperts.createdAt), asc(a2aExperts.id))
       .all()
   }
   async get(id: string) {

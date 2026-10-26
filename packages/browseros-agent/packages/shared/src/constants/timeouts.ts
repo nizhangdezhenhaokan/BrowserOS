@@ -33,6 +33,7 @@ export const TIMEOUTS = {
 
   // External API calls
   KLAVIS_FETCH: 30_000,
+  LOCAL_SERVICE_REQUEST: 10_000,
 
   // Navigation/DOM
   NAVIGATION: 10_000,
