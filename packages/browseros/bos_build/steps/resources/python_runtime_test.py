@@ -6,10 +6,12 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -92,6 +94,27 @@ class PythonRuntimeTest(unittest.TestCase):
         ):
             RUNTIME.prepare_runtime(ARCHIVE, self.destination, manifest)
         self.assertEqual(marker.read_text(), "previous")
+
+    def test_collection_service_dependencies_are_in_the_bundle(self):
+        with zipfile.ZipFile(
+            ROOT / "resources/collection_service/service.zip"
+        ) as bundle:
+            requirements = bundle.read("requirements.txt").decode("utf-8-sig")
+        distributions = {
+            re.sub(r"[-_.]+", "-", item["name"]).lower()
+            for item in PACKAGES["distributions"]
+        }
+        missing = []
+        for line in requirements.splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            # This bundle targets Windows; uvloop is explicitly Unix-only.
+            if 'sys_platform != "win32"' in line:
+                continue
+            name = re.split(r"[=<>!~;\s]", line.strip(), maxsplit=1)[0]
+            if re.sub(r"[-_.]+", "-", name).lower() not in distributions:
+                missing.append(name)
+        self.assertEqual(missing, [], f"Missing collection dependencies: {missing}")
 
     def test_copy_config_stages_archive_and_builder(self):
         import yaml
@@ -192,7 +215,66 @@ class PythonRuntimeTest(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertEqual(report["python"], "3.12.6")
         self.assertEqual(report["smoke"], "passed")
-        self.assertEqual(len(report["packages"]), 9)
+        self.assertTrue(
+            {
+                "python-dotenv",
+                "PyYAML",
+                "httptools",
+                "watchfiles",
+                "websockets",
+            }.issubset(report["packages"])
+        )
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows collection service launcher")
+    def test_bundled_interpreter_starts_the_actual_collection_service(self):
+        with socket.socket() as probe:
+            try:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                probe.bind(("127.0.0.1", 27084))
+            except OSError:
+                self.skipTest("The fixed collection service port is occupied")
+        collection = ROOT / "resources/collection_service"
+        spec = importlib.util.spec_from_file_location(
+            "prepare_collection_service", collection / "prepare_service.py"
+        )
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        service = self.root / "真实服务 portable" / "CollectionService"
+        builder.prepare(collection / "service.json", service)
+        runtime = service.parent / "python_runtime"
+        RUNTIME.prepare_runtime(ARCHIVE, runtime)
+        state = self.root / "writable user data"
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(collection / "smoke_test.py"),
+                "--python",
+                str(runtime / "python.exe"),
+                "--service",
+                str(service),
+                "--browser",
+                str(runtime / "python.exe"),
+                "--state-dir",
+                str(state),
+                "--offline",
+                "--timeout",
+                "30",
+            ],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["smoke"], "passed")
+        self.assertEqual(report["exit_code"], 0)
+        self.assertEqual(report["configuration"], "offline")
+        self.assertEqual(len(report["queues"]), 4)
+        self.assertTrue(all(report["queues"].values()))
+        self.assertTrue((state / "logs/collection.log").is_file())
 
     @unittest.skipUnless(sys.platform == "win32", "Windows archive staging")
     def test_chromium_archive_manifest_places_runtime_beside_executable(self):

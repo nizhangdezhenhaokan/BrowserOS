@@ -52,3 +52,28 @@ GN 的 `chrome/installer/collection_service` 将快照展开到输出目录，�
 autoninja -C out/Default_browseros_x64 collection_service_tests
 out/Default_browseros_x64/collection_service_tests.exe
 ```
+
+## 验证真实 Python 环境
+
+取数服务使用的依赖必须同时存在于内嵌 Python 的 `Lib/site-packages` 和仓库的 `resources/python_runtime/site-packages.zip` 中。只验证 Python 能运行或管理器能够启动假服务，无法发现业务模块导入时的缺包。
+
+`bos_build.steps.resources.python_runtime_test` 现在检查服务 requirements 中所有 Windows 依赖是否进入快照，并用重新展开的内嵌解释器启动真实 `launcher.py`。测试通过本地配置端点提供隔离配置，确认四个队列全部就绪，再调用关闭接口并检查退出码；不调用业务入口、真实配置服务或账号系统。
+
+安装后也可用指定解释器运行相同检查，路径示例：
+
+```powershell
+python smoke_test.py `
+  --python "$env:LOCALAPPDATA\BrowserOS\Application\python_runtime\python.exe" `
+  --service "$env:LOCALAPPDATA\BrowserOS\Application\CollectionService" `
+  --browser "$env:LOCALAPPDATA\BrowserOS\Application\GensideAI.exe" `
+  --state-dir "$env:LOCALAPPDATA\BrowserOS\User Data\CollectionService\diagnostics\smoke" `
+  --offline
+```
+
+`--offline` 要求服务目录没有完整的本地配置对。省略该参数将使用服务现有部署配置，可用于区分依赖问题与配置服务连接问题。检查只使用固定端口 27084 的健康及关闭接口；若端口已被占用就退出，不操作占用进程。
+
+Python 包与真实服务回归：
+
+```powershell
+uv run python -m unittest bos_build.steps.resources.python_runtime_test -v
+```

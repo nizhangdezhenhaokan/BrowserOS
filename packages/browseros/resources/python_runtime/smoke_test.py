@@ -2,14 +2,21 @@
 """Exercise the bundled packages and driver without network or a database."""
 
 import importlib.metadata
+import io
 import json
 import sys
 from pathlib import Path
 
 import fastapi
+import dotenv
+import exceptiongroup
+import httptools
 import openai
 import psycopg2
 import uvicorn
+import watchfiles
+import websockets
+import yaml
 from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 from lxml import etree
@@ -25,6 +32,14 @@ def main() -> None:
         assert Path(path).resolve().is_relative_to(runtime), path
     assert sys.version_info[:3] == (3, 12, 6)
     assert sys.flags.isolated == 1
+    assert dotenv.dotenv_values(stream=io.StringIO("BUNDLED_VALUE=42\n")) == {
+        "BUNDLED_VALUE": "42"
+    }
+    assert yaml.safe_load("value: 42\n") == {"value": 42}
+    assert exceptiongroup.ExceptionGroup("probe", [ValueError("probe")]).exceptions
+    assert callable(httptools.HttpRequestParser)
+    assert callable(watchfiles.watch)
+    assert websockets.__version__
 
     class Payload(BaseModel):
         value: int
@@ -63,6 +78,12 @@ def main() -> None:
             "lxml",
             "psycopg2-binary",
             "pydantic-core",
+            "python-dotenv",
+            "PyYAML",
+            "exceptiongroup",
+            "httptools",
+            "watchfiles",
+            "websockets",
         )
     }
     for module in (fastapi, openai, psycopg2, uvicorn):
