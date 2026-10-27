@@ -1,0 +1,32 @@
+diff --git a/chrome/installer/collection_service/BUILD.gn b/chrome/installer/collection_service/BUILD.gn
+new file mode 100644
+--- /dev/null
++++ b/chrome/installer/collection_service/BUILD.gn
+@@ -0,0 +1,27 @@
++# Copyright 2026 The Chromium Authors
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++import("//chrome/browser/browseros/buildflags.gni")
++assert(is_win && current_cpu == "x64" && browseros_product_browseros)
++
++action("collection_service") {
++  script = "resources/prepare_service.py"
++  _manifest = "resources/service.json"
++  _service = read_file(_manifest, "json")
++  inputs = [
++    _manifest,
++    "resources/${_service.archive}",
++    "resources/browseros_host.py",
++  ]
++  outputs = [ "$root_out_dir/CollectionService/browseros_host.py" ]
++  foreach(file, _service.files) {
++    outputs += [ "$root_out_dir/CollectionService/${file}" ]
++  }
++  args = [
++    "--manifest",
++    rebase_path(_manifest, root_build_dir),
++    "--destination",
++    rebase_path("$root_out_dir/CollectionService", root_build_dir),
++  ]
++}

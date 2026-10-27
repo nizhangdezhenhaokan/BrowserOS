@@ -1,0 +1,54 @@
+# 浏览器托管取数服务
+
+Windows x64 的 BrowserOS/GensideAI 随安装包提供以下文件，位置均相对浏览器可执行文件：
+
+```text
+python_runtime/python.exe
+CollectionService/launcher.py
+```
+
+浏览器主进程启动后异步执行 Python，传入 `--browser-executable-path` 和当前进程的可执行文件绝对路径。工作目录为 `<浏览器用户数据目录>/CollectionService`，不依赖启动浏览器时的当前目录。BrowserClaw 和其他平台不启动此服务。
+
+管理器每次检查完成后间隔 2 秒再检查，所有磁盘、HTTP 和进程操作均在独立工作序列执行。通过 `127.0.0.1:27084` 的监听 PID、`service=unified-data-service`、`protocol_version=1`、`port=27084`、`status=ok` 和四个指定队列的 `accepting_requests=true` 确认就绪。HTTP 使用直连、有限超时和 64 KiB 响应上限。
+
+首次启动最多等待 120 秒，已经就绪的服务连续 30 秒无法通过健康检查时停止并重试。进程退出或创建失败也使用同一重启预算：本次浏览器进程最多重启 3 次，分别等待 2、4、8 秒；成功就绪不会重置预算。缺少文件、身份不符、目录不可写或端口冲突会直接停止尝试。管理器只调用健康检查和关闭接口，不提交、恢复或重放业务任务。
+
+启动前使用排他绑定检查固定端口，启动后核对监听 PID，发现其他进程占用时报告冲突，不接管、不关闭占用者，也不换端口。只有管理器创建的进程进入其私有 Windows Job Object，原子创建时绑定，设置 `KILL_ON_JOB_CLOSE`，句柄不继承给子进程。正常退出先对通过身份和 PID 校验的服务请求 `POST /shutdown?force=true`，短暂等待后关闭 Job 并等待子进程退出；后台清理任务在浏览器关闭期间完成。浏览器异常退出时，操作系统关闭 Job 句柄并回收其中的进程。
+
+启动失败、持续失败或重启耗尽仅更新设置页状态，不阻塞浏览器启动，不弹窗。自定义设置页的“取数服务”卡片读取原生管理器发布的内存状态，展示四个队列、PID、重启次数、最近错误和日志位置；此状态只读，不持久保存上次的就绪状态。
+
+## 日志和数据
+
+路径随 `--user-data-dir` 改变，默认位于当前用户的浏览器用户数据目录内：
+
+```text
+CollectionService/
+  logs/
+    collection.log              业务日志，10 MiB 滚动，保留 5 个备份
+    bootstrap.log               Python 初始化前的 stdout/stderr
+    bootstrap.previous.log      上次启动的初始化输出
+    remote/                     原服务的远程日志缓冲
+  data/                         业务临时数据及 artifacts
+```
+
+业务日志保留 14 天，使用原服务的清理线程；初始化日志每次启动轮换一次。`browseros_host.py` 在完整本地或远程配置加载之后、业务模块导入之前应用宿主路径，保证配置中的日志目录不会覆盖浏览器指定目录。业务日志关闭控制台输出，避免与初始化输出重复写入。安装目录不接收这些可变文件，Python 不写入字节码缓存。
+
+## 更新服务快照
+
+`service.zip` 是从 `D:\GensideAI\trigger-finance-audit\service` 固定的源码快照。`service.json` 记录 SHA256 和文件清单。只打包 Python 源码及 requirements，不复制本地 `.env`、INI 配置、日志、缓存、业务数据或账号文件；未部署完整的本地配置对时，继续使用服务原有的远程配置逻辑。依赖由现有 `resources/python_runtime` 提供。
+
+更新快照后应重新运行测试，并检查服务的启动和健康协议：
+
+```powershell
+python prepare_service.py --source D:\GensideAI\trigger-finance-audit\service --manifest service.json
+python -m unittest discover -s . -p '*_test.py' -v
+```
+
+GN 的 `chrome/installer/collection_service` 将快照展开到输出目录，并在 `launcher.py` 的业务导入前加入宿主路径钩子；安装器及其 ZIP 分发包均携带整个目录。
+
+原生协议、端口冲突和重启预算测试：
+
+```powershell
+autoninja -C out/Default_browseros_x64 collection_service_tests
+out/Default_browseros_x64/collection_service_tests.exe
+```

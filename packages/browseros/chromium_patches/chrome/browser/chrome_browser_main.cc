@@ -1,20 +1,21 @@
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
-index a32949ed044f1aa5f32919182dc190c641460840..7c69692afd77891652b46bb605e2299d55d32fac 100644
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,10 @@
  #include <utility>
- 
+
  #include "base/at_exit.h"
 +#include "chrome/browser/browseros/server/browseros_server_manager.h"
++#if BUILDFLAG(IS_WIN)
++#include "chrome/browser/browseros/collection/collection_service_manager.h"
++#endif
  #include "base/base_switches.h"
  #include "base/check.h"
  #include "base/command_line.h"
-@@ -1296,6 +1299,43 @@ int ChromeBrowserMainParts::PreCreateThreadsImpl() {
-   }
+@@ -1297,6 +1301,43 @@
  #endif
- 
-+#if BUILDFLAG(IS_MAC)
+
+ #if BUILDFLAG(IS_MAC)
 +  // Install iCloud Passwords native messaging host manifest.
 +  //
 +  // Why this runs on every startup (not just first run):
@@ -51,31 +52,38 @@ index a32949ed044f1aa5f32919182dc190c641460840..7c69692afd77891652b46bb605e2299d
 +  }
 +#endif  // BUILDFLAG(IS_MAC)
 +
- #if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC)
  #if defined(ARCH_CPU_X86_64)
    // The use of Rosetta to run the x64 version of Chromium on Arm is neither
-@@ -1894,6 +1934,12 @@ int ChromeBrowserMainParts::PreMainMessageLoopRunImpl() {
+   // tested nor maintained, and there are reports of it crashing in weird ways
+@@ -1894,6 +1935,15 @@
      g_browser_process->CreateDevToolsAutoOpener();
    }
- 
+
 +  // BrowserOS: Start AFTER CreateDevToolsProtocolHandler so that BrowserOS's
 +  // CDP handler replaces Chromium's (StartRemoteDebuggingServer is a global
 +  // singleton — the last caller wins).
 +  LOG(INFO) << "browseros: Starting BrowserOS server process";
 +  browseros::BrowserOSServerManager::GetInstance()->Start();
++#if BUILDFLAG(IS_WIN)
++  browseros::CollectionServiceManager::GetInstance()->Start();
++#endif
 +
    // Needs to be done before PostProfileInit, since the SODA Installer setup is
    // called inside PostProfileInit and depends on it.
    if (!base::CommandLine::ForCurrentProcess()->HasSwitch(
-@@ -2192,6 +2238,11 @@ void ChromeBrowserMainParts::PostMainMessageLoopRun() {
+@@ -2192,6 +2242,14 @@
      chrome_extra_part->PostMainMessageLoopRun();
    }
- 
+
 +
 +  // BrowserOS: Stop the BrowserOS server during shutdown
 +  LOG(INFO) << "browseros: Stopping BrowserOS server process";
++#if BUILDFLAG(IS_WIN)
++  browseros::CollectionServiceManager::GetInstance()->Shutdown();
++#endif
 +  browseros::BrowserOSServerManager::GetInstance()->Shutdown();
 +
    TranslateService::Shutdown();
- 
+
  #if BUILDFLAG(ENABLE_PROCESS_SINGLETON)

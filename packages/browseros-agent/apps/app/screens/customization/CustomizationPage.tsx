@@ -1,5 +1,6 @@
 import type { FC } from 'react'
 import { AppearanceSettingsCard } from './AppearanceSettingsCard'
+import { CollectionServiceCard } from './CollectionServiceCard'
 import { CustomizationHeader } from './CustomizationHeader'
 import { ToolbarSettingsCard } from './ToolbarSettingsCard'
 
@@ -9,6 +10,7 @@ export const CustomizationPage: FC = () => {
       <CustomizationHeader />
       <AppearanceSettingsCard />
       <ToolbarSettingsCard />
+      <CollectionServiceCard />
     </div>
   )
 }

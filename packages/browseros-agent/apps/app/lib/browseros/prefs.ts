@@ -9,4 +9,5 @@ export const BROWSEROS_PREFS = {
   SHOW_TOOLBAR_LABELS: 'browseros.show_toolbar_labels',
   VERTICAL_TABS_ENABLED: 'browseros.vertical_tabs_enabled',
   INSTALL_ID: 'browseros.metrics_install_id',
+  COLLECTION_SERVICE_STATUS: 'browseros.collection_service.status',
 } as const

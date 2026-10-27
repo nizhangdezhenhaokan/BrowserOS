@@ -1,0 +1,54 @@
+diff --git a/chrome/browser/browseros/collection/BUILD.gn b/chrome/browser/browseros/collection/BUILD.gn
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/browseros/collection/BUILD.gn
+@@ -0,0 +1,49 @@
++# Copyright 2026 The Chromium Authors
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++import("//testing/test.gni")
++
++assert(is_win)
++
++source_set("process") {
++  sources = [
++    "collection_service_process.h",
++    "collection_service_process_win.cc",
++  ]
++  deps = [
++    "//base",
++    "//net",
++  ]
++  libs = [
++    "iphlpapi.lib",
++    "winhttp.lib",
++    "ws2_32.lib",
++  ]
++}
++
++source_set("collection") {
++  sources = [
++    "collection_service_manager.cc",
++    "collection_service_manager.h",
++  ]
++  deps = [
++    ":process",
++    "//base",
++    "//chrome/browser:browser_process",
++    "//chrome/browser/browseros/core:product",
++    "//chrome/common:constants",
++    "//components/prefs",
++  ]
++}
++
++test("collection_service_tests") {
++  sources = [ "collection_service_process_unittest.cc" ]
++  deps = [
++    ":process",
++    "//base/test:run_all_unittests",
++    "//base/test:test_support",
++    "//net",
++    "//testing/gtest",
++  ]
++}

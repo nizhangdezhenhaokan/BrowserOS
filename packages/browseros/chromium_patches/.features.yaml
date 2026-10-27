@@ -20,6 +20,7 @@ features:
       - chrome/app/theme/default_300_percent/common/browseros_agent_toolbar.png
       - chrome/browser/browseros/onboarding/resources/
       - chrome/installer/python_runtime/resources/
+      - chrome/installer/collection_service/resources/
       - chrome/enterprise_companion/branding.gni
       - chrome/updater/branding.gni
 
@@ -174,6 +175,12 @@ features:
       - chrome/browser/devtools/protocol/python_handler.cc
       - chrome/browser/devtools/protocol/python_handler.h
       - chrome/browser/devtools/protocol/python_handler_unittest.cc
+
+  collection-service:
+    description: "feat: browser-owned collection service lifecycle"
+    files:
+      - chrome/browser/browseros/collection/
+      - chrome/installer/collection_service/BUILD.gn
 
   server:
     description: "feat: browseros server"

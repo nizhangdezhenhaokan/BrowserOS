@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/BUILD.gn b/chrome/browser/browseros/BUILD.
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/BUILD.gn
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,45 @@
 +# Copyright 2024 The Chromium Authors
 +# Use of this source code is governed by a BSD-style license that can be
 +# found in the LICENSE file.
@@ -22,6 +22,10 @@ new file mode 100644
 +    "//chrome/browser/browseros/onboarding",
 +    "//chrome/browser/browseros/server",
 +  ]
++
++  if (is_win) {
++    deps += [ "//chrome/browser/browseros/collection" ]
++  }
 +
 +  if (is_win && current_cpu == "x64" && browseros_product_browseros) {
 +    deps += [ "//chrome/browser/browseros/python" ]

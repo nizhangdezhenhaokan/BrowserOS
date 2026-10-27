@@ -11,7 +11,7 @@ diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
  import("//chrome/chrome_paks.gni")
  import("//chrome/common/features.gni")
  import("//chrome/process_version_rc_template.gni")
-@@ -371,11 +373,17 @@
+@@ -371,11 +373,20 @@
      }
 
      data_deps += [
@@ -24,12 +24,15 @@ diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
      ]
 +
 +    if (is_win && current_cpu == "x64" && browseros_product_browseros) {
-+      data_deps += [ "//chrome/installer/python_runtime" ]
++      data_deps += [
++        "//chrome/installer/collection_service",
++        "//chrome/installer/python_runtime",
++      ]
 +    }
 
      if (is_linux) {
        sources += [
-@@ -524,6 +532,7 @@
+@@ -524,6 +535,7 @@
        "CHROMIUM_BUNDLE_ID=$chrome_mac_bundle_id",
        "CHROMIUM_SHORT_NAME=$chrome_product_short_name",
        "CHROMIUM_CREATOR=$chrome_mac_creator_code",
@@ -37,7 +40,7 @@ diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
      ]
 
      sources = [ "app/chrome_exe_main_mac.cc" ]
-@@ -536,6 +545,7 @@
+@@ -536,6 +548,7 @@
        ":chrome_versioned_bundle_data",
        "//base/allocator:early_zone_registration_apple",
        "//build:branding_buildflags",
@@ -45,7 +48,7 @@ diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
        "//chrome/common:buildflags",
        "//chrome/common:version_header",
      ]
-@@ -1219,11 +1229,19 @@
+@@ -1219,11 +1232,19 @@
        "//components/privacy_sandbox/privacy_sandbox_attestations/preload:component_bundle",
      ]
 

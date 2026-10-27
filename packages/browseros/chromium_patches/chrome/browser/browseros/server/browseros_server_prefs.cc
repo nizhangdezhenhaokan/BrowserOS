@@ -1,15 +1,17 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_prefs.cc b/chrome/browser/browseros/server/browseros_server_prefs.cc
 new file mode 100644
-index 0000000000000..d1829772e773f
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_prefs.cc
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,57 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
 +
 +#include "chrome/browser/browseros/server/browseros_server_prefs.h"
 +
++#include <utility>
++
++#include "base/values.h"
 +#include "components/prefs/pref_registry_simple.h"
 +
 +namespace browseros_server {
@@ -47,6 +49,11 @@ index 0000000000000..d1829772e773f
 +  registry->RegisterBooleanPref(kAllowRemoteInMCP, false);
 +  registry->RegisterBooleanPref(kRestartServerRequested, false);
 +  registry->RegisterStringPref(kServerVersion, std::string());
++  // Runtime-only status is published into the in-memory default store.
++  base::DictValue collection_status;
++  collection_status.Set("state", "unavailable");
++  registry->RegisterDictionaryPref("browseros.collection_service.status",
++                                   std::move(collection_status));
 +
 +  // Deprecated prefs: register for migration reads
 +  registry->RegisterIntegerPref(kMCPServerPort, 0);
