@@ -1,5 +1,6 @@
 import { type FC, useCallback, useEffect, useState } from 'react'
 import { getMcpServerUrl } from '@/lib/browseros/helpers'
+import { CollectionServiceCard } from './CollectionServiceCard'
 import { IntegrationsSection } from './IntegrationsSection'
 import { MCPServerHeader } from './MCPServerHeader'
 import { MCPToolsSection } from './MCPToolsSection'
@@ -40,6 +41,7 @@ export const MCPSettingsPage: FC = () => {
 
       <MCPToolsSection />
       <SkillsSection />
+      <CollectionServiceCard />
     </div>
   )
 }
