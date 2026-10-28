@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/collection/collection_service_process.h b/
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/collection/collection_service_process.h
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,74 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -66,6 +66,7 @@ new file mode 100644
 +  base::TimeTicks launched_at_;
 +  base::TimeTicks retry_at_;
 +  base::TimeTicks last_ready_at_;
++  base::TimeTicks unhealthy_since_;
 +  std::string state_ = "starting";
 +  std::string error_;
 +  base::DictValue queues_;

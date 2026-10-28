@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/collection/collection_service_process_unit
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/collection/collection_service_process_unittest.cc
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,297 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -158,6 +158,8 @@ new file mode 100644
 +
 +TEST(CollectionProcessTest,
 +     HealthAndShutdownUseOnlyOwnedProcessAndReapDescendants) {
++  base::test::TaskEnvironment tasks(
++      base::test::TaskEnvironment::TimeSource::MOCK_TIME);
 +  base::ScopedTempDir temp;
 +  ASSERT_TRUE(temp.CreateUniqueTempDir());
 +  base::FilePath executable;
@@ -186,6 +188,8 @@ new file mode 100644
 +    def log_message(self, *args): pass
 +    def do_GET(self):
 +        assert self.path == '/health'
++        with (root / 'health_requests.txt').open('ab') as requests:
++            requests.write(b'health\n')
 +        payload = (root / 'health.json').read_bytes()
 +        self.send_response(200)
 +        self.send_header('Content-Length', str(len(payload)))
@@ -213,6 +217,7 @@ new file mode 100644
 +    while (*status.FindString("state") == "starting" &&
 +           base::TimeTicks::Now() < deadline) {
 +      base::PlatformThread::Sleep(base::Milliseconds(20));
++      tasks.FastForwardBy(base::Milliseconds(20));
 +      status = process.Poll();
 +    }
 +    ASSERT_EQ(*status.FindString("state"), "ready")
@@ -236,11 +241,61 @@ new file mode 100644
 +    incomplete.FindDict("queues")->Remove(kCollectionQueueNames[0]);
 +    ASSERT_TRUE(base::WriteFile(service.AppendASCII("health.json"),
 +                                *base::WriteJson(incomplete)));
-+    EXPECT_EQ(*process.Poll().FindString("state"), "unhealthy");
++    auto requests = [&] {
++      std::string log;
++      EXPECT_TRUE(base::ReadFileToString(
++          service.AppendASCII("health_requests.txt"), &log));
++      return log;
++    };
++    EXPECT_EQ(requests(), "health\n");
++    EXPECT_EQ(*process.Poll().FindString("state"), "ready");
++    tasks.FastForwardBy(base::Minutes(10) - base::Seconds(2));
++    EXPECT_EQ(*process.Poll().FindString("state"), "ready");
++    EXPECT_EQ(requests(), "health\n");
++    tasks.FastForwardBy(base::Seconds(2));
++    status = process.Poll();
++    EXPECT_EQ(*status.FindString("state"), "unhealthy");
++    EXPECT_EQ(status.FindInt("restarts"), 0);
++    EXPECT_EQ(requests(), "health\nhealth\n");
++    // The ten-minute healthy interval must not consume the recovery window.
++    tasks.FastForwardBy(base::Seconds(29));
++    status = process.Poll();
++    EXPECT_EQ(*status.FindString("state"), "unhealthy");
++    EXPECT_EQ(status.FindInt("restarts"), 0);
++    ASSERT_TRUE(base::WriteFile(service.AppendASCII("health.json"),
++                                *base::WriteJson(ValidHealth())));
++    tasks.FastForwardBy(base::Seconds(1));
++    EXPECT_EQ(*process.Poll().FindString("state"), "ready");
++    EXPECT_EQ(requests(), "health\nhealth\nhealth\nhealth\n");
++    EXPECT_EQ(*process.Poll().FindString("state"), "ready");
++    EXPECT_EQ(requests(), "health\nhealth\nhealth\nhealth\n");
 +  }
 +  EXPECT_TRUE(base::PathExists(service.AppendASCII("shutdown.txt")));
 +  EXPECT_TRUE(child.WaitForExitWithTimeout(base::Seconds(2), nullptr));
 +  EXPECT_TRUE(descendant.WaitForExitWithTimeout(base::Seconds(2), nullptr));
++
++  // A ready process that exits must be detected before another health check
++  // is due, rather than waiting for the ten-minute interval.
++  {
++    CollectionServiceProcess process(
++        executable, temp.GetPath().AppendASCII("user data"), python, service);
++    auto status = process.Poll();
++    const auto deadline = base::TimeTicks::Now() + base::Seconds(10);
++    while (*status.FindString("state") == "starting" &&
++           base::TimeTicks::Now() < deadline) {
++      base::PlatformThread::Sleep(base::Milliseconds(20));
++      tasks.FastForwardBy(base::Milliseconds(20));
++      status = process.Poll();
++    }
++    ASSERT_EQ(*status.FindString("state"), "ready");
++    child = base::Process::Open(*status.FindInt("pid"));
++    ASSERT_TRUE(child.IsValid());
++    ASSERT_TRUE(child.Terminate(7, true));
++    status = process.Poll();
++    EXPECT_EQ(*status.FindString("state"), "retrying");
++    EXPECT_EQ(status.FindInt("restarts"), 1);
++    EXPECT_EQ(status.FindInt("pid"), 0);
++  }
 +}
 +
 +}  // namespace

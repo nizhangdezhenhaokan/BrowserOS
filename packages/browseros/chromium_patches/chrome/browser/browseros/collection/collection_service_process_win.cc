@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/collection/collection_service_process_win.
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/collection/collection_service_process_win.cc
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,428 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -36,6 +36,7 @@ new file mode 100644
 +namespace {
 +
 +constexpr base::TimeDelta kStartupTimeout = base::Minutes(2);
++constexpr base::TimeDelta kHealthCheckInterval = base::Minutes(10);
 +constexpr base::TimeDelta kUnhealthyTimeout = base::Seconds(30);
 +constexpr size_t kMaxHealthBytes = 64 * 1024;
 +
@@ -336,6 +337,7 @@ new file mode 100644
 +  process_ = base::Process(launched.TakeProcessHandle());
 +  launched_at_ = base::TimeTicks::Now();
 +  last_ready_at_ = base::TimeTicks();
++  unhealthy_since_ = base::TimeTicks();
 +  state_ = "starting";
 +  queues_.clear();
 +}
@@ -354,6 +356,12 @@ new file mode 100644
 +    DWORD exit_code = 0;
 +    ::GetExitCodeProcess(process_.Handle(), &exit_code);
 +    Fail("Collection service exited: " + base::NumberToString(exit_code), true);
++    return Snapshot();
++  }
++  // Keep checking the owned process handle on every poll, but only contact a
++  // healthy service once every ten minutes. Startup and recovery still poll.
++  if (state_ == "ready" &&
++      base::TimeTicks::Now() - last_ready_at_ < kHealthCheckInterval) {
 +    return Snapshot();
 +  }
 +  const auto owner = ListenerPid();
@@ -377,15 +385,21 @@ new file mode 100644
 +      state_ = "ready";
 +      error_.clear();
 +      last_ready_at_ = base::TimeTicks::Now();
++      unhealthy_since_ = base::TimeTicks();
 +      return Snapshot();
 +    }
 +  } else {
 +    queues_.clear();
 +  }
 +  state_ = last_ready_at_.is_null() ? "starting" : "unhealthy";
++  // A healthy interval is longer than the recovery timeout. Start that timeout
++  // when an unhealthy response is first observed, not at the last good check.
++  if (state_ == "unhealthy" && unhealthy_since_.is_null()) {
++    unhealthy_since_ = base::TimeTicks::Now();
++  }
 +  const auto elapsed =
 +      base::TimeTicks::Now() -
-+      (last_ready_at_.is_null() ? launched_at_ : last_ready_at_);
++      (last_ready_at_.is_null() ? launched_at_ : unhealthy_since_);
 +  if (elapsed >=
 +      (last_ready_at_.is_null() ? kStartupTimeout : kUnhealthyTimeout)) {
 +    Fail("Collection service health check timed out", true);

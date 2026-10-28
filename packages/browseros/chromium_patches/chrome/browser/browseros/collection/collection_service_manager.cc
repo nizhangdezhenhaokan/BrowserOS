@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/collection/collection_service_manager.cc b
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/collection/collection_service_manager.cc
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,98 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -78,7 +78,8 @@ new file mode 100644
 +  bool terminal = state && (*state == "failed" || *state == "port_conflict");
 +  Publish(std::move(status));
 +  if (!terminal) {
-+    // Schedule after the reply to keep at most one blocking operation pending.
++    // Poll process liveness frequently; the worker limits healthy HTTP checks
++    // to ten-minute intervals. Keep at most one blocking operation pending.
 +    timer_.Start(FROM_HERE, base::Seconds(2), this,
 +                 &CollectionServiceManager::Poll);
 +  }
