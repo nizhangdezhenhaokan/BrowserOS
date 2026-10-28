@@ -284,6 +284,18 @@ export const ENV_REGISTRY: readonly EnvKeySpec[] = [
     },
   },
   {
+    key: 'CAIWU_RAG_BASE_URL',
+    section: 'server',
+    description:
+      'Optional financial RAG origin. Validated when a tool is called; defaults to http://10.208.211.248:28000.',
+    secret: false,
+    schema: stringSchema,
+    modes: {
+      development: { value: 'http://10.208.211.248:28000', commented: true },
+      production: { value: 'http://10.208.211.248:28000', commented: true },
+    },
+  },
+  {
     key: 'BROWSEROS_VLLM_BASE_URL',
     section: 'server',
     description:
