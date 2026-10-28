@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "tailwind-scrollbar-hide/v4";
+@import "katex/dist/katex.min.css";
 @plugin "@tailwindcss/typography";
 
 /* streamdown@2 ships its own component classes that Tailwind needs

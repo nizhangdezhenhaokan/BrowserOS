@@ -4,13 +4,13 @@ import { useControllableState } from '@radix-ui/react-use-controllable-state'
 import { BrainIcon, ChevronDownIcon } from 'lucide-react'
 import type { ComponentProps } from 'react'
 import { createContext, memo, useContext, useEffect, useState } from 'react'
-import { Streamdown } from 'streamdown'
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
 import { cn } from '@/lib/utils'
+import { Markdown } from './markdown'
 import { Shimmer } from './shimmer'
 
 type ReasoningContextValue = {
@@ -174,7 +174,7 @@ export const ReasoningContent = memo(
       {/* Don't forward Collapsible's HTMLAttributes into Streamdown —
           streamdown@2 narrowed `dir` from `string` to a literal union
           and the spread leaks Radix's incompatible type. */}
-      <Streamdown>{children}</Streamdown>
+      <Markdown>{children}</Markdown>
     </CollapsibleContent>
   ),
 )
