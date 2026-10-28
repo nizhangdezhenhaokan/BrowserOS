@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/python/python_process_unittest.cc b/chrome
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/python/python_process_unittest.cc
-@@ -0,0 +1,577 @@
+@@ -0,0 +1,872 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -82,6 +82,299 @@ new file mode 100644
 +  base::test::TaskEnvironment task_environment_;
 +  base::ScopedTempDir temp_;
 +};
++
++// Runs an HTTP fixture as an ordinary host process, then invokes the actual
++// production LPAC runner. A ready file is written only after an exclusive bind
++// succeeds, so these tests never talk to an already-running collection service.
++class PythonCollectionBrokerTest : public PythonProcessTest {
++ protected:
++  void SetUp() override {
++    PythonProcessTest::SetUp();
++    ASSERT_TRUE(host_directory_.CreateUniqueTempDir());
++    const auto server = host_directory_.GetPath().AppendASCII("server.py");
++    ASSERT_TRUE(base::WriteFile(server, R"PY(
++import http.server, json, pathlib, socket, sys, time
++root = pathlib.Path(sys.argv[1])
++queues = {name: {'accepting_requests': True} for name in
++          ['财务报账审核', '最晚付款日审核', '预算处项目评审', '商旅报销审核']}
++class Handler(http.server.BaseHTTPRequestHandler):
++    def log_message(self, *args): pass
++    def do_GET(self): self.serve()
++    def do_POST(self): self.serve()
++    def serve(self):
++        payload = self.rfile.read(int(self.headers.get('Content-Length', 0)))
++        with (root / 'requests').open('a', encoding='utf-8') as log:
++            log.write(self.command + ' ' + self.path + '\n')
++        mode = (root / 'mode').read_text() if (root / 'mode').exists() else ''
++        if mode == 'hang':
++            time.sleep(60)
++            return
++        if mode == 'drop':
++            self.connection.close()
++            return
++        if self.path == '/health':
++            result = {'service': 'unified-data-service', 'protocol_version': '1',
++                      'port': 27084, 'status': 'ok', 'queues': queues}
++        else:
++            result = {'success': True, 'request_id': 'fixture-request',
++                      'received': json.loads(payload)}
++        status = 409 if mode == 'busy' else 302 if mode == 'redirect' else 200
++        data = json.dumps(result, ensure_ascii=False).encode('utf-8')
++        if mode == 'oversize': data = b'x' * (2 * 1024 * 1024 + 1)
++        if mode == 'large': data = b'x' * (512 * 1024)
++        self.send_response(status)
++        self.send_header('Content-Type', 'application/json')
++        self.send_header('Connection', 'close')
++        if mode == 'redirect': self.send_header('Location', '/shutdown')
++        if mode == 'chunked': self.send_header('Transfer-Encoding', 'chunked')
++        else: self.send_header('Content-Length', str(len(data)))
++        self.end_headers()
++        if mode == 'chunked':
++            self.wfile.write(('%x\r\n' % len(data)).encode() + data + b'\r\n0\r\n\r\n')
++        else: self.wfile.write(data)
++class Server(http.server.ThreadingHTTPServer):
++    daemon_threads = True
++    allow_reuse_address = False
++    def server_bind(self):
++        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
++        super().server_bind()
++try: server = Server(('127.0.0.1', 27084), Handler)
++except OSError as error:
++    if error.winerror in (10013, 10048): sys.exit(2)
++    raise
++other = socket.socket()
++other.bind(('127.0.0.1', 0))
++other.listen(8)
++(root / 'ready').write_text(str(other.getsockname()[1]))
++server.serve_forever()
++)PY"));
++    base::CommandLine command(GetBundledPythonExecutablePath());
++    command.AppendArg("-I");
++    command.AppendArg("-X");
++    command.AppendArg("utf8");
++    command.AppendArgPath(server);
++    command.AppendArgPath(host_directory_.GetPath());
++    base::LaunchOptions options;
++    options.start_hidden = true;
++    host_ = base::LaunchProcess(command, options);
++    ASSERT_TRUE(host_.IsValid());
++    const auto ready = host_directory_.GetPath().AppendASCII("ready");
++    const auto deadline = base::TimeTicks::Now() + base::Seconds(10);
++    while (!base::PathExists(ready)) {
++      int exit_code = 0;
++      if (host_.WaitForExitWithTimeout(base::Milliseconds(10), &exit_code)) {
++        if (exit_code == 2) {
++          GTEST_SKIP() << "Fixed collection port already occupied";
++        }
++        FAIL() << "Host HTTP fixture failed: " << exit_code;
++      }
++      ASSERT_LT(base::TimeTicks::Now(), deadline);
++    }
++  }
++
++  void TearDown() override {
++    if (host_.IsValid()) {
++      host_.Terminate(0, true);
++    }
++  }
++
++  void Mode(std::string_view value) {
++    ASSERT_TRUE(
++        base::WriteFile(host_directory_.GetPath().AppendASCII("mode"), value));
++  }
++
++  std::string Requests() {
++    std::string requests;
++    base::ReadFileToString(host_directory_.GetPath().AppendASCII("requests"),
++                           &requests);
++    return requests;
++  }
++
++  PythonProcessResult Run(std::string_view script) {
++    PythonProcess runner;
++    ResultFuture future;
++    EXPECT_TRUE(runner.Start(Script(script), future.GetCallback()));
++    return future.Get();
++  }
++
++  base::ScopedTempDir host_directory_;
++  base::Process host_;
++};
++
++TEST_F(PythonCollectionBrokerTest, HealthAndSixSingleSubmissionsThroughUrllib) {
++  const auto result = Run(R"PY(
++import json, urllib.request
++opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
++origin = 'http://127.0.0.1:27084'
++with opener.open(origin + '/health', timeout=2) as response:
++    health = json.load(response)
++    assert response.status == 200
++assert health['service'] == 'unified-data-service'
++assert health['protocol_version'] == '1'
++assert len(health['queues']) == 4
++assert all(q['accepting_requests'] is True for q in health['queues'].values())
++payload = {'account': 'fixture', 'password': '假密码', 'unit_name': '中文 单位'}
++for path in ['/finance-agent/run', '/finance-agent/single/run',
++             '/finance-agent/travel/run', '/finance-agent/travel/single/run',
++             '/finance-agent/lastpay/run', '/api/v1/projects/collect']:
++    request = urllib.request.Request(origin + path,
++        data=json.dumps(payload, ensure_ascii=False).encode(), method='POST')
++    with opener.open(request, timeout=20) as response:
++        data = json.load(response)
++    assert data['success'] and data['request_id'] == 'fixture-request'
++    assert data['received'] == payload
++print('ready; six submissions', end='')
++)PY");
++  EXPECT_EQ(result.status, Status::kExited) << result.error_message;
++  EXPECT_EQ(result.exit_code, 0) << result.standard_error;
++  EXPECT_EQ(result.standard_output, "ready; six submissions");
++  EXPECT_EQ(
++      Requests(),
++      "GET /health\r\nPOST /finance-agent/run\r\n"
++      "POST /finance-agent/single/run\r\nPOST /finance-agent/travel/run\r\n"
++      "POST /finance-agent/travel/single/run\r\n"
++      "POST /finance-agent/lastpay/run\r\nPOST /api/v1/projects/collect\r\n");
++}
++
++TEST_F(PythonCollectionBrokerTest, NativeAllowlistRejectsForgedPipeRequests) {
++  const auto result = Run(R"PY(
++import base64, urllib.request
++# Bypass the Python adapter and forge the capability protocol directly. The
++# native validator must still deny methods, shutdown, traversal, CRLF, URLs,
++# queries, and attempts to choose a different host/port.
++channel = urllib.request.HTTPHandler.http_open.__closure__[0].cell_contents
++for method, path in [('POST', '/shutdown'), ('GET', '/finance-agent/run'),
++                     ('DELETE', '/health'), ('GET', '/health?x=1'),
++                     ('GET', '/health/../shutdown'), ('GET', '/%68ealth'),
++                     ('GET', 'http://127.0.0.1:27085/health'),
++                     ('GET', '/health\r\nHost: attacker')]:
++    try:
++        channel.exchange({'method': method, 'path': path, 'body': '', 'timeout_ms': 100})
++    except OSError as error:
++        assert 'request_denied' in str(error)
++    else: raise AssertionError(path)
++for body, timeout in [('!invalid base64!', 100), ('', 20001),
++                      (base64.b64encode(b'x' * (1024 * 1024 + 1)).decode(), 100)]:
++    try:
++        channel.exchange({'method': 'POST', 'path': '/finance-agent/run',
++                          'body': body, 'timeout_ms': timeout})
++    except OSError as error:
++        assert 'request_denied' in str(error)
++    else: raise AssertionError('invalid request accepted')
++print('denied', end='')
++)PY");
++  EXPECT_EQ(result.exit_code, 0) << result.standard_error;
++  EXPECT_EQ(result.standard_output, "denied");
++  EXPECT_TRUE(Requests().empty());
++}
++
++TEST_F(PythonCollectionBrokerTest, RawLoopbackSocketsRemainBlocked) {
++  std::string port;
++  ASSERT_TRUE(base::ReadFileToString(
++      host_directory_.GetPath().AppendASCII("ready"), &port));
++  auto options = Script(R"PY(
++import socket, sys
++for port in (27084, int(sys.argv[1])):
++    try: connection = socket.create_connection(('127.0.0.1', port), timeout=0.2)
++    except OSError: pass
++    else:
++        connection.close()
++        raise AssertionError('LPAC loopback restriction was lost')
++print('isolated', end='')
++)PY");
++  options.arguments = {port};
++  PythonProcess runner;
++  ResultFuture future;
++  ASSERT_TRUE(runner.Start(std::move(options), future.GetCallback()));
++  const auto& result = future.Get();
++  EXPECT_EQ(result.exit_code, 0) << result.standard_error;
++  EXPECT_EQ(result.standard_output, "isolated");
++  EXPECT_TRUE(Requests().empty());
++}
++
++TEST_F(PythonCollectionBrokerTest, ChunkedAndHttpErrorSemanticsArePreserved) {
++  Mode("chunked");
++  auto result = Run(R"PY(
++import json, urllib.request
++with urllib.request.urlopen('http://127.0.0.1:27084/health', timeout=2) as response:
++    assert json.load(response)['status'] == 'ok'
++)PY");
++  EXPECT_EQ(result.exit_code, 0) << result.standard_error;
++  Mode("busy");
++  result = Run(R"PY(
++import json, urllib.error, urllib.request
++try: urllib.request.urlopen('http://127.0.0.1:27084/health', timeout=2)
++except urllib.error.HTTPError as error:
++    assert error.code == 409 and json.load(error)['status'] == 'ok'
++else: raise AssertionError('HTTPError required')
++)PY");
++  EXPECT_EQ(result.exit_code, 0) << result.standard_error;
++}
++
++TEST_F(PythonCollectionBrokerTest, RedirectsAndDisconnectsNeverReplayPost) {
++  for (auto mode : {"redirect", "drop"}) {
++    Mode(mode);
++    const auto result = Run(R"PY(
++import http.client, urllib.error, urllib.request
++request = urllib.request.Request('http://127.0.0.1:27084/finance-agent/run',
++                                 data=b'{}', method='POST')
++try: urllib.request.urlopen(request, timeout=2)
++except (urllib.error.URLError, http.client.HTTPException): pass
++else: raise AssertionError('expected failure')
++)PY");
++    EXPECT_EQ(result.exit_code, 0) << result.standard_error;
++  }
++  EXPECT_EQ(Requests(),
++            "POST /finance-agent/run\r\nPOST /finance-agent/run\r\n");
++}
++
++TEST_F(PythonCollectionBrokerTest, HangingHttpCannotDelayProcessDeadline) {
++  Mode("hang");
++  auto options = Script(R"PY(
++import urllib.request
++urllib.request.urlopen('http://127.0.0.1:27084/health', timeout=20)
++)PY");
++  options.timeout = base::Seconds(1);
++  PythonProcess runner;
++  ResultFuture future;
++  const auto started = base::TimeTicks::Now();
++  ASSERT_TRUE(runner.Start(std::move(options), future.GetCallback()));
++  EXPECT_EQ(future.Get().status, Status::kTimedOut);
++  EXPECT_LT(base::TimeTicks::Now() - started, base::Seconds(5));
++}
++
++TEST_F(PythonCollectionBrokerTest, OversizeResponseIsBounded) {
++  Mode("oversize");
++  const auto result = Run(R"PY(
++import urllib.error, urllib.request
++try: urllib.request.urlopen('http://127.0.0.1:27084/health', timeout=5)
++except urllib.error.URLError as error:
++    assert 'response_too_large' in str(error)
++else: raise AssertionError('expected bounded response')
++)PY");
++  EXPECT_EQ(result.exit_code, 0) << result.standard_error;
++}
++
++TEST_F(PythonCollectionBrokerTest, UnreadPipeCannotBlockProcessDeadline) {
++  Mode("large");
++  auto options = Script(R"PY(
++import json, struct, time, urllib.request
++channel = urllib.request.HTTPHandler.http_open.__closure__[0].cell_contents
++packet = json.dumps({'method': 'GET', 'path': '/health', 'body': '',
++                     'timeout_ms': 20000}).encode()
++channel.writer.write(struct.pack('<I', len(packet)) + packet)
++# Never read the response. It exceeds the pipe capacity.
++time.sleep(60)
++)PY");
++  options.timeout = base::Seconds(2);
++  PythonProcess runner;
++  ResultFuture future;
++  const auto started = base::TimeTicks::Now();
++  ASSERT_TRUE(runner.Start(std::move(options), future.GetCallback()));
++  EXPECT_EQ(future.Get().status, Status::kTimedOut);
++  EXPECT_LT(base::TimeTicks::Now() - started, base::Seconds(5));
++  EXPECT_EQ(Requests(), "GET /health\r\n");
++}
 +
 +TEST_F(PythonProcessTest, ResolvesBesideExecutableInsteadOfCurrentDirectory) {
 +  base::ScopedPathOverride directory(base::DIR_EXE, temp_.GetPath());
@@ -416,6 +709,8 @@ new file mode 100644
 +                               .AppendASCII("python.exe");
 +  ASSERT_TRUE(base::CreateDirectory(interpreter.DirName()));
 +  ASSERT_TRUE(base::WriteFile(interpreter, "not a Windows executable"));
++  ASSERT_TRUE(base::WriteFile(
++      interpreter.DirName().AppendASCII("browseros_python.py"), "# fixture\n"));
 +  base::ScopedPathOverride directory(base::DIR_EXE,
 +                                     interpreter_directory.GetPath());
 +  PythonProcess runner;

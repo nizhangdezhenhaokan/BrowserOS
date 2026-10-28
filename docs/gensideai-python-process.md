@@ -58,8 +58,12 @@ python_process_->Terminate();
 - 脚本路径必须绝对且指向存在的文件。参数为 UTF-8 字符串，逐项经 `base::CommandLine` 转义，支持中文、空格、引号和空参数；不调用 shell，不接受参数中的 NUL 或无效 UTF-8。
 - `working_directory` 默认是脚本目录；显式设置时须为已存在目录的绝对路径。
 - `skill_directory` 必填。浏览器再次解析规范路径，脚本和工作目录必须位于其中，并且不得与内置 Python 运行时目录重叠。Windows LPAC 在运行期间执行权限隔离：技能业务文件可读写，解释器/依赖及必要系统运行库只读；目录中的重解析点和硬链接会使启动失败。详见 [`run_python` 文件权限说明](gensideai-run-python.md)。
-- 运行参数为 `-I -B -u -X utf8 -- <script> <args...>`，启用隔离、禁止写入字节码缓存、使用无缓冲 UTF-8 文本输出。stdin 重定向至 NUL，读取立即得到 EOF。
+- 运行参数为 `-I -B -u -X utf8 -- <runtime>/browseros_python.py <request-handle> <response-handle> <script> <args...>`，启用隔离、禁止写入字节码缓存、使用无缓冲 UTF-8 文本输出。可信入口安装取数服务的 urllib 适配后，通过 `runpy` 执行技能脚本，保留脚本参数、`__file__`、工作目录和隔离导入路径。stdin 重定向至 NUL，读取立即得到 EOF。
 - stdout、stderr 经独立管道持续排空，完成时一次性返回。每路默认保留前 4 MiB，可通过 `max_output_bytes_per_stream` 调整。超出部分丢弃并设置相应 `stdout_truncated` / `stderr_truncated`，避免脚本因管道写满而死锁或耗尽浏览器内存。输出保留原始字节，截断可能处于 UTF-8 字符中间。
+
+`PythonCollectionBroker` 为每次执行创建两条匿名管道，只显式继承子进程使用的两端；可信入口接收后立即关闭句柄的可继承属性。协议采用 4 字节小端长度和 JSON 帧，二进制正文使用 Base64。原生代码仅允许固定目标 `127.0.0.1:27084` 的健康检查和六个任务提交接口，详见[取数访问约束](gensideai-run-python.md)。Python 适配层不是权限边界；即使技能自行伪造帧，原生白名单和限额仍然生效。它不开放本地代理监听端口、不修改 Windows 全局回环豁免，也不授予技能其他文件权限。
+
+管道读写和 HTTP socket 均在执行器现有后台轮询中推进，不阻塞进程退出、取消或截止时间检查。浏览器自行生成 HTTP 请求头并发送一次请求，以 `Connection: close` 定界响应；Python 标准库解析响应状态、Content-Length 和分块编码。目标服务失败只会使该请求失败，不会终止浏览器；任务不会由通道重放。
 
 ## 完成状态与生命周期
 
@@ -89,4 +93,6 @@ autoninja -C out/Default_browseros_x64 -j 8 python_process_unittests
 
 测试目标显式依赖已有 `//chrome/installer/python_runtime`，直接执行 GensideAI 内置解释器和预置依赖。测试覆盖定位及宿主机隔离、Unicode 路径与输出、参数转义、工作目录、真实第三方包、Python 异常、启动失败、并发拒绝与复用、大量双路输出、输出限额、超时、持续输出时的超时、主动终止、进程树清理、对象销毁和启动前取消。
 
-验证结果：使用 Chromium 工具链构建并运行 22 项进程测试和 7 项协议测试，全部通过。新增检查包括原生崩溃、CPU 无限循环、运行时文件权限、原生文件 API、权限修改、默认私有存储、硬链接、目录联接及并发技能隔离。另有 8 项补丁和构建配置测试通过；补丁应用后的源码与 Chromium 工作目录一致。
+验证结果：使用 Chromium 工具链构建并运行 30 项进程/通道测试和 7 项协议测试，全部通过。原有沙箱检查覆盖原生崩溃、CPU 无限循环、运行时文件权限、原生文件 API、权限修改、默认私有存储、硬链接、目录联接及并发技能隔离。新增 8 项真实 LPAC 通道测试覆盖四队列健康状态、六个提交入口、伪造管道请求、原始回环 socket 隔离、分块响应、HTTPError、重定向/断连不重放、超大响应、服务卡住及技能不读取管道时的执行截止时间。6 个变更补丁在全新临时仓库中应用后，与编译源码一致；运行时 9 项打包测试通过。
+
+另以现有取数技能的原始 `trigger.py` 在真实 LPAC 执行器中完成兼容验证：`--check` 返回 `service_ready`，向宿主机模拟服务提交一次请求，断连时返回 `submission_unconfirmed` 且不重试。测试仅使用模拟账号和 HTTP 服务；提交测试在技能脚本内部提供内存标准输入，不代表 `Python.start` 新增了 stdin 参数。完整浏览器及安装包尚未重建，需要同时分发新的原生执行器和 `python_runtime/browseros_python.py`。

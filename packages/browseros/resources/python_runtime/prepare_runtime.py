@@ -46,6 +46,10 @@ def prepare_runtime(
         site_packages.mkdir(parents=True)
         with zipfile.ZipFile(packages_archive) as packages:
             packages.extractall(site_packages)
+        shutil.copyfile(
+            Path(__file__).with_name("browseros_python.py"),
+            staged / "browseros_python.py",
+        )
         # An actual file keeps this directory in the installer archive.
         (site_packages / "README.txt").write_text(
             "GensideAI bundled Python site-packages directory.\n",

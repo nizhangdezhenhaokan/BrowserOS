@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/python/python_process_win.cc b/chrome/brow
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/python/python_process_win.cc
-@@ -0,0 +1,420 @@
+@@ -0,0 +1,432 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -30,6 +30,7 @@ new file mode 100644
 +#include "base/task/thread_pool.h"
 +#include "base/threading/scoped_blocking_call.h"
 +#include "base/win/scoped_handle.h"
++#include "chrome/browser/browseros/python/python_collection_broker_win.h"
 +#include "chrome/browser/browseros/python/python_sandbox_win.h"
 +
 +namespace browseros {
@@ -251,6 +252,12 @@ new file mode 100644
 +  }
 +  options.script_path = script;
 +  options.working_directory = working_directory;
++  const auto bootstrap = runtime_directory.AppendASCII("browseros_python.py");
++  if (!IsFile(bootstrap)) {
++    result.status = PythonProcessStatus::kLaunchFailed;
++    result.error_message = "Bundled Python execution bootstrap was not found";
++    return result;
++  }
 +  if (!options.skill_catalog_directory.empty()) {
 +    base::FilePath catalog;
 +    const auto manifest = root.AppendASCII("SKILL.md");
@@ -274,12 +281,13 @@ new file mode 100644
 +
 +  OutputPipe stdout_pipe;
 +  OutputPipe stderr_pipe;
++  PythonCollectionBroker broker;
 +  SECURITY_ATTRIBUTES attributes = {sizeof(attributes), nullptr, TRUE};
 +  base::win::ScopedHandle stdin_handle(::CreateFileW(
 +      L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &attributes,
 +      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
 +  if (!stdin_handle.is_valid() || !stdout_pipe.Create() ||
-+      !stderr_pipe.Create()) {
++      !stderr_pipe.Create() || !broker.Initialize()) {
 +    result.status = PythonProcessStatus::kLaunchFailed;
 +    result.error_message = SystemError("Could not create redirected stdio");
 +    return result;
@@ -306,10 +314,7 @@ new file mode 100644
 +  command_line.AppendArg("-X");
 +  command_line.AppendArg("utf8");
 +  command_line.AppendArg("--");
-+  command_line.AppendArgPath(options.script_path);
-+  for (const auto& argument : options.arguments) {
-+    command_line.AppendArg(argument);
-+  }
++  command_line.AppendArgPath(bootstrap);
 +  base::LaunchOptions launch_options;
 +  launch_options.current_directory = options.working_directory;
 +  launch_options.start_hidden = true;
@@ -321,6 +326,11 @@ new file mode 100644
 +  launch_options.stderr_handle = stderr_pipe.write.get();
 +  launch_options.handles_to_inherit = {
 +      stdin_handle.get(), stdout_pipe.write.get(), stderr_pipe.write.get()};
++  broker.ConfigureLaunch(command_line, launch_options);
++  command_line.AppendArgPath(options.script_path);
++  for (const auto& argument : options.arguments) {
++    command_line.AppendArg(argument);
++  }
 +  if (state->terminate_requested.load(std::memory_order_relaxed)) {
 +    result.status = PythonProcessStatus::kTerminated;
 +    return result;
@@ -335,6 +345,7 @@ new file mode 100644
 +  stdin_handle.Close();
 +  stdout_pipe.write.Close();
 +  stderr_pipe.write.Close();
++  broker.OnLaunched();
 +
 +  base::ScopedBlockingCall blocking_call(FROM_HERE,
 +                                         base::BlockingType::WILL_BLOCK);
@@ -366,6 +377,7 @@ new file mode 100644
 +      result.status = PythonProcessStatus::kTimedOut;
 +      break;
 +    }
++    broker.Poll();
 +    const auto wait =
 +        read_any ? base::TimeDelta() : std::min(kPollInterval, deadline - now);
 +    if (process.WaitForExitWithTimeout(wait, &exit_code)) {

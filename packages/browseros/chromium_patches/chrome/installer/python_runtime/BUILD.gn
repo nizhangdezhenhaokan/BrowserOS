@@ -2,7 +2,7 @@ diff --git a/chrome/installer/python_runtime/BUILD.gn b/chrome/installer/python_
 new file mode 100644
 --- /dev/null
 +++ b/chrome/installer/python_runtime/BUILD.gn
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,71 @@
 +# Copyright 2026 The Chromium Authors
 +# Use of this source code is governed by a BSD-style license that can be
 +# found in the LICENSE file.
@@ -18,11 +18,13 @@ new file mode 100644
 +  _packages_manifest = "resources/site-packages.json"
 +  _packages = read_file(_packages_manifest, "json")
 +  inputs = [
++    "resources/browseros_python.py",
 +    _archive,
 +    _packages_manifest,
 +    "resources/${_packages.archive}",
 +  ]
 +  outputs = [
++    "$root_out_dir/python_runtime/browseros_python.py",
 +    "$root_out_dir/python_runtime/LICENSE.txt",
 +    "$root_out_dir/python_runtime/Lib/site-packages/README.txt",
 +    "$root_out_dir/python_runtime/_asyncio.pyd",
