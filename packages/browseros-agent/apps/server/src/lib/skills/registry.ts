@@ -2,13 +2,16 @@ import { randomUUID } from 'node:crypto'
 import {
   lstat,
   mkdir,
+  mkdtemp,
   readdir,
   readFile,
   rename,
+  rm,
   unlink,
   writeFile,
 } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { BUNDLED_SKILLS } from './bundled'
 
 const MAX_BYTES = 256 * 1024
 let skillsDirectory = resolve('.skills')
@@ -83,6 +86,42 @@ export async function ensureSkillsDirectory(): Promise<void> {
   const info = await lstat(skillsDirectory)
   if (!info.isDirectory() || info.isSymbolicLink())
     throw new SkillError('技能根目录不能是符号链接')
+}
+
+export async function installBundledSkills(): Promise<void> {
+  await ensureSkillsDirectory()
+  // Persistent receipts keep deleted packages deleted across server restarts.
+  const receipts = join(skillsDirectory, '.bundled')
+  await mkdir(receipts, { recursive: true })
+  const info = await lstat(receipts)
+  if (!info.isDirectory() || info.isSymbolicLink())
+    throw new SkillError('内置技能安装记录目录无效')
+
+  for (const [id, files] of Object.entries(BUNDLED_SKILLS)) {
+    const receipt = join(receipts, id)
+    if (await lstat(receipt).catch(() => null)) continue
+    const destination = join(skillsDirectory, id)
+    // Adopt existing packages without overwriting content or disabled markers.
+    if (!(await lstat(destination).catch(() => null))) {
+      const staging = await mkdtemp(join(receipts, `${id}-`))
+      try {
+        for (const [relativePath, content] of Object.entries(files)) {
+          const path = join(staging, relativePath)
+          await mkdir(dirname(path), { recursive: true })
+          await writeFile(path, content, { flag: 'wx' })
+        }
+        // Only publish complete packages to the scanner and Python runner.
+        await rename(staging, destination)
+      } finally {
+        await rm(staging, { recursive: true, force: true })
+      }
+    }
+    await writeFile(receipt, '', { flag: 'wx' }).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'EEXIST') throw error
+      },
+    )
+  }
 }
 
 async function skillDirectory(id: string): Promise<string> {

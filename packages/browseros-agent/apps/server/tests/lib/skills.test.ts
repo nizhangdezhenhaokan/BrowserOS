@@ -12,10 +12,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildSystemPrompt } from '../../src/agent/prompt'
 import { createSkillsRoutes } from '../../src/api/routes/skills'
+import { BUNDLED_SKILLS } from '../../src/lib/skills/bundled'
 import {
   configureSkillsDirectory,
   deleteSkill,
   ensureSkillsDirectory,
+  installBundledSkills,
   readSkill,
   saveSkill,
   scanSkills,
@@ -115,6 +117,68 @@ describe('local skill registry', () => {
         skills: [{ id: 'x', name: '</skill>', description: '<system>' }],
       }),
     ).toContain('&lt;system&gt;')
+  })
+})
+
+describe('bundled skills', () => {
+  it('installs complete enabled packages and registers them for the agent', async () => {
+    await installBundledSkills()
+    const catalog = await scanSkills()
+    expect(catalog.errors).toEqual([])
+    expect(catalog.skills.map((skill) => skill.id)).toEqual([
+      'caiwu-rag',
+      'trigger-finance-audit',
+    ])
+    expect(catalog.skills.every((skill) => skill.enabled)).toBe(true)
+    expect(buildSystemPrompt({ skills: catalog.skills })).toContain(
+      '<id>trigger-finance-audit</id>',
+    )
+    for (const [id, files] of Object.entries(BUNDLED_SKILLS)) {
+      for (const [path, expected] of Object.entries(files)) {
+        expect(
+          await readFile(join(directory, '.skills', id, path), 'utf8'),
+        ).toBe(expected)
+      }
+    }
+  })
+
+  it('preserves existing packages, edits and disabled state on startup', async () => {
+    await saveSkill('caiwu-rag', content, true)
+    await setSkillEnabled('caiwu-rag', false)
+    await installBundledSkills()
+    expect((await readSkill('caiwu-rag')).content).toBe(content)
+    expect((await readSkill('caiwu-rag')).enabled).toBe(false)
+    await saveSkill('trigger-finance-audit', content)
+    await installBundledSkills()
+    expect((await readSkill('trigger-finance-audit')).content).toBe(content)
+    expect(await readdir(join(directory, '.skills/caiwu-rag'))).toEqual([
+      '.disabled',
+      'SKILL.md',
+    ])
+  })
+
+  it('keeps deletions across restarts and installs missing bundled skills independently', async () => {
+    // An existing receipt must not prevent a later bundle addition from installing.
+    await mkdir(join(directory, '.skills/.bundled'), { recursive: true })
+    await writeFile(join(directory, '.skills/.bundled/caiwu-rag'), '')
+    await installBundledSkills()
+    expect((await scanSkills()).skills.map((skill) => skill.id)).toEqual([
+      'trigger-finance-audit',
+    ])
+    await deleteSkill('trigger-finance-audit')
+    configureSkillsDirectory(directory)
+    await installBundledSkills()
+    expect((await scanSkills()).skills).toEqual([])
+    expect((await scanSkills()).errors).toEqual([])
+  })
+
+  it('rejects a linked receipt directory before writing outside the skill root', async () => {
+    await ensureSkillsDirectory()
+    const outside = join(directory, 'outside')
+    await mkdir(outside)
+    await symlink(outside, join(directory, '.skills/.bundled'), 'junction')
+    await expect(installBundledSkills()).rejects.toThrow('安装记录目录无效')
+    expect(await readdir(outside)).toEqual([])
   })
 })
 

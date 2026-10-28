@@ -4,6 +4,7 @@
  */
 
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { join } from 'node:path'
 
 const config = {
   cdpPort: 9222,
@@ -30,6 +31,7 @@ describe('Application.start', () => {
       browserModule,
       cdpConnect,
       createHttpServer,
+      installBundledSkills,
       loggerError,
       loggerInfo,
       loggerWarn,
@@ -39,6 +41,7 @@ describe('Application.start', () => {
     await app.start()
 
     expect(cdpConnect).toHaveBeenCalledTimes(1)
+    expect(installBundledSkills).toHaveBeenCalledTimes(1)
     expect(createHttpServer).toHaveBeenCalledTimes(1)
     expect(createHttpServer.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({
@@ -62,7 +65,7 @@ describe('Application.start', () => {
       await app.start()
 
       expect(initializeDb).toHaveBeenCalledWith({
-        dbPath: '/tmp/browseros-dogfood/db/browseros.sqlite',
+        dbPath: join('/tmp/browseros-dogfood', 'db', 'browseros.sqlite'),
         resourcesDir: config.resourcesDir,
       })
     } finally {
@@ -85,6 +88,18 @@ describe('Application.start', () => {
       installId: installationId,
     })
   })
+
+  it('continues starting if bundled skill installation fails', async () => {
+    const { Application, installBundledSkills, createHttpServer, loggerWarn } =
+      await setupApplicationTest()
+    installBundledSkills.mockRejectedValueOnce(new Error('access denied'))
+    await new Application(config).start()
+    expect(createHttpServer).toHaveBeenCalledTimes(1)
+    expect(loggerWarn).toHaveBeenCalledWith(
+      'Unable to initialize local skills directory',
+      expect.objectContaining({ error: 'Error: access denied' }),
+    )
+  })
 })
 
 async function setupApplicationTest() {
@@ -96,12 +111,17 @@ async function setupApplicationTest() {
   const identityModule = await import('../src/lib/identity')
   const installationIdModule = await import('../src/lib/installation-id')
   const loggerModule = await import('../src/lib/logger')
+  const skillsModule = await import('../src/lib/skills/registry')
   const retiredProviderCleanupModule = await import(
     '../src/lib/providers/retired-provider-cleanup'
   )
 
   const createHttpServer = spyOn(apiServer, 'createHttpServer')
   createHttpServer.mockImplementation(async () => ({}) as never)
+  const installBundledSkills = spyOn(
+    skillsModule,
+    'installBundledSkills',
+  ).mockImplementation(async () => {})
   spyOn(
     retiredProviderCleanupModule,
     'removeRetiredAutoConfiguredProvider',
@@ -156,6 +176,7 @@ async function setupApplicationTest() {
     browserModule,
     cdpConnect,
     createHttpServer,
+    installBundledSkills,
     loggerError,
     loggerInfo,
     loggerWarn,

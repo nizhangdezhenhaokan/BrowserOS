@@ -1,0 +1,4 @@
+interface:
+  display_name: "财务取数与审核"
+  short_description: "按用户意图向脚本传入参数，调用已启动服务提交财务取数及审核任务"
+  default_prompt: "使用 $trigger-finance-audit，根据我的业务场景和参数提交财务取数及审核，收到受理结果后返回。"
