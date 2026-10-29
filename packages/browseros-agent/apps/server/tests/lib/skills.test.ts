@@ -121,16 +121,26 @@ describe('local skill registry', () => {
 })
 
 describe('bundled skills', () => {
+  // Exercise the installer with a fixture, independently of shipped skills.
+  beforeEach(() => {
+    BUNDLED_SKILLS['bundled-fixture'] = {
+      'SKILL.md': content,
+      'scripts/main.py': 'print("fixture")\n',
+    }
+  })
+
+  afterEach(() => {
+    delete BUNDLED_SKILLS['bundled-fixture']
+  })
+
   it('installs complete enabled packages and registers them for the agent', async () => {
     await installBundledSkills()
     const catalog = await scanSkills()
     expect(catalog.errors).toEqual([])
-    expect(catalog.skills.map((skill) => skill.id)).toEqual([
-      'trigger-finance-audit',
-    ])
+    expect(catalog.skills.map((skill) => skill.id)).toEqual(['bundled-fixture'])
     expect(catalog.skills.every((skill) => skill.enabled)).toBe(true)
     expect(buildSystemPrompt({ skills: catalog.skills })).toContain(
-      '<id>trigger-finance-audit</id>',
+      '<id>bundled-fixture</id>',
     )
     for (const [id, files] of Object.entries(BUNDLED_SKILLS)) {
       for (const [path, expected] of Object.entries(files)) {
@@ -147,9 +157,9 @@ describe('bundled skills', () => {
     await installBundledSkills()
     expect((await readSkill('custom-skill')).content).toBe(content)
     expect((await readSkill('custom-skill')).enabled).toBe(false)
-    await saveSkill('trigger-finance-audit', content)
+    await saveSkill('bundled-fixture', content)
     await installBundledSkills()
-    expect((await readSkill('trigger-finance-audit')).content).toBe(content)
+    expect((await readSkill('bundled-fixture')).content).toBe(content)
     expect(await readdir(join(directory, '.skills/custom-skill'))).toEqual([
       '.disabled',
       'SKILL.md',
@@ -162,9 +172,9 @@ describe('bundled skills', () => {
     await writeFile(join(directory, '.skills/.bundled/retired-skill'), '')
     await installBundledSkills()
     expect((await scanSkills()).skills.map((skill) => skill.id)).toEqual([
-      'trigger-finance-audit',
+      'bundled-fixture',
     ])
-    await deleteSkill('trigger-finance-audit')
+    await deleteSkill('bundled-fixture')
     configureSkillsDirectory(directory)
     await installBundledSkills()
     expect((await scanSkills()).skills).toEqual([])
