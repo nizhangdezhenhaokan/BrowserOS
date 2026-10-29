@@ -37,6 +37,9 @@ export interface StartConversationRunInput {
   /** Scheduled work executes normally but must not open or group visible tabs. */
   panelsVisible?: boolean
   tabGroup?: ConversationTabGroupPresentation
+  onFinish?: (
+    status: Exclude<ConversationRunStatus, 'running'>,
+  ) => Promise<void>
   createStream: (
     signal: AbortSignal,
     runId: string,
@@ -88,6 +91,7 @@ interface ConversationRunRecord {
   resolvePrepared: () => void
   finished: Promise<void>
   resolveFinished: () => void
+  onFinish?: StartConversationRunInput['onFinish']
 }
 
 interface PanelAssignmentsSubscriber {
@@ -166,6 +170,7 @@ export class ConversationRuns {
       resolvePrepared,
       finished,
       resolveFinished,
+      onFinish: input.onFinish,
     }
 
     // Install before any provider/MCP preparation awaits. This both rejects a
@@ -489,7 +494,10 @@ export class ConversationRuns {
     record: ConversationRunRecord,
     status: Exclude<ConversationRunStatus, 'running'>,
   ): Promise<void> {
-    if (record.ended) return
+    if (record.ended) {
+      await record.finished
+      return
+    }
     record.ended = true
     record.status = status
     // Setup failures have no stream-return point, but panel hydration must still
@@ -510,7 +518,11 @@ export class ConversationRuns {
     try {
       if (record.activityStarted) this.deps.activity?.endChatStream()
     } finally {
-      record.resolveFinished()
+      try {
+        await record.onFinish?.(status)
+      } finally {
+        record.resolveFinished()
+      }
     }
   }
 

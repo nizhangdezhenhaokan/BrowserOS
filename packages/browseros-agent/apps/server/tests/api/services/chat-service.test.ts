@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, mock } from 'bun:test'
+import { readFile, stat } from 'node:fs/promises'
 import type { UIMessageChunk } from 'ai'
 import * as _ai from 'ai'
 import type { KlavisProxyStatus } from '../../../src/api/services/klavis'
+import type { AgentExecutionLog } from '../../../src/lib/agent-execution-log'
 
 interface MockMessage {
   id: string
@@ -15,6 +17,7 @@ interface MockAgent {
   messages: MockMessage[]
   appendUserMessage(text: string): void
   dispose(): Promise<void>
+  executionLog?: AgentExecutionLog
 }
 
 interface StoredSession {
@@ -186,7 +189,7 @@ function createSessionStore() {
   }
 }
 
-function createFakeAgent() {
+function createFakeAgent(): MockAgent {
   const messages: MockMessage[] = []
   return {
     toolLoopAgent: {},
@@ -1051,6 +1054,66 @@ describe('ChatService history persistence', () => {
       },
     } as never
   }
+
+  it('binds a separate backend log to every local turn without adding it to the response', async () => {
+    const agent = createFakeAgent()
+    agentToReturn = agent
+    streamResponseHandler = async () => new Response('normal reply')
+    const service = new ChatService({
+      sessionStore: createSessionStore() as never,
+      browser: persistenceBrowser() as never,
+      conversationStore: {
+        get: mock(async () => null),
+        save: mock(async () => ({})),
+      } as never,
+    })
+    const conversationId = crypto.randomUUID()
+    const firstResponse = await service.processMessage(
+      browserOsRequest(conversationId, 'local'),
+      new AbortController().signal,
+    )
+    const firstLog = agent.executionLog
+    expect(firstLog?.enabled).toBe(true)
+    expect(await firstResponse.text()).not.toContain('run-start')
+    await firstLog?.flush()
+    expect(
+      (await readFile(firstLog?.path as string, 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line).type),
+    ).toEqual(['run-start', 'run-end'])
+    const secondResponse = await service.processMessage(
+      browserOsRequest(conversationId, 'local'),
+      new AbortController().signal,
+    )
+    await secondResponse.text()
+    const secondLog = agent.executionLog
+    await secondLog?.flush()
+    expect(secondLog?.path).not.toBe(firstLog?.path)
+    expect(secondLog?.runId).toBe(
+      (await service.getRunSnapshot(conversationId))?.runId,
+    )
+  })
+
+  it('does not write backend execution logs for private/cloud history requests', async () => {
+    const agent = createFakeAgent()
+    agentToReturn = agent
+    streamResponseHandler = async () => new Response('private reply')
+    const service = new ChatService({
+      sessionStore: createSessionStore() as never,
+      browser: persistenceBrowser() as never,
+    })
+    const response = await service.processMessage(
+      browserOsRequest(crypto.randomUUID(), 'cloud'),
+      new AbortController().signal,
+    )
+    await response.text()
+    expect(agent.executionLog?.enabled).toBe(false)
+    await agent.executionLog?.flush()
+    expect(
+      await stat(agent.executionLog?.path as string).catch(() => null),
+    ).toBeNull()
+  })
 
   it('hydrates from and persists to the store in local mode', async () => {
     const agent = createFakeAgent()

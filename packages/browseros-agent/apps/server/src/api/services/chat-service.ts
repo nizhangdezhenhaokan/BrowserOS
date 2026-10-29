@@ -26,6 +26,7 @@ import {
 } from '../../agent/message-validation'
 import type { AgentSession, SessionStore } from '../../agent/session-store'
 import type { ResolvedAgentConfig } from '../../agent/types'
+import { AgentExecutionLog } from '../../lib/agent-execution-log'
 import {
   AcpAgentPreparationError,
   AcpAgentRuntime,
@@ -110,6 +111,7 @@ export class ChatService {
     request: HydratedChatRequest,
     _requestAbortSignal: AbortSignal,
   ): Promise<Response> {
+    let executionLog: AgentExecutionLog | undefined
     try {
       await this.conversationRuns.start({
         conversationId: request.conversationId,
@@ -119,7 +121,10 @@ export class ChatService {
         tabGroup: request.isScheduledTask
           ? undefined
           : conversationTabGroup(request),
-        createStream: async (abortSignal, _runId, updateMessages) => {
+        onFinish: async (status) => {
+          await executionLog?.finish(status)
+        },
+        createStream: async (abortSignal, runId, updateMessages) => {
           if (
             request.target.type === 'claude' ||
             request.target.type === 'codex' ||
@@ -132,11 +137,29 @@ export class ChatService {
             )
           }
 
-          return await this.processBrowserOsMessage(
-            request as HydratedBrowserOsChatRequest,
-            abortSignal,
-            updateMessages,
+          const browserRequest = request as HydratedBrowserOsChatRequest
+          executionLog = new AgentExecutionLog(
+            request.conversationId,
+            runId,
+            browserRequest.historyMode === 'local' &&
+              process.env.BROWSEROS_AGENT_EXECUTION_LOG !== 'false',
           )
+          executionLog.record('run-start', {
+            message: request.message,
+            target: request.target.type,
+            mode: request.mode,
+          })
+          try {
+            return await this.processBrowserOsMessage(
+              browserRequest,
+              abortSignal,
+              updateMessages,
+              executionLog,
+            )
+          } catch (error) {
+            executionLog.record('run-error', { error })
+            throw error
+          }
         },
       })
     } catch (error) {
@@ -186,6 +209,7 @@ export class ChatService {
     request: HydratedBrowserOsChatRequest,
     abortSignal: AbortSignal,
     updateMessages: (messages: UIMessage[]) => boolean,
+    executionLog: AgentExecutionLog,
   ): Promise<ReadableStream<UIMessageChunk>> {
     const { sessionStore } = this.deps
 
@@ -440,6 +464,7 @@ export class ChatService {
     // or a second panel hydrates this server-owned run.
     updateMessages(session.agent.messages)
 
+    session.agent.executionLog = executionLog
     try {
       const stream = await createAgentUIStream({
         agent: session.agent.toolLoopAgent,
@@ -449,6 +474,7 @@ export class ChatService {
         // the status code, provider code, and message of every mid-stream
         // failure - including every rate limit and credit exhaustion.
         onError: (error: unknown) => {
+          executionLog.record('run-error', { error })
           logger.error('Agent stream failed', {
             conversationId: request.conversationId,
             provider: agentConfig.provider,

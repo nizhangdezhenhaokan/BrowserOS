@@ -18,6 +18,7 @@ import {
   type UIMessage,
   wrapLanguageModel,
 } from 'ai'
+import type { AgentExecutionLog } from '../lib/agent-execution-log'
 import { logger } from '../lib/logger'
 import { scanSkills } from '../lib/skills/registry'
 import { buildFilesystemToolSet } from '../tools/filesystem/build-toolset'
@@ -28,6 +29,11 @@ import {
 } from '../tools/finance-rag/build-toolset'
 import type { PythonCdp } from '../tools/python/run-python'
 import { createCompactionPrepareStep, type StepWithUsage } from './compaction'
+import {
+  type ExecutionLogRef,
+  executionLogMiddleware,
+  executionLogToolHooks,
+} from './execution-log'
 import { buildExpertToolSet, EXPERT_TOOL_NAMES } from './expert-tools'
 import {
   buildInternalBrowserMcpSpec,
@@ -134,7 +140,12 @@ export class AiSdkAgent {
     private _mcpClients: Array<{ close(): Promise<void> }>,
     private conversationId: string,
     private _toolNames: Set<string>,
+    private executionLogRef: ExecutionLogRef,
   ) {}
+
+  set executionLog(log: AgentExecutionLog) {
+    this.executionLogRef.current = log
+  }
 
   /** Tool names registered on this agent — used to sanitize messages during session rebuilds. */
   get toolNames(): Set<string> {
@@ -153,10 +164,18 @@ export class AiSdkAgent {
       'specificationVersion' in rawModel &&
       rawModel.specificationVersion === 'v4'
 
-    let model = rawModel
+    const executionLogRef: ExecutionLogRef = {}
+    // wrapLanguageModel adapts v2/v3 providers too; logging works in compiled production builds.
+    let model =
+      typeof rawModel === 'object'
+        ? wrapLanguageModel({
+            model: rawModel,
+            middleware: executionLogMiddleware(executionLogRef),
+          })
+        : rawModel
     if (isV4Model && config.aiSdkDevtoolsEnabled) {
       model = wrapLanguageModel({
-        model: rawModel as LanguageModelV4,
+        model: model as LanguageModelV4,
         middleware: devToolsMiddleware() as LanguageModelV4Middleware,
       })
       logger.info('AI SDK DevTools middleware enabled', {
@@ -344,6 +363,7 @@ export class AiSdkAgent {
         tools,
         stopWhen: [stepCountIs(AGENT_LIMITS.MAX_TURNS)],
         prepareStep,
+        ...executionLogToolHooks(executionLogRef),
         ...buildAgentReasoningConfig(config.resolvedConfig),
       })
 
@@ -360,6 +380,7 @@ export class AiSdkAgent {
         connectedMcpClients,
         config.resolvedConfig.conversationId,
         new Set(Object.keys(tools)),
+        executionLogRef,
       )
       clientsTransferred = true
       return result

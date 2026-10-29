@@ -19,6 +19,52 @@ const secondChunk: UIMessageChunk = {
 }
 
 describe('ConversationRuns', () => {
+  it('notifies backend log finalizers once for completed, failed and aborted runs', async () => {
+    const statuses: string[] = []
+    const runs = new ConversationRuns()
+    const completed = controlledSource()
+    await runs.start({
+      conversationId: 'logged-completed',
+      messages: [],
+      createStream: () => completed.stream,
+      onFinish: async (status) => {
+        statuses.push(status)
+      },
+    })
+    completed.close()
+    await collect(runs.subscribe('logged-completed'))
+    await eventually(() => expect(statuses).toEqual(['completed']))
+
+    await expect(
+      runs.start({
+        conversationId: 'logged-failed',
+        messages: [],
+        createStream: () => {
+          throw new Error('provider preparation failed')
+        },
+        onFinish: async (status) => {
+          statuses.push(status)
+        },
+      }),
+    ).rejects.toThrow('provider preparation failed')
+
+    const aborted = controlledSource()
+    let flushFinished = false
+    await runs.start({
+      conversationId: 'logged-aborted',
+      messages: [],
+      createStream: () => aborted.stream,
+      onFinish: async (status) => {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        statuses.push(status)
+        flushFinished = true
+      },
+    })
+    await runs.stop('logged-aborted')
+    await eventually(() => expect(flushFinished).toBe(true))
+    expect(statuses).toEqual(['completed', 'failed', 'aborted'])
+  })
+
   it('publishes one canonical run to streams and panel assignments', async () => {
     const source = controlledSource()
     const runs = new ConversationRuns()
