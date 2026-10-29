@@ -25,6 +25,7 @@ export function startA2AExpert(
     name?: string
     skills?: { id: string; name: string; description: string; tags: string[] }[]
     messageOnly?: boolean
+    artifacts?: Record<string, unknown>[]
   } = {},
 ) {
   const requests: {
@@ -36,7 +37,7 @@ export function startA2AExpert(
     id: 'task-1',
     contextId: 'context-1',
     status: { state },
-    artifacts: [],
+    artifacts: options.artifacts ?? [],
     history: [],
   })
   const legacyTask = (state = 'working') => ({
@@ -44,6 +45,7 @@ export function startA2AExpert(
     id: 'task-1',
     contextId: 'context-1',
     status: { state },
+    artifacts: options.artifacts ?? [],
   })
   const server = Bun.serve({
     port: 0,

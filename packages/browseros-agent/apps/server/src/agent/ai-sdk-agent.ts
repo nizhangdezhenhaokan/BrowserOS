@@ -23,10 +23,6 @@ import { logger } from '../lib/logger'
 import { scanSkills } from '../lib/skills/registry'
 import { buildFilesystemToolSet } from '../tools/filesystem/build-toolset'
 import { createReadTool } from '../tools/filesystem/read'
-import {
-  buildFinanceRagToolSet,
-  FINANCE_RAG_TOOL_NAMES,
-} from '../tools/finance-rag/build-toolset'
 import type { PythonCdp } from '../tools/python/run-python'
 import { createCompactionPrepareStep, type StepWithUsage } from './compaction'
 import {
@@ -217,8 +213,6 @@ export class AiSdkAgent {
       reservedInternalToolNames.add('run_python')
       reservedInternalToolNames.add('request_credentials')
       for (const name of EXPERT_TOOL_NAMES) reservedInternalToolNames.add(name)
-      for (const name of FINANCE_RAG_TOOL_NAMES)
-        reservedInternalToolNames.add(name)
 
       const customSpecs = await buildMcpServerSpecs({
         browserContext: config.browserContext,
@@ -312,10 +306,6 @@ export class AiSdkAgent {
         ...filesystemTools,
         ...buildNudgeToolSet(),
         ...skillTools,
-        ...buildFinanceRagToolSet({
-          conversationId: config.resolvedConfig.conversationId,
-          readOnly: config.resolvedConfig.chatMode,
-        }),
         ...buildExpertToolSet({
           conversationId: config.resolvedConfig.conversationId,
           readOnly: config.resolvedConfig.chatMode,

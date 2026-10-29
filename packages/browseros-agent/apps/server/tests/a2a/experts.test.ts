@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import { existsSync, mkdtempSync, rmdirSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { FINANCE_RAG_OBS_PREFIX } from '@browseros/shared/finance-rag/source-links'
 import {
   stepCountIs,
   type ToolExecutionOptions,
@@ -76,6 +77,64 @@ async function invoke(tools: ToolSet, name: string, input: unknown) {
 }
 
 describe('dynamic A2A expert registry', () => {
+  it.each([false, true])(
+    'returns source links through send, poll and cancel (legacy=%s)',
+    async (legacy) => {
+      const { registry, store } = fixture()
+      const remote = expert({
+        legacy,
+        artifacts: [
+          {
+            artifactId: 'sources-1',
+            name: 'retrieved_slices',
+            parts: [
+              {
+                ...(legacy ? { kind: 'data' } : {}),
+                data: {
+                  slices: [
+                    {
+                      file_name: '差旅费.xlsx',
+                      download_url_suffix: '?fileKey=docs/差旅费.xlsx',
+                    },
+                    {
+                      file_name: '报销.pdf',
+                      download_url_suffix: '?fileKey=docs/a%20b.pdf',
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      })
+      const agent = await registry.register({
+        baseUrl: remote.baseUrl,
+        legacyCompat: legacy,
+      })
+      const tools = buildExpertToolSet({ registry, conversationId: 'sources' })
+      for (const [name, input] of [
+        ['call_expert_agent', { agentId: agent.id, message: '查询差旅制度' }],
+        ['get_expert_task', { agentId: agent.id, taskId: 'task-1' }],
+        ['cancel_expert_task', { agentId: agent.id, taskId: 'task-1' }],
+      ] as const) {
+        const result = JSON.stringify(await invoke(tools, name, input))
+        expect(result).toContain(
+          `${FINANCE_RAG_OBS_PREFIX}?fileKey=docs/%E5%B7%AE%E6%97%85%E8%B4%B9.xlsx`,
+        )
+        expect(result).toContain(
+          `${FINANCE_RAG_OBS_PREFIX}?fileKey=docs/a%20b.pdf`,
+        )
+        expect(result).not.toContain('%2520')
+      }
+      const saved = await store.task(agent.id, 'sources', 'task-1')
+      expect(saved?.task.artifacts).toEqual([])
+      // Links are generated locally; only A2A calls go over the wire.
+      expect(
+        remote.requests.every((request) => !request.path.includes('download')),
+      ).toBe(true)
+    },
+  )
+
   it('keeps registration order through disconnect, reconnect, health checks and edits', async () => {
     const { registry, store, request, handle } = fixture()
     const first = await registry.register({ baseUrl: expert().baseUrl })

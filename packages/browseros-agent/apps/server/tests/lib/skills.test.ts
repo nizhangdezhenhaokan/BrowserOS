@@ -126,7 +126,6 @@ describe('bundled skills', () => {
     const catalog = await scanSkills()
     expect(catalog.errors).toEqual([])
     expect(catalog.skills.map((skill) => skill.id)).toEqual([
-      'caiwu-rag',
       'trigger-finance-audit',
     ])
     expect(catalog.skills.every((skill) => skill.enabled)).toBe(true)
@@ -143,15 +142,15 @@ describe('bundled skills', () => {
   })
 
   it('preserves existing packages, edits and disabled state on startup', async () => {
-    await saveSkill('caiwu-rag', content, true)
-    await setSkillEnabled('caiwu-rag', false)
+    await saveSkill('custom-skill', content, true)
+    await setSkillEnabled('custom-skill', false)
     await installBundledSkills()
-    expect((await readSkill('caiwu-rag')).content).toBe(content)
-    expect((await readSkill('caiwu-rag')).enabled).toBe(false)
+    expect((await readSkill('custom-skill')).content).toBe(content)
+    expect((await readSkill('custom-skill')).enabled).toBe(false)
     await saveSkill('trigger-finance-audit', content)
     await installBundledSkills()
     expect((await readSkill('trigger-finance-audit')).content).toBe(content)
-    expect(await readdir(join(directory, '.skills/caiwu-rag'))).toEqual([
+    expect(await readdir(join(directory, '.skills/custom-skill'))).toEqual([
       '.disabled',
       'SKILL.md',
     ])
@@ -160,7 +159,7 @@ describe('bundled skills', () => {
   it('keeps deletions across restarts and installs missing bundled skills independently', async () => {
     // An existing receipt must not prevent a later bundle addition from installing.
     await mkdir(join(directory, '.skills/.bundled'), { recursive: true })
-    await writeFile(join(directory, '.skills/.bundled/caiwu-rag'), '')
+    await writeFile(join(directory, '.skills/.bundled/retired-skill'), '')
     await installBundledSkills()
     expect((await scanSkills()).skills.map((skill) => skill.id)).toEqual([
       'trigger-finance-audit',
