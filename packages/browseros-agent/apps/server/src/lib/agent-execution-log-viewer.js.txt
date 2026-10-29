@@ -1,0 +1,387 @@
+// Offline viewer: log content is always rendered as text, never interpreted as HTML.
+document.addEventListener('DOMContentLoaded', () => {
+  const labels = {
+    'run-start': '任务开始',
+    'model-request': '模型请求',
+    'model-stream': '流式事件',
+    'model-response': '模型回复',
+    'tool-call': '调用工具',
+    'tool-result': '工具返回',
+    'model-error': '模型错误',
+    'run-error': '执行错误',
+    'run-end': '任务结束',
+  }
+  const statuses = {
+    completed: '对话完成',
+    failed: '执行失败',
+    aborted: '已中断',
+    cancelled: '已取消',
+    canceled: '已取消',
+  }
+  const events = []
+  for (const block of document.querySelectorAll(
+    '[data-agent-execution-event]',
+  )) {
+    try {
+      events.push(JSON.parse(block.textContent))
+    } catch {
+      // A snapshot taken during a write may contain one incomplete data block.
+    }
+  }
+  const byId = (id) => document.getElementById(id)
+  const record = (value) =>
+    value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  const json = (value) => JSON.stringify(value, null, 2) ?? 'null'
+  function node(tag, className, text) {
+    const element = document.createElement(tag)
+    if (className) element.className = className
+    if (text !== undefined) element.textContent = String(text)
+    return element
+  }
+  function time(value) {
+    const date = new Date(value)
+    return Number.isNaN(date.getTime())
+      ? String(value ?? '')
+      : date.toLocaleString('zh-CN', { hour12: false })
+  }
+  function duration(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return '—'
+    return ms < 1000 ? `${Math.round(ms)} 毫秒` : `${(ms / 1000).toFixed(1)} 秒`
+  }
+  function outputOf(event) {
+    const data = record(event.data)
+    const result = record(data.result)
+    return result.output ?? data.result ?? data.output
+  }
+  function errorOf(event) {
+    const data = record(event.data)
+    const result = record(data.result)
+    const output = record(outputOf(event))
+    return (
+      event.type.endsWith('-error') ||
+      result.type === 'error' ||
+      output.isError === true ||
+      output.success === false ||
+      (typeof output.exitCode === 'number' && output.exitCode !== 0)
+    )
+  }
+  function responseText(data) {
+    if (typeof data.text === 'string') return data.text
+    return Array.isArray(data.content)
+      ? data.content
+          .filter((part) => part.type === 'text')
+          .map((part) => part.text)
+          .join('\n')
+      : ''
+  }
+  function resultText(output) {
+    const value = record(output)
+    if (typeof value.standardOutput === 'string') {
+      try {
+        return resultText(JSON.parse(value.standardOutput))
+      } catch {
+        return value.standardOutput
+      }
+    }
+    const error = record(value.error)
+    if (typeof value.id === 'string' && typeof value.content === 'string')
+      return `已加载技能：${value.id}`
+    if (typeof value.message === 'string') return value.message
+    if (typeof error.message === 'string') return error.message
+    if (typeof value.status === 'string') return `status: ${value.status}`
+    if (typeof output === 'string') return output
+    return value.isError === true ? '工具执行失败' : '已返回结果'
+  }
+  function preview(event) {
+    const data = record(event.data)
+    switch (event.type) {
+      case 'run-start':
+        return data.message ?? ''
+      case 'model-request':
+        return `${data.model ?? ''} · ${data.provider ?? ''}`
+      case 'model-response': {
+        const calls =
+          data.toolCalls ??
+          (Array.isArray(data.content)
+            ? data.content.filter((part) => part.type === 'tool-call')
+            : [])
+        return (
+          responseText(data) ||
+          (calls.length
+            ? `选择工具：${calls.map((call) => call.toolName).join('、')}`
+            : (data.status ?? '模型响应已返回'))
+        )
+      }
+      case 'tool-call':
+        return data.toolName ?? ''
+      case 'tool-result':
+        return `${data.toolName ?? ''} · ${resultText(outputOf(event))}`
+      case 'run-end':
+        return statuses[data.status] ?? data.status ?? ''
+      case 'model-stream':
+        return data.type ?? ''
+      default:
+        return record(data.error).message ?? data.message ?? ''
+    }
+  }
+  const steps = [
+    ...new Set(
+      events.map((event) => event.step).filter((step) => step !== undefined),
+    ),
+  ].sort((a, b) => a - b)
+  const streamCount = events.filter(
+    (event) => event.type === 'model-stream',
+  ).length
+  function renderOverview() {
+    const start =
+      events.find((event) => event.type === 'run-start') ?? events[0]
+    const end = events.findLast((event) => event.type === 'run-end')
+    const toolCount = events.filter(
+      (event) => event.type === 'tool-call',
+    ).length
+    const state = record(end?.data).status
+    const status = end
+      ? (statuses[state] ?? state ?? '已结束')
+      : '执行中 / 未记录结束'
+    document.title = `GensideAI 执行日志 · ${start?.runId ?? ''}`
+    for (const [label, value] of [
+      ['状态', status],
+      ['模型步骤', steps.length],
+      ['工具调用', toolCount],
+      ['完整事件', events.length],
+      [
+        '耗时',
+        end && start
+          ? duration(new Date(end.timestamp) - new Date(start.timestamp))
+          : '—',
+      ],
+    ]) {
+      const stat = node('div', 'stat')
+      stat.append(node('strong', '', value), node('span', '', label))
+      byId('stats').append(stat)
+    }
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    for (const text of [
+      `会话：${start?.conversationId ?? '—'}`,
+      `运行：${start?.runId ?? '—'}`,
+      `开始：${time(start?.timestamp)}（${zone}）`,
+    ])
+      byId('metadata').append(node('span', '', text))
+    byId('question').textContent =
+      record(start?.data).message ?? '未记录用户请求'
+
+    const finishedCalls = new Set(
+      events
+        .filter((event) => event.type === 'tool-result')
+        .map((event) => record(event.data).toolCallId)
+        .filter(Boolean),
+    )
+    // Summaries describe recorded events; they never infer that a remote business task succeeded.
+    for (const event of events) {
+      if (event.type === 'model-stream' || event.type === 'model-request')
+        continue
+      if (event.type === 'model-response' && !responseText(record(event.data)))
+        continue
+      if (
+        event.type === 'tool-call' &&
+        finishedCalls.has(record(event.data).toolCallId)
+      )
+        continue
+      const prefix = event.step === undefined ? '' : `步骤 ${event.step} · `
+      const text = String(preview(event)).replace(/\s+/g, ' ')
+      const item = node(
+        'li',
+        errorOf(event) ? 'error' : '',
+        `${prefix}${labels[event.type] ?? event.type}：${text.slice(0, 240)}${text.length > 240 ? '…' : ''}`,
+      )
+      byId('flow').append(item)
+    }
+    if (!end)
+      byId('flow').append(
+        node('li', 'muted', '尚未记录本轮结束事件；刷新文件可查看后续记录。'),
+      )
+  }
+  renderOverview()
+
+  const typeSelect = byId('event-type')
+  for (const type of new Set(events.map((event) => event.type))) {
+    const option = node('option', '', `${labels[type] ?? type} (${type})`)
+    option.value = type
+    typeSelect.append(option)
+  }
+  const stepSelect = byId('step')
+  for (const step of ['none', ...steps]) {
+    const option = node(
+      'option',
+      '',
+      step === 'none' ? '开始 / 结束' : `步骤 ${step}`,
+    )
+    option.value = String(step)
+    stepSelect.append(option)
+  }
+  function section(parent, title, value, plain = false) {
+    parent.append(
+      node('h4', '', title),
+      node('pre', plain ? '' : 'json', plain ? value : json(value)),
+    )
+  }
+  function copyButton(text) {
+    const button = node('button', 'copy', '复制完整 data')
+    button.type = 'button'
+    button.addEventListener('click', async () => {
+      try {
+        if (navigator.clipboard?.writeText)
+          await navigator.clipboard.writeText(text)
+        else {
+          const input = node('textarea', '', text)
+          document.body.append(input)
+          input.select()
+          const copied = document.execCommand('copy')
+          input.remove()
+          if (!copied) throw new Error('Clipboard unavailable')
+        }
+        button.textContent = '已复制'
+      } catch {
+        button.textContent = '复制失败，请手动选择'
+      }
+    })
+    return button
+  }
+  function readableBody(parent, event) {
+    const data = record(event.data)
+    switch (event.type) {
+      case 'model-request':
+        if (Array.isArray(data.messages))
+          for (const message of data.messages) {
+            const detail = node('details', 'message')
+            detail.append(
+              node('summary', '', `输入消息 · ${message.role ?? 'unknown'}`),
+            )
+            const content = message.content
+            section(detail, '消息内容', content, typeof content === 'string')
+            parent.append(detail)
+          }
+        break
+      case 'model-response': {
+        const text = responseText(data)
+        if (text) section(parent, '模型回复', text, true)
+        if (data.reasoning)
+          section(parent, '模型返回的 reasoning', data.reasoning, true)
+        if (data.toolCalls?.length)
+          section(parent, '选择的工具', data.toolCalls)
+        break
+      }
+      case 'tool-call':
+        section(parent, '执行入参', data.input)
+        break
+      case 'tool-result': {
+        parent.append(
+          node('p', 'muted', `工具耗时：${duration(data.durationMs)}`),
+        )
+        const output = outputOf(event)
+        section(parent, '工具执行结果', output, typeof output === 'string')
+        const stdout = record(output).standardOutput
+        if (typeof stdout === 'string' && stdout.trim()) {
+          let value = stdout
+          try {
+            value = JSON.parse(stdout)
+          } catch {
+            /* Display non-JSON output verbatim. */
+          }
+          section(parent, '脚本标准输出', value, typeof value === 'string')
+        }
+        break
+      }
+      default:
+        section(parent, labels[event.type] ?? event.type, event.data)
+    }
+  }
+  const rows = []
+  const groups = []
+  let lastStep
+  let group
+  const fragment = document.createDocumentFragment()
+  for (const event of events) {
+    const step = String(event.step ?? 'none')
+    if (!group || step !== lastStep) {
+      group = node('div', 'group')
+      group.append(
+        node('h3', '', step === 'none' ? '开始 / 结束' : `步骤 ${step}`),
+      )
+      fragment.append(group)
+      groups.push(group)
+      lastStep = step
+    }
+    const detail = node('details', 'record')
+    if (event.type === 'tool-call' || event.type === 'tool-result')
+      detail.classList.add(event.type)
+    if (errorOf(event)) detail.classList.add('error')
+    detail.dataset.type = event.type
+    detail.dataset.step = step
+    const summary = node('summary')
+    const excerpt = String(preview(event)).replace(/\s+/g, ' ')
+    summary.append(
+      node('span', 'seq', `#${String(event.sequence).padStart(3, '0')}`),
+      node('span', 'badge', labels[event.type] ?? event.type),
+      node('span', 'preview', excerpt),
+      node('span', 'time', time(event.timestamp)),
+    )
+    detail.append(summary)
+    // Build large message/tool bodies only when expanded, keeping long logs responsive.
+    detail.addEventListener('toggle', () => {
+      if (!detail.open || detail.dataset.loaded) return
+      detail.dataset.loaded = 'true'
+      const body = node('div', 'body')
+      readableBody(body, event)
+      const raw = node('details', 'raw')
+      raw.append(node('summary', '', '完整 data · JSON'))
+      raw.addEventListener('toggle', () => {
+        if (!raw.open || raw.dataset.loaded) return
+        raw.dataset.loaded = 'true'
+        const text = json(event.data)
+        raw.append(copyButton(text), node('pre', 'json', text))
+      })
+      body.append(raw)
+      detail.append(body)
+    })
+    group.append(detail)
+    rows.push({
+      detail,
+      search: `${event.type} ${excerpt} ${json(event.data)}`.toLowerCase(),
+    })
+  }
+  byId('events').append(fragment)
+  function filter() {
+    const query = byId('search').value.trim().toLowerCase()
+    const type = typeSelect.value
+    const step = stepSelect.value
+    let visible = 0
+    for (const row of rows) {
+      row.detail.hidden =
+        (type && row.detail.dataset.type !== type) ||
+        (step && row.detail.dataset.step !== step) ||
+        (!type &&
+          !byId('show-stream').checked &&
+          row.detail.dataset.type === 'model-stream') ||
+        (query && !row.search.includes(query))
+      if (!row.detail.hidden) visible++
+    }
+    for (const group of groups)
+      group.hidden = ![...group.querySelectorAll('.record')].some(
+        (row) => !row.hidden,
+      )
+    byId('counter').textContent =
+      `显示 ${visible} / ${events.length} 条事件 · 流式事件 ${streamCount} 条（默认隐藏）`
+    byId('empty').hidden = visible > 0
+  }
+  byId('search').addEventListener('input', filter)
+  for (const element of [typeSelect, stepSelect, byId('show-stream')])
+    element.addEventListener('change', filter)
+  byId('expand').addEventListener('click', () => {
+    for (const { detail } of rows) if (!detail.hidden) detail.open = true
+  })
+  byId('collapse').addEventListener('click', () => {
+    for (const { detail } of rows) detail.open = false
+  })
+  filter()
+})

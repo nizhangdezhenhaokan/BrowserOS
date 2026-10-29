@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto'
-import { appendFile, lstat, mkdir } from 'node:fs/promises'
+import { appendFile, lstat, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import {
+  EXECUTION_LOG_HTML_HEADER,
+  executionLogEventHtml,
+} from './agent-execution-log-html'
 import { getBrowserosDir } from './browseros-dir'
 import { logger } from './logger'
 
@@ -102,7 +106,7 @@ function safePathPart(value: string): string {
     : createHash('sha256').update(value).digest('hex')
 }
 
-/** One append-only JSONL file per question/turn, independent of frontend state. */
+/** One append-only, offline HTML report per question/turn, independent of frontend state. */
 export class AgentExecutionLog {
   readonly path: string
   step = 0
@@ -123,23 +127,25 @@ export class AgentExecutionLog {
       directory,
       `conversation-${safePathPart(conversationId)}`,
     )
-    this.path = join(this.directory, `${safePathPart(runId)}.jsonl`)
+    this.path = join(this.directory, `${safePathPart(runId)}.html`)
   }
 
   record(type: string, data: unknown, step?: number): void {
     if (!this.enabled || this.failed) return
     try {
       this.pending.push(
-        `${serializeExecutionLog({
-          version: 1,
-          timestamp: new Date().toISOString(),
-          sequence: ++this.sequence,
-          conversationId: this.conversationId,
-          runId: this.runId,
-          step,
-          type,
-          data,
-        } satisfies AgentExecutionLogEvent)}\n`,
+        executionLogEventHtml(
+          serializeExecutionLog({
+            version: 1,
+            timestamp: new Date().toISOString(),
+            sequence: ++this.sequence,
+            conversationId: this.conversationId,
+            runId: this.runId,
+            step,
+            type,
+            data,
+          } satisfies AgentExecutionLogEvent),
+        ),
       )
       this.writing ??= this.drain()
     } catch (error) {
@@ -166,6 +172,11 @@ export class AgentExecutionLog {
         const info = await lstat(this.directory)
         if (!info.isDirectory() || info.isSymbolicLink())
           throw new Error('Execution log directory must be a real directory')
+        await writeFile(this.path, EXECUTION_LOG_HTML_HEADER, {
+          encoding: 'utf8',
+          flag: 'wx',
+          mode: 0o600,
+        })
         this.initialized = true
         logger.info('Agent execution log started', {
           conversationId: this.conversationId,

@@ -12,6 +12,7 @@ import {
   executionLogToolHooks,
 } from '../../src/agent/execution-log'
 import { AgentExecutionLog } from '../../src/lib/agent-execution-log'
+import { readExecutionLogHtml } from '../../src/lib/agent-execution-log-html'
 
 let directory: string
 beforeEach(async () => {
@@ -381,8 +382,7 @@ async function readEvents(log: AgentExecutionLog): Promise<
     }
   }>
 > {
-  return (await readFile(log.path, 'utf8'))
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line))
+  return readExecutionLogHtml(await readFile(log.path, 'utf8')) as Awaited<
+    ReturnType<typeof readEvents>
+  >
 }

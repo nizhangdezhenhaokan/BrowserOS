@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__VIEWER_HASH__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GensideAI 智能体执行日志</title>
+<style>
+:root{color-scheme:light;font-family:Inter,"Microsoft Yahei",system-ui,sans-serif;color:#1c2b40;background:#f5f7fb}
+*{box-sizing:border-box}body{margin:0}main{max-width:1160px;margin:auto;padding:32px 24px 64px}
+h1{font-size:28px;letter-spacing:-.6px;margin:0}h2{font-size:18px;margin:0 0 16px}h3{font-size:15px;margin:24px 0 12px;color:#586c85}
+.eyebrow{font-size:12px;letter-spacing:1px;color:#537095;margin:0 0 10px}.subtitle,.muted{color:#6a7c92;font-size:13px;line-height:1.7}
+.subtitle{margin:10px 0 22px}.panel,.stat{background:white;border:1px solid #e1e7f0;border-radius:12px;box-shadow:0 2px 8px #17335b04}
+.panel{padding:22px;margin:18px 0}.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:24px}
+.stat{padding:16px}.stat strong{font-size:24px;display:block;line-height:1.3}.stat span{font-size:12px;color:#6a7c92;display:block;margin-top:6px}
+.metadata{display:flex;gap:8px 24px;flex-wrap:wrap;overflow-wrap:anywhere}.metadata span{font-size:12px;color:#6a7c92}
+.question{font-size:16px;line-height:1.7;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.flow{margin:0;padding-left:22px;line-height:1.8;font-size:14px}.flow li{padding:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.flow .error{color:#b42336}.flow .muted{font-size:13px}.note{font-size:12px;color:#6a7c92;line-height:1.8;margin:14px 0 0}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:16px 0;position:sticky;top:0;background:#f5f7fbf5;z-index:1}
+input,select,button{font:inherit;font-size:13px;color:inherit;border:1px solid #d5dfed;border-radius:8px;background:white;padding:9px 11px}
+input[type=search]{flex:1;min-width:220px}input[type=checkbox]{accent-color:#3567a6}label{display:flex;align-items:center;gap:5px;font-size:13px}
+button{cursor:pointer}button:hover{background:#edf2fa}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #4c82c6;outline-offset:2px}
+.counter{font-size:12px;color:#6a7c92;margin:0 0 12px}.record{background:white;border:1px solid #dfe7f0;border-radius:10px;margin:0 0 10px;overflow:hidden}
+.record[open]{border-color:#b6cbe4}.record.error{border-color:#e4abb2}.record summary{cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:13px 15px;list-style:none}
+.record>summary:before{content:'▸';color:#7a8da3}.record[open]>summary:before{content:'▾'}.record summary::-webkit-details-marker{display:none}
+.seq{font-size:12px;color:#8393a6;font-variant-numeric:tabular-nums}.badge{font-size:12px;padding:3px 7px;background:#edf3fc;color:#3a6095;border-radius:5px;white-space:nowrap}
+.tool-call .badge{background:#f0eafd;color:#6a4ba2}.tool-result .badge{background:#e9f6ef;color:#28754d}.error .badge{background:#fdecef;color:#b42336}
+.preview{font-size:13px;flex:1;min-width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.time{font-size:11px;color:#7e8fa5;font-variant-numeric:tabular-nums}
+.body{border-top:1px solid #edf0f6;padding:16px}.body h4{font-size:13px;margin:0 0 8px}.body pre{margin:0 0 14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.7}
+.body pre.json{white-space:pre;overflow:auto;max-height:560px;background:#142136;color:#dce7f6;padding:16px;border-radius:8px;font:12px/1.7 Consolas,"Cascadia Code",monospace;overflow-wrap:normal}
+.raw{border-top:1px solid #e8edf5;margin-top:12px;padding-top:6px}.raw summary{padding:10px 0;font-size:12px;color:#627892}.copy{font-size:12px;padding:6px 10px;margin-bottom:10px}
+[hidden]{display:none!important}.empty{padding:24px;text-align:center;color:#718299;font-size:14px}
+@media(max-width:700px){main{padding:22px 12px 44px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat:last-child{grid-column:span 2}.panel{padding:16px}h1{font-size:23px}.controls{position:static}.time{width:100%;padding-left:23px}}
+@media print{.controls,.copy{display:none}.record{break-inside:avoid}main{max-width:none;padding:0}.panel,.stat{box-shadow:none}}
+</style>
+<script>__VIEWER_SCRIPT__</script>
+</head>
+<body>
+<main>
+<p class="eyebrow">GENSIDEAI · EXECUTION LOG</p>
+<h1>智能体执行日志</h1>
+<p class="subtitle">按步骤查看模型调用、工具执行和返回结果。所有数据保存在本文件中，可离线打开。</p>
+<div class="metadata" id="metadata"></div>
+<div class="stats" id="stats" aria-label="运行概览"></div>
+<section class="panel" aria-labelledby="question-title"><h2 id="question-title">用户请求</h2><p class="question" id="question">正在读取日志…</p></section>
+<section class="panel" aria-labelledby="flow-title"><h2 id="flow-title">执行流程</h2><ol class="flow" id="flow"></ol><p class="note">“对话完成”表示本轮智能体执行已结束；登录、排队、取数及审核等业务状态以工具返回结果为准。</p></section>
+<section aria-labelledby="events-title">
+<h2 id="events-title">按步骤查看完整事件</h2>
+<div class="controls">
+<input id="search" type="search" placeholder="搜索工具名、消息或结果…" aria-label="搜索日志">
+<select id="event-type" aria-label="事件类型"><option value="">全部事件类型</option></select>
+<select id="step" aria-label="模型步骤"><option value="">全部步骤</option></select>
+<label><input id="show-stream" type="checkbox">显示流式事件</label>
+<button id="expand" type="button">展开筛选结果</button><button id="collapse" type="button">收起全部</button>
+</div>
+<p id="counter" class="counter" role="status"></p>
+<div id="events"></div><p id="empty" class="empty" hidden>没有匹配的事件</p>
+</section>
+<noscript><p>请允许浏览器运行本地脚本，以查看完整执行日志。原始事件数据保存在此 HTML 文件中。</p></noscript>
+</main>

@@ -4,6 +4,7 @@ import type { UIMessageChunk } from 'ai'
 import * as _ai from 'ai'
 import type { KlavisProxyStatus } from '../../../src/api/services/klavis'
 import type { AgentExecutionLog } from '../../../src/lib/agent-execution-log'
+import { readExecutionLogHtml } from '../../../src/lib/agent-execution-log-html'
 
 interface MockMessage {
   id: string
@@ -1077,10 +1078,9 @@ describe('ChatService history persistence', () => {
     expect(await firstResponse.text()).not.toContain('run-start')
     await firstLog?.flush()
     expect(
-      (await readFile(firstLog?.path as string, 'utf8'))
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line).type),
+      readExecutionLogHtml(
+        await readFile(firstLog?.path as string, 'utf8'),
+      ).map((event) => event.type),
     ).toEqual(['run-start', 'run-end'])
     const secondResponse = await service.processMessage(
       browserOsRequest(conversationId, 'local'),

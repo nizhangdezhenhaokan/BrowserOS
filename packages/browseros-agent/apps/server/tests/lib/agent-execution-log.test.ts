@@ -7,6 +7,7 @@ import {
   type AgentExecutionLogEvent,
   serializeExecutionLog,
 } from '../../src/lib/agent-execution-log'
+import { readExecutionLogHtml } from '../../src/lib/agent-execution-log-html'
 
 let directory: string
 beforeEach(async () => {
@@ -49,6 +50,15 @@ describe('production agent execution logs', () => {
     expect(events.every((event) => event.runId === 'turn-1')).toBe(true)
     expect(events.at(-1)?.data).toEqual({ status: 'completed' })
     expect(dirname(first.path)).toBe(dirname(second.path))
+    expect(first.path.endsWith('.html')).toBe(true)
+    expect((await readdir(dirname(first.path))).sort()).toEqual([
+      'turn-1.html',
+      'turn-2.html',
+    ])
+    const html = await readFile(first.path, 'utf8')
+    expect(html).toStartWith('<!doctype html>')
+    expect(html).toContain('智能体执行日志')
+    expect(html).not.toContain('__VIEWER_SCRIPT__')
     expect((await readEvents(second)).map((event) => event.type)).toEqual([
       'run-start',
       'run-end',
@@ -60,6 +70,37 @@ describe('production agent execution logs', () => {
     log.record('run-start', { message: 'private' })
     await log.finish('completed')
     expect(await readdir(directory)).toEqual([])
+  })
+
+  it('keeps interrupted logs readable and treats embedded HTML as inert data', async () => {
+    const log = new AgentExecutionLog(
+      'conversation',
+      'interrupted',
+      true,
+      directory,
+    )
+    const message =
+      '</script><img src=x onerror="window.injected=true"><script>window.injected=true</script> & 中文'
+    log.record('run-start', { message, password: 'credential-private' })
+    log.record('model-stream', { type: 'text-delta', delta: '部分结果' }, 1)
+    await log.flush()
+    const html = await readFile(log.path, 'utf8')
+    expect(readExecutionLogHtml(html)).toHaveLength(2)
+    expect(readExecutionLogHtml(html)[0].data).toEqual({
+      message,
+      password: '[REDACTED]',
+    })
+    expect(html).not.toContain('<img src=x')
+    expect(html).not.toContain('credential-private')
+    expect(
+      readExecutionLogHtml(
+        `${html}<script type="application/json" data-agent-execution-event>{"unfinished":`,
+      ),
+    ).toHaveLength(2)
+    await Promise.all([log.finish('aborted'), log.finish('aborted')])
+    expect(
+      (await readEvents(log)).filter((event) => event.type === 'run-end'),
+    ).toHaveLength(1)
   })
 
   it('contains paths and treats write failures as non-fatal', async () => {
@@ -135,8 +176,5 @@ describe('production agent execution logs', () => {
 async function readEvents(
   log: AgentExecutionLog,
 ): Promise<AgentExecutionLogEvent[]> {
-  return (await readFile(log.path, 'utf8'))
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line))
+  return readExecutionLogHtml(await readFile(log.path, 'utf8'))
 }
