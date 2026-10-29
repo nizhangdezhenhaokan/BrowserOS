@@ -16,9 +16,34 @@ import urllib.parse
 import urllib.request
 
 DEFAULT_BASE_URL = "http://10.208.211.248:28000"
+OBS_DOWNLOAD_PREFIX = "http://25.75.5.105:30000/dwp-admin-file/download"
 MAX_REQUEST = 1024 * 1024
 MAX_RESPONSE = 2 * 1024 * 1024
 QUERY_STATUSES = {"answered", "clarify", "no_match"}
+
+
+def source_with_download_url(source):
+    result = {key: value for key, value in source.items() if key != "download_url"}
+    suffix = source.get("download_url_suffix")
+    if (
+        not isinstance(suffix, str)
+        or not suffix.startswith("?fileKey=")
+        or len(suffix) > 16384
+        or any(c in "#\\" or ord(c) < 32 or 127 <= ord(c) <= 159 for c in suffix)
+    ):
+        return result
+    params = urllib.parse.parse_qsl(suffix[1:], keep_blank_values=True)
+    if len(params) != 1 or params[0][0] != "fileKey" or not params[0][1].strip():
+        return result
+    if any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in params[0][1]):
+        return result
+    try:
+        result["download_url"] = OBS_DOWNLOAD_PREFIX + urllib.parse.quote(
+            suffix, safe=":/?@!$&()*+,;=%-._~"
+        )
+    except (UnicodeError, ValueError):
+        pass
+    return result
 
 
 class SkillError(Exception):
@@ -271,7 +296,7 @@ class RagClient:
             "status": status,
             "answer": answer,
             "session_id": returned_session,
-            "retrieved": retrieved,
+            "retrieved": [source_with_download_url(item) for item in retrieved],
         }
 
     def source(self, row_id):

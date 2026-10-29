@@ -10,6 +10,10 @@
     "zod": "^4.5.2"
   },
   "exports": {
+    "./finance-rag/source-links": {
+      "types": "./src/finance-rag/source-links.ts",
+      "default": "./src/finance-rag/source-links.ts"
+    },
     "./schemas/a2a-agent": {
       "types": "./src/schemas/a2a-agent.ts",
       "default": "./src/schemas/a2a-agent.ts"

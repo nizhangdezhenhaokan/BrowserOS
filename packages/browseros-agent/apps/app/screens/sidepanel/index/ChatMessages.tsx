@@ -17,6 +17,7 @@ import {
   ReasoningContent,
   ReasoningTrigger,
 } from '@/components/ai-elements/reasoning'
+import { FinanceRagSources } from '@/components/chat/FinanceRagSources'
 import type { ChatAction } from '@/lib/chat-actions/types'
 import { ChatMessageActions } from './ChatMessageActions'
 import { getMessageSegments } from './getMessageSegments'
@@ -137,6 +138,9 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
                             return null
                         }
                       })
+                    )}
+                    {message.role === 'assistant' && (
+                      <FinanceRagSources parts={message.parts} />
                     )}
                   </MessageContent>
                 </Message>

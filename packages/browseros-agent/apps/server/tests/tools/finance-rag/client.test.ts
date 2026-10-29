@@ -58,6 +58,40 @@ async function failure(operation: Promise<unknown>, status: string) {
 }
 
 describe('FinanceRagClient', () => {
+  it('adds each source download link without fetching a file or enabling authentication', async () => {
+    const { client, calls, respond } = fixture()
+    respond(() =>
+      Response.json({
+        status: 'answered',
+        answer: '模拟答案',
+        retrieved: [
+          {
+            file_name: '制度一.pdf',
+            download_url_suffix: '?fileKey=docs/a.pdf',
+          },
+          {
+            file_name: '制度二.xlsx',
+            download_url_suffix: '?fileKey=docs/b%20c.xlsx',
+          },
+          {
+            file_name: '旧制度.docx',
+            download_url_suffix: '',
+            download_url: 'https://untrusted.test/file',
+          },
+        ],
+      }),
+    )
+    const result = await client.ask('模拟问题')
+    expect(result.retrieved.map((source) => source.download_url)).toEqual([
+      'http://25.75.5.105:30000/dwp-admin-file/download?fileKey=docs/a.pdf',
+      'http://25.75.5.105:30000/dwp-admin-file/download?fileKey=docs/b%20c.xlsx',
+      undefined,
+    ])
+    expect(calls).toHaveLength(1)
+    expect(calls[0].method).toBe('POST')
+    expect(calls[0].headers.get('authorization')).toBeNull()
+  })
+
   it('submits once with the exact question and preserves citation IDs before rounding', async () => {
     const { client, calls } = fixture()
     const result = await client.ask(' 中文 & 引号 "测试" ')

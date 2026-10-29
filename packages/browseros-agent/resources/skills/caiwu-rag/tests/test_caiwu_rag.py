@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "caiwu_rag.py"
@@ -138,6 +139,26 @@ class RagClientTest(unittest.TestCase):
             ],
         )
         self.assertIsNone(result["session_id"])
+
+    def test_ask_adds_individual_download_links_without_fetching_files(self):
+        self.http.payload["retrieved"] = [
+            {"file_name": "差旅费办法.pdf", "download_url_suffix": "?fileKey=docs/差旅费 办法.pdf"},
+            {"file_name": "报销.xlsx", "download_url_suffix": "?fileKey=docs/a%20%26%20b.xlsx"},
+            {"file_name": "旧文件.docx", "download_url_suffix": "", "download_url": "https://untrusted.test/file"},
+        ]
+        result = self.client.ask("模拟问题")
+        first, second, legacy = result["retrieved"]
+        self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(first["download_url"]).query)["fileKey"][0], "docs/差旅费 办法.pdf")
+        self.assertEqual(second["download_url"], RAG.OBS_DOWNLOAD_PREFIX + "?fileKey=docs/a%20%26%20b.xlsx")
+        self.assertNotIn("download_url", legacy)
+        self.assertEqual(len(self.http.calls), 1)
+        self.assertEqual(self.http.calls[0][0], "POST")
+
+    def test_invalid_source_suffix_does_not_invalidate_an_answer(self):
+        for suffix in [None, "", "https://untrusted.test/", "?fileKey=", "?fileKey=a&fileKey=b", "?fileKey=a#b", "?fileKey=a%00b"]:
+            item = RAG.source_with_download_url({"file_name": "原文件.pdf", "download_url_suffix": suffix})
+            self.assertEqual(item["file_name"], "原文件.pdf")
+            self.assertNotIn("download_url", item)
 
     def test_clarify_and_no_match_are_successful_business_outcomes(self):
         for status in ("clarify", "no_match"):

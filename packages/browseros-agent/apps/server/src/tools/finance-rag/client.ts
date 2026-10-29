@@ -2,6 +2,7 @@ import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { Readable } from 'node:stream'
 import { abortable } from '@browseros/browser-mcp/tools/framework'
+import { withFinanceRagDownloadUrl } from '@browseros/shared/finance-rag/source-links'
 import { createScanner, SyntaxKind } from 'jsonc-parser'
 import { z } from 'zod/v4'
 
@@ -272,7 +273,7 @@ export class FinanceRagClient {
       status: data.data.status,
       answer: data.data.answer ?? '',
       session_id: data.data.session_id ?? null,
-      retrieved: data.data.retrieved ?? [],
+      retrieved: (data.data.retrieved ?? []).map(withFinanceRagDownloadUrl),
     }
   }
 
