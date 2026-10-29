@@ -2,6 +2,7 @@ import type { ConversationRoutes } from '@browseros/server'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UIMessage } from 'ai'
 import { hc } from 'hono/client'
+import { clearTemporaryCredentials } from '@/lib/browseros/temporary-credentials'
 import { removeConversationExecutionHistory } from '@/lib/execution-history/storage'
 import { resolveAgentServerUrlWithRetry } from '@/modules/browseros/agent-server-url.helpers'
 import { useAgentServerUrl } from '@/modules/browseros/agent-server-url.hooks'
@@ -80,6 +81,7 @@ export async function fetchServerConversation(
 export async function deleteServerConversationRow(
   conversationId: string,
 ): Promise<void> {
+  await clearTemporaryCredentials(conversationId)
   const client = await conversationsClient()
   const response = await client[':conversationId'].$delete({
     param: { conversationId },

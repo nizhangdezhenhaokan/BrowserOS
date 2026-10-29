@@ -54,6 +54,7 @@ const ChatInputSchema = z.object({
   userSystemPrompt: z.string().optional(),
   isScheduledTask: z.boolean().optional().default(false),
   userWorkingDir: z.string().min(1).optional(),
+  credentialContextId: z.string().uuid().optional(),
   supportsImages: z.boolean().optional().default(true),
   supportsReasoning: z.boolean().optional().default(true),
   mode: z.enum(['chat', 'agent']).optional().default('agent'),

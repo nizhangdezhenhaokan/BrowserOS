@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/python/BUILD.gn b/chrome/browser/browseros
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/python/BUILD.gn
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,40 @@
 +# Copyright 2026 The Chromium Authors
 +# Use of this source code is governed by a BSD-style license that can be
 +# found in the LICENSE file.
@@ -22,7 +22,8 @@ new file mode 100644
 +    "python_sandbox_win.cc",
 +    "python_sandbox_win.h",
 +  ]
-+  public_deps = [ "//base" ]
++  public_deps = [ "//base", "//chrome/browser/browseros/core" ]
++  deps = [ "//crypto" ]
 +  libs = [
 +    "userenv.lib",
 +    "ws2_32.lib",
@@ -31,7 +32,7 @@ new file mode 100644
 +
 +if (current_cpu == "x64" && browseros_product_browseros) {
 +  test("python_process_unittests") {
-+    sources = [ "python_process_unittest.cc" ]
++    sources = [ "python_process_unittest.cc", "../core/temporary_credentials_unittest.cc" ]
 +    deps = [
 +      ":python",
 +      "//base",

@@ -33,6 +33,8 @@ CollectionService/
 
 业务日志保留 14 天，使用原服务的清理线程；初始化日志每次启动轮换一次。`browseros_host.py` 在完整本地或远程配置加载之后、业务模块导入之前应用宿主路径，保证配置中的日志目录不会覆盖浏览器指定目录。业务日志关闭控制台输出，避免与初始化输出重复写入。安装目录不接收这些可变文件，Python 不写入字节码缓存。
 
+浏览器托管版本在请求校验和入队前将账号密码登记到内存过滤器，本地及远程日志不记录明文账号、密码或作为客户端标识使用的账号，任务通过 `request_id` 关联。过滤值随服务进程退出清除，不写入配置和日志；不会清理既有历史日志。参见 [会话级临时凭据](../../../../docs/gensideai-temporary-credentials.md)。
+
 ## 更新服务快照
 
 `service.zip` 是从 `D:\GensideAI\trigger-finance-audit\service` 固定的源码快照。`service.json` 记录 SHA256 和文件清单。只打包 Python 源码及 requirements，不复制本地 `.env`、INI 配置、日志、缓存、业务数据或账号文件；未部署完整的本地配置对时，继续使用服务原有的远程配置逻辑。依赖由现有 `resources/python_runtime` 提供。

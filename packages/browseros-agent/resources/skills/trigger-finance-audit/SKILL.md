@@ -5,6 +5,10 @@ description: 根据用户意图向已启动的本地财务服务提交取数及�
 
 # 财务取数与审核
 
+## GensideAI 浏览器临时凭据入口
+
+在 GensideAI 浏览器中，先 `request_credentials({"skill_id":"trigger-finance-audit"})`，由扩展专用表单收集账号和密码。不要在聊天中索取或回显凭据。成功后使用 `run_python`，传入 `skill_id`、`script_path: "scripts/trigger.py"`、返回的 `credential_ref`，以及只包含 `scenario`、`cert_no`、`unit_name` 等业务字段的 `input_json` 对象；不传 `arguments`。浏览器会在本机内存中补入账号密码，并通过标准输入交给脚本。同一对话可复用引用；取消或过期时停止任务，不退回其他明文通道。用户要求更换账号时，以 `replace: true` 重新请求凭据。
+
 服务随智能体自动启动。只调用本技能的 `scripts/trigger.py`；不要启动、查找、部署或重启服务，不检查 `/health`，不操作业务页面。直接向 `http://127.0.0.1:27084` 提交一次 POST。
 
 ## 1. 按意图准备参数
@@ -18,33 +22,22 @@ description: 根据用户意图向已启动的本地财务服务提交取数及�
 | 最晚付款日取数、审核 | `lastpay` | `account`、`password` | `unit_name` |
 | 预算处项目取数、审核 | `budget` | `account`、`password` | 无 |
 
-从当前请求或客户端授权凭据取值；缺少必填信息或业务场景不明确时再询问，不猜测账号、密码、单位或单号。单号保持字符串，保留前导零。用户指定单据时不得改为批量。最晚付款日和预算处没有按单号入口，不能把指定单据或指定项目的需求改为全量执行。
+账号和密码仅由扩展表单提供，表中的账号密码字段由浏览器注入，不加入模型的工具参数。缺少业务信息或场景不明确时再询问，不猜测单位或单号。单号保持字符串，保留前导零。用户指定单据时不得改为批量。最晚付款日和预算处没有按单号入口，不能把指定单据或指定项目的需求改为全量执行。
 
 ## 2. 把参数交给脚本
 
-在能访问该本地服务的智能体运行环境执行脚本，使用技能的实际绝对路径。预留至少 30 秒工具超时；脚本的 HTTP 超时为 20 秒。不要让模型自行编写 HTTP 请求或重复触发审核。
-
-**工具通过 `arguments` 传命令行参数时，直接使用以下字段参数，不要求工具提供 stdin：**
-
-```text
---scenario finance_single --account "用户账号" --password "用户密码" --cert-no "单据编号" --unit-name "单位名称"
-```
-
-上述内容是传给 `scripts/trigger.py` 的参数。按实际工具 schema 指定脚本路径和参数：如果 `arguments` 是数组，每个参数名称和值分别占一项；如果是字符串，按该工具的参数解析规则引用包含空格、引号或特殊字符的值。不要把 `arguments` 当成脚本的 `--arguments` 选项。密码以 `-` 开头时使用 `--password=实际值`，其他字段同理。不要将不可信参数直接拼进 shell 命令。
-
-**工具支持参数数组时，也可传一个完整 JSON 参数：**
+先加载技能并取得 `credential_ref`，再调用 `run_python`。预留至少 30 秒工具超时；脚本的 HTTP 超时为 20 秒。不要让模型自行编写 HTTP 请求或重复触发审核。例如：
 
 ```json
-["--json", "{\"scenario\":\"finance_single\",\"account\":\"用户账号\",\"password\":\"用户密码\",\"cert_no\":\"单据编号\"}"]
+{
+  "skill_id": "trigger-finance-audit",
+  "script_path": "scripts/trigger.py",
+  "credential_ref": "<request_credentials 返回的 UUID>",
+  "input_json": {"scenario": "finance_single", "cert_no": "000123"}
+}
 ```
 
-脚本同时兼容以下入口，选择一种即可，不要混用：
-
-- 一个位置 JSON 参数：省略上例的 `--json`，仍把整个 JSON 作为一个参数传入。
-- 标准输入：不传命令行参数，通过 stdin 写入一份 UTF-8 JSON 后关闭输入。
-- Python 函数：通过脚本路径加载模块后调用 `run(payload)`，传入上述字段构成的字典，获得结果字典。
-
-不要把 JSON 对象本身当成命令行参数数组，不要把 JSON 内部字段拆成多个参数。优先使用工具的结构化参数数组或 Python 字典传值；工具支持 stdin 时也可用 stdin，减少密码进入进程命令行记录。不要在回复、日志或技能文件中回显实际密码。
+`input_json` 仅包含 `scenario`、`cert_no`、`unit_name` 业务字段，不传 `arguments`。真实凭据由浏览器合并后通过标准输入交给可信脚本，不进入命令行、环境变量或临时文件。不要通过 Shell、其他脚本或其他工具读取、转存和回显实际凭据。
 
 ## 3. 读取结果后结束
 

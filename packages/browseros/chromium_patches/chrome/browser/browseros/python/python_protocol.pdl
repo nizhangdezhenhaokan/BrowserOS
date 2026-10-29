@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/python/python_protocol.pdl b/chrome/browse
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/python/python_protocol.pdl
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,78 @@
 +# Copyright 2026 The Chromium Authors
 +# Use of this source code is governed by a BSD-style license that can be
 +# found in the LICENSE file.
@@ -34,6 +34,40 @@ new file mode 100644
 +      optional string workingDirectory
 +      optional integer timeoutMs
 +      optional integer maxOutputBytes
++      optional string credentialContextId
++      optional string conversationId
++      optional string credentialRef
++      optional string inputJson
++
++  # Only opaque identifiers cross CDP; secrets are supplied by the extension API.
++  command requestCredentials
++    parameters
++      string credentialContextId
++      string conversationId
++      string skillId
++      optional boolean replace
++    returns
++      string requestId
++      string status
++      optional string credentialRef
++
++  command getCredentialRequest
++    parameters
++      string credentialContextId
++      string requestId
++    returns
++      string status
++      optional string credentialRef
++
++  command cancelCredentialRequest
++    parameters
++      string credentialContextId
++      string requestId
++
++  command clearConversationCredentials
++    parameters
++      string credentialContextId
++      string conversationId
 +
 +  # A completed result is consumed by this call.
 +  command getResult

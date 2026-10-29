@@ -71,6 +71,7 @@ describe('buildChatRequestBody', () => {
     const body = buildChatRequestBody({
       conversationId: '6ff46e3b-e45a-40a4-9157-ca520e800f43',
       provider,
+      credentialContextId: 'b998db37-99e4-4bb6-9168-f54bca96c90c',
       mode: 'agent',
       browserContext: {
         windowId: 2,
@@ -90,5 +91,10 @@ describe('buildChatRequestBody', () => {
       ],
     })
     expect(body.userSystemPrompt).toBe('Stay in the current tab.')
+    expect(body.credentialContextId).toBe(
+      'b998db37-99e4-4bb6-9168-f54bca96c90c',
+    )
+    expect(body).not.toHaveProperty('account')
+    expect(body).not.toHaveProperty('password')
   })
 })

@@ -220,6 +220,7 @@ export class ChatService {
     const agentConfig: ResolvedAgentConfig = {
       conversationId: request.conversationId,
       provider: llmConfig.provider,
+      credentialContextId: request.credentialContextId,
       providerId: llmConfig.providerId,
       model: llmConfig.model,
       apiKey: llmConfig.apiKey,
@@ -465,6 +466,7 @@ export class ChatService {
     updateMessages(session.agent.messages)
 
     session.agent.executionLog = executionLog
+    session.agent.credentialContextId = request.credentialContextId
     try {
       const stream = await createAgentUIStream({
         agent: session.agent.toolLoopAgent,
@@ -538,6 +540,16 @@ export class ChatService {
   async deleteSession(
     conversationId: string,
   ): Promise<{ deleted: boolean; sessionCount: number }> {
+    const credentialContextId =
+      this.deps.sessionStore.get(conversationId)?.agent.credentialContextId
+    if (credentialContextId && process.platform === 'win32') {
+      await this.deps.browser.session
+        .cdp('Python.clearConversationCredentials', {
+          credentialContextId,
+          conversationId,
+        })
+        .catch(() => undefined)
+    }
     const runDeleted = await this.conversationRuns.delete(conversationId)
     let acpDeleted = false
     const acpAgentId = this.acpConversationAgents.get(conversationId)

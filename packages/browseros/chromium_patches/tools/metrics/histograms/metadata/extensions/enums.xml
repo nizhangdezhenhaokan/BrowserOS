@@ -1,8 +1,8 @@
 diff --git a/tools/metrics/histograms/metadata/extensions/enums.xml b/tools/metrics/histograms/metadata/extensions/enums.xml
-index 036730f9e8912c0ea740f8ea6c6baa59053af4c8..2b49e754e89cde6f39094cffdc5bbe24f1dae710 100644
+index 036730f9e8..ee22510621 100644
 --- a/tools/metrics/histograms/metadata/extensions/enums.xml
 +++ b/tools/metrics/histograms/metadata/extensions/enums.xml
-@@ -2917,6 +2917,33 @@ Called by update_extension_histograms.py.-->
+@@ -2917,6 +2917,38 @@ Called by update_extension_histograms.py.-->
    <int value="1975" label="CONTEXTUALTASKSPRIVATE_LAUNCHPANELINNEWTAB"/>
    <int value="1976" label="DICTATIONPRIVATE_UPDATETRANSCRIPTION"/>
    <int value="1977" label="DICTATIONPRIVATE_SETSTREAMSTATE"/>
@@ -33,10 +33,15 @@ index 036730f9e8912c0ea740f8ea6c6baa59053af4c8..2b49e754e89cde6f39094cffdc5bbe24
 +  <int value="2002" label="BROWSER_OS_CHOOSEPATH"/>
 +  <int value="2003" label="BROWSER_OS_SHOWTOAST"/>
 +  <int value="2004" label="BROWSER_OS_SHOWINFOBAR"/>
++  <int value="2005" label="BROWSER_OS_GETTEMPORARYCREDENTIALCONTEXT"/>
++  <int value="2006" label="BROWSER_OS_GETTEMPORARYCREDENTIALREQUEST"/>
++  <int value="2007" label="BROWSER_OS_SUBMITTEMPORARYCREDENTIALS"/>
++  <int value="2008" label="BROWSER_OS_CANCELTEMPORARYCREDENTIALREQUEST"/>
++  <int value="2009" label="BROWSER_OS_CLEARTEMPORARYCREDENTIALS"/>
  </enum>
  
  <!-- LINT.ThenChange(//extensions/browser/extension_function_histogram_value.h:HistogramValue) -->
-@@ -3307,6 +3334,7 @@ Called by update_extension_permission.py.-->
+@@ -3307,6 +3339,7 @@ Called by update_extension_permission.py.-->
    <int value="267" label="kIndigoPrivate"/>
    <int value="268" label="kContextualTasksPrivate"/>
    <int value="269" label="kDictationPrivate"/>

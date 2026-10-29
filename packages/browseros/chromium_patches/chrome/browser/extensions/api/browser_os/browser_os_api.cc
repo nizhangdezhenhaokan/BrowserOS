@@ -2,7 +2,7 @@ diff --git a/chrome/browser/extensions/api/browser_os/browser_os_api.cc b/chrome
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/extensions/api/browser_os/browser_os_api.cc
-@@ -0,0 +1,353 @@
+@@ -0,0 +1,461 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -17,17 +17,23 @@ new file mode 100644
 +
 +#include "base/files/file_util.h"
 +#include "base/logging.h"
++#include "base/no_destructor.h"
++#include "base/scoped_observation.h"
 +#include "base/strings/utf_string_conversions.h"
 +#include "base/time/time.h"
 +#include "base/values.h"
 +#include "base/version_info/version_info.h"
 +#include "chrome/browser/browser_process.h"
++#include "chrome/browser/browseros/core/browseros_constants.h"
++#include "chrome/browser/browseros/core/temporary_credentials.h"
 +#include "chrome/browser/browseros/metrics/browseros_metrics.h"
 +#include "chrome/browser/infobars/confirm_infobar_creator.h"
 +#include "chrome/browser/platform_util.h"
 +#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
 +#include "chrome/browser/ui/browser_window/public/browser_window_features.h"
 +#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 +#include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
 +#include "chrome/browser/ui/select_file_policy/chrome_select_file_policy.h"
 +#include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -46,6 +52,37 @@ new file mode 100644
 +namespace api {
 +
 +namespace {
++
++class CredentialWindowObserver : public BrowserCollectionObserver {
++ public:
++  CredentialWindowObserver() {
++    if (auto* collection = GlobalBrowserCollection::GetInstance()) {
++      observation_.Observe(collection);
++    }
++  }
++  void OnBrowserClosed(BrowserWindowInterface* closing) override {
++    bool remaining = false;
++    GlobalBrowserCollection::GetInstance()->ForEach(
++        [&](BrowserWindowInterface* browser) {
++          if (browser != closing &&
++              browser->GetProfile() == closing->GetProfile()) {
++            remaining = true;
++          }
++          return true;
++        });
++    if (!remaining) {
++      browseros::TemporaryCredentials::Get().ClearOwner(closing->GetProfile());
++    }
++  }
++
++ private:
++  base::ScopedObservation<GlobalBrowserCollection, BrowserCollectionObserver>
++      observation_{this};
++};
++
++void ObserveCredentialWindows() {
++  static base::NoDestructor<CredentialWindowObserver> observer;
++}
 +
 +PrefService* FindPrefService(const std::string& pref_name, Profile* profile) {
 +  PrefService* local_state = g_browser_process->local_state();
@@ -340,18 +377,89 @@ new file mode 100644
 +  }
 +
 +  const bool shown =
-+      infobar_manager
-+          ->AddInfoBar(CreateConfirmInfoBar(
-+              std::make_unique<SimpleAlertInfoBarDelegate>(
-+                  infobars::InfoBarDelegate::
-+                      BROWSEROS_EXTENSION_INFOBAR_DELEGATE,
-+                  nullptr, base::UTF8ToUTF16(params->message),
-+                  /*auto_expire=*/true, /*should_animate=*/true,
-+                  /*closeable=*/true)))
-+          != nullptr;
++      infobar_manager->AddInfoBar(
++          CreateConfirmInfoBar(std::make_unique<SimpleAlertInfoBarDelegate>(
++              infobars::InfoBarDelegate::BROWSEROS_EXTENSION_INFOBAR_DELEGATE,
++              nullptr, base::UTF8ToUTF16(params->message),
++              /*auto_expire=*/true, /*should_animate=*/true,
++              /*closeable=*/true))) != nullptr;
 +
 +  return RespondNow(
 +      ArgumentList(browser_os::ShowInfoBar::Results::Create(shown)));
++}
++
++ExtensionFunction::ResponseAction
++BrowserOSGetTemporaryCredentialContextFunction::Run() {
++  if (extension_id() != browseros::kAgentExtensionId) {
++    return RespondNow(
++        Error("Only the bundled agent may access temporary credentials"));
++  }
++  ObserveCredentialWindows();
++  return RespondNow(
++      WithArguments(browseros::TemporaryCredentials::Get().ContextForOwner(
++          Profile::FromBrowserContext(browser_context()))));
++}
++
++ExtensionFunction::ResponseAction
++BrowserOSGetTemporaryCredentialRequestFunction::Run() {
++  if (extension_id() != browseros::kAgentExtensionId) {
++    return RespondNow(Error("Access denied"));
++  }
++  auto params =
++      browser_os::GetTemporaryCredentialRequest::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  auto info = browseros::TemporaryCredentials::Get().PendingForOwner(
++      Profile::FromBrowserContext(browser_context()), params->conversation_id);
++  if (!info) {
++    return RespondNow(NoArguments());
++  }
++  browser_os::TemporaryCredentialRequest request;
++  request.request_id = info->request_id;
++  request.conversation_id = info->conversation_id;
++  request.skill_id = info->skill_id;
++  request.service_name = "财务取数及审核";
++  return RespondNow(ArgumentList(
++      browser_os::GetTemporaryCredentialRequest::Results::Create(request)));
++}
++
++ExtensionFunction::ResponseAction
++BrowserOSSubmitTemporaryCredentialsFunction::Run() {
++  if (extension_id() != browseros::kAgentExtensionId) {
++    return RespondNow(Error("Access denied"));
++  }
++  auto params = browser_os::SubmitTemporaryCredentials::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  const bool accepted = browseros::TemporaryCredentials::Get().Submit(
++      Profile::FromBrowserContext(browser_context()), params->request_id,
++      std::move(params->account), std::move(params->password));
++  return RespondNow(WithArguments(accepted));
++}
++
++ExtensionFunction::ResponseAction
++BrowserOSCancelTemporaryCredentialRequestFunction::Run() {
++  if (extension_id() != browseros::kAgentExtensionId) {
++    return RespondNow(Error("Access denied"));
++  }
++  auto params =
++      browser_os::CancelTemporaryCredentialRequest::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  return RespondNow(
++      WithArguments(browseros::TemporaryCredentials::Get().CancelForOwner(
++          Profile::FromBrowserContext(browser_context()), params->request_id)));
++}
++
++ExtensionFunction::ResponseAction
++BrowserOSClearTemporaryCredentialsFunction::Run() {
++  if (extension_id() != browseros::kAgentExtensionId) {
++    return RespondNow(Error("Access denied"));
++  }
++  auto params = browser_os::ClearTemporaryCredentials::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  auto& store = browseros::TemporaryCredentials::Get();
++  store.ClearConversation(
++      store.ContextForOwner(Profile::FromBrowserContext(browser_context())),
++      params->conversation_id);
++  return RespondNow(WithArguments(true));
 +}
 +
 +}  // namespace api

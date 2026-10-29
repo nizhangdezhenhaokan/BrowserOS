@@ -19,6 +19,8 @@ Windows x64 的 GensideAI 内置智能体提供 `run_python`。无需选择文�
 
 第一个调用使用 `load_skill`，第二个使用 `run_python`。`script_path` 相对于技能目录；`arguments` 逐项传递，保留空字符串、空格和中文，无须添加 Shell 引号。`working_directory` 可指定技能目录中的相对子目录，默认是技能目录。脚本可通过内置解释器的 `Lib/site-packages` 使用已打包依赖。
 
+财务取数技能 `trigger-finance-audit` 使用 [会话级临时凭据](gensideai-temporary-credentials.md)：先调用 `request_credentials` 展示扩展表单，再向 `run_python` 传 `credential_ref` 和 `input_json` 业务参数，不使用命令行传账号密码。浏览器原生执行器通过标准输入向可信脚本注入真实值。
+
 返回字段为 `status`、`exitCode`、`standardOutput`、`standardError`、`errorMessage`、`stdoutTruncated`、`stderrTruncated` 和 `isError`。仅 `status == "exited"` 且 `exitCode == 0` 表示成功；Python 异常保留 traceback 和非零退出码。未启动进程时没有 `exitCode`。
 
 默认执行超时 5 分钟，最长 10 分钟；每路输出保留前 64 KiB，其余部分继续排空并标记截断。任务取消、传输错误或查询失败时，工具请求终止对应执行；浏览器端同时清理派生进程。每个 CDP 会话最多保留 8 次正在运行或尚未读取结果的执行；读取最终结果会释放记录。

@@ -76,7 +76,8 @@ def prepare(manifest_path: Path, destination: Path) -> None:
                 original.replace(
                     marker,
                     "    import browseros_host\n    browseros_host.configure()\n"
-                    + marker,
+                    + marker
+                    + "\n    browseros_host.protect_credentials(collection_service.app)",
                 ),
                 encoding="utf-8",
             )

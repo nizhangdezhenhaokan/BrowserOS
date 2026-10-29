@@ -233,6 +233,7 @@ features:
       - chrome/common/extensions/permissions/chrome_api_permissions.cc
       - extensions/browser/BUILD.gn
       - extensions/browser/extension_function_histogram_value.h
+      - extensions/browser/api_activity_monitor.cc
       - extensions/common/mojom/api_permission_id.mojom
       - tools/metrics/histograms/metadata/extensions/enums.xml
       - tools/metrics/histograms/metadata/toasts/enums.xml

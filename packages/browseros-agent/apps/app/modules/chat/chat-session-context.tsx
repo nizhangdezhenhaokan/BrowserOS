@@ -1,4 +1,5 @@
 import { createContext, type FC, type ReactNode, useContext } from 'react'
+import { TemporaryCredentialsPrompt } from '@/components/chat/TemporaryCredentialsPrompt'
 import { type ChatSessionOptions, useChatSession } from './chat-session.hooks'
 
 type ChatSessionContextValue = ReturnType<typeof useChatSession>
@@ -13,6 +14,12 @@ export const ChatSessionProvider: FC<
   return (
     <ChatSessionContext.Provider value={session}>
       {children}
+      <TemporaryCredentialsPrompt
+        conversationId={session.conversationId}
+        active={
+          session.status === 'streaming' || session.status === 'submitted'
+        }
+      />
     </ChatSessionContext.Provider>
   )
 }

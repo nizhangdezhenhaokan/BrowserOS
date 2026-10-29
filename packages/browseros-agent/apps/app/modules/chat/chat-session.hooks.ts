@@ -11,6 +11,7 @@ import {
 } from '@/lib/browseros/conversationPanelStorage'
 import { isIncognitoWindow } from '@/lib/browseros/incognito'
 import { resolvePanelTabId } from '@/lib/browseros/panelTab'
+import { getTemporaryCredentialContext } from '@/lib/browseros/temporary-credentials'
 import type { ChatAction } from '@/lib/chat-actions/types'
 import {
   CONVERSATION_RESET_EVENT,
@@ -428,6 +429,10 @@ export const useChatSession = (options?: ChatSessionOptions) => {
         )
         const commonRequest = {
           conversationId: conversationIdRef.current,
+          credentialContextId:
+            target?.kind === 'acp'
+              ? undefined
+              : await getTemporaryCredentialContext(),
           mode: currentMode,
           browserContext: requestBrowserContext,
           userSystemPrompt,

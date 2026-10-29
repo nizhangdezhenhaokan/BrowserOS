@@ -2,7 +2,7 @@ diff --git a/chrome/browser/devtools/protocol/python_handler.cc b/chrome/browser
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/devtools/protocol/python_handler.cc
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,226 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -13,6 +13,7 @@ new file mode 100644
 +
 +#include "base/functional/bind.h"
 +#include "base/strings/utf_string_conversions.h"
++#include "chrome/browser/browseros/core/temporary_credentials.h"
 +
 +namespace {
 +
@@ -64,7 +65,11 @@ new file mode 100644
 +    std::unique_ptr<protocol::Array<std::string>> arguments,
 +    std::optional<std::string> working_directory,
 +    std::optional<int> timeout_ms,
-+    std::optional<int> max_output_bytes) {
++    std::optional<int> max_output_bytes,
++    std::optional<std::string> credential_context_id,
++    std::optional<std::string> conversation_id,
++    std::optional<std::string> credential_ref,
++    std::optional<std::string> input_json) {
 +  if (execution_id.empty() || execution_id.size() > 128 ||
 +      executions_.contains(execution_id)) {
 +    return protocol::Response::InvalidParams(
@@ -93,6 +98,32 @@ new file mode 100644
 +  }
 +  options.timeout = base::Milliseconds(timeout);
 +  options.max_output_bytes_per_stream = output_limit;
++  if (credential_ref || credential_context_id || conversation_id ||
++      input_json) {
++    const auto expected =
++        skill_catalog_directory_.AppendASCII("trigger-finance-audit")
++            .AppendASCII("scripts")
++            .AppendASCII("trigger.py");
++    if (!credential_ref || !credential_context_id || !conversation_id ||
++        !input_json || !options.arguments.empty() ||
++        options.script_path != expected ||
++        options.skill_directory != expected.DirName().DirName()) {
++      return protocol::Response::InvalidParams("Invalid credential binding");
++    }
++    auto input = browseros::TemporaryCredentials::Get().PrepareInput(
++        *credential_context_id, *conversation_id, *credential_ref,
++        "trigger-finance-audit", *input_json);
++    if (!input) {
++      return protocol::Response::InvalidParams(
++          "Credentials unavailable or business input invalid");
++    }
++    options.standard_input = std::move(input->json);
++    options.sensitive_values = {std::move(input->account),
++                                std::move(input->password)};
++    options.credentials_revoked = std::move(input->revoked);
++    options.expected_script_sha256 =
++        "FF46B9F5EFC77FEDBC6DFE7C999B2688334ED64F194ECF4D5BCD6ED2CB23A48E";
++  }
 +  auto process = std::make_unique<browseros::PythonProcess>();
 +  if (!process->Start(
 +          std::move(options),
@@ -138,6 +169,56 @@ new file mode 100644
 +protocol::Response PythonHandler::Terminate(const std::string& execution_id) {
 +  // Destruction cancels pending/running work and its completion callback.
 +  executions_.erase(execution_id);
++  return protocol::Response::Success();
++}
++
++protocol::Response PythonHandler::RequestCredentials(
++    const std::string& context,
++    const std::string& conversation,
++    const std::string& skill,
++    std::optional<bool> replace,
++    std::string* out_request_id,
++    std::string* out_status,
++    std::optional<std::string>* out_ref) {
++  auto info = browseros::TemporaryCredentials::Get().Request(
++      context, conversation, skill, replace.value_or(false));
++  if (!info) {
++    return protocol::Response::InvalidParams(
++        "Unsupported skill or expired browser credential context");
++  }
++  *out_request_id = info->request_id;
++  *out_status = info->status;
++  if (!info->credential_ref.empty()) {
++    *out_ref = info->credential_ref;
++  }
++  return protocol::Response::Success();
++}
++
++protocol::Response PythonHandler::GetCredentialRequest(
++    const std::string& context,
++    const std::string& request,
++    std::string* out_status,
++    std::optional<std::string>* out_ref) {
++  auto info = browseros::TemporaryCredentials::Get().Status(context, request);
++  *out_status = info ? info->status : "expired";
++  if (info && !info->credential_ref.empty()) {
++    *out_ref = info->credential_ref;
++  }
++  return protocol::Response::Success();
++}
++
++protocol::Response PythonHandler::CancelCredentialRequest(
++    const std::string& context,
++    const std::string& request) {
++  browseros::TemporaryCredentials::Get().Cancel(context, request);
++  return protocol::Response::Success();
++}
++
++protocol::Response PythonHandler::ClearConversationCredentials(
++    const std::string& context,
++    const std::string& conversation) {
++  browseros::TemporaryCredentials::Get().ClearConversation(context,
++                                                           conversation);
 +  return protocol::Response::Success();
 +}
 +

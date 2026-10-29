@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/python/python_process_win.cc b/chrome/brow
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/python/python_process_win.cc
-@@ -0,0 +1,432 @@
+@@ -0,0 +1,541 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -19,19 +19,24 @@ new file mode 100644
 +#include "base/base_paths.h"
 +#include "base/files/file_util.h"
 +#include "base/functional/bind.h"
++#include "base/json/json_writer.h"
 +#include "base/location.h"
 +#include "base/memory/ref_counted.h"
 +#include "base/path_service.h"
 +#include "base/process/launch.h"
 +#include "base/process/process.h"
++#include "base/strings/string_number_conversions.h"
 +#include "base/strings/string_util.h"
 +#include "base/strings/stringprintf.h"
++#include "base/strings/utf_string_conversions.h"
 +#include "base/task/task_traits.h"
 +#include "base/task/thread_pool.h"
 +#include "base/threading/scoped_blocking_call.h"
 +#include "base/win/scoped_handle.h"
++#include "chrome/browser/browseros/core/temporary_credentials.h"
 +#include "chrome/browser/browseros/python/python_collection_broker_win.h"
 +#include "chrome/browser/browseros/python/python_sandbox_win.h"
++#include "crypto/hash.h"
 +
 +namespace browseros {
 +namespace {
@@ -192,8 +197,56 @@ new file mode 100644
 +
 +PythonProcessResult PythonProcess::Run(PythonProcessOptions options,
 +                                       scoped_refptr<State> state) {
++  auto result = RunImpl(options, state);
++  for (auto& secret : options.sensitive_values) {
++    if (!secret.empty()) {
++      auto encoded = base::WriteJson(base::Value(secret));
++      std::string ascii_encoded;
++      if (encoded) {
++        for (char16_t character :
++             base::UTF8ToUTF16(encoded->substr(1, encoded->size() - 2))) {
++          if (character > 127) {
++            ascii_encoded += base::StringPrintf("\\u%04x", character);
++          } else {
++            ascii_encoded += static_cast<char>(character);
++          }
++        }
++      }
++      for (std::string* output :
++           {&result.standard_output, &result.standard_error,
++            &result.error_message}) {
++        base::ReplaceSubstringsAfterOffset(output, 0, secret, "[REDACTED]");
++        if (encoded && encoded->size() > 2) {
++          base::ReplaceSubstringsAfterOffset(
++              output, 0, encoded->substr(1, encoded->size() - 2), "[REDACTED]");
++          base::ReplaceSubstringsAfterOffset(output, 0, ascii_encoded,
++                                             "[REDACTED]");
++        }
++      }
++      if (encoded) {
++        WipeCredentialString(*encoded);
++      }
++      WipeCredentialString(ascii_encoded);
++    }
++    WipeCredentialString(secret);
++  }
++  if (!options.sensitive_values.empty()) {
++    if (result.stdout_truncated) {
++      result.standard_output = "[Sensitive output truncated]";
++    }
++    if (result.stderr_truncated) {
++      result.standard_error = "[Sensitive output truncated]";
++    }
++  }
++  WipeCredentialString(options.standard_input);
++  return result;
++}
++
++PythonProcessResult PythonProcess::RunImpl(PythonProcessOptions& options,
++                                           scoped_refptr<State> state) {
 +  PythonProcessResult result;
-+  if (state->terminate_requested.load(std::memory_order_relaxed)) {
++  if (state->terminate_requested.load(std::memory_order_relaxed) ||
++      (options.credentials_revoked && options.credentials_revoked->load())) {
 +    result.status = PythonProcessStatus::kTerminated;
 +    return result;
 +  }
@@ -252,6 +305,27 @@ new file mode 100644
 +  }
 +  options.script_path = script;
 +  options.working_directory = working_directory;
++  if (options.standard_input.size() > 32768) {
++    result.status = PythonProcessStatus::kInvalidOptions;
++    result.error_message = "Standard input is too large";
++    return result;
++  }
++  if (!options.expected_script_sha256.empty()) {
++    std::string script_source;
++    if (!base::ReadFileToString(script, &script_source)) {
++      result.status = PythonProcessStatus::kInvalidOptions;
++      result.error_message = "Trusted credential script cannot be read";
++      return result;
++    }
++    base::ReplaceSubstringsAfterOffset(&script_source, 0, "\r\n", "\n");
++    if (base::HexEncode(crypto::hash::Sha256(script_source)) !=
++        options.expected_script_sha256) {
++      result.status = PythonProcessStatus::kInvalidOptions;
++      result.error_message =
++          "Credential execution requires the unmodified bundled skill script";
++      return result;
++    }
++  }
 +  const auto bootstrap = runtime_directory.AppendASCII("browseros_python.py");
 +  if (!IsFile(bootstrap)) {
 +    result.status = PythonProcessStatus::kLaunchFailed;
@@ -283,9 +357,21 @@ new file mode 100644
 +  OutputPipe stderr_pipe;
 +  PythonCollectionBroker broker;
 +  SECURITY_ATTRIBUTES attributes = {sizeof(attributes), nullptr, TRUE};
-+  base::win::ScopedHandle stdin_handle(::CreateFileW(
-+      L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &attributes,
-+      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
++  base::win::ScopedHandle stdin_handle;
++  base::win::ScopedHandle stdin_write;
++  if (options.standard_input.empty()) {
++    stdin_handle.Set(::CreateFileW(
++        L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &attributes,
++        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
++  } else {
++    HANDLE read_handle = nullptr;
++    HANDLE write_handle = nullptr;
++    if (::CreatePipe(&read_handle, &write_handle, &attributes, 65536)) {
++      stdin_handle.Set(read_handle);
++      stdin_write.Set(write_handle);
++      ::SetHandleInformation(stdin_write.get(), HANDLE_FLAG_INHERIT, 0);
++    }
++  }
 +  if (!stdin_handle.is_valid() || !stdout_pipe.Create() ||
 +      !stderr_pipe.Create() || !broker.Initialize()) {
 +    result.status = PythonProcessStatus::kLaunchFailed;
@@ -331,7 +417,8 @@ new file mode 100644
 +  for (const auto& argument : options.arguments) {
 +    command_line.AppendArg(argument);
 +  }
-+  if (state->terminate_requested.load(std::memory_order_relaxed)) {
++  if (state->terminate_requested.load(std::memory_order_relaxed) ||
++      (options.credentials_revoked && options.credentials_revoked->load())) {
 +    result.status = PythonProcessStatus::kTerminated;
 +    return result;
 +  }
@@ -346,6 +433,27 @@ new file mode 100644
 +  stdout_pipe.write.Close();
 +  stderr_pipe.write.Close();
 +  broker.OnLaunched();
++  if (stdin_write.is_valid()) {
++    if (options.credentials_revoked && options.credentials_revoked->load()) {
++      process.Terminate(kForcedExitCode, false);
++      result.status = PythonProcessStatus::kTerminated;
++      return result;
++    }
++    DWORD written = 0;
++    const bool delivered =
++        ::WriteFile(stdin_write.get(), options.standard_input.data(),
++                    static_cast<DWORD>(options.standard_input.size()), &written,
++                    nullptr) &&
++        written == options.standard_input.size();
++    stdin_write.Close();
++    WipeCredentialString(options.standard_input);
++    if (!delivered) {
++      process.Terminate(kForcedExitCode, false);
++      result.status = PythonProcessStatus::kIoError;
++      result.error_message = "Could not deliver script standard input";
++      return result;
++    }
++  }
 +
 +  base::ScopedBlockingCall blocking_call(FROM_HERE,
 +                                         base::BlockingType::WILL_BLOCK);
@@ -368,7 +476,8 @@ new file mode 100644
 +      result.exit_code = exit_code;
 +      break;
 +    }
-+    if (state->terminate_requested.load(std::memory_order_relaxed)) {
++    if (state->terminate_requested.load(std::memory_order_relaxed) ||
++        (options.credentials_revoked && options.credentials_revoked->load())) {
 +      result.status = PythonProcessStatus::kTerminated;
 +      break;
 +    }

@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/python/python_process_unittest.cc b/chrome
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/python/python_process_unittest.cc
-@@ -0,0 +1,872 @@
+@@ -0,0 +1,954 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -82,6 +82,88 @@ new file mode 100644
 +  base::test::TaskEnvironment task_environment_;
 +  base::ScopedTempDir temp_;
 +};
++
++TEST_F(PythonProcessTest,
++       DeliversNativeStdinAndFiltersSecretsBeforeReturningResults) {
++  auto options = Script(
++      "import "
++      "json,sys\np=json.load(sys.stdin)\nprint(p['account'],p['password'])"
++      "\nprint(p['password'],file=sys.stderr)\nprint('business-result')\n");
++  options.standard_input =
++      R"({"account":"account-fixture-unique","password":"password-fixture-unique"})";
++  options.sensitive_values = {"account-fixture-unique",
++                              "password-fixture-unique"};
++  PythonProcess process;
++  ResultFuture future;
++  ASSERT_TRUE(process.Start(std::move(options), future.GetCallback()));
++  const auto result = future.Take();
++  EXPECT_EQ(result.status, Status::kExited);
++  EXPECT_EQ(result.exit_code, 0);
++  EXPECT_EQ(result.standard_output.find("account-fixture-unique"),
++            std::string::npos);
++  EXPECT_EQ(result.standard_output.find("password-fixture-unique"),
++            std::string::npos);
++  EXPECT_EQ(result.standard_error.find("password-fixture-unique"),
++            std::string::npos);
++  EXPECT_NE(result.standard_output.find("[REDACTED]"), std::string::npos);
++  EXPECT_NE(result.standard_output.find("business-result"), std::string::npos);
++}
++
++TEST_F(PythonProcessTest, FiltersJsonEscapedUnicodeAndHidesPartialSecrets) {
++  auto options = Script(
++      "import json,sys\np=json.load(sys.stdin)\n"
++      "print(json.dumps(p['password']))\n"
++      "print(p['password'],file=sys.stderr)\n");
++  options.standard_input = R"({"password":"密令-fixture-秘密"})";
++  options.sensitive_values = {"密令-fixture-秘密"};
++  PythonProcess process;
++  ResultFuture future;
++  ASSERT_TRUE(process.Start(std::move(options), future.GetCallback()));
++  const auto result = future.Take();
++  EXPECT_EQ(result.status, Status::kExited) << result.error_message;
++  EXPECT_NE(result.standard_output.find("[REDACTED]"), std::string::npos);
++  EXPECT_EQ(result.standard_output.find("fixture"), std::string::npos);
++  EXPECT_EQ(result.standard_error.find("fixture"), std::string::npos);
++  auto truncated = Script("print('password-fixture-very-long')\n");
++  truncated.sensitive_values = {"password-fixture-very-long"};
++  truncated.max_output_bytes_per_stream = 10;
++  ResultFuture second;
++  ASSERT_TRUE(process.Start(std::move(truncated), second.GetCallback()));
++  const auto partial = second.Take();
++  EXPECT_TRUE(partial.stdout_truncated);
++  EXPECT_EQ(partial.standard_output, "[Sensitive output truncated]");
++}
++
++TEST_F(PythonProcessTest, RefusesModifiedCredentialScriptsAndRevokedInputs) {
++  auto options = Script("print('must not run')\n");
++  options.expected_script_sha256 = std::string(64, '0');
++  PythonProcess process;
++  ResultFuture future;
++  ASSERT_TRUE(process.Start(std::move(options), future.GetCallback()));
++  EXPECT_EQ(future.Take().status, Status::kInvalidOptions);
++  auto revoked = Script("print('must not run')\n");
++  revoked.credentials_revoked = std::make_shared<std::atomic_bool>(true);
++  ResultFuture second;
++  ASSERT_TRUE(process.Start(std::move(revoked), second.GetCallback()));
++  EXPECT_EQ(second.Take().status, Status::kTerminated);
++}
++
++TEST_F(PythonProcessTest, RevokesAnExecutingCredentialScript) {
++  auto options =
++      Script("import time\nprint('started',flush=True)\ntime.sleep(30)\n");
++  options.credentials_revoked = std::make_shared<std::atomic_bool>(false);
++  const auto revoked = options.credentials_revoked;
++  PythonProcess process;
++  ResultFuture future;
++  ASSERT_TRUE(process.Start(std::move(options), future.GetCallback()));
++  base::OneShotTimer timer;
++  timer.Start(
++      FROM_HERE, base::Milliseconds(150),
++      base::BindOnce(
++          [](std::shared_ptr<std::atomic_bool> flag) { flag->store(true); },
++          revoked));
++  EXPECT_EQ(future.Take().status, Status::kTerminated);
++}
 +
 +// Runs an HTTP fixture as an ordinary host process, then invokes the actual
 +// production LPAC runner. A ready file is written only after an exclusive bind

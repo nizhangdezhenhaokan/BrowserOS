@@ -20,6 +20,7 @@ export interface ProviderConfig {
 
 export interface ResolvedAgentConfig {
   conversationId: string
+  credentialContextId?: string
   provider: LLMProvider
   providerId?: string
   model: string

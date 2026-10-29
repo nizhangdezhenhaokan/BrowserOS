@@ -1,9 +1,8 @@
 diff --git a/chrome/common/extensions/api/browser_os.idl b/chrome/common/extensions/api/browser_os.idl
 new file mode 100644
-index 0000000000000..baeb98959b39a
 --- /dev/null
 +++ b/chrome/common/extensions/api/browser_os.idl
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,152 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -71,7 +70,21 @@ index 0000000000000..baeb98959b39a
 +  // Callback for showInfoBar.
 +  callback ShowInfoBarCallback = void(boolean shown);
 +
++  dictionary TemporaryCredentialRequest {
++    DOMString requestId;
++    DOMString conversationId;
++    DOMString skillId;
++    DOMString serviceName;
++  };
++  callback TemporaryCredentialRequestCallback = void(optional TemporaryCredentialRequest request);
++
 +  interface Functions {
++    // Volatile credential channel; account/password are never returned.
++    static void getTemporaryCredentialContext(GetVersionNumberCallback callback);
++    static void getTemporaryCredentialRequest(DOMString conversationId, TemporaryCredentialRequestCallback callback);
++    static void submitTemporaryCredentials(DOMString requestId, DOMString account, DOMString password, SetPrefCallback callback);
++    static void cancelTemporaryCredentialRequest(DOMString requestId, SetPrefCallback callback);
++    static void clearTemporaryCredentials(DOMString conversationId, SetPrefCallback callback);
 +    // Settings API functions - compatible with chrome.settingsPrivate
 +    // Gets a specific preference value
 +    // |name|: The preference name (e.g., "nxtscape.default_provider").

@@ -93,6 +93,7 @@ class CollectionBundleTest(unittest.TestCase):
                 },
             ),
             mock.patch("builtins.__import__", side_effect=load),
+            mock.patch.object(browseros_host, "_install_log_privacy"),
         ):
             browseros_host.configure()
             self.assertEqual(os.environ["FINANCE_AGENT_LOGGING_LOG_DIR"], str(logs))
