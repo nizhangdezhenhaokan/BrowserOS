@@ -121,26 +121,16 @@ describe('local skill registry', () => {
 })
 
 describe('bundled skills', () => {
-  // Exercise the installer with a fixture, independently of shipped skills.
-  beforeEach(() => {
-    BUNDLED_SKILLS['bundled-fixture'] = {
-      'SKILL.md': content,
-      'scripts/main.py': 'print("fixture")\n',
-    }
-  })
-
-  afterEach(() => {
-    delete BUNDLED_SKILLS['bundled-fixture']
-  })
-
   it('installs complete enabled packages and registers them for the agent', async () => {
     await installBundledSkills()
     const catalog = await scanSkills()
     expect(catalog.errors).toEqual([])
-    expect(catalog.skills.map((skill) => skill.id)).toEqual(['bundled-fixture'])
+    expect(catalog.skills.map((skill) => skill.id)).toEqual([
+      'trigger-finance-audit',
+    ])
     expect(catalog.skills.every((skill) => skill.enabled)).toBe(true)
     expect(buildSystemPrompt({ skills: catalog.skills })).toContain(
-      '<id>bundled-fixture</id>',
+      '<id>trigger-finance-audit</id>',
     )
     for (const [id, files] of Object.entries(BUNDLED_SKILLS)) {
       for (const [path, expected] of Object.entries(files)) {
@@ -149,6 +139,19 @@ describe('bundled skills', () => {
         ).toBe(expected)
       }
     }
+    // Native credential injection checks script bytes, including line endings.
+    expect(
+      await readFile(
+        join(directory, '.skills/trigger-finance-audit/scripts/trigger.py'),
+      ),
+    ).toEqual(
+      await readFile(
+        new URL(
+          '../../../../resources/skills/trigger-finance-audit/scripts/trigger.py',
+          import.meta.url,
+        ),
+      ),
+    )
   })
 
   it('preserves existing packages, edits and disabled state on startup', async () => {
@@ -157,9 +160,9 @@ describe('bundled skills', () => {
     await installBundledSkills()
     expect((await readSkill('custom-skill')).content).toBe(content)
     expect((await readSkill('custom-skill')).enabled).toBe(false)
-    await saveSkill('bundled-fixture', content)
+    await saveSkill('trigger-finance-audit', content)
     await installBundledSkills()
-    expect((await readSkill('bundled-fixture')).content).toBe(content)
+    expect((await readSkill('trigger-finance-audit')).content).toBe(content)
     expect(await readdir(join(directory, '.skills/custom-skill'))).toEqual([
       '.disabled',
       'SKILL.md',
@@ -172,9 +175,9 @@ describe('bundled skills', () => {
     await writeFile(join(directory, '.skills/.bundled/retired-skill'), '')
     await installBundledSkills()
     expect((await scanSkills()).skills.map((skill) => skill.id)).toEqual([
-      'bundled-fixture',
+      'trigger-finance-audit',
     ])
-    await deleteSkill('bundled-fixture')
+    await deleteSkill('trigger-finance-audit')
     configureSkillsDirectory(directory)
     await installBundledSkills()
     expect((await scanSkills()).skills).toEqual([])

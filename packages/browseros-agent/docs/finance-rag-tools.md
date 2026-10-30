@@ -1,6 +1,6 @@
 # A2A 财务知识库问答
 
-财务知识库通过设置页注册的 A2A 专家调用。主智能体先用 `list_expert_agents` 查询能力，再用 `call_expert_agent` 委派；异步 Task 通过 `get_expert_task` 查询。浏览器不再注册直接访问 RAG 的问答和原文工具，也不再打包或自动安装 `caiwu-rag` 技能。财务取数技能 `trigger-finance-audit` 暂停内置，仅保留源码供后续修改。
+财务知识库通过设置页注册的 A2A 专家调用。主智能体先用 `list_expert_agents` 查询能力，再用 `call_expert_agent` 委派；异步 Task 通过 `get_expert_task` 查询。浏览器不再注册直接访问 RAG 的问答和原文工具，也不再打包或自动安装 `caiwu-rag` 技能。财务取数技能 `trigger-finance-audit` 内置并自动安装，临时凭据仅交给通过原生完整性校验的内置脚本。
 
 ## 等待与性能
 

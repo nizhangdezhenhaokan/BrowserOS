@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ToolSet } from 'ai'
@@ -7,7 +7,7 @@ import type { z } from 'zod/v4'
 import { buildSkillToolSet } from '../../../src/agent/skill-tools'
 import {
   configureSkillsDirectory,
-  saveSkill,
+  installBundledSkills,
   setSkillEnabled,
 } from '../../../src/lib/skills/registry'
 
@@ -20,12 +20,7 @@ let directory: string
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'browseros-credential-tools-'))
   configureSkillsDirectory(directory)
-  await saveSkill(skillId, '---\nname: Finance\ndescription: Test\n---\n', true)
-  await mkdir(join(directory, '.skills', skillId, 'scripts'))
-  await writeFile(
-    join(directory, '.skills', skillId, 'scripts/trigger.py'),
-    'print("fixture")',
-  )
+  await installBundledSkills()
 })
 afterEach(async () => {
   await rm(directory, { recursive: true, force: true })
