@@ -40,7 +40,7 @@ function withPartLinks(part: Part): Part {
   return part
 }
 
-/** Preserve supplied URLs across every slice; do not synthesize missing links. */
+/** Build fixed-origin download links from the provided suffix for every slice. */
 export function withExpertSourceLinks(task: Task): Task {
   return {
     ...task,

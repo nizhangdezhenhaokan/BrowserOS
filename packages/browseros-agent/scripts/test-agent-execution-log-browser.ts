@@ -72,13 +72,13 @@ const partial = new AgentExecutionLog('viewer-test', 'partial', true, directory)
 partial.record('run-start', { message: '中断前的记录' })
 await partial.flush()
 const direct = new AgentExecutionLog('viewer-test', 'direct', true, directory)
-direct.record('run-start', { message: '知识库直接回复' })
+direct.record('run-start', { message: '知识库流式正文及程序来源' })
 direct.record(
-  'expert-answer',
+  'assistant-response',
   {
     agentId: 'fixture-expert',
     taskId: 'fixture-task',
-    text: '专家原始答案\n\n**依据来源：**\n\n- 制度.pdf [查看源文件](<https://files.example.test/a%20b.pdf>)',
+    text: '主模型流式正文\n\n**依据来源：**\n\n- 制度.pdf [查看源文件](<http://25.75.5.105:30000/dwp-admin-file/download?fileKey=docs/a%20b.pdf>)',
   },
   1,
 )
@@ -176,18 +176,21 @@ try {
   await page.goto(pathToFileURL(direct.path).href, { waitUntil: 'load' })
   assert(
     (await page.$eval('#flow', (element) => element.textContent))?.includes(
-      '专家答案（程序附来源）',
+      '最终回复（程序附来源）',
     ),
   )
-  await page.click('.record[data-type="expert-answer"] summary')
-  await page.waitForSelector('.record[data-type="expert-answer"] .body')
+  await page.click('.record[data-type="assistant-response"] summary')
+  await page.waitForSelector('.record[data-type="assistant-response"] .body')
   const directBody = await page.$eval(
-    '.record[data-type="expert-answer"] .body',
+    '.record[data-type="assistant-response"] .body',
     (element) => element.textContent,
   )
-  assert(directBody?.includes('专家原始答案'))
-  assert(directBody?.includes('https://files.example.test/a%20b.pdf'))
-  assert(directBody?.includes('fixture-task'))
+  assert(directBody?.includes('主模型流式正文'))
+  assert(
+    directBody?.includes(
+      'http://25.75.5.105:30000/dwp-admin-file/download?fileKey=docs/a%20b.pdf',
+    ),
+  )
 
   for (const [file, state] of [
     [failed.path, '执行失败'],
@@ -241,7 +244,7 @@ try {
         'redaction',
         'inert HTML',
         'failed/partial runs',
-        'direct expert answer',
+        'streaming answer and programmatic sources',
         'offline',
         'mobile layout',
       ],

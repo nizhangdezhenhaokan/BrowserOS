@@ -6,7 +6,7 @@ import {
 import { Task } from '../../src/a2a/sdk/types'
 
 const directUrl =
-  'https://files.example.test/download?fileKey=docs/%E5%88%B6%E5%BA%A6%20a.pdf&signature=a%2Fb%3D'
+  'http://25.75.5.105:30000/dwp-admin-file/download?fileKey=docs/%E5%88%B6%E5%BA%A6%20a.pdf'
 const slices = [
   {
     row_id: '1002_semantic_17',
@@ -29,18 +29,17 @@ const slices = [
     score: 0.8795,
     rerank_score: 0.999,
     file_key: 'docs/original.pdf',
-    download_url_suffix: '?fileKey=wrong/file.pdf',
-    download_url: directUrl,
+    download_url_suffix: '?fileKey=docs/%E5%88%B6%E5%BA%A6%20a.pdf',
   },
   {
     row_id: 'row-3',
     source_file: '另一份制度.pdf',
-    download_url: 'http://files.example.test/another.pdf',
+    download_url_suffix: '?fileKey=docs/another.pdf',
   },
 ]
 
 describe('A2A retrieved_slices source URLs', () => {
-  it('preserves every slice and supplied URL, including a first source with no URL', () => {
+  it('builds links for every slice with a valid suffix, including a first source with no URL', () => {
     const task = Task.fromJSON({
       id: 'task-1',
       artifacts: [
@@ -51,7 +50,7 @@ describe('A2A retrieved_slices source URLs', () => {
     const original = Task.toJSON(task)
     const linked = withExpertSourceLinks(task)
     expect(Task.toJSON(task)).toEqual(original)
-    expect(Task.toJSON(linked)).toEqual(original)
+    expect(linked.artifacts[0]).toEqual(task.artifacts[0])
     expect(withExpertSourceLinks(linked)).toEqual(linked)
     const references = getExpertSourceReferences(Task.toJSON(linked))
     expect(references).toHaveLength(3)
@@ -69,7 +68,8 @@ describe('A2A retrieved_slices source URLs', () => {
     expect(references[2]).toMatchObject({
       row_id: 'row-3',
       source_file: '另一份制度.pdf',
-      download_url: slices[2].download_url,
+      download_url:
+        'http://25.75.5.105:30000/dwp-admin-file/download?fileKey=docs/another.pdf',
     })
   })
 
@@ -115,11 +115,11 @@ describe('A2A retrieved_slices source URLs', () => {
     expect(JSON.parse(part.value).slices[1].download_url).toBe(directUrl)
   })
 
-  it('does not fall back to suffixes and excludes unsafe URLs without dropping sources', () => {
+  it('ignores supplied download_url and excludes unsafe suffixes without dropping sources', () => {
     const source = {
       file_name: '制度.pdf',
       download_url: 'javascript:alert(1)',
-      download_url_suffix: '?fileKey=docs/a.pdf',
+      download_url_suffix: 'https://untrusted.example/a.pdf',
     }
     const task = withExpertSourceLinks(
       Task.fromJSON({

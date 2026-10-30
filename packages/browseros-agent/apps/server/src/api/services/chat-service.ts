@@ -18,7 +18,10 @@ import {
 } from 'ai'
 import { AiSdkAgent } from '../../agent/ai-sdk-agent'
 import { toChatErrorText } from '../../agent/chat-error'
-import { expertAnswerTransform } from '../../agent/expert-answer'
+import {
+  expertSourcesTransform,
+  stripExpertSourcesFromMessages,
+} from '../../agent/expert-sources'
 import { formatUserMessage } from '../../agent/format-message'
 import {
   filterValidMessages,
@@ -452,7 +455,9 @@ export class ChatService {
     // reasoning so it still persists to SQLite and renders in the client history;
     // the model must not see replayed reasoning (see stripReasoningParts).
     const promptUiMessages: UIMessage[] = stripReasoningParts(
-      filterValidMessages(session.agent.messages),
+      filterValidMessages(
+        stripExpertSourcesFromMessages(session.agent.messages),
+      ),
     ).map((message) =>
       message.id === wrappedUserMessageId && message.role === 'user'
         ? {
@@ -472,8 +477,10 @@ export class ChatService {
       const stream = await createAgentUIStream({
         agent: session.agent.toolLoopAgent,
         uiMessages: promptUiMessages,
+        // Model-only filtering must not erase citations or reasoning from saved history.
+        originalMessages: session.agent.messages as UIMessage<unknown, never>[],
         abortSignal,
-        experimental_transform: expertAnswerTransform({
+        experimental_transform: expertSourcesTransform({
           log: executionLog,
           signal: abortSignal,
         }),

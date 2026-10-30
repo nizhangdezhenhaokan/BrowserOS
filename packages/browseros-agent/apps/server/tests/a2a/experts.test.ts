@@ -14,10 +14,7 @@ import { A2AClientService } from '../../src/a2a'
 import { ExpertDelegation } from '../../src/a2a/experts/delegation'
 import { ExpertRegistry } from '../../src/a2a/experts/registry'
 import { DbExpertStore } from '../../src/a2a/experts/store'
-import {
-  expertAnswerIsFinal,
-  expertAnswerTransform,
-} from '../../src/agent/expert-answer'
+import { expertSourcesTransform } from '../../src/agent/expert-sources'
 import { buildExpertToolSet } from '../../src/agent/expert-tools'
 import { createA2AExpertRoutes } from '../../src/api/routes/a2a-experts'
 import { type DbHandle, openBrowserOsDatabase } from '../../src/lib/db/client'
@@ -26,7 +23,7 @@ import { startA2AExpert } from '../__helpers__/a2a-expert'
 const handles: DbHandle[] = []
 const servers: ReturnType<typeof startA2AExpert>['server'][] = []
 const directories: string[] = []
-const sourceBaseUrl = 'https://files.example.test/download'
+const sourceBaseUrl = 'http://25.75.5.105:30000/dwp-admin-file/download'
 afterEach(() => {
   for (const server of servers.splice(0)) server.stop(true)
   for (const handle of handles.splice(0)) handle.sqlite.close(true)
@@ -83,10 +80,10 @@ async function invoke(tools: ToolSet, name: string, input: unknown) {
 
 describe('dynamic A2A expert registry', () => {
   it.each([false, true])(
-    'delivers a completed HTTP expert answer without a final model call (legacy=%s)',
+    'streams the main answer with compact expert context and programmatic links (legacy=%s)',
     async (legacy) => {
       const { registry } = fixture()
-      const directUrl = `${sourceBaseUrl}?fileKey=docs/%E5%88%B6%E5%BA%A6.pdf&signature=a%2Fb%3D`
+      const directUrl = `${sourceBaseUrl}?fileKey=docs/%E5%88%B6%E5%BA%A6.pdf`
       const remote = expert({
         legacy,
         taskStates: [
@@ -114,7 +111,11 @@ describe('dynamic A2A expert registry', () => {
                 data: {
                   slices: [
                     { file_name: '无链接.pdf' },
-                    { file_name: '制度.pdf', download_url: directUrl },
+                    {
+                      file_name: '制度.pdf',
+                      download_url_suffix:
+                        '?fileKey=docs/%E5%88%B6%E5%BA%A6.pdf',
+                    },
                   ],
                 },
               },
@@ -128,25 +129,44 @@ describe('dynamic A2A expert registry', () => {
       })
       let requests = 0
       const model = new MockLanguageModelV3({
-        doStream: async () => {
-          if (++requests > 1)
-            throw new Error('Must not regenerate the expert answer or its URL')
+        doStream: async ({ prompt }) => {
+          const first = ++requests === 1
+          if (!first) {
+            expect(JSON.stringify(prompt)).toContain(
+              '知识图谱的性能描述宜包括准确率、覆盖率、响应时间。',
+            )
+            expect(JSON.stringify(prompt)).toContain('sourceReferences')
+            expect(JSON.stringify(prompt)).not.toContain(directUrl)
+            expect(JSON.stringify(prompt)).not.toContain('retrieved_slices')
+          }
           return {
             stream: new ReadableStream({
               start(controller) {
-                controller.enqueue({
-                  type: 'tool-call',
-                  toolCallId: 'direct-call',
-                  toolName: 'call_expert_agent',
-                  input: JSON.stringify({
-                    agentId: registered.id,
-                    message: '知识图谱类模型的性能描述包括什么？',
-                    responseMode: 'direct',
-                  }),
-                })
+                if (first)
+                  controller.enqueue({
+                    type: 'tool-call',
+                    toolCallId: 'direct-call',
+                    toolName: 'call_expert_agent',
+                    input: JSON.stringify({
+                      agentId: registered.id,
+                      message: '知识图谱类模型的性能描述包括什么？',
+                    }),
+                  })
+                else {
+                  controller.enqueue({ type: 'text-start', id: 'main-answer' })
+                  controller.enqueue({
+                    type: 'text-delta',
+                    id: 'main-answer',
+                    delta: '主模型流式回答：准确率、覆盖率、响应时间。',
+                  })
+                  controller.enqueue({ type: 'text-end', id: 'main-answer' })
+                }
                 controller.enqueue({
                   type: 'finish',
-                  finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                  finishReason: {
+                    unified: first ? 'tool-calls' : 'stop',
+                    raw: first ? 'tool_calls' : 'stop',
+                  },
                   usage: {
                     inputTokens: {
                       total: 1,
@@ -170,7 +190,7 @@ describe('dynamic A2A expert registry', () => {
           conversationId: 'direct-answer',
           taskWait: { timeoutMs: 1000, pollIntervalMs: 2 },
         }),
-        stopWhen: [stepCountIs(3), expertAnswerIsFinal],
+        stopWhen: stepCountIs(3),
       })
       const stream = await createAgentUIStream({
         agent,
@@ -183,16 +203,16 @@ describe('dynamic A2A expert registry', () => {
             ],
           },
         ],
-        experimental_transform: expertAnswerTransform(),
+        experimental_transform: expertSourcesTransform(),
       })
       let text = ''
       for await (const chunk of stream) {
         expect(chunk.type).not.toBe('error')
         if (chunk.type === 'text-delta') text += chunk.delta
       }
-      expect(requests).toBe(1)
+      expect(requests).toBe(2)
       expect(text).toBe(
-        `知识图谱的性能描述宜包括准确率、覆盖率、响应时间。\n\n**依据来源：**\n\n- 无链接.pdf\n- 制度.pdf [查看源文件](<${directUrl}>)`,
+        `主模型流式回答：准确率、覆盖率、响应时间。\n\n**依据来源：**\n\n- 无链接.pdf\n- 制度.pdf [查看源文件](<${directUrl}>)`,
       )
       expect(
         remote.requests.filter((request) =>
@@ -246,7 +266,6 @@ describe('dynamic A2A expert registry', () => {
                     {
                       file_name: '制度.xlsx',
                       download_url_suffix: '?fileKey=docs/a.xlsx',
-                      download_url: `${sourceBaseUrl}?fileKey=docs/a.xlsx`,
                     },
                   ],
                 },
@@ -294,9 +313,10 @@ describe('dynamic A2A expert registry', () => {
             }
           expect(JSON.stringify(prompt)).toContain('TASK_STATE_COMPLETED')
           expect(JSON.stringify(prompt)).toContain('火车票报销的专家答案')
-          expect(JSON.stringify(prompt)).toContain(
+          expect(JSON.stringify(prompt)).not.toContain(
             `${sourceBaseUrl}?fileKey=docs/a.xlsx`,
           )
+          expect(JSON.stringify(prompt)).not.toContain('retrieved_slices')
           expect(JSON.stringify(prompt)).toContain('sourceReferences')
           expect(JSON.stringify(prompt)).toContain('第一份无链接.pdf')
           return {
@@ -378,12 +398,10 @@ describe('dynamic A2A expert registry', () => {
                     {
                       file_name: '差旅费.xlsx',
                       download_url_suffix: '?fileKey=docs/差旅费.xlsx',
-                      download_url: `${sourceBaseUrl}?fileKey=docs/%E5%B7%AE%E6%97%85%E8%B4%B9.xlsx`,
                     },
                     {
                       file_name: '报销.pdf',
                       download_url_suffix: '?fileKey=docs/a%20b.pdf',
-                      download_url: `${sourceBaseUrl}?fileKey=docs/a%20b.pdf`,
                     },
                   ],
                 },
@@ -413,11 +431,9 @@ describe('dynamic A2A expert registry', () => {
             sourceReferences: [
               {
                 file_name: '差旅费.xlsx',
-                download_url: `${sourceBaseUrl}?fileKey=docs/%E5%B7%AE%E6%97%85%E8%B4%B9.xlsx`,
               },
               {
                 file_name: '报销.pdf',
-                download_url: `${sourceBaseUrl}?fileKey=docs/a%20b.pdf`,
               },
             ],
           })

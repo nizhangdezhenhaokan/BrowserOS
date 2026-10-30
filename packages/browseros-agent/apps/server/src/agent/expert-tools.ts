@@ -1,9 +1,12 @@
 import { type ToolSet, tool } from 'ai'
 import { z } from 'zod'
 import { ExpertDelegation } from '../a2a/experts/delegation'
+import {
+  expertResultForModel,
+  expertSourceSummary,
+} from '../a2a/experts/model-output'
 import type { ExpertRegistry } from '../a2a/experts/registry'
 import { createExpertRegistry } from '../a2a/experts/runtime'
-import { getExpertSourceReferences } from '../a2a/experts/source-links'
 import {
   type ExpertTaskWaitOptions,
   waitForExpertTask,
@@ -17,14 +20,12 @@ export const EXPERT_TOOL_NAMES = [
 ] as const
 
 const SOURCE_GUIDANCE =
-  '知识库问答若专家答案可直接作为本轮最终回复，必须设置 responseMode="direct"，并在 message 中完整传达用户的提问、语言及格式要求。任务完成且返回 answer 和 retrieved_slices 时，程序直接输出专家答案并附上所有文件的来源链接，不再调用主模型改写或生成编码 URL；应单独调用该工具。若还需比较多个专家、改写答案、使用其他工具或执行后续操作，使用 responseMode="synthesize"（默认）。未完成、失败或缺少答案时仍由主模型处理。sourceReferences 对应全部切片，不能只读取首条。链接只能使用已有 download_url，不根据后缀或文件标识拼接，不额外生成检索来源卡片。'
+  '知识库结果仅向模型提供答案、任务状态及 sourceReferences 来源摘要，完整切片和下载链接由程序保留。请结合专家答案流式回答用户问题，不要输出“依据来源”“检索来源”列表、文件超链接或下载地址；程序会在最终回复末尾统一附上来源文件及“查看源文件”链接。不得根据文件名、文件标识或后缀猜测下载地址。未完成、失败或需补充信息时如实处理，不要声称完成。'
 
-const responseMode = z
-  .enum(['direct', 'synthesize'])
-  .default('synthesize')
-  .describe(
-    'direct：专家知识库答案即本轮最终回复，由程序附来源；synthesize：还需主模型汇总或继续操作。',
-  )
+const toModelOutput = ({ output }: { output: unknown }) => ({
+  type: 'text' as const,
+  value: JSON.stringify(expertResultForModel(output)),
+})
 
 /** Fixed tools, live registry: adding experts does not require rebuilding an LLM session. */
 export function buildExpertToolSet(options: {
@@ -51,7 +52,7 @@ export function buildExpertToolSet(options: {
       options.taskWait,
     )
     const task = 'result' in settled ? settled.result : settled.task
-    const sourceReferences = getExpertSourceReferences(task)
+    const sourceReferences = expertSourceSummary(task)
     return {
       ...settled,
       ...(sourceReferences.length ? { sourceReferences } : {}),
@@ -75,7 +76,8 @@ export function buildExpertToolSet(options: {
       description:
         '查询本次会话委派给指定 A2A 专家的远端 Task，服务端会在单次调用内自动等待最多 30 秒并查询状态，完成或需要用户补充信息时立即返回。已 completed 的结果无需再查询。若返回 wait.status="pending"，任务已存在且本次等待已结束，应说明进度和 taskId，不要连续调用或重发原任务；用户要求继续等待时再查询。' +
         SOURCE_GUIDANCE,
-      inputSchema: taskInput.extend({ responseMode }),
+      inputSchema: taskInput,
+      toModelOutput,
       execute: async ({ agentId, taskId }, { abortSignal }) =>
         wait(
           await delegation.getTask(agentId, taskId, abortSignal),
@@ -92,18 +94,19 @@ export function buildExpertToolSet(options: {
       agentId: z.string().uuid(),
       message: z.string().trim().min(1).max(100_000),
       taskId: z.string().min(1).optional(),
-      responseMode,
     }),
     execute: async ({ agentId, message, taskId }, { abortSignal }) =>
       wait(
         await delegation.send(agentId, message, taskId, abortSignal),
         abortSignal,
       ),
+    toModelOutput,
   })
   tools.cancel_expert_task = tool({
     description:
       '按用户要求或任务已不再需要时，显式取消本次会话在指定 A2A 专家上创建的 Task。中断本地聊天不会自动取消远端 Task。',
     inputSchema: taskInput,
+    toModelOutput,
     execute: async ({ agentId, taskId }, { abortSignal }) =>
       delegation.cancelTask(agentId, taskId, abortSignal),
   })

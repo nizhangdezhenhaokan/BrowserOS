@@ -1,39 +1,42 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  FINANCE_RAG_OBS_PREFIX,
   financeRagDownloadUrl,
   withFinanceRagDownloadUrl,
 } from './source-links'
 
 describe('finance RAG source links', () => {
   it.each([
-    'http://files.example.test/download?fileKey=docs/%E5%88%B6%E5%BA%A6.pdf',
-    'https://files.example.test/download?fileKey=docs/a%20%26%20b.pdf&signature=a%2Fb%3D',
-    'https://another.example.test/制度.pdf#page=2',
-  ])('uses the complete URL verbatim: %s', (url) => {
-    expect(financeRagDownloadUrl(url)).toBe(url)
+    ['?fileKey=docs/制度.pdf', '?fileKey=docs/%E5%88%B6%E5%BA%A6.pdf'],
+    ['?fileKey=docs/a%20%26%20b.pdf', '?fileKey=docs/a%20%26%20b.pdf'],
+    ['?fileKey=docs/a b.pdf', '?fileKey=docs/a%20b.pdf'],
+  ])('builds a fixed OBS link from suffix %s', (suffix, encoded) => {
+    expect(financeRagDownloadUrl(suffix)).toBe(FINANCE_RAG_OBS_PREFIX + encoded)
     expect(
       withFinanceRagDownloadUrl({
-        download_url: url,
-        download_url_suffix: '?fileKey=wrong/file.pdf',
+        download_url: 'https://ignored.example/file.pdf',
+        download_url_suffix: suffix,
       }),
     ).toEqual({
-      download_url: url,
-      download_url_suffix: '?fileKey=wrong/file.pdf',
+      download_url: FINANCE_RAG_OBS_PREFIX + encoded,
+      download_url_suffix: suffix,
     })
   })
 
-  it('does not construct URLs from suffixes, file keys, IDs or names', () => {
+  it('never guesses from keys, IDs or names and ignores supplied download_url', () => {
     const source = {
       row_id: 'row-1',
       file_id: 1002,
       file_name: 'a.pdf',
       file_key: 'docs/a.pdf',
-      download_url_suffix: '?fileKey=docs/a.pdf',
     }
     expect(withFinanceRagDownloadUrl(source)).toEqual(source)
-    expect(withFinanceRagDownloadUrl({ ...source, download_url: '' })).toEqual(
-      source,
-    )
+    expect(
+      withFinanceRagDownloadUrl({
+        ...source,
+        download_url: 'https://ignored.example/file.pdf',
+      }),
+    ).toEqual(source)
   })
 
   it.each([
@@ -42,7 +45,6 @@ describe('finance RAG source links', () => {
     '',
     {},
     42,
-    '?fileKey=docs/a.pdf',
     '//files.example.test/a',
     '/docs/a.pdf',
     'javascript:alert(1)',
@@ -53,6 +55,15 @@ describe('finance RAG source links', () => {
     'https://files.example.test/a\r\nHeader:x',
     'https://files.example.test/a\\b',
     'https://files.example.test/<script>',
+    '?fileKey=',
+    '?other=docs/a.pdf',
+    '?fileKey=docs/a.pdf&redirect=evil',
+    '?fileKey=docs/a.pdf&fileKey=other',
+    '?fileKey=docs/a.pdf#fragment',
+    '?fileKey=docs/a\r\nb.pdf',
+    '?fileKey=docs/a%0Ab.pdf',
+    '?fileKey=docs/a\\b.pdf',
+    '?fileKey=<script>',
   ])('omits invalid or unsupported URL %j', (value) => {
     expect(financeRagDownloadUrl(value)).toBeUndefined()
     expect(
