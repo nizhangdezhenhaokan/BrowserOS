@@ -26,6 +26,7 @@ export function startA2AExpert(
     skills?: { id: string; name: string; description: string; tags: string[] }[]
     messageOnly?: boolean
     artifacts?: Record<string, unknown>[]
+    taskStates?: string[]
   } = {},
 ) {
   const requests: {
@@ -176,9 +177,28 @@ export function startA2AExpert(
         method === 'CancelTask' ||
         method === 'tasks/cancel' ||
         path.endsWith(':cancel')
+      const queryCount = requests.filter(
+        (entry) =>
+          entry.body.method === 'GetTask' ||
+          entry.body.method === 'tasks/get' ||
+          entry.path.startsWith('/rest/tasks/'),
+      ).length
+      const nextState =
+        options.taskStates?.[
+          Math.min(queryCount, options.taskStates.length - 1)
+        ]
       const result = options.legacy
-        ? legacyTask(cancel ? 'canceled' : 'working')
-        : task(cancel ? 'TASK_STATE_CANCELED' : 'TASK_STATE_WORKING')
+        ? legacyTask(
+            cancel
+              ? 'canceled'
+              : (nextState?.replace('TASK_STATE_', '').toLowerCase() ??
+                  'working'),
+          )
+        : task(
+            cancel
+              ? 'TASK_STATE_CANCELED'
+              : (nextState ?? options.taskState ?? 'TASK_STATE_WORKING'),
+          )
       const send =
         method === 'SendMessage' ||
         method === 'message/send' ||

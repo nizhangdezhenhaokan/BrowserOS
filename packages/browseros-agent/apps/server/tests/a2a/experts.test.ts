@@ -78,6 +78,150 @@ async function invoke(tools: ToolSet, name: string, input: unknown) {
 
 describe('dynamic A2A expert registry', () => {
   it.each([false, true])(
+    'waits for expert completion within one model tool call (legacy=%s)',
+    async (legacy) => {
+      const { registry } = fixture()
+      const remote = expert({
+        legacy,
+        taskStates: [
+          'TASK_STATE_SUBMITTED',
+          'TASK_STATE_WORKING',
+          'TASK_STATE_COMPLETED',
+        ],
+        artifacts: [
+          {
+            artifactId: 'answer',
+            name: 'answer',
+            parts: [
+              {
+                ...(legacy ? { kind: 'text' } : {}),
+                text: '火车票报销的专家答案',
+              },
+            ],
+          },
+          {
+            artifactId: 'sources',
+            name: 'retrieved_slices',
+            parts: [
+              {
+                ...(legacy ? { kind: 'data' } : {}),
+                data: {
+                  slices: [
+                    {
+                      file_name: '制度.xlsx',
+                      download_url_suffix: '?fileKey=docs/a.xlsx',
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      })
+      const registered = await registry.register({
+        baseUrl: remote.baseUrl,
+        legacyCompat: legacy,
+      })
+      const tools = buildExpertToolSet({
+        registry,
+        conversationId: 'wait-for-answer',
+        taskWait: { timeoutMs: 1000, pollIntervalMs: 2 },
+      })
+      let turns = 0
+      const model = new MockLanguageModelV3({
+        doGenerate: async ({ prompt }) => {
+          const usage = {
+            inputTokens: {
+              total: 1,
+              noCache: 1,
+              cacheRead: undefined,
+              cacheWrite: undefined,
+            },
+            outputTokens: { total: 1, reasoning: undefined },
+          }
+          if (turns++ === 0)
+            return {
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'delegate-1',
+                  toolName: 'call_expert_agent',
+                  input: JSON.stringify({
+                    agentId: registered.id,
+                    message: '火车票报销',
+                  }),
+                },
+              ],
+              finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+              usage,
+            }
+          expect(JSON.stringify(prompt)).toContain('TASK_STATE_COMPLETED')
+          expect(JSON.stringify(prompt)).toContain('火车票报销的专家答案')
+          expect(JSON.stringify(prompt)).toContain(
+            `${FINANCE_RAG_OBS_PREFIX}?fileKey=docs/a.xlsx`,
+          )
+          return {
+            content: [{ type: 'text', text: '已收到专家答案' }],
+            finishReason: { unified: 'stop', raw: 'stop' },
+            usage,
+          }
+        },
+      })
+      const agent = new ToolLoopAgent({
+        model,
+        tools,
+        stopWhen: stepCountIs(3),
+      })
+      const response = await agent.generate({ prompt: '火车票报销' })
+      expect(response.steps).toHaveLength(2)
+      expect(
+        remote.requests.filter((request) =>
+          ['SendMessage', 'message/send'].includes(request.body.method ?? ''),
+        ),
+      ).toHaveLength(1)
+      expect(
+        remote.requests.filter((request) =>
+          ['GetTask', 'tasks/get'].includes(request.body.method ?? ''),
+        ),
+      ).toHaveLength(2)
+    },
+  )
+
+  it('waits inside get_expert_task when following an existing remote task', async () => {
+    const { registry } = fixture()
+    const remote = expert({
+      taskStates: [
+        'TASK_STATE_SUBMITTED',
+        'TASK_STATE_WORKING',
+        'TASK_STATE_COMPLETED',
+      ],
+    })
+    const agent = await registry.register({ baseUrl: remote.baseUrl })
+    await new ExpertDelegation(registry, 'existing-task').send(
+      agent.id,
+      '查询制度',
+    )
+    const tools = buildExpertToolSet({
+      registry,
+      conversationId: 'existing-task',
+      taskWait: { timeoutMs: 1000, pollIntervalMs: 2 },
+    })
+    expect(
+      await invoke(tools, 'get_expert_task', {
+        agentId: agent.id,
+        taskId: 'task-1',
+      }),
+    ).toMatchObject({
+      task: { id: 'task-1', status: { state: 'TASK_STATE_COMPLETED' } },
+    })
+    expect(
+      remote.requests.filter(
+        (request) => request.body.method === 'SendMessage',
+      ),
+    ).toHaveLength(1)
+  })
+
+  it.each([false, true])(
     'returns source links through send, poll and cancel (legacy=%s)',
     async (legacy) => {
       const { registry, store } = fixture()
@@ -111,7 +255,11 @@ describe('dynamic A2A expert registry', () => {
         baseUrl: remote.baseUrl,
         legacyCompat: legacy,
       })
-      const tools = buildExpertToolSet({ registry, conversationId: 'sources' })
+      const tools = buildExpertToolSet({
+        registry,
+        conversationId: 'sources',
+        taskWait: { timeoutMs: 0 },
+      })
       for (const [name, input] of [
         ['call_expert_agent', { agentId: agent.id, message: '查询差旅制度' }],
         ['get_expert_task', { agentId: agent.id, taskId: 'task-1' }],
@@ -333,6 +481,7 @@ describe('dynamic A2A expert registry', () => {
     const tools = buildExpertToolSet({
       registry,
       conversationId: 'conversation-1',
+      taskWait: { timeoutMs: 0 },
     })
     expect(await invoke(tools, 'list_expert_agents', {})).toMatchObject({
       agents: [],
