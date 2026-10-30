@@ -1,13 +1,6 @@
-import { LockKeyhole } from 'lucide-react'
+import { LockKeyhole, X } from 'lucide-react'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 
 export function TemporaryCredentialsPrompt({
@@ -17,10 +10,18 @@ export function TemporaryCredentialsPrompt({
   conversationId: string
   active: boolean
 }) {
-  const [request, setRequest] =
-    useState<chrome.browserOS.TemporaryCredentialRequest>()
+  const [pending, setPending] = useState<{
+    conversationId: string
+    request: chrome.browserOS.TemporaryCredentialRequest
+  }>()
+  const settledRequest = useRef<string | undefined>(undefined)
+  const request =
+    active && pending?.conversationId === conversationId
+      ? pending.request
+      : undefined
   useEffect(() => {
-    setRequest(undefined)
+    setPending(undefined)
+    settledRequest.current = undefined
     if (
       !active ||
       typeof chrome === 'undefined' ||
@@ -35,7 +36,11 @@ export function TemporaryCredentialsPrompt({
         (pending) => {
           const failed = !!chrome.runtime.lastError
           if (disposed) return
-          setRequest(failed ? undefined : pending)
+          setPending(
+            !failed && pending && pending.requestId !== settledRequest.current
+              ? { conversationId, request: pending }
+              : undefined,
+          )
           timer = setTimeout(poll, 750)
         },
       )
@@ -46,56 +51,38 @@ export function TemporaryCredentialsPrompt({
     }
   }, [conversationId, active])
 
+  const dismiss = (requestId: string) => {
+    settledRequest.current = requestId
+    setPending((current) =>
+      current?.request.requestId === requestId ? undefined : current,
+    )
+  }
+
   const cancel = () => {
     if (!request) return
+    dismiss(request.requestId)
     chrome.browserOS.cancelTemporaryCredentialRequest(request.requestId, () => {
       void chrome.runtime.lastError
-      setRequest(undefined)
     })
   }
 
+  if (!request) return null
   return (
-    <Dialog
-      open={!!request}
-      onOpenChange={(open) => {
-        if (!open) cancel()
-      }}
-    >
-      {request && (
-        <DialogContent
-          className="ph-no-capture max-w-sm"
-          data-sentry-mask
-          data-private
-          onInteractOutside={(event) => event.preventDefault()}
-        >
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <LockKeyhole className="h-5 w-5 text-teal-600" />
-              需要账号和密码
-            </DialogTitle>
-            <DialogDescription>
-              用于{request.serviceName}
-              。仅供本次对话使用，关闭浏览器后清除，不保存到聊天记录。
-            </DialogDescription>
-          </DialogHeader>
-          <CredentialForm
-            key={request.requestId}
-            requestId={request.requestId}
-            onSubmitted={() => setRequest(undefined)}
-            onCancel={cancel}
-          />
-        </DialogContent>
-      )}
-    </Dialog>
+    <CredentialForm
+      key={`${conversationId}/${request.requestId}`}
+      request={request}
+      onSubmitted={() => dismiss(request.requestId)}
+      onCancel={cancel}
+    />
   )
 }
 
 function CredentialForm({
-  requestId,
+  request,
   onSubmitted,
   onCancel,
 }: {
-  requestId: string
+  request: chrome.browserOS.TemporaryCredentialRequest
   onSubmitted: () => void
   onCancel: () => void
 }) {
@@ -104,14 +91,17 @@ function CredentialForm({
   const id = useId()
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const mounted = useRef(true)
   const clear = () => {
     if (account.current) account.current.value = ''
     if (password.current) password.current.value = ''
   }
   useEffect(() => {
+    mounted.current = true
     const accountInput = account.current
     const passwordInput = password.current
     return () => {
+      mounted.current = false
       if (accountInput) accountInput.value = ''
       if (passwordInput) passwordInput.value = ''
     }
@@ -130,11 +120,12 @@ function CredentialForm({
     clear()
     // Dedicated extension IPC only: no fetch, chat message, storage or analytics.
     chrome.browserOS.submitTemporaryCredentials(
-      requestId,
+      request.requestId,
       accountValue,
       passwordValue,
       (accepted) => {
         const failed = !!chrome.runtime.lastError
+        if (!mounted.current) return
         setSubmitting(false)
         if (!failed && accepted) onSubmitted()
         else setError('本次输入未被接受，请重新输入或取消。')
@@ -142,65 +133,111 @@ function CredentialForm({
     )
   }
   return (
-    <form
-      autoComplete="off"
-      onSubmit={submit}
-      className="ph-no-capture space-y-4"
+    <section
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-description`}
+      className="ph-no-capture absolute bottom-full left-0 z-10 mb-2 max-h-[min(24rem,calc(100dvh-8rem))] w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card p-3 text-card-foreground shadow-md"
+      data-temporary-credentials
       data-sentry-mask
       data-private
     >
-      <div className="space-y-2">
-        <label htmlFor={`${id}-account`} className="font-medium text-sm">
-          账号
-        </label>
-        <Input
-          ref={account}
-          id={`${id}-account`}
-          name="temporary-account"
-          required
-          maxLength={1024}
-          autoComplete="off"
-          spellCheck={false}
-          autoCapitalize="none"
-          disabled={submitting}
-        />
-      </div>
-      <div className="space-y-2">
-        <label htmlFor={`${id}-password`} className="font-medium text-sm">
-          密码
-        </label>
-        <Input
-          ref={password}
-          id={`${id}-password`}
-          name="temporary-password"
-          type="password"
-          required
-          maxLength={4096}
-          autoComplete="off"
-          disabled={submitting}
-        />
-      </div>
-      {error && (
-        <p role="alert" className="text-destructive text-sm">
-          {error}
-        </p>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2
+            id={`${id}-title`}
+            className="flex items-center gap-2 font-medium text-sm"
+            aria-live="polite"
+          >
+            <LockKeyhole
+              className="h-4 w-4 shrink-0 text-teal-600"
+              aria-hidden="true"
+            />
+            需要账号和密码
+          </h2>
+          <p
+            id={`${id}-description`}
+            className="mt-1 text-muted-foreground text-xs leading-5"
+          >
+            用于{request.serviceName}
+            。仅供本次对话使用，关闭浏览器后清除，不保存到聊天记录。
+          </p>
+        </div>
+        <button
           type="button"
-          variant="outline"
+          aria-label="取消凭据输入"
+          disabled={submitting}
           onClick={() => {
             clear()
             onCancel()
           }}
-          disabled={submitting}
+          className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         >
-          取消
-        </Button>
-        <Button type="submit" disabled={submitting}>
-          {submitting ? '正在提交…' : '提交并继续'}
-        </Button>
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
       </div>
-    </form>
+      <form
+        autoComplete="off"
+        onSubmit={submit}
+        className="ph-no-capture space-y-3"
+        data-sentry-mask
+        data-private
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label htmlFor={`${id}-account`} className="font-medium text-sm">
+              账号
+            </label>
+            <Input
+              ref={account}
+              id={`${id}-account`}
+              name="temporary-account"
+              required
+              maxLength={1024}
+              autoComplete="off"
+              spellCheck={false}
+              autoCapitalize="none"
+              disabled={submitting}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor={`${id}-password`} className="font-medium text-sm">
+              密码
+            </label>
+            <Input
+              ref={password}
+              id={`${id}-password`}
+              name="temporary-password"
+              type="password"
+              required
+              maxLength={4096}
+              autoComplete="off"
+              disabled={submitting}
+            />
+          </div>
+        </div>
+        {error && (
+          <p role="alert" className="text-destructive text-sm">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button
+            size="sm"
+            type="button"
+            variant="outline"
+            onClick={() => {
+              clear()
+              onCancel()
+            }}
+            disabled={submitting}
+          >
+            取消
+          </Button>
+          <Button size="sm" type="submit" disabled={submitting}>
+            {submitting ? '正在提交…' : '提交并继续'}
+          </Button>
+        </div>
+      </form>
+    </section>
   )
 }

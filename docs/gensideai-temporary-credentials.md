@@ -4,7 +4,7 @@ Windows x64 的 GensideAI 内置智能体支持通过扩展中的专用表单输
 
 ## 用户流程
 
-执行需要登录的财务技能时，智能体先加载技能并调用 `request_credentials`。扩展弹出“需要账号和密码”，说明用途，用户提交后继续执行，取消则结束本次请求。等待输入最长十分钟。账号按输入去除首尾空格，密码原样传递。
+执行需要登录的财务技能时，智能体先加载技能并调用 `request_credentials`。扩展在当前聊天输入框上方显示“需要账号和密码”卡片，主聊天页和侧栏共用此入口。卡片不显示全屏遮罩、不锁定其他内容，也不自动抢占焦点；用户仍可查看对话。提交后继续执行，点击“取消”或卡片右上角关闭按钮结束本次凭据请求。点击卡片外部不取消请求。等待输入最长十分钟。账号按输入去除首尾空格，密码原样传递。
 
 同一浏览器配置、同一对话、同一技能可以复用已经提交的凭据。不同对话不会共享；切换聊天、关闭侧栏不会写入凭据。删除对话会清除对应凭据。关闭该配置的最后一个浏览器窗口会撤销全部引用，并请求终止尚在执行的凭据脚本；重新打开后需要重新输入。浏览器进程退出或崩溃后，凭据不会恢复。
 
@@ -25,7 +25,7 @@ Windows x64 的 GensideAI 内置智能体支持通过扩展中的专用表单输
   → 匿名管道 stdin → scripts/trigger.py
 ```
 
-表单使用非受控输入框，不把值加入 React 消息状态；提交或卸载时清空输入。关闭浏览器自动补全和表单状态恢复，不调用 Storage、IndexedDB、聊天接口或分析埋点。原生提交 API 跳过扩展 Activity Log 的参数记录。
+表单使用非受控输入框，不把值加入 React 消息状态；提交、取消、切换对话或卸载时清空输入。关闭浏览器自动补全和表单状态恢复，不调用 Storage、IndexedDB、聊天接口或分析埋点。原生提交 API 跳过扩展 Activity Log 的参数记录。
 
 表单位于扩展页面内。现有浏览器工具的页面管理器默认将 `chrome-extension://` 页面排除在工具页面列表之外。表单也标记为不参与自动采集和输入录制。
 
@@ -76,9 +76,10 @@ out/Default_browseros_x64/python_handler_unittests.exe --test-launcher-jobs=1
 python -m unittest discover -s packages/browseros/resources/collection_service -p '*_test.py' -v
 ```
 
-使用编译后的浏览器做表单与原生接口集成测试（从 `packages/browseros-agent` 执行，先构建扩展）：
+使用编译后的浏览器做卡片布局与原生接口集成测试（从 `packages/browseros-agent` 执行，先构建开发版扩展）：
 
 ```powershell
+bun run --filter @browseros/app build:dev
 bun scripts/test-temporary-credentials-browser.ts --browser D:/src/chromium/src/out/Default_browseros_x64/chrome.exe
 ```
 

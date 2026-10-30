@@ -25,7 +25,7 @@ const executablePath = resolve(process.argv[browserArg + 1])
 const root = resolve(import.meta.dir, '..')
 const appRoot = join(root, 'apps/app')
 const manifest = JSON.parse(
-  await readFile(join(appRoot, 'dist/chrome-mv3/manifest.json'), 'utf8'),
+  await readFile(join(appRoot, 'dist/chrome-mv3-dev/manifest.json'), 'utf8'),
 )
 const directory = await mkdtemp(join(tmpdir(), 'browseros-credentials-e2e-'))
 const extension = join(directory, 'extension')
@@ -35,6 +35,20 @@ const extensionId = 'jfpadlgdnohhlkcfimbeogeiajjcafkm'
 const fixtureAccount = 'credentials-e2e-account-825713'
 const fixturePassword = 'credentials-e2e-password-938124'
 await mkdir(extension)
+const assets = join(appRoot, 'dist/chrome-mv3-dev/assets')
+const styles = (await readdir(assets)).filter((name) => name.endsWith('.css'))
+assert(
+  styles.length > 0,
+  'Build the development extension before running the credential layout test',
+)
+await writeFile(
+  join(extension, 'styles.css'),
+  (
+    await Promise.all(
+      styles.map((name) => readFile(join(assets, name), 'utf8')),
+    )
+  ).join('\n'),
+)
 await writeFile(
   join(extension, 'manifest.json'),
   JSON.stringify({
@@ -47,7 +61,7 @@ await writeFile(
 )
 await writeFile(
   join(extension, 'index.html'),
-  '<!doctype html><meta charset="utf-8"><div id="root"></div><script src="temporary-credentials.js"></script>',
+  '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="styles.css"><div id="root"></div><script src="temporary-credentials.js"></script>',
 )
 const built = await Bun.build({
   entrypoints: [
@@ -93,6 +107,7 @@ let browser: Awaited<ReturnType<typeof launch>> | undefined
 try {
   browser = await launch()
   const page = await browser.newPage()
+  await page.setViewport({ width: 1280, height: 900 })
   await page.goto(
     `chrome-extension://${extensionId}/index.html?conversationId=${conversationId}`,
   )
@@ -122,6 +137,7 @@ try {
     session.send(method as never, params as never) as Promise<
       Record<string, string>
     >
+  await page.focus('#fixture-chat-input')
   const request = await cdp('Python.requestCredentials', {
     credentialContextId: contextId,
     conversationId,
@@ -130,12 +146,115 @@ try {
   assert.equal(request.status, 'pending')
   await page.waitForSelector('input[type="password"]')
   assert.equal(
-    await page.$eval('form', (element) => element.autocomplete),
+    await page.$(
+      '[role="dialog"], [aria-modal="true"], [data-slot="dialog-overlay"]',
+    ),
+    null,
+  )
+  assert.equal(
+    await page.$eval(':focus', (element) => element.id),
+    'fixture-chat-input',
+    'Credential prompt must not steal focus',
+  )
+  assert(
+    await page.$eval(
+      '[data-fixture-composer]',
+      (element) => !!element.querySelector('[data-temporary-credentials]'),
+    ),
+    'Card must be anchored to the composer',
+  )
+  await page.click('#fixture-transcript')
+  assert.equal(
+    await page.$eval(
+      '#fixture-transcript',
+      (element) => (element as HTMLElement).dataset.clicked,
+    ),
+    'true',
+  )
+  assert(
+    await page.$('input[type="password"]'),
+    'Clicking outside must not cancel the request',
+  )
+  const artifacts = join(root, '../../.tmp')
+  await mkdir(artifacts, { recursive: true })
+  await page.screenshot({
+    path: join(artifacts, 'credentials-card-desktop.png'),
+  })
+  for (const width of [1280, 380]) {
+    await page.setViewport({ width, height: 900 })
+    await page.evaluate((sidebar) => {
+      document
+        .querySelector('#root > div')
+        ?.classList.toggle('finance-sidebar-root', sidebar)
+      document
+        .querySelector('footer')
+        ?.classList.toggle('finance-sidebar-footer', sidebar)
+    }, width === 380)
+    assert(
+      await page.$eval('[data-temporary-credentials]', (element) => {
+        const rect = element.getBoundingClientRect()
+        const input = document
+          .querySelector('#fixture-chat-input')
+          ?.getBoundingClientRect()
+        return (
+          rect.top >= 0 &&
+          rect.left >= 0 &&
+          rect.right <= innerWidth &&
+          !!input &&
+          rect.bottom <= input.top
+        )
+      }),
+      'Card should fit above the input on desktop and sidebar',
+    )
+    const button = await page.$eval(
+      '[data-temporary-credentials] button[type="submit"]',
+      (element) => ({
+        width: element.getBoundingClientRect().width,
+        text: element.textContent,
+      }),
+    )
+    assert(
+      button.width > 90 && button.text?.includes('提交并继续'),
+      'Sidebar composer styles must not shrink the credential submit button',
+    )
+  }
+  await page.screenshot({
+    path: join(artifacts, 'credentials-card-sidebar.png'),
+  })
+  assert.equal(
+    await page.$eval(
+      '[data-temporary-credentials] form',
+      (element) => element.autocomplete,
+    ),
     'off',
   )
   await page.type('input[name="temporary-account"]', fixtureAccount)
   await page.type('input[type="password"]', fixturePassword)
-  await page.locator('button[type="submit"]').click()
+  await page.click('#fixture-switch')
+  await page.waitForFunction(
+    () => !document.querySelector('input[type="password"]'),
+  )
+  await page.click('#fixture-switch')
+  await page.waitForSelector('input[type="password"]')
+  assert.equal(
+    await page.$eval(
+      'input[type="password"]',
+      (element) => (element as HTMLInputElement).value,
+    ),
+    '',
+  )
+  assert.equal(
+    await page.$eval(
+      'input[name="temporary-account"]',
+      (element) => (element as HTMLInputElement).value,
+    ),
+    '',
+  )
+  await page.type('input[name="temporary-account"]', fixtureAccount)
+  await page.type('input[type="password"]', fixturePassword)
+  await page
+    .locator('[data-temporary-credentials] button[type="submit"]')
+    .click()
   await page.waitForFunction(
     () => !document.querySelector('input[type="password"]'),
   )
@@ -145,6 +264,9 @@ try {
   })
   assert.equal(state.status, 'ready')
   assert.match(state.credentialRef, /^[0-9a-f-]{36}$/)
+  console.log(
+    'PASS: composer card layout, focus, conversation switching and native submit',
+  )
   for (const secret of [fixtureAccount, fixturePassword])
     assert(!JSON.stringify(state).includes(secret))
   assert.equal(
@@ -188,15 +310,29 @@ try {
     ),
     '',
   )
-  await page
-    .locator('button')
-    .filter((button) => button.textContent === '取消')
-    .click()
+  await page.click('[data-temporary-credentials] form button[type="button"]')
   assert.equal(
     (
       await cdp('Python.getCredentialRequest', {
         credentialContextId: contextId,
         requestId: replacement.requestId,
+      })
+    ).status,
+    'cancelled',
+  )
+  const closeRequest = await cdp('Python.requestCredentials', {
+    credentialContextId: contextId,
+    conversationId,
+    skillId: 'trigger-finance-audit',
+    replace: true,
+  })
+  await page.waitForSelector('[data-temporary-credentials]')
+  await page.click('[aria-label="取消凭据输入"]')
+  assert.equal(
+    (
+      await cdp('Python.getCredentialRequest', {
+        credentialContextId: contextId,
+        requestId: closeRequest.requestId,
       })
     ).status,
     'cancelled',
@@ -278,7 +414,7 @@ try {
     /expired/,
   )
   console.log(
-    'PASS: native form submit, opaque references, reuse, isolation, replacement, cancel, clear and restart invalidation',
+    'PASS: non-modal composer card, desktop/sidebar layout, focus preservation, conversation switching, native submit, opaque references, reuse, isolation, replacement, cancel, clear and restart invalidation',
   )
 } finally {
   await browser?.close()

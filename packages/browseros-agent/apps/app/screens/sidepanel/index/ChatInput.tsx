@@ -250,6 +250,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       const handleClickOutside = (e: MouseEvent) => {
         const target = e.target as HTMLElement
         if (target.closest('[data-tab-mention-trigger]')) return
+        if (target.closest('[data-temporary-credentials]')) return
         if (
           !textareaRef.current?.contains(target) &&
           !target.closest('[data-slot="popover-content"]')
@@ -290,6 +291,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
 
     return (
       <form
+        data-chat-input
         onSubmit={handleSubmit}
         className="relative mt-2 flex w-full items-end gap-2"
       >

@@ -1,6 +1,7 @@
 import { ChevronDown, Folder, Layers, PlugZap } from 'lucide-react'
 import type { FC, FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
+import { TemporaryCredentialsPrompt } from '@/components/chat/TemporaryCredentialsPrompt'
 import { AppSelector } from '@/components/elements/AppSelector'
 import { WorkspaceSelector } from '@/components/elements/workspace-selector'
 import { useMcpServers } from '@/lib/mcp/mcpServerStorage'
@@ -21,6 +22,7 @@ import { ChatSelectedText } from './ChatSelectedText'
 const SHOW_CONTEXT_CONTROLS = false
 
 export interface ChatFooterProps {
+  conversationId: string
   className?: string
   brandName?: string
   mode: ChatMode
@@ -37,6 +39,7 @@ export interface ChatFooterProps {
 }
 
 export const ChatFooter: FC<ChatFooterProps> = ({
+  conversationId,
   className,
   brandName,
   mode,
@@ -217,20 +220,26 @@ export const ChatFooter: FC<ChatFooterProps> = ({
           ) : null}
         </div>
 
-        <ChatInput
-          brandName={brandName}
-          input={input}
-          status={status}
-          mode={mode}
-          sendDisabled={sendDisabled}
-          onInputChange={onInputChange}
-          onSubmit={onSubmit}
-          onStop={onStop}
-          selectedTabs={attachedTabs}
-          onToggleTab={onToggleTab}
-          onTabMentionOpenChange={setIsTabMentionOpen}
-          ref={chatInputRef}
-        />
+        <div className="relative">
+          <TemporaryCredentialsPrompt
+            conversationId={conversationId}
+            active={status === 'streaming' || status === 'submitted'}
+          />
+          <ChatInput
+            brandName={brandName}
+            input={input}
+            status={status}
+            mode={mode}
+            sendDisabled={sendDisabled}
+            onInputChange={onInputChange}
+            onSubmit={onSubmit}
+            onStop={onStop}
+            selectedTabs={attachedTabs}
+            onToggleTab={onToggleTab}
+            onTabMentionOpenChange={setIsTabMentionOpen}
+            ref={chatInputRef}
+          />
+        </div>
       </div>
     </footer>
   )
