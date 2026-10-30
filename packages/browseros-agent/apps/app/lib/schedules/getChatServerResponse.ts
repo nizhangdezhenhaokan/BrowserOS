@@ -1,6 +1,7 @@
 import { chatErrorMessage } from '@browseros/shared/schemas/chat-error'
 import { createParser, type EventSourceMessage } from 'eventsource-parser'
 import { getAgentServerUrl } from '@/lib/browseros/helpers'
+import { getTemporaryCredentialContext } from '@/lib/browseros/temporary-credentials'
 import { mcpServerStorage } from '@/lib/mcp/mcpServerStorage'
 import { buildChatRequestBody } from '@/lib/messaging/server/buildChatRequestBody'
 import type { ChatMode } from '@/modules/chat/chat-types'
@@ -73,6 +74,7 @@ export async function getChatServerResponse(
   // itself: an unreachable list could not be told apart from an empty one, so
   // a job risked running on the built-in provider with the wrong credentials.
   const conversationId = request.conversationId ?? crypto.randomUUID()
+  const credentialContextId = await getTemporaryCredentialContext()
   const personalization = await personalizationStorage.getValue()
 
   const mcpServers = (await mcpServerStorage.getValue()) ?? []
@@ -93,6 +95,7 @@ export async function getChatServerResponse(
         providerId: request.providerId,
         message: request.message,
         conversationId,
+        credentialContextId,
         mode: request.mode ?? 'agent',
         browserContext:
           request.activeTab || request.windowId || customMcpServers.length

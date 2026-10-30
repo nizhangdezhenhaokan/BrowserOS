@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/core/temporary_credentials.cc b/chrome/bro
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/core/temporary_credentials.cc
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,283 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -72,7 +72,8 @@ new file mode 100644
 +    const std::string& context,
 +    const std::string& conversation,
 +    const std::string& skill,
-+    bool replace) {
++    bool replace,
++    bool reuse_only) {
 +  ExpirePending();
 +  std::erase_if(entries_, [](const auto& item) {
 +    return item.second->info.status == "expired" ||
@@ -80,17 +81,29 @@ new file mode 100644
 +  });
 +  if (!contexts_.contains(context) ||
 +      !base::Uuid::ParseLowercase(conversation).is_valid() ||
-+      !IsSupportedSkill(skill)) {
++      !IsSupportedSkill(skill) || (replace && reuse_only)) {
 +    return std::nullopt;
 +  }
 +  if (replace) {
-+    ClearConversation(context, conversation);
++    std::erase_if(entries_, [&](const auto& item) {
++      return item.second->context == context &&
++             item.second->info.skill_id == skill;
++    });
++  }
++  for (const auto& [id, entry] : entries_) {
++    if (entry->context == context && entry->info.skill_id == skill &&
++        entry->info.status == "ready") {
++      return entry->info;
++    }
++  }
++  // Unattended tasks may reuse secrets, but must never create an input form.
++  if (reuse_only) {
++    return CredentialRequestInfo{{}, conversation, skill, "expired", {}};
 +  }
 +  for (const auto& [id, entry] : entries_) {
 +    if (entry->context == context &&
 +        entry->info.conversation_id == conversation &&
-+        entry->info.skill_id == skill &&
-+        (entry->info.status == "ready" || entry->info.status == "pending")) {
++        entry->info.skill_id == skill && entry->info.status == "pending") {
 +      return entry->info;
 +    }
 +  }
@@ -152,6 +165,14 @@ new file mode 100644
 +      account.find('\0') == std::string::npos &&
 +      password.find('\0') == std::string::npos;
 +  if (valid) {
++    // Discard other pending forms so a later submission cannot silently
++    // replace the credential already in use by another conversation.
++    const auto& submitted = *found->second;
++    std::erase_if(entries_, [&](const auto& item) {
++      return item.first != request &&
++             item.second->context == submitted.context &&
++             item.second->info.skill_id == submitted.info.skill_id;
++    });
 +    found->second->account = account;
 +    found->second->password = password;
 +    found->second->info.credential_ref =
@@ -188,7 +209,8 @@ new file mode 100644
 +                                             const std::string& conversation) {
 +  std::erase_if(entries_, [&](const auto& item) {
 +    return item.second->context == context &&
-+           item.second->info.conversation_id == conversation;
++           item.second->info.conversation_id == conversation &&
++           item.second->info.status != "ready";
 +  });
 +}
 +
@@ -207,8 +229,9 @@ new file mode 100644
 +    const std::string& credential_ref,
 +    const std::string& skill,
 +    const std::string& input_json) {
-+  if (!contexts_.contains(context) || !IsSupportedSkill(skill) ||
-+      input_json.size() > 8192) {
++  if (!contexts_.contains(context) ||
++      !base::Uuid::ParseLowercase(conversation).is_valid() ||
++      !IsSupportedSkill(skill) || input_json.size() > 8192) {
 +    return std::nullopt;
 +  }
 +  auto input = base::JSONReader::ReadDict(input_json, base::JSON_PARSE_RFC);
@@ -242,9 +265,8 @@ new file mode 100644
 +    return std::nullopt;
 +  }
 +  for (const auto& [id, entry] : entries_) {
-+    if (entry->context == context &&
-+        entry->info.conversation_id == conversation &&
-+        entry->info.skill_id == skill && entry->info.status == "ready" &&
++    if (entry->context == context && entry->info.skill_id == skill &&
++        entry->info.status == "ready" &&
 +        entry->info.credential_ref == credential_ref &&
 +        !entry->revoked->load()) {
 +      input->Set("account", entry->account);

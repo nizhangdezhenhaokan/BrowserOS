@@ -159,7 +159,7 @@ function CredentialForm({
             className="mt-1 text-muted-foreground text-xs leading-5"
           >
             用于{request.serviceName}
-            。仅供本次对话使用，关闭浏览器后清除，不保存到聊天记录。
+            。当前浏览器内的其他对话和定时任务可复用，关闭浏览器后清除，不保存到聊天记录。
           </p>
         </div>
         <button

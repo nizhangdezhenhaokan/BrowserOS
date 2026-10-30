@@ -117,13 +117,20 @@ export const scheduledJobRuns = async () => {
         providerId: job.providerId,
       })
 
+      // A model can report a tool failure as a normal final message. Preserve
+      // the execution log but mark an unrecovered credential error as failed.
+      const credentialError = response.toolCalls
+        .filter((call) => call.name === 'request_credentials')
+        .at(-1)?.error
+
       await updateJobRun(jobRun, {
-        status: 'completed',
+        status: credentialError ? 'failed' : 'completed',
         completedAt: new Date().toISOString(),
-        result: response.text,
+        result: response.text || credentialError,
         finalResult: response.finalResult,
         executionLog: response.executionLog,
         toolCalls: response.toolCalls,
+        error: credentialError,
       })
     } catch (e) {
       const isCancelled = abortController.signal.aborted

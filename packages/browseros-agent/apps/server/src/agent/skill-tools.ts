@@ -54,6 +54,7 @@ export function buildSkillToolSet(
         loadedSkillIds,
         conversationId: options.conversationId,
         credentialContextRef: options.credentialContextRef,
+        isScheduledTask: options.isScheduledTask,
       })
   }
   return tools

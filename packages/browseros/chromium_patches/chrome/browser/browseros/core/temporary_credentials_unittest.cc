@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/core/temporary_credentials_unittest.cc b/c
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/core/temporary_credentials_unittest.cc
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,174 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -16,7 +16,7 @@ new file mode 100644
 +namespace browseros {
 +namespace {
 +TEST(TemporaryCredentialsTest,
-+     IsolatesOwnersConversationsAndSkillsAndReusesReferences) {
++     IsolatesOwnersAndSkillsAndReusesAcrossConversations) {
 +  TemporaryCredentials store;
 +  int owner_a = 0, owner_b = 0;
 +  const auto a = store.ContextForOwner(&owner_a);
@@ -49,10 +49,22 @@ new file mode 100644
 +  EXPECT_FALSE(store.PrepareInput(b, conversation, ready->credential_ref,
 +                                  "trigger-finance-audit",
 +                                  R"({"scenario":"finance"})"));
-+  EXPECT_FALSE(
-+      store.PrepareInput(a, base::Uuid::GenerateRandomV4().AsLowercaseString(),
-+                         ready->credential_ref, "trigger-finance-audit",
-+                         R"({"scenario":"finance"})"));
++  const auto other_conversation =
++      base::Uuid::GenerateRandomV4().AsLowercaseString();
++  const auto reused = store.Request(a, other_conversation,
++                                    "trigger-finance-audit", false, true);
++  ASSERT_TRUE(reused);
++  EXPECT_EQ(reused->credential_ref, ready->credential_ref);
++  EXPECT_TRUE(store.PrepareInput(a, other_conversation, ready->credential_ref,
++                                 "trigger-finance-audit",
++                                 R"({"scenario":"finance"})"));
++  EXPECT_FALSE(store.PrepareInput(a, "invalid", ready->credential_ref,
++                                  "trigger-finance-audit",
++                                  R"({"scenario":"finance"})"));
++  store.ClearConversation(a, conversation);
++  EXPECT_TRUE(store.PrepareInput(a, other_conversation, ready->credential_ref,
++                                 "trigger-finance-audit",
++                                 R"({"scenario":"finance"})"));
 +  EXPECT_FALSE(store.Request(a, conversation, "arbitrary-skill"));
 +  EXPECT_FALSE(store.PrepareInput(
 +      a, conversation, ready->credential_ref, "trigger-finance-audit",
@@ -60,6 +72,12 @@ new file mode 100644
 +  EXPECT_FALSE(store.PrepareInput(
 +      a, conversation, ready->credential_ref, "trigger-finance-audit",
 +      R"({"scenario":"lastpay","cert_no":"000123"})"));
++  store.ClearOwner(&owner_a);
++  EXPECT_TRUE(input->revoked->load());
++  EXPECT_FALSE(store.PrepareInput(a, other_conversation, ready->credential_ref,
++                                  "trigger-finance-audit",
++                                  R"({"scenario":"finance"})"));
++  EXPECT_TRUE(store.Request(b, conversation, "trigger-finance-audit"));
 +}
 +
 +TEST(TemporaryCredentialsTest,
@@ -84,8 +102,10 @@ new file mode 100644
 +                         "trigger-finance-audit", R"({"scenario":"finance"})");
 +  ASSERT_TRUE(input);
 +  EXPECT_FALSE(input->revoked->load());
-+  EXPECT_TRUE(
-+      store.Request(context, conversation, "trigger-finance-audit", true));
++  const auto other_conversation =
++      base::Uuid::GenerateRandomV4().AsLowercaseString();
++  EXPECT_TRUE(store.Request(context, other_conversation,
++                            "trigger-finance-audit", true));
 +  EXPECT_TRUE(input->revoked->load());
 +  EXPECT_FALSE(store.PrepareInput(context, conversation, ready->credential_ref,
 +                                  "trigger-finance-audit",
@@ -93,6 +113,46 @@ new file mode 100644
 +  store.ClearOwner(&owner);
 +  EXPECT_FALSE(store.Request(context, conversation, "trigger-finance-audit"));
 +  EXPECT_NE(context, store.ContextForOwner(&owner));
++}
++TEST(TemporaryCredentialsTest, ReuseOnlyNeverCreatesOrReplacesAForm) {
++  TemporaryCredentials store;
++  int owner = 0;
++  const auto context = store.ContextForOwner(&owner);
++  const auto conversation = base::Uuid::GenerateRandomV4().AsLowercaseString();
++  auto absent = store.Request(context, conversation, "trigger-finance-audit",
++                              false, true);
++  ASSERT_TRUE(absent);
++  EXPECT_EQ(absent->status, "expired");
++  EXPECT_TRUE(absent->request_id.empty());
++  EXPECT_FALSE(store.PendingForOwner(&owner, conversation));
++  auto pending = store.Request(context, conversation, "trigger-finance-audit");
++  ASSERT_TRUE(pending);
++  auto still_absent = store.Request(context, conversation,
++                                    "trigger-finance-audit", false, true);
++  ASSERT_TRUE(still_absent);
++  EXPECT_EQ(still_absent->status, "expired");
++  EXPECT_FALSE(store.Request(context, conversation, "trigger-finance-audit",
++                             true, true));
++  EXPECT_TRUE(store.Submit(&owner, pending->request_id, "account", "password"));
++}
++
++TEST(TemporaryCredentialsTest, ConcurrentFormsDoNotOverrideSubmittedSecrets) {
++  TemporaryCredentials store;
++  int owner = 0;
++  const auto context = store.ContextForOwner(&owner);
++  const auto first = base::Uuid::GenerateRandomV4().AsLowercaseString();
++  const auto second = base::Uuid::GenerateRandomV4().AsLowercaseString();
++  auto a = store.Request(context, first, "trigger-finance-audit");
++  auto b = store.Request(context, second, "trigger-finance-audit");
++  ASSERT_TRUE(a);
++  ASSERT_TRUE(b);
++  EXPECT_NE(a->request_id, b->request_id);
++  ASSERT_TRUE(store.Submit(&owner, a->request_id, "account", "password"));
++  EXPECT_FALSE(store.Submit(&owner, b->request_id, "other", "other"));
++  EXPECT_FALSE(store.Status(context, b->request_id));
++  auto ready = store.Request(context, second, "trigger-finance-audit");
++  ASSERT_TRUE(ready);
++  EXPECT_EQ(ready->status, "ready");
 +}
 +TEST(TemporaryCredentialsTest,
 +     ExpiresPendingFormsAndReclaimsCancelledRequests) {

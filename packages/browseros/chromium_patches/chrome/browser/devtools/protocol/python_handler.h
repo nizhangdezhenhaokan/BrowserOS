@@ -2,7 +2,7 @@ diff --git a/chrome/browser/devtools/protocol/python_handler.h b/chrome/browser/
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/devtools/protocol/python_handler.h
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,76 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -44,6 +44,7 @@ new file mode 100644
 +      const std::string& conversation_id,
 +      const std::string& skill_id,
 +      std::optional<bool> replace,
++      std::optional<bool> reuse_only,
 +      std::string* out_request_id,
 +      std::string* out_status,
 +      std::optional<std::string>* out_credential_ref) override;

@@ -14,6 +14,7 @@ const requestState = z.object({
 export interface SkillCredentialContext {
   conversationId?: string
   credentialContextRef?: { current?: string }
+  isScheduledTask?: boolean
 }
 
 export function createRequestCredentialsTool(
@@ -25,7 +26,7 @@ export function createRequestCredentialsTool(
 ) {
   return tool({
     description:
-      '请求用户通过扩展的临时账号密码表单提供指定技能的凭据。同一浏览器内同一对话可复用。返回的 credential_ref 只供 run_python 使用；不会返回账号密码。先 load_skill。用户取消或过期时停止任务，不在聊天中索取明文凭据。',
+      '获取指定技能的临时凭据。同一浏览器配置内可跨对话和定时任务复用，关闭浏览器后失效。没有凭据时通过扩展表单输入；定时任务只复用已有凭据，不等待输入。返回的 credential_ref 只供 run_python 使用，不含账号密码。先 load_skill。取消或过期时停止任务，不在聊天中索取明文凭据。',
     inputSchema: z.object({
       skill_id: z.literal('trigger-finance-audit'),
       replace: z
@@ -42,6 +43,10 @@ export function createRequestCredentialsTool(
       )
         throw new Error('请先 load_skill 加载该技能')
       if (!(await readSkill(skill_id)).enabled) throw new Error('技能已停用')
+      if (options.isScheduledTask && replace)
+        throw new Error(
+          '定时任务不能更换凭据，请在普通聊天中重新输入账号和密码。',
+        )
       const credentialContextId = options.credentialContextRef?.current
       const conversationId = options.conversationId
       if (!credentialContextId || !conversationId)
@@ -69,6 +74,7 @@ export function createRequestCredentialsTool(
           conversationId,
           skillId: skill_id,
           replace,
+          ...(options.isScheduledTask && { reuseOnly: true }),
         })
         .then((response) => {
           const state = requestState.parse(response)
@@ -80,6 +86,13 @@ export function createRequestCredentialsTool(
       let ready = false
       try {
         let state = await abortable(pending, signal)
+        if (
+          options.isScheduledTask &&
+          (state.status !== 'ready' || !state.credentialRef)
+        )
+          throw new Error(
+            '定时任务没有可用凭据，请先在当前浏览器的普通聊天中输入账号和密码。关闭浏览器后凭据失效，需要重新输入。',
+          )
         while (state.status === 'pending') {
           await delay(300, undefined, { signal })
           state = requestState.parse(

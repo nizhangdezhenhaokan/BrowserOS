@@ -7,7 +7,7 @@ description: 根据用户意图向已启动的本地财务服务提交取数及�
 
 ## GensideAI 浏览器临时凭据入口
 
-在 GensideAI 浏览器中，先 `request_credentials({"skill_id":"trigger-finance-audit"})`，由扩展专用表单收集账号和密码。不要在聊天中索取或回显凭据。成功后使用 `run_python`，传入 `skill_id`、`script_path: "scripts/trigger.py"`、返回的 `credential_ref`，以及只包含 `scenario`、`cert_no`、`unit_name` 等业务字段的 `input_json` 对象；不传 `arguments`。浏览器会在本机内存中补入账号密码，并通过标准输入交给脚本。同一对话可复用引用；取消或过期时停止任务，不退回其他明文通道。用户要求更换账号时，以 `replace: true` 重新请求凭据。
+在 GensideAI 浏览器中，先 `request_credentials({"skill_id":"trigger-finance-audit"})`。同一浏览器配置的对话和定时任务可以复用已提交的凭据；普通聊天无可用凭据时由扩展专用表单收集账号和密码，定时任务无可用凭据时停止并提示用户先在普通聊天中输入。不要在聊天中索取或回显凭据。成功后使用 `run_python`，传入 `skill_id`、`script_path: "scripts/trigger.py"`、返回的 `credential_ref`，以及只包含 `scenario`、`cert_no`、`unit_name` 等业务字段的 `input_json` 对象；不传 `arguments`。浏览器会在本机内存中补入账号密码，并通过标准输入交给脚本；关闭浏览器后凭据失效。取消或过期时停止任务，不退回其他明文通道。用户要求更换账号时，在普通聊天中以 `replace: true` 重新请求凭据。
 
 服务随智能体自动启动。只调用本技能的 `scripts/trigger.py`；不要启动、查找、部署或重启服务，不检查 `/health`，不操作业务页面。直接向 `http://127.0.0.1:27084` 提交一次 POST。
 

@@ -299,6 +299,7 @@ export class AiSdkAgent {
         readOnly: config.resolvedConfig.chatMode,
         conversationId: config.resolvedConfig.conversationId,
         credentialContextRef,
+        isScheduledTask: config.resolvedConfig.isScheduledTask,
       })
       const tools: ToolSet = {
         ...internalMcp.tools,

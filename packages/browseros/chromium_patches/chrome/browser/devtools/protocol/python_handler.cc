@@ -2,7 +2,7 @@ diff --git a/chrome/browser/devtools/protocol/python_handler.cc b/chrome/browser
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/devtools/protocol/python_handler.cc
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,228 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -177,11 +177,13 @@ new file mode 100644
 +    const std::string& conversation,
 +    const std::string& skill,
 +    std::optional<bool> replace,
++    std::optional<bool> reuse_only,
 +    std::string* out_request_id,
 +    std::string* out_status,
 +    std::optional<std::string>* out_ref) {
 +  auto info = browseros::TemporaryCredentials::Get().Request(
-+      context, conversation, skill, replace.value_or(false));
++      context, conversation, skill, replace.value_or(false),
++      reuse_only.value_or(false));
 +  if (!info) {
 +    return protocol::Response::InvalidParams(
 +        "Unsupported skill or expired browser credential context");

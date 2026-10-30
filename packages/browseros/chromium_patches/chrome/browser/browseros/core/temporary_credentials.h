@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/core/temporary_credentials.h b/chrome/brow
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/core/temporary_credentials.h
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,86 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -47,7 +47,8 @@ new file mode 100644
 +  std::optional<CredentialRequestInfo> Request(const std::string& context,
 +                                               const std::string& conversation,
 +                                               const std::string& skill,
-+                                               bool replace = false);
++                                               bool replace = false,
++                                               bool reuse_only = false);
 +  std::optional<CredentialRequestInfo> Status(const std::string& context,
 +                                              const std::string& request);
 +  std::optional<CredentialRequestInfo> PendingForOwner(
@@ -59,6 +60,7 @@ new file mode 100644
 +              std::string password);
 +  bool Cancel(const std::string& context, const std::string& request);
 +  bool CancelForOwner(const void* owner, const std::string& request);
++  // Removes form requests only; submitted credentials belong to the owner.
 +  void ClearConversation(const std::string& context,
 +                         const std::string& conversation);
 +  void ClearOwner(const void* owner);

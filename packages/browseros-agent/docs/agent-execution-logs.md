@@ -38,7 +38,7 @@
 
 仅保存模型接口实际返回的 reasoning；未返回的内部推理无法记录。传输用的认证请求头和 Provider 配置不写入此日志；可识别的密码、API Key 字段和密码命令行参数会在写入 HTML 前脱敏。普通消息文本仍保留原文，可能包含用户输入的业务数据。二进制值使用 base64 表示，不截断消息正文。日志中的 HTML、脚本或 Markdown 均作为文本展示；查看器不加载网络资源。
 
-扩展专用表单输入的临时账号密码直接交给浏览器原生内存库，不进入 Server、模型提示词、聊天历史或此日志。这里仅可能记录 `request_credentials` 的状态和 `credential_ref`；脚本返回值已在浏览器内过滤凭据。详见 [会话级临时凭据](../../../docs/gensideai-temporary-credentials.md)。
+扩展专用表单输入的临时账号密码直接交给浏览器原生内存库，不进入 Server、模型提示词、聊天历史或此日志。这里仅可能记录 `request_credentials` 的状态和 `credential_ref`；脚本返回值已在浏览器内过滤凭据。详见 [浏览器内临时凭据](../../../docs/gensideai-temporary-credentials.md)。
 
 ## 查看
 

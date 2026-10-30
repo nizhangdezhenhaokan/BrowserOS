@@ -13,7 +13,7 @@ import {
 } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import puppeteer from '../apps/server/node_modules/puppeteer'
 
 const browserArg = process.argv.indexOf('--browser')
@@ -137,6 +137,18 @@ try {
     session.send(method as never, params as never) as Promise<
       Record<string, string>
     >
+  const scheduledConversation = crypto.randomUUID()
+  const missing = await cdp('Python.requestCredentials', {
+    credentialContextId: contextId,
+    conversationId: scheduledConversation,
+    skillId: 'trigger-finance-audit',
+    reuseOnly: true,
+  })
+  assert.equal(missing.status, 'expired')
+  assert.equal(
+    await native('getTemporaryCredentialRequest', scheduledConversation),
+    undefined,
+  )
   await page.focus('#fixture-chat-input')
   const request = await cdp('Python.requestCredentials', {
     credentialContextId: contextId,
@@ -279,22 +291,28 @@ try {
     ).credentialRef,
     state.credentialRef,
   )
-  const skillDirectory = join(
-    dirname(executablePath),
-    '.skills/trigger-finance-audit',
+  assert.equal(
+    (
+      await cdp('Python.requestCredentials', {
+        credentialContextId: contextId,
+        conversationId: scheduledConversation,
+        skillId: 'trigger-finance-audit',
+        reuseOnly: true,
+      })
+    ).credentialRef,
+    state.credentialRef,
   )
-  await assert.rejects(
-    cdp('Python.start', {
-      executionId: crypto.randomUUID(),
-      skillDirectory,
-      scriptPath: join(skillDirectory, 'scripts/trigger.py'),
-      arguments: [],
-      credentialContextId: contextId,
-      conversationId: crypto.randomUUID(),
-      credentialRef: state.credentialRef,
-      inputJson: '{"scenario":"finance"}',
-    }),
-    /Credentials unavailable/,
+  await native('clearTemporaryCredentials', conversationId)
+  assert.equal(
+    (
+      await cdp('Python.requestCredentials', {
+        credentialContextId: contextId,
+        conversationId: scheduledConversation,
+        skillId: 'trigger-finance-audit',
+        reuseOnly: true,
+      })
+    ).credentialRef,
+    state.credentialRef,
   )
   const replacement = await cdp('Python.requestCredentials', {
     credentialContextId: contextId,
@@ -414,7 +432,7 @@ try {
     /expired/,
   )
   console.log(
-    'PASS: non-modal composer card, desktop/sidebar layout, focus preservation, conversation switching, native submit, opaque references, reuse, isolation, replacement, cancel, clear and restart invalidation',
+    'PASS: card, native submit, cross-conversation and unattended reuse, replacement, cancel, clear and restart invalidation',
   )
 } finally {
   await browser?.close()

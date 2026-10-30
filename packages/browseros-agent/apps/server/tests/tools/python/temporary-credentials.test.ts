@@ -33,6 +33,7 @@ function fixture(
     status: 'ready',
     credentialRef,
   }),
+  isScheduledTask = false,
 ) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = []
   const cdp = {
@@ -61,6 +62,7 @@ function fixture(
     pythonCdp: cdp,
     conversationId,
     credentialContextRef: { current: contextId },
+    isScheduledTask,
   })
   return { calls, cdp, tools }
 }
@@ -260,5 +262,57 @@ describe('temporary credential tools', () => {
     await expect(
       execute(unbound, 'request_credentials', { skill_id: skillId }),
     ).rejects.toThrow('临时凭据表单')
+  })
+
+  it('reuses credentials in scheduled runs without creating a form', async () => {
+    const { tools, calls } = fixture(undefined, true)
+    await execute(tools, 'load_skill', { id: skillId })
+    expect(
+      await execute(tools, 'request_credentials', { skill_id: skillId }),
+    ).toMatchObject({ status: 'ready', credential_ref: credentialRef })
+    expect(calls[0].params).toMatchObject({ reuseOnly: true, replace: false })
+    await execute(tools, 'run_python', {
+      skill_id: skillId,
+      script_path: 'scripts/trigger.py',
+      credential_ref: credentialRef,
+      input_json: { scenario: 'finance' },
+    })
+    expect(
+      calls.find((call) => call.method === 'Python.start')?.params,
+    ).toMatchObject({
+      credentialContextId: contextId,
+      conversationId,
+      credentialRef,
+      inputJson: '{"scenario":"finance"}',
+    })
+  })
+
+  it('fails unattended runs immediately when credentials are missing or pending', async () => {
+    for (const status of ['expired', 'pending'] as const) {
+      const { tools, calls } = fixture(
+        () => ({ requestId: 'missing', status }),
+        true,
+      )
+      await execute(tools, 'load_skill', { id: skillId })
+      await expect(
+        execute(tools, 'request_credentials', { skill_id: skillId }),
+      ).rejects.toThrow('定时任务没有可用凭据')
+      expect(
+        calls.some((call) => call.method === 'Python.getCredentialRequest'),
+      ).toBe(false)
+      expect(calls.some((call) => call.method === 'Python.start')).toBe(false)
+    }
+  })
+
+  it('does not allow scheduled runs to replace submitted credentials', async () => {
+    const { tools, calls } = fixture(undefined, true)
+    await execute(tools, 'load_skill', { id: skillId })
+    await expect(
+      execute(tools, 'request_credentials', {
+        skill_id: skillId,
+        replace: true,
+      }),
+    ).rejects.toThrow('定时任务不能更换凭据')
+    expect(calls).toEqual([])
   })
 })
