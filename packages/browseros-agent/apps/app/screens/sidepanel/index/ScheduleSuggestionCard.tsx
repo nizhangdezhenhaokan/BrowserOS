@@ -19,7 +19,7 @@ export const ScheduleSuggestionCard: FC<ScheduleSuggestionCardProps> = ({
 }) => {
   const [dismissed, setDismissed] = useState(!isLastMessage)
 
-  const suggestedName = (data.suggestedName as string) ?? 'Scheduled Task'
+  const suggestedName = (data.suggestedName as string) ?? '定时任务'
   const scheduleType = (data.scheduleType as string) ?? 'daily'
   const scheduleTime = (data.scheduleTime as string) ?? '09:00'
   const query = (data.query as string) ?? ''
@@ -40,7 +40,7 @@ export const ScheduleSuggestionCard: FC<ScheduleSuggestionCardProps> = ({
   if (dismissed) return null
 
   const scheduleLabel =
-    scheduleType === 'daily' ? `daily at ${scheduleTime}` : 'every hour'
+    scheduleType === 'daily' ? `每天 ${scheduleTime}` : '每小时'
 
   const handleSchedule = () => {
     track(BREADCRUMB_SCHEDULE_CLICKED_EVENT, {
@@ -66,6 +66,7 @@ export const ScheduleSuggestionCard: FC<ScheduleSuggestionCardProps> = ({
     <div className="relative rounded-lg border border-border/50 bg-card p-4 shadow-sm">
       <button
         type="button"
+        aria-label="关闭定时任务建议"
         onClick={handleDismiss}
         className="absolute top-2 right-2 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
       >
@@ -75,19 +76,19 @@ export const ScheduleSuggestionCard: FC<ScheduleSuggestionCardProps> = ({
       <div className="flex items-start gap-3 pr-6">
         <Clock className="h-5 w-5 shrink-0 text-[var(--accent-orange)]" />
         <div>
-          <p className="font-medium text-sm">Run this automatically?</p>
+          <p className="font-medium text-sm">要自动执行此任务吗？</p>
           <p className="mt-1 text-muted-foreground text-xs">
-            &ldquo;{suggestedName}&rdquo; &mdash; I can run this {scheduleLabel}
+            “{suggestedName}”可{scheduleLabel}自动执行。
           </p>
         </div>
       </div>
 
       <div className="mt-3 flex gap-2">
         <Button size="sm" onClick={handleSchedule}>
-          Schedule this task
+          设置定时任务
         </Button>
         <Button size="sm" variant="ghost" onClick={handleDismiss}>
-          Maybe later
+          稍后再说
         </Button>
       </div>
     </div>
