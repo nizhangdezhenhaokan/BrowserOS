@@ -40,7 +40,7 @@ function withPartLinks(part: Part): Part {
   return part
 }
 
-/** Add source URLs to the expert's slices without changing its answer or other artifacts. */
+/** Preserve supplied URLs across every slice; do not synthesize missing links. */
 export function withExpertSourceLinks(task: Task): Task {
   return {
     ...task,
@@ -51,4 +51,61 @@ export function withExpertSourceLinks(task: Task): Task {
         : artifact,
     ),
   }
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+}
+
+/** A compact, explicit reference per slice, including entries without a URL. */
+export function getExpertSourceReferences(
+  value: unknown,
+): Record<string, string>[] {
+  const references: Record<string, string>[] = []
+  const artifacts = record(value).artifacts
+  if (!Array.isArray(artifacts)) return references
+  for (const artifact of artifacts) {
+    const entry = record(artifact)
+    if (
+      entry.name !== 'retrieved_slices' &&
+      entry.artifactId !== 'retrieved_slices'
+    )
+      continue
+    if (!Array.isArray(entry.parts)) continue
+    for (const part of entry.parts) {
+      const fields = record(part)
+      let data = fields.data
+      if (data === undefined && typeof fields.text === 'string') {
+        try {
+          data = JSON.parse(fields.text)
+        } catch {
+          continue
+        }
+      }
+      const slices = record(data).slices
+      if (!Array.isArray(slices)) continue
+      for (const slice of slices) {
+        if (!slice || typeof slice !== 'object' || Array.isArray(slice))
+          continue
+        const source = withFinanceRagDownloadUrl(record(slice))
+        references.push(
+          Object.fromEntries(
+            [
+              'row_id',
+              'file_name',
+              'source_file',
+              'chapter',
+              'clause',
+              'download_url',
+            ]
+              .filter((key) => typeof source[key] === 'string')
+              .map((key) => [key, source[key] as string]),
+          ),
+        )
+      }
+    }
+  }
+  return references
 }

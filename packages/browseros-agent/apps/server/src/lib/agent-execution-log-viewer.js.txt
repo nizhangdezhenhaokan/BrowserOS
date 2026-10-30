@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', () => {
     'model-request': '模型请求',
     'model-stream': '流式事件',
     'model-response': '模型回复',
+    'expert-answer': '专家答案（程序附来源）',
     'tool-call': '调用工具',
     'tool-result': '工具返回',
     'model-error': '模型错误',
@@ -112,6 +113,8 @@ document.addEventListener('DOMContentLoaded', () => {
             : (data.status ?? '模型响应已返回'))
         )
       }
+      case 'expert-answer':
+        return responseText(data)
       case 'tool-call':
         return data.toolName ?? ''
       case 'tool-result':
@@ -271,6 +274,10 @@ document.addEventListener('DOMContentLoaded', () => {
           section(parent, '选择的工具', data.toolCalls)
         break
       }
+      case 'expert-answer':
+        section(parent, '最终回复（复用专家答案，程序附来源）', data.text, true)
+        section(parent, '专家任务', { agentId: data.agentId, taskId: data.taskId })
+        break
       case 'tool-call':
         section(parent, '执行入参', data.input)
         break

@@ -12,6 +12,14 @@
 
 这项优化减少主模型查询状态的轮次、上下文和推理开销，不代表专家自身检索或生成答案会变快。状态等待与专家后台执行可能重叠，不能直接将等待时长全部算作节省时间。
 
+## 直接复用专家答案
+
+单个知识库专家的答案足以完成用户请求时，主模型在 `call_expert_agent` 或 `get_expert_task` 中设置 `responseMode: "direct"`，并把用户的完整提问、语言和格式要求交给专家。工具返回已完成的 Task，且包含非空的纯文本 `answer` Artifact 及 `retrieved_slices` 时，程序直接输出专家答案，由程序追加来源，结束本轮工具循环。不会再请求主模型重新改写答案或逐字生成完整编码 URL。
+
+直接回复只适用于该模型步骤仅调用一个专家工具的情况。需要比较多个专家、汇总改写答案或继续执行操作时，使用默认的 `responseMode: "synthesize"`。等待超时、失败、要求补充信息/认证、即时 Message、缺少答案或包含非文本答案时，继续交由主模型处理，不冒充已完成。
+
+程序输出进入正常的消息流和聊天历史，显示内容与持久化内容一致。HTML 执行日志以“专家答案（程序附来源）”单独记录最终回复，不伪装成一次模型生成。
+
 ## 来源链接
 
 专家在名为 `retrieved_slices` 的 Artifact 中返回 JSON data part：
@@ -26,24 +34,25 @@
       "chapter": "第七章 报销管理",
       "clause": "第X条 票据遗失需提供证明。",
       "file_key": "test/dwpadmin/xxx/差旅费.xlsx",
-      "download_url_suffix": "?fileKey=test/dwpadmin/xxx/差旅费.xlsx"
+      "download_url_suffix": "?fileKey=test/dwpadmin/xxx/差旅费.xlsx",
+      "download_url": "https://files.example.com/download?fileKey=test/dwpadmin/xxx/%E5%B7%AE%E6%97%85%E8%B4%B9.xlsx"
     }
   ]
 }
 ```
 
-Agent Server 为每条切片补全 `download_url`：固定前缀 `http://25.75.5.105:30000/dwp-admin-file/download` 加上有效的 `download_url_suffix`。中文及空格按 URL 编码，已编码内容不重复编码。原始出处、分数、文件标识等字段保留；不根据 `file_id`、`row_id`、`file_key` 或文件名推测链接。缺失或无效的后缀不生成链接，也不影响正常回答。
+Agent Server 遍历所有 `retrieved_slices` Artifact、所有 parts 及每个 `slices` 数组的全部元素。直接保留专家返回的有效 HTTP(S) `download_url`，不重新编码、修改参数或拼接固定 OBS 前缀；`download_url_suffix`、`file_key`、文件名和 ID 均不用于生成链接。缺失或无效链接时保留该切片的其他字段，并继续处理后续切片。原始出处、分数和文件标识等数据保留。
 
-即时返回的 Task、后续查询及取消返回的 Task 均执行同样处理，兼容 A2A 1.0 和 0.3；JSON text part 也支持。其他 Artifact 和专家回答正文保持原样。
+即时返回的 Task、后续查询及取消返回的 Task 均执行同样处理，兼容 A2A 1.0 和 0.3；JSON text part 也支持。其他 Artifact 和专家回答正文保持原样。发送和查询工具在等待结束后，还会将每条切片的文件名、row_id、章节、条款及已有链接整理为顶层 `sourceReferences` 数组，方便主模型完整读取，避免只使用首条。相同文件的多个切片仍分别保留，界面引用时再按文件去重。
 
-主智能体在正文的“依据来源”中为每份引用文件附上 `[查看源文件](download_url)`。界面不再额外渲染“检索来源”及重复条款。没有链接时保留已有出处。源文件无需鉴权，下载仅由用户点击触发，程序不会预取文件。
+直接回复时，由程序在正文的“依据来源”中列出所有不同文件及章节，有链接时附上“查看源文件”。同一文件的多个切片合并展示，源数据仍完整保留；专家正文已有的相同链接不重复追加。文件名和章节作为 Markdown 文本转义，URL 原值保留。界面不额外渲染“检索来源”及重复条款。首条或其他切片没有链接时，保留其文件名及已有出处，不省略后面的有链接文件。下载仅由用户点击触发，程序不会预取文件。
 
 ## 验证
 
 在 `apps/server` 下执行：
 
 ```powershell
-bun test --preload ./tests/__helpers__/test-env.ts ./tests/a2a/experts.test.ts ./tests/a2a/expert-task-wait.test.ts ./tests/a2a/expert-source-links.test.ts ./tests/agent/expert-registration.test.ts ./tests/lib/skills.test.ts
+bun test --preload ./tests/__helpers__/test-env.ts ./tests/a2a/experts.test.ts ./tests/a2a/expert-task-wait.test.ts ./tests/a2a/expert-source-links.test.ts ./tests/agent/expert-answer.test.ts ./tests/agent/expert-registration.test.ts ./tests/lib/skills.test.ts
 bun run typecheck
 ```
 

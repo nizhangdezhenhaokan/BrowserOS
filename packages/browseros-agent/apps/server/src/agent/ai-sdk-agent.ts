@@ -30,6 +30,7 @@ import {
   executionLogMiddleware,
   executionLogToolHooks,
 } from './execution-log'
+import { expertAnswerIsFinal } from './expert-answer'
 import { buildExpertToolSet, EXPERT_TOOL_NAMES } from './expert-tools'
 import {
   buildInternalBrowserMcpSpec,
@@ -365,7 +366,7 @@ export class AiSdkAgent {
         model,
         instructions,
         tools,
-        stopWhen: [stepCountIs(AGENT_LIMITS.MAX_TURNS)],
+        stopWhen: [stepCountIs(AGENT_LIMITS.MAX_TURNS), expertAnswerIsFinal],
         prepareStep,
         ...executionLogToolHooks(executionLogRef),
         ...buildAgentReasoningConfig(config.resolvedConfig),

@@ -71,6 +71,18 @@ await failed.finish('failed')
 const partial = new AgentExecutionLog('viewer-test', 'partial', true, directory)
 partial.record('run-start', { message: '中断前的记录' })
 await partial.flush()
+const direct = new AgentExecutionLog('viewer-test', 'direct', true, directory)
+direct.record('run-start', { message: '知识库直接回复' })
+direct.record(
+  'expert-answer',
+  {
+    agentId: 'fixture-expert',
+    taskId: 'fixture-task',
+    text: '专家原始答案\n\n**依据来源：**\n\n- 制度.pdf [查看源文件](<https://files.example.test/a%20b.pdf>)',
+  },
+  1,
+)
+await direct.finish('completed')
 
 const browser = await puppeteer.launch({
   executablePath: resolve(args[browserIndex + 1]),
@@ -161,6 +173,22 @@ try {
   )
   assert.equal(await page.$('img'), null)
 
+  await page.goto(pathToFileURL(direct.path).href, { waitUntil: 'load' })
+  assert(
+    (await page.$eval('#flow', (element) => element.textContent))?.includes(
+      '专家答案（程序附来源）',
+    ),
+  )
+  await page.click('.record[data-type="expert-answer"] summary')
+  await page.waitForSelector('.record[data-type="expert-answer"] .body')
+  const directBody = await page.$eval(
+    '.record[data-type="expert-answer"] .body',
+    (element) => element.textContent,
+  )
+  assert(directBody?.includes('专家原始答案'))
+  assert(directBody?.includes('https://files.example.test/a%20b.pdf'))
+  assert(directBody?.includes('fixture-task'))
+
   for (const [file, state] of [
     [failed.path, '执行失败'],
     [partial.path, '执行中 / 未记录结束'],
@@ -213,6 +241,7 @@ try {
         'redaction',
         'inert HTML',
         'failed/partial runs',
+        'direct expert answer',
         'offline',
         'mobile layout',
       ],

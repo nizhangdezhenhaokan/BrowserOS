@@ -1,42 +1,39 @@
 import { describe, expect, it } from 'bun:test'
 import {
-  FINANCE_RAG_OBS_PREFIX,
   financeRagDownloadUrl,
   withFinanceRagDownloadUrl,
 } from './source-links'
 
 describe('finance RAG source links', () => {
-  it('builds each URL from the fixed prefix and preserves encoded file keys', () => {
-    expect(financeRagDownloadUrl('?fileKey=documents/a.pdf')).toBe(
-      `${FINANCE_RAG_OBS_PREFIX}?fileKey=documents/a.pdf`,
-    )
-    const suffix =
-      '?fileKey=docs/%E5%88%B6%E5%BA%A6%20%26%20%E6%8A%A5%E9%94%80.xlsx'
-    expect(financeRagDownloadUrl(suffix)).toBe(
-      `${FINANCE_RAG_OBS_PREFIX}${suffix}`,
-    )
-    const chinese = financeRagDownloadUrl('?fileKey=docs/差旅费 办法.pdf')
-    if (!chinese) throw new Error('Expected a source URL')
-    expect(new URL(chinese).searchParams.get('fileKey')).toBe(
-      'docs/差旅费 办法.pdf',
-    )
-    expect(chinese).not.toContain('%25E5')
-  })
-
-  it('does not infer links from IDs or trust an upstream absolute URL', () => {
-    const record = {
-      file_name: 'a.pdf',
-      file_id: '2103048839692328962',
-      row_id: 'row-1',
-      download_url: 'https://untrusted.test/a',
-    }
-    expect(withFinanceRagDownloadUrl(record)).not.toHaveProperty('download_url')
+  it.each([
+    'http://files.example.test/download?fileKey=docs/%E5%88%B6%E5%BA%A6.pdf',
+    'https://files.example.test/download?fileKey=docs/a%20%26%20b.pdf&signature=a%2Fb%3D',
+    'https://another.example.test/制度.pdf#page=2',
+  ])('uses the complete URL verbatim: %s', (url) => {
+    expect(financeRagDownloadUrl(url)).toBe(url)
     expect(
       withFinanceRagDownloadUrl({
-        ...record,
-        download_url_suffix: '?fileKey=docs/a.pdf',
-      }).download_url,
-    ).toBe(`${FINANCE_RAG_OBS_PREFIX}?fileKey=docs/a.pdf`)
+        download_url: url,
+        download_url_suffix: '?fileKey=wrong/file.pdf',
+      }),
+    ).toEqual({
+      download_url: url,
+      download_url_suffix: '?fileKey=wrong/file.pdf',
+    })
+  })
+
+  it('does not construct URLs from suffixes, file keys, IDs or names', () => {
+    const source = {
+      row_id: 'row-1',
+      file_id: 1002,
+      file_name: 'a.pdf',
+      file_key: 'docs/a.pdf',
+      download_url_suffix: '?fileKey=docs/a.pdf',
+    }
+    expect(withFinanceRagDownloadUrl(source)).toEqual(source)
+    expect(withFinanceRagDownloadUrl({ ...source, download_url: '' })).toEqual(
+      source,
+    )
   })
 
   it.each([
@@ -44,18 +41,22 @@ describe('finance RAG source links', () => {
     null,
     '',
     {},
-    'https://untrusted.test/file',
-    '//untrusted.test',
-    '/other?fileKey=a',
-    '?fileKey=',
-    '?fileKey= ',
-    '?fileKey=a&fileKey=b',
-    '?fileKey=a&url=https://untrusted.test',
-    '?fileKey=a#fragment',
-    '?fileKey=a\r\nHeader:x',
-    '?fileKey=a%00b',
-    '?fileKey=a\\b',
-  ])('omits invalid or missing suffix %j', (suffix) => {
-    expect(financeRagDownloadUrl(suffix)).toBeUndefined()
+    42,
+    '?fileKey=docs/a.pdf',
+    '//files.example.test/a',
+    '/docs/a.pdf',
+    'javascript:alert(1)',
+    'data:text/html,test',
+    'ftp://files.example.test/a',
+    'http://',
+    'https://user:password@files.example.test/a',
+    'https://files.example.test/a\r\nHeader:x',
+    'https://files.example.test/a\\b',
+    'https://files.example.test/<script>',
+  ])('omits invalid or unsupported URL %j', (value) => {
+    expect(financeRagDownloadUrl(value)).toBeUndefined()
+    expect(
+      withFinanceRagDownloadUrl({ file_name: 'a.pdf', download_url: value }),
+    ).toEqual({ file_name: 'a.pdf' })
   })
 })

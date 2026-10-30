@@ -18,6 +18,7 @@ import {
 } from 'ai'
 import { AiSdkAgent } from '../../agent/ai-sdk-agent'
 import { toChatErrorText } from '../../agent/chat-error'
+import { expertAnswerTransform } from '../../agent/expert-answer'
 import { formatUserMessage } from '../../agent/format-message'
 import {
   filterValidMessages,
@@ -472,6 +473,10 @@ export class ChatService {
         agent: session.agent.toolLoopAgent,
         uiMessages: promptUiMessages,
         abortSignal,
+        experimental_transform: expertAnswerTransform({
+          log: executionLog,
+          signal: abortSignal,
+        }),
         // Without this the SDK substitutes its masking default, which discards
         // the status code, provider code, and message of every mid-stream
         // failure - including every rate limit and credit exhaustion.
