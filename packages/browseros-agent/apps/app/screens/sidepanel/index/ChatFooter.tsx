@@ -220,7 +220,7 @@ export const ChatFooter: FC<ChatFooterProps> = ({
           ) : null}
         </div>
 
-        <div className="relative">
+        <div className="@container mt-2">
           <TemporaryCredentialsPrompt
             conversationId={conversationId}
             active={status === 'streaming' || status === 'submitted'}

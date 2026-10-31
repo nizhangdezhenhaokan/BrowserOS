@@ -136,30 +136,28 @@ function CredentialForm({
     <section
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-description`}
-      className="ph-no-capture absolute bottom-full left-0 z-10 mb-2 max-h-[min(24rem,calc(100dvh-8rem))] w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card p-3 text-card-foreground shadow-md"
+      className="ph-no-capture mb-3 max-h-[min(24rem,calc(100dvh-14rem))] w-full overflow-y-auto rounded-2xl border border-border/70 bg-card text-card-foreground"
       data-temporary-credentials
       data-sentry-mask
       data-private
     >
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex items-start gap-3 px-4 pt-4 pb-3">
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <LockKeyhole className="size-4" aria-hidden="true" />
+        </div>
+        <div className="min-w-0 flex-1">
           <h2
             id={`${id}-title`}
-            className="flex items-center gap-2 font-medium text-sm"
+            className="font-semibold text-sm leading-5"
             aria-live="polite"
           >
-            <LockKeyhole
-              className="h-4 w-4 shrink-0 text-teal-600"
-              aria-hidden="true"
-            />
             需要账号和密码
           </h2>
           <p
             id={`${id}-description`}
-            className="mt-1 text-muted-foreground text-xs leading-5"
+            className="mt-0.5 text-muted-foreground text-xs leading-5"
           >
-            用于{request.serviceName}
-            。当前浏览器内的其他对话和定时任务可复用，关闭浏览器后清除，不保存到聊天记录。
+            用于{request.serviceName}，提交后自动继续。
           </p>
         </div>
         <button
@@ -170,7 +168,7 @@ function CredentialForm({
             clear()
             onCancel()
           }}
-          className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className="shrink-0 rounded-lg p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -178,13 +176,13 @@ function CredentialForm({
       <form
         autoComplete="off"
         onSubmit={submit}
-        className="ph-no-capture space-y-3"
+        className="ph-no-capture px-4 pb-4"
         data-sentry-mask
         data-private
       >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid @lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] grid-cols-1 @lg:items-end gap-3">
           <div className="space-y-1.5">
-            <label htmlFor={`${id}-account`} className="font-medium text-sm">
+            <label htmlFor={`${id}-account`} className="font-medium text-xs">
               账号
             </label>
             <Input
@@ -197,10 +195,12 @@ function CredentialForm({
               spellCheck={false}
               autoCapitalize="none"
               disabled={submitting}
+              placeholder="请输入账号"
+              className="h-10 rounded-lg bg-background shadow-none"
             />
           </div>
           <div className="space-y-1.5">
-            <label htmlFor={`${id}-password`} className="font-medium text-sm">
+            <label htmlFor={`${id}-password`} className="font-medium text-xs">
               密码
             </label>
             <Input
@@ -212,31 +212,39 @@ function CredentialForm({
               maxLength={4096}
               autoComplete="off"
               disabled={submitting}
+              placeholder="请输入密码"
+              className="h-10 rounded-lg bg-background shadow-none"
             />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              size="sm"
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                clear()
+                onCancel()
+              }}
+              disabled={submitting}
+              className="h-10 rounded-lg px-3 text-muted-foreground"
+            >
+              取消
+            </Button>
+            <Button
+              size="sm"
+              type="submit"
+              disabled={submitting}
+              className="h-10 rounded-lg px-4"
+            >
+              {submitting ? '正在提交…' : '提交并继续'}
+            </Button>
           </div>
         </div>
         {error && (
-          <p role="alert" className="text-destructive text-sm">
+          <p role="alert" className="mt-3 text-destructive text-sm">
             {error}
           </p>
         )}
-        <div className="flex justify-end gap-2">
-          <Button
-            size="sm"
-            type="button"
-            variant="outline"
-            onClick={() => {
-              clear()
-              onCancel()
-            }}
-            disabled={submitting}
-          >
-            取消
-          </Button>
-          <Button size="sm" type="submit" disabled={submitting}>
-            {submitting ? '正在提交…' : '提交并继续'}
-          </Button>
-        </div>
       </form>
     </section>
   )

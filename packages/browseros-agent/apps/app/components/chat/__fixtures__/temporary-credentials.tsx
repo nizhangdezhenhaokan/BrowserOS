@@ -41,7 +41,7 @@ function Fixture({ conversationId }: { conversationId: string }) {
       </main>
       <footer>
         <div className="p-3">
-          <div className="relative" data-fixture-composer>
+          <div className="@container" data-fixture-composer>
             <TemporaryCredentialsPrompt
               conversationId={visibleConversation}
               active
