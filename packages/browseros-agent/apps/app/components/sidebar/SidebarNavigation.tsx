@@ -1,4 +1,4 @@
-import { Home, Settings } from 'lucide-react'
+import { CalendarClock, Home, Settings } from 'lucide-react'
 import type { FC } from 'react'
 import { NavLink, useLocation } from 'react-router'
 import {
@@ -27,7 +27,7 @@ type NavItem = {
 
 const primaryNavItems: NavItem[] = [
   { name: '首页', to: '/home', icon: Home },
-  // “连接 MCP”和“定时任务”暂时不在界面中展示；对应路由与功能仍然保留。
+  { name: '定时任务', to: '/scheduled', icon: CalendarClock },
   {
     name: '设置',
     to: '/settings/ai',
