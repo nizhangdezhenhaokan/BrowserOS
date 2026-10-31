@@ -271,12 +271,16 @@ describe('expert integrations', () => {
 // ---------------------------------------------------------------------------
 
 describe('nudges', () => {
-  it('keeps the card-only behavior, triggers, and once-per-conversation cap', () => {
+  it('distinguishes real creation from card-only suggestions and prevents repeated creation', () => {
     const prompt = buildRegular()
     expect(prompt).toContain('suggest_schedule')
+    expect(prompt).toContain('create_schedule')
+    expect(prompt).toContain('只有工具成功返回')
+    expect(prompt).toContain('尚未创建任务，禁止声称已创建')
     expect(prompt).toContain('将它作为最后一次工具调用')
     expect(prompt).toContain('调用后不要再输出文本')
-    expect(prompt).toContain('每种提醒工具在每次对话中最多调用一次')
+    expect(prompt).toContain('在每次对话中最多调用一次')
+    expect(prompt).toContain('对每个创建请求只调用一次')
   })
 })
 

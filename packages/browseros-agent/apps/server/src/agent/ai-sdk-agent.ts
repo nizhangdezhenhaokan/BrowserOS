@@ -212,6 +212,8 @@ export class AiSdkAgent {
       reservedInternalToolNames.add('load_skill')
       reservedInternalToolNames.add('run_python')
       reservedInternalToolNames.add('request_credentials')
+      reservedInternalToolNames.add('create_schedule')
+      reservedInternalToolNames.add('suggest_schedule')
       for (const name of EXPERT_TOOL_NAMES) reservedInternalToolNames.add(name)
 
       const customSpecs = await buildMcpServerSpecs({
@@ -305,7 +307,10 @@ export class AiSdkAgent {
         ...internalMcp.tools,
         ...externalMcpTools,
         ...filesystemTools,
-        ...buildNudgeToolSet(),
+        ...buildNudgeToolSet({
+          conversationId: config.resolvedConfig.conversationId,
+          providerId: config.resolvedConfig.providerId,
+        }),
         ...skillTools,
         ...buildExpertToolSet({
           conversationId: config.resolvedConfig.conversationId,
@@ -318,6 +323,7 @@ export class AiSdkAgent {
         config.resolvedConfig.chatMode
       ) {
         delete tools.suggest_schedule
+        delete tools.create_schedule
       }
 
       // Build system prompt with optional section exclusions

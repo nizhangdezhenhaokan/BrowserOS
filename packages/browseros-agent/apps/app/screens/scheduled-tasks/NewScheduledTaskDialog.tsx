@@ -86,7 +86,9 @@ export interface NewScheduledTaskDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   initialValues?: ScheduledJob | null
-  onSave: (data: Omit<ScheduledJob, 'id' | 'createdAt' | 'updatedAt'>) => void
+  onSave: (
+    data: Omit<ScheduledJob, 'id' | 'createdAt' | 'updatedAt'>,
+  ) => Promise<void>
 }
 
 export const NewScheduledTaskDialog: FC<NewScheduledTaskDialogProps> = ({
@@ -95,7 +97,7 @@ export const NewScheduledTaskDialog: FC<NewScheduledTaskDialogProps> = ({
   initialValues,
   onSave,
 }) => {
-  const isEditing = !!initialValues
+  const isEditing = Boolean(initialValues?.id)
   const { providers, defaultProviderId } = useLlmProviders()
   const { agents } = useAcpAgents()
   // A scheduled job can target a coding agent as readily as an llm provider
@@ -236,26 +238,32 @@ export const NewScheduledTaskDialog: FC<NewScheduledTaskDialogProps> = ({
     }
   }
 
-  const onSubmit = (values: FormValues) => {
+  const onSubmit = async (values: FormValues) => {
     // Either kind, so an id that names an agent is stored as readily as one
     // that names a provider.
     const provider = chatTargets.find(
       (target) => target.id === values.providerId,
     )
-    onSave({
-      name: values.name.trim(),
-      query: values.query.trim(),
-      scheduleType: values.scheduleType,
-      scheduleTime:
-        values.scheduleType === 'daily' ? values.scheduleTime : undefined,
-      scheduleInterval:
-        values.scheduleType !== 'daily' ? values.scheduleInterval : undefined,
-      providerId: provider?.id,
-      enabled: values.enabled,
-    })
-    form.reset()
-    originalPromptRef.current = null
-    onOpenChange(false)
+    try {
+      await onSave({
+        name: values.name.trim(),
+        query: values.query.trim(),
+        scheduleType: values.scheduleType,
+        scheduleTime:
+          values.scheduleType === 'daily' ? values.scheduleTime : undefined,
+        scheduleInterval:
+          values.scheduleType !== 'daily' ? values.scheduleInterval : undefined,
+        providerId: provider?.id,
+        enabled: values.enabled,
+      })
+      form.reset()
+      originalPromptRef.current = null
+      onOpenChange(false)
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : '保存定时任务失败，请重试',
+      )
+    }
   }
 
   return (
@@ -478,7 +486,13 @@ export const NewScheduledTaskDialog: FC<NewScheduledTaskDialogProps> = ({
               >
                 取消
               </Button>
-              <Button type="submit">{isEditing ? '更新' : '创建'}</Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {form.formState.isSubmitting
+                  ? '保存中…'
+                  : isEditing
+                    ? '更新'
+                    : '创建'}
+              </Button>
             </DialogFooter>
           </form>
         </Form>

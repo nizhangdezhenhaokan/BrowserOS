@@ -11,6 +11,10 @@ import {
   dbScheduledJobStore,
   type ScheduledJobStore,
 } from '../../lib/schedules/schedule-store'
+import {
+  type ScheduleSync,
+  scheduleSync,
+} from '../../lib/schedules/schedule-sync'
 import type { Env } from '../types'
 
 const IdParamSchema = z.object({ jobId: z.string().min(1) })
@@ -39,12 +43,38 @@ const ImportJobsSchema = z.object({
 })
 
 export function createScheduledJobRoutes(
-  options: { store?: ScheduledJobStore } = {},
+  options: { store?: ScheduledJobStore; sync?: ScheduleSync } = {},
 ) {
   const store = options.store ?? dbScheduledJobStore
+  const sync = options.sync ?? scheduleSync
 
   return new Hono<Env>()
     .get('/', async (c) => c.json({ jobs: await store.list() }))
+    .get(
+      '/events',
+      (c) =>
+        new Response(sync.subscribe(c.req.raw.signal), {
+          headers: {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+          },
+        }),
+    )
+    .post(
+      '/sync/:requestId',
+      zValidator('param', z.object({ requestId: z.string().uuid() })),
+      zValidator(
+        'json',
+        z.object({ success: z.boolean(), error: z.string().optional() }),
+      ),
+      (c) => {
+        const accepted = sync.acknowledge(
+          c.req.valid('param').requestId,
+          c.req.valid('json'),
+        )
+        return c.json({ accepted })
+      },
+    )
     .post('/import', zValidator('json', ImportJobsSchema), async (c) => {
       const imported: string[] = []
       const skipped: string[] = []
@@ -52,6 +82,7 @@ export function createScheduledJobRoutes(
         const saved = await store.insertIfAbsent(job)
         ;(saved ? imported : skipped).push(job.id)
       }
+      if (imported.length > 0) sync.notify()
       return c.json({ imported, skipped })
     })
     .get('/:jobId', zValidator('param', IdParamSchema), async (c) => {
@@ -68,12 +99,14 @@ export function createScheduledJobRoutes(
           ...c.req.valid('json'),
           id: c.req.valid('param').jobId,
         })
+        sync.notify()
         return c.json({ job })
       },
     )
     .delete('/:jobId', zValidator('param', IdParamSchema), async (c) => {
       const deleted = await store.remove(c.req.valid('param').jobId)
       if (!deleted) return c.json({ error: 'Unknown scheduled job' }, 404)
+      sync.notify()
       return c.json({ success: true })
     })
 }

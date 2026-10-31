@@ -40,8 +40,16 @@ import type { ScheduledJob } from './types'
  * @public
  */
 export const ScheduledTasksPage: FC = () => {
-  const { jobs, addJob, editJob, toggleJob, removeJob, runJob } =
-    useScheduledJobs()
+  const {
+    jobs,
+    isLoading,
+    isUnavailable,
+    addJob,
+    editJob,
+    toggleJob,
+    removeJob,
+    runJob,
+  } = useScheduledJobs()
   const { jobRuns, cancelJobRun, removeJobRun } = useScheduledJobRuns()
 
   const [selectedTab, setSelectedTab] = useState<string | null>(null)
@@ -65,6 +73,28 @@ export const ScheduledTasksPage: FC = () => {
   useEffect(() => {
     if (prefillHandled.current) return
     if (searchParams.get('openDialog') !== 'true') return
+    const jobId = searchParams.get('jobId')
+    if (jobId) {
+      if (isLoading) return
+      if (isUnavailable) {
+        prefillHandled.current = true
+        toast.error('无法读取定时任务，请稍后重试')
+        setSearchParams({}, { replace: true })
+        return
+      }
+      prefillHandled.current = true
+      setSelectedTab('tasks')
+      const job = jobs.find((item) => item.id === jobId)
+      if (job) {
+        setPrefillValues(null)
+        setEditingJob(job)
+        setIsDialogOpen(true)
+      } else {
+        toast.error('该定时任务不存在或已被删除')
+      }
+      setSearchParams({}, { replace: true })
+      return
+    }
     prefillHandled.current = true
 
     const prefill: ScheduledJob = {
@@ -82,16 +112,19 @@ export const ScheduledTasksPage: FC = () => {
     }
     setPrefillValues(prefill)
     setEditingJob(null)
+    setSelectedTab('tasks')
     setIsDialogOpen(true)
     setSearchParams({}, { replace: true })
-  }, [searchParams, setSearchParams])
+  }, [searchParams, setSearchParams, jobs, isLoading, isUnavailable])
 
   const handleAdd = () => {
     setEditingJob(null)
+    setPrefillValues(null)
     setIsDialogOpen(true)
   }
 
   const handleEdit = (job: ScheduledJob) => {
+    setPrefillValues(null)
     setEditingJob(job)
     setIsDialogOpen(true)
   }

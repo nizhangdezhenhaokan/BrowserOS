@@ -54,6 +54,7 @@ function useScheduleRevision(): void {
 
 export interface UseScheduledJobsReturn {
   jobs: ScheduledJob[]
+  isLoading: boolean
   /** The server could not be reached, as opposed to reporting no jobs. */
   isUnavailable: boolean
   addJob: (
@@ -108,6 +109,7 @@ export function useScheduledJobs(): UseScheduledJobsReturn {
 
   return {
     jobs,
+    isLoading: jobsQuery.isPending,
     isUnavailable: jobsQuery.isError,
     addJob: async (job) => {
       const now = new Date().toISOString()

@@ -36,6 +36,14 @@ function isExecutionToolPart(
   part: UIMessage['parts'][number],
 ): part is ToolLikePart {
   if (!isToolPart(part)) return false
+  if (
+    getToolName(part) === 'create_schedule' &&
+    part.state === 'output-available'
+  ) {
+    const result = part.output as { isError?: boolean } | undefined
+    // A successful creation has its own card; failed creations remain visible.
+    return result?.isError === true
+  }
   return !NUDGE_TOOL_NAMES.has(getToolName(part))
 }
 

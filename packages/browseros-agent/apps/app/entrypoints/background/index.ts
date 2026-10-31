@@ -23,6 +23,7 @@ import {
 import { onServerMessage } from '@/lib/messaging/server/serverMessages'
 import { onOpenSidePanelWithSearch } from '@/lib/messaging/sidepanel/openSidepanelWithSearch'
 import { authRedirectPathStorage } from '@/lib/onboarding/onboardingStorage'
+import { createScheduleSyncBroker } from '@/lib/schedules/scheduleSyncBroker.browser'
 import { searchActionsStorage } from '@/lib/search-actions/searchActionsStorage'
 import { selectedTextStorage } from '@/lib/selected-text/selectedTextStorage'
 import { sentry } from '@/lib/sentry/sentry'
@@ -58,9 +59,14 @@ export default defineBackground(() => {
     },
   )
   let brokerTask = Promise.resolve()
+  const scheduleSyncBroker = createScheduleSyncBroker((error) => {
+    tasks.handleError(error, 'scheduled-jobs:sync')
+  })
+  let scheduleSyncTask = Promise.resolve()
   let migrationTask = Promise.resolve()
   const startSubscriptions = () => {
     tasks.addCleanup(() => conversationPanelBroker.stop())
+    tasks.addCleanup(() => scheduleSyncBroker.stop())
     tasks.addCleanup(
       setupLlmProvidersBackupToBrowserOS((error) => {
         tasks.handleError(error, 'providers:backup')
@@ -71,6 +77,12 @@ export default defineBackground(() => {
       await previousTask
       signal.throwIfAborted()
       await conversationPanelBroker.start()
+    })
+    const previousScheduleSync = scheduleSyncTask
+    scheduleSyncTask = tasks.run('scheduled-jobs:subscribe', async (signal) => {
+      await previousScheduleSync
+      signal.throwIfAborted()
+      await scheduleSyncBroker.start()
     })
     const previousMigration = migrationTask
     migrationTask = tasks.run('local-first:migration', async (signal) => {

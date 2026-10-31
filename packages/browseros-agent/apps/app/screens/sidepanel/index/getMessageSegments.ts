@@ -21,7 +21,7 @@ export interface ToolInvocationInfo {
   approval?: { id: string; approved?: boolean; reason?: string }
 }
 
-export type NudgeType = 'schedule_suggestion'
+export type NudgeType = 'schedule_suggestion' | 'schedule_created'
 
 export interface NudgeData {
   type: NudgeType
@@ -34,7 +34,7 @@ export type MessageSegment =
   | { type: 'tool-batch'; key: string; tools: ToolInvocationInfo[] }
   | { type: 'nudge'; key: string; nudgeType: NudgeType; data: NudgeData }
 
-const NUDGE_TOOLS = new Set(['suggest_schedule'])
+const NUDGE_TOOLS = new Set(['suggest_schedule', 'create_schedule'])
 
 function parseNudgeOutput(output: unknown): NudgeData | null {
   try {
@@ -48,7 +48,12 @@ function parseNudgeOutput(output: unknown): NudgeData | null {
     if (!text) return null
 
     const parsed = JSON.parse(text)
-    if (parsed?.type === 'schedule_suggestion') {
+    if (
+      parsed?.type === 'schedule_suggestion' ||
+      (parsed?.type === 'schedule_created' &&
+        typeof parsed.jobId === 'string' &&
+        parsed.jobId.length > 0)
+    ) {
       return parsed as NudgeData
     }
   } catch {
@@ -114,18 +119,19 @@ export const getMessageSegments = (
           ? (toolPart.toolName ?? 'tool')
           : toolPart.type.replace('tool-', '')
 
-      if (NUDGE_TOOLS.has(toolName) && toolPart.state === 'output-available') {
+      const nudgeData =
+        NUDGE_TOOLS.has(toolName) && toolPart.state === 'output-available'
+          ? parseNudgeOutput(toolPart.output)
+          : null
+      if (nudgeData) {
         flushToolBatch()
-        const nudgeData = parseNudgeOutput(toolPart.output)
-        if (nudgeData) {
-          segments.push({
-            type: 'nudge',
-            key: `${message.id}-nudge-${toolPart.toolCallId}`,
-            nudgeType: nudgeData.type,
-            data: nudgeData,
-          })
-        }
-      } else if (!NUDGE_TOOLS.has(toolName)) {
+        segments.push({
+          type: 'nudge',
+          key: `${message.id}-nudge-${toolPart.toolCallId}`,
+          nudgeType: nudgeData.type,
+          data: nudgeData,
+        })
+      } else if (!NUDGE_TOOLS.has(toolName) || toolName === 'create_schedule') {
         currentToolBatch.push({
           state: toolPart.state,
           toolCallId: toolPart.toolCallId,

@@ -1,43 +1,51 @@
 import type { ScheduledJob } from './scheduleTypes'
 
-const getNextScheduledTime = (timeString: string): number => {
+const getNextScheduledTime = (timeString: string, now: number): number => {
   const [hours, minutes] = timeString.split(':').map(Number)
-  const now = new Date()
-  const scheduled = new Date()
+  const scheduled = new Date(now)
 
   scheduled.setHours(hours, minutes, 0, 0)
 
   // If time has passed today, schedule for tomorrow
-  if (scheduled.getTime() <= now.getTime()) {
+  if (scheduled.getTime() <= now) {
     scheduled.setDate(scheduled.getDate() + 1)
   }
 
   return scheduled.getTime()
 }
 
-export const createAlarmFromJob = async (job: ScheduledJob) => {
-  const alarmName = `scheduled-job-${job.id}`
-
-  let time: chrome.alarms.AlarmCreateInfo | undefined
-
-  if (job.scheduleType === 'daily' && job.scheduleTime) {
-    time = {
-      when: getNextScheduledTime(job.scheduleTime),
+export function getScheduledAlarmInfo(
+  job: ScheduledJob,
+  now = Date.now(),
+): chrome.alarms.AlarmCreateInfo {
+  if (
+    job.scheduleType === 'daily' &&
+    job.scheduleTime &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(job.scheduleTime)
+  ) {
+    return {
+      when: getNextScheduledTime(job.scheduleTime, now),
       periodInMinutes: 24 * 60, // Repeat every 24 hours
     }
-  } else if (job.scheduleType === 'hourly' && job.scheduleInterval) {
-    const intervalInMinutes = job.scheduleInterval * 60
-    time = {
+  }
+  if (
+    job.scheduleType !== 'daily' &&
+    job.scheduleInterval &&
+    job.scheduleInterval > 0
+  ) {
+    const intervalInMinutes =
+      job.scheduleInterval * (job.scheduleType === 'hourly' ? 60 : 1)
+    return {
       delayInMinutes: intervalInMinutes,
       periodInMinutes: intervalInMinutes,
     }
-  } else if (job.scheduleType === 'minutes' && job.scheduleInterval) {
-    time = {
-      delayInMinutes: job.scheduleInterval,
-      periodInMinutes: job.scheduleInterval,
-    }
   }
-  if (time) {
-    await chrome.alarms.create(alarmName, time)
-  }
+  throw new Error(`定时任务“${job.name}”的执行时间无效`)
+}
+
+export const createAlarmFromJob = async (job: ScheduledJob) => {
+  await chrome.alarms.create(
+    `scheduled-job-${job.id}`,
+    getScheduledAlarmInfo(job),
+  )
 }

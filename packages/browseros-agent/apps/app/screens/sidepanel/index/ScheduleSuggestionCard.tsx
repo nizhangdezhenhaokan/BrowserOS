@@ -7,6 +7,7 @@ import {
 } from '@/lib/constants/analyticsEvents'
 import { track } from '@/lib/metrics/track'
 import type { NudgeData } from './getMessageSegments'
+import { getScheduleCardParams } from './schedule-card.helpers'
 
 export interface ScheduleSuggestionCardProps {
   data: NudgeData
@@ -17,18 +18,19 @@ export const ScheduleSuggestionCard: FC<ScheduleSuggestionCardProps> = ({
   data,
   isLastMessage,
 }) => {
-  const [dismissed, setDismissed] = useState(!isLastMessage)
+  const isCreated = data.type === 'schedule_created'
+  const [dismissed, setDismissed] = useState(!isCreated && !isLastMessage)
 
   const suggestedName = (data.suggestedName as string) ?? '定时任务'
   const scheduleType = (data.scheduleType as string) ?? 'daily'
   const scheduleTime = (data.scheduleTime as string) ?? '09:00'
-  const query = (data.query as string) ?? ''
+  const interval = (data.scheduleInterval as number) ?? 1
 
   useEffect(() => {
-    if (!isLastMessage) {
+    if (!isCreated && !isLastMessage) {
       setDismissed(true)
     }
-  }, [isLastMessage])
+  }, [isCreated, isLastMessage])
 
   const handleDismiss = () => {
     track(BREADCRUMB_SCHEDULE_DISMISSED_EVENT, {
@@ -40,7 +42,11 @@ export const ScheduleSuggestionCard: FC<ScheduleSuggestionCardProps> = ({
   if (dismissed) return null
 
   const scheduleLabel =
-    scheduleType === 'daily' ? `每天 ${scheduleTime}` : '每小时'
+    scheduleType === 'daily'
+      ? `每天 ${scheduleTime}`
+      : scheduleType === 'minutes'
+        ? `每 ${interval} 分钟`
+        : `每 ${interval} 小时`
 
   const handleSchedule = () => {
     track(BREADCRUMB_SCHEDULE_CLICKED_EVENT, {
@@ -48,13 +54,7 @@ export const ScheduleSuggestionCard: FC<ScheduleSuggestionCardProps> = ({
       schedule_type: scheduleType,
     })
 
-    const params = new URLSearchParams({
-      name: suggestedName,
-      query,
-      scheduleType,
-      scheduleTime,
-      openDialog: 'true',
-    })
+    const params = getScheduleCardParams(data)
 
     const url = chrome.runtime.getURL(
       `app.html#/scheduled?${params.toString()}`,
@@ -66,7 +66,7 @@ export const ScheduleSuggestionCard: FC<ScheduleSuggestionCardProps> = ({
     <div className="relative rounded-lg border border-border/50 bg-card p-4 shadow-sm">
       <button
         type="button"
-        aria-label="关闭定时任务建议"
+        aria-label="关闭定时任务卡片"
         onClick={handleDismiss}
         className="absolute top-2 right-2 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
       >
@@ -76,9 +76,16 @@ export const ScheduleSuggestionCard: FC<ScheduleSuggestionCardProps> = ({
       <div className="flex items-start gap-3 pr-6">
         <Clock className="h-5 w-5 shrink-0 text-[var(--accent-orange)]" />
         <div>
-          <p className="font-medium text-sm">要自动执行此任务吗？</p>
+          <p className="font-medium text-sm">
+            {isCreated ? '定时任务已创建' : '要自动执行此任务吗？'}
+          </p>
           <p className="mt-1 text-muted-foreground text-xs">
-            “{suggestedName}”可{scheduleLabel}自动执行。
+            “{suggestedName}”
+            {isCreated
+              ? data.enabled === false
+                ? '已暂停，可在设置中启用。'
+                : `将${scheduleLabel}自动执行。`
+              : `可${scheduleLabel}自动执行。`}
           </p>
         </div>
       </div>
@@ -88,7 +95,7 @@ export const ScheduleSuggestionCard: FC<ScheduleSuggestionCardProps> = ({
           设置定时任务
         </Button>
         <Button size="sm" variant="ghost" onClick={handleDismiss}>
-          稍后再说
+          {isCreated ? '关闭' : '稍后再说'}
         </Button>
       </div>
     </div>
