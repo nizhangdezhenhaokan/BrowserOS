@@ -314,6 +314,27 @@ try {
     ).credentialRef,
     state.credentialRef,
   )
+  assert.equal(
+    await native(
+      'provideTemporaryCredentials',
+      'trigger-finance-audit',
+      fixtureAccount,
+      fixturePassword,
+    ),
+    true,
+  )
+  const supplied = await cdp('Python.requestCredentials', {
+    credentialContextId: contextId,
+    conversationId: scheduledConversation,
+    skillId: 'trigger-finance-audit',
+    reuseOnly: true,
+  })
+  assert.equal(supplied.status, 'ready')
+  assert.notEqual(supplied.credentialRef, state.credentialRef)
+  assert.equal(
+    await native('getTemporaryCredentialRequest', scheduledConversation),
+    undefined,
+  )
   const replacement = await cdp('Python.requestCredentials', {
     credentialContextId: contextId,
     conversationId,

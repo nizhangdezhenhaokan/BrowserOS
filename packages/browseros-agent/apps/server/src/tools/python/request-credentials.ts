@@ -33,7 +33,7 @@ export function createRequestCredentialsTool(
         .boolean()
         .default(false)
         .describe(
-          '用户要求更换账号密码或确认登录失败时设为 true，清除旧凭据并重新显示表单',
+          '用户要求更换账号密码或确认登录失败时设为 true，清除旧凭据并重新显示表单。若本次消息标明登录凭据已通过本地安全通道更新，则保持 false，扩展已完成更新。',
         ),
     }),
     execute: async ({ skill_id, replace }, { abortSignal }) => {

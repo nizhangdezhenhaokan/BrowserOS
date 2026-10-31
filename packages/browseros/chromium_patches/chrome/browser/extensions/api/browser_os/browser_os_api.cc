@@ -2,7 +2,7 @@ diff --git a/chrome/browser/extensions/api/browser_os/browser_os_api.cc b/chrome
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/extensions/api/browser_os/browser_os_api.cc
-@@ -0,0 +1,461 @@
+@@ -0,0 +1,475 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -431,6 +431,20 @@ new file mode 100644
 +  EXTENSION_FUNCTION_VALIDATE(params);
 +  const bool accepted = browseros::TemporaryCredentials::Get().Submit(
 +      Profile::FromBrowserContext(browser_context()), params->request_id,
++      std::move(params->account), std::move(params->password));
++  return RespondNow(WithArguments(accepted));
++}
++
++ExtensionFunction::ResponseAction
++BrowserOSProvideTemporaryCredentialsFunction::Run() {
++  if (extension_id() != browseros::kAgentExtensionId) {
++    return RespondNow(Error("Access denied"));
++  }
++  auto params = browser_os::ProvideTemporaryCredentials::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  ObserveCredentialWindows();
++  const bool accepted = browseros::TemporaryCredentials::Get().Provide(
++      Profile::FromBrowserContext(browser_context()), params->skill_id,
 +      std::move(params->account), std::move(params->password));
 +  return RespondNow(WithArguments(accepted));
 +}

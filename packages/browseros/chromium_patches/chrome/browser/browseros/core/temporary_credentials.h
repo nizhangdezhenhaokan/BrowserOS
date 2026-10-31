@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/core/temporary_credentials.h b/chrome/brow
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/core/temporary_credentials.h
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,91 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -58,6 +58,11 @@ new file mode 100644
 +              const std::string& request,
 +              std::string account,
 +              std::string password);
++  // Accept explicit credentials from the bundled composer before a form exists.
++  bool Provide(const void* owner,
++               const std::string& skill,
++               std::string account,
++               std::string password);
 +  bool Cancel(const std::string& context, const std::string& request);
 +  bool CancelForOwner(const void* owner, const std::string& request);
 +  // Removes form requests only; submitted credentials belong to the owner.

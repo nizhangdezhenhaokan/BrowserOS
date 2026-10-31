@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/core/temporary_credentials.cc b/chrome/bro
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/core/temporary_credentials.cc
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,324 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -19,6 +19,16 @@ new file mode 100644
 +#include "third_party/boringssl/src/include/openssl/mem.h"
 +
 +namespace browseros {
++
++namespace {
++bool ValidCredentials(const std::string& account, const std::string& password) {
++  return !account.empty() && !password.empty() && account.size() <= 1024 &&
++         password.size() <= 4096 && base::IsStringUTF8(account) &&
++         base::IsStringUTF8(password) &&
++         account.find('\0') == std::string::npos &&
++         password.find('\0') == std::string::npos;
++}
++}  // namespace
 +
 +void WipeCredentialString(std::string& value) {
 +  if (!value.empty()) {
@@ -156,14 +166,11 @@ new file mode 100644
 +                                  std::string password) {
 +  ExpirePending();
 +  auto found = entries_.find(request);
-+  const bool valid =
-+      found != entries_.end() && contexts_.contains(found->second->context) &&
-+      contexts_.at(found->second->context) == owner &&
-+      found->second->info.status == "pending" && !account.empty() &&
-+      !password.empty() && account.size() <= 1024 && password.size() <= 4096 &&
-+      base::IsStringUTF8(account) && base::IsStringUTF8(password) &&
-+      account.find('\0') == std::string::npos &&
-+      password.find('\0') == std::string::npos;
++  const bool valid = found != entries_.end() &&
++                     contexts_.contains(found->second->context) &&
++                     contexts_.at(found->second->context) == owner &&
++                     found->second->info.status == "pending" &&
++                     ValidCredentials(account, password);
 +  if (valid) {
 +    // Discard other pending forms so a later submission cannot silently
 +    // replace the credential already in use by another conversation.
@@ -182,6 +189,40 @@ new file mode 100644
 +  WipeCredentialString(account);
 +  WipeCredentialString(password);
 +  return valid;
++}
++
++bool TemporaryCredentials::Provide(const void* owner,
++                                   const std::string& skill,
++                                   std::string account,
++                                   std::string password) {
++  bool accepted = false;
++  if (owner && IsSupportedSkill(skill) && ValidCredentials(account, password)) {
++    const auto context = ContextForOwner(owner);
++    ExpirePending();
++    std::string request_id;
++    for (const auto& [id, entry] : entries_) {
++      if (entry->context == context && entry->info.skill_id == skill &&
++          entry->info.status == "pending") {
++        request_id = id;
++        break;
++      }
++    }
++    if (request_id.empty()) {
++      auto request =
++          Request(context, base::Uuid::GenerateRandomV4().AsLowercaseString(),
++                  skill, true);
++      if (request) {
++        request_id = request->request_id;
++      }
++    }
++    if (!request_id.empty()) {
++      accepted =
++          Submit(owner, request_id, std::move(account), std::move(password));
++    }
++  }
++  WipeCredentialString(account);
++  WipeCredentialString(password);
++  return accepted;
 +}
 +
 +bool TemporaryCredentials::Cancel(const std::string& context,

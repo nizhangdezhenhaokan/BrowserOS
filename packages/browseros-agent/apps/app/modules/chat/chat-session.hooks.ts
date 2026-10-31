@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from 'ai'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { toast } from 'sonner'
 import useDeepCompareEffect from 'use-deep-compare-effect'
 import type { Provider } from '@/components/chat/chatComponentTypes'
 import {
@@ -10,6 +11,7 @@ import {
   conversationPanelViewsStorage,
 } from '@/lib/browseros/conversationPanelStorage'
 import { isIncognitoWindow } from '@/lib/browseros/incognito'
+import { prepareFinanceMessage } from '@/lib/browseros/inline-finance-credentials'
 import { resolvePanelTabId } from '@/lib/browseros/panelTab'
 import { getTemporaryCredentialContext } from '@/lib/browseros/temporary-credentials'
 import type { ChatAction } from '@/lib/chat-actions/types'
@@ -840,12 +842,35 @@ export const useChatSession = (options?: ChatSessionOptions) => {
     }
   }, [agentServerUrl, dispatchMessage])
 
-  const sendMessage = (params: {
+  const sendMessage = async (params: {
     text: string
     action?: ChatAction
     files?: FileUIPart[]
   }) => {
     if (isRestoringConversation || restoreError) return
+    const sendingConversationId = conversationIdRef.current
+    try {
+      if (selectedChatTargetRef.current?.kind !== 'acp') {
+        const text = await prepareFinanceMessage(
+          params.text,
+          sendingConversationId,
+        )
+        params = {
+          ...params,
+          text,
+          action:
+            params.action?.type === 'browseros'
+              ? { ...params.action, message: text }
+              : params.action,
+        }
+      }
+    } catch {
+      toast.error(
+        '无法安全接收登录凭据，请更新浏览器，或仅发送取数指令后通过专用表单输入。',
+      )
+      return
+    }
+    if (conversationIdRef.current !== sendingConversationId) return
     if (!agentUrlRef.current) {
       pendingMessageRef.current = params
       return

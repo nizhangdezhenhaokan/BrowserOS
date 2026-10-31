@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/core/temporary_credentials_unittest.cc b/c
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/core/temporary_credentials_unittest.cc
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,228 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -15,6 +15,60 @@ new file mode 100644
 +
 +namespace browseros {
 +namespace {
++TEST(TemporaryCredentialsTest,
++     ProvidesInlineCredentialsBeforeAFormAndRevokesOnClose) {
++  TemporaryCredentials store;
++  int owner = 0;
++  const auto context = store.ContextForOwner(&owner);
++  const auto conversation = base::Uuid::GenerateRandomV4().AsLowercaseString();
++  ASSERT_TRUE(store.Provide(&owner, "trigger-finance-audit", "inline-account",
++                            "  inline-password  "));
++  EXPECT_FALSE(store.PendingForOwner(&owner, conversation));
++  auto ready = store.Request(context, conversation, "trigger-finance-audit",
++                             false, true);
++  ASSERT_TRUE(ready);
++  ASSERT_EQ(ready->status, "ready");
++  auto input =
++      store.PrepareInput(context, conversation, ready->credential_ref,
++                         "trigger-finance-audit", R"({"scenario":"finance"})");
++  ASSERT_TRUE(input);
++  EXPECT_EQ(input->account, "inline-account");
++  EXPECT_EQ(input->password, "  inline-password  ");
++  EXPECT_FALSE(store.Provide(&owner, "trigger-finance-audit", "", "invalid"));
++  EXPECT_FALSE(input->revoked->load());
++  EXPECT_FALSE(store.Provide(&owner, "arbitrary", "other", "other"));
++  EXPECT_FALSE(
++      store.Provide(nullptr, "trigger-finance-audit", "other", "other"));
++  store.ClearOwner(&owner);
++  EXPECT_TRUE(input->revoked->load());
++}
++
++TEST(TemporaryCredentialsTest,
++     InlineSubmissionSettlesPendingFormsAndReplacesOldCredentials) {
++  TemporaryCredentials store;
++  int owner = 0;
++  const auto context = store.ContextForOwner(&owner);
++  const auto conversation = base::Uuid::GenerateRandomV4().AsLowercaseString();
++  auto pending = store.Request(context, conversation, "trigger-finance-audit");
++  ASSERT_TRUE(pending);
++  ASSERT_TRUE(
++      store.Provide(&owner, "trigger-finance-audit", "first", "password"));
++  auto ready = store.Status(context, pending->request_id);
++  ASSERT_TRUE(ready);
++  EXPECT_EQ(ready->status, "ready");
++  ASSERT_TRUE(store.Provide(&owner, "trigger-finance-audit", "second", "new"));
++  EXPECT_FALSE(store.PrepareInput(context, conversation, ready->credential_ref,
++                                  "trigger-finance-audit",
++                                  R"({"scenario":"finance"})"));
++  auto updated = store.Request(context, conversation, "trigger-finance-audit");
++  ASSERT_TRUE(updated);
++  auto input =
++      store.PrepareInput(context, conversation, updated->credential_ref,
++                         "trigger-finance-audit", R"({"scenario":"finance"})");
++  ASSERT_TRUE(input);
++  EXPECT_EQ(input->account, "second");
++}
++
 +TEST(TemporaryCredentialsTest,
 +     IsolatesOwnersAndSkillsAndReusesAcrossConversations) {
 +  TemporaryCredentials store;

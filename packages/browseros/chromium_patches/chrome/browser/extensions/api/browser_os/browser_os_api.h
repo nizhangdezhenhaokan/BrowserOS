@@ -2,7 +2,7 @@ diff --git a/chrome/browser/extensions/api/browser_os/browser_os_api.h b/chrome/
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/extensions/api/browser_os/browser_os_api.h
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,176 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -39,6 +39,14 @@ new file mode 100644
 +                             BROWSER_OS_SUBMITTEMPORARYCREDENTIALS)
 + protected:
 +  ~BrowserOSSubmitTemporaryCredentialsFunction() override = default;
++  ResponseAction Run() override;
++};
++class BrowserOSProvideTemporaryCredentialsFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("browserOS.provideTemporaryCredentials",
++                             BROWSER_OS_PROVIDETEMPORARYCREDENTIALS)
++ protected:
++  ~BrowserOSProvideTemporaryCredentialsFunction() override = default;
 +  ResponseAction Run() override;
 +};
 +class BrowserOSCancelTemporaryCredentialRequestFunction

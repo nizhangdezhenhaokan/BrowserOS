@@ -2,7 +2,7 @@ diff --git a/chrome/common/extensions/api/browser_os.idl b/chrome/common/extensi
 new file mode 100644
 --- /dev/null
 +++ b/chrome/common/extensions/api/browser_os.idl
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,153 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -83,6 +83,7 @@ new file mode 100644
 +    static void getTemporaryCredentialContext(GetVersionNumberCallback callback);
 +    static void getTemporaryCredentialRequest(DOMString conversationId, TemporaryCredentialRequestCallback callback);
 +    static void submitTemporaryCredentials(DOMString requestId, DOMString account, DOMString password, SetPrefCallback callback);
++    static void provideTemporaryCredentials(DOMString skillId, DOMString account, DOMString password, SetPrefCallback callback);
 +    static void cancelTemporaryCredentialRequest(DOMString requestId, SetPrefCallback callback);
 +    static void clearTemporaryCredentials(DOMString conversationId, SetPrefCallback callback);
 +    // Settings API functions - compatible with chrome.settingsPrivate

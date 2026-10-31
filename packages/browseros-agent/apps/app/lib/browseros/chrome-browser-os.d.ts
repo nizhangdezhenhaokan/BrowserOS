@@ -19,6 +19,12 @@ declare namespace chrome.browserOS {
     password: string,
     callback: (accepted: boolean) => void,
   ): void
+  function provideTemporaryCredentials(
+    skillId: string,
+    account: string,
+    password: string,
+    callback: (accepted: boolean) => void,
+  ): void
   function cancelTemporaryCredentialRequest(
     requestId: string,
     callback: (accepted: boolean) => void,

@@ -470,6 +470,9 @@ export const ConversationInput: FC<ConversationInputProps> = ({
           <div className="flex-1">
             <Textarea
               ref={textareaRef}
+              autoComplete="off"
+              data-private
+              data-sentry-mask
               value={input}
               onChange={(event) => setInput(event.currentTarget.value)}
               onKeyDown={(event) => {
@@ -485,7 +488,7 @@ export const ConversationInput: FC<ConversationInputProps> = ({
               }
               disabled={disabled}
               className={cn(
-                'resize-none border-none bg-transparent px-0 text-[15px] shadow-none focus-visible:ring-0 dark:bg-transparent',
+                'ph-no-capture resize-none border-none bg-transparent px-0 text-[15px] shadow-none focus-visible:ring-0 dark:bg-transparent',
                 '[field-sizing:fixed]',
                 variant === 'home'
                   ? 'min-h-[40px] py-2 leading-6'
