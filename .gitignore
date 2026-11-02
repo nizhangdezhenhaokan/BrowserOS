@@ -42,3 +42,20 @@ packages/browseros/build/extensions/
 .devtools/
 .omc/
 .llm/
+
+# 技能记录器作为普通源码目录提交，运行产物和模型认证配置留在本机。
+/packages/browseros-agent/packages/skill-recorder/dist-electron/
+/packages/browseros-agent/packages/skill-recorder/log/
+/packages/browseros-agent/packages/skill-recorder/.compliance/
+/packages/browseros-agent/packages/skill-recorder/.compliance-cache/
+/packages/browseros-agent/packages/skill-recorder/.compliance-review/
+/packages/browseros-agent/packages/skill-recorder/evals/results/
+/packages/browseros-agent/packages/skill-recorder/evals/.cache/
+/packages/browseros-agent/packages/skill-recorder/ai-config.json
+
+# 记录器暂用独立 npm 锁文件，运行时校验与依赖材料生成仍需读取。
+!/packages/browseros-agent/packages/skill-recorder/package-lock.json
+
+# 浏览器本机执行数据和用户生成的技能不纳入源码提交。
+/packages/harness/data/
+/packages/browseros-agent/resources/.skills/

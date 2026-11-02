@@ -19,6 +19,7 @@ import {
   ensureSkillsDirectory,
   installBundledSkills,
   readSkill,
+  saveNewSkill,
   saveSkill,
   scanSkills,
   setSkillEnabled,
@@ -39,6 +40,25 @@ afterEach(async () => {
 })
 
 describe('local skill registry', () => {
+  it('录制器同名及并发保存使用新目录，保留原技能内容', async () => {
+    const original = await saveSkill('review', content, true)
+    const nextContent = content.replace(
+      'Read the diff first.',
+      'Check the result.',
+    )
+    const created = await Promise.all([
+      saveNewSkill('review', nextContent),
+      saveNewSkill('review', nextContent),
+    ])
+    expect(created.map((skill) => skill.id).sort()).toEqual([
+      'review-2',
+      'review-3',
+    ])
+    expect(await readFile(original.path, 'utf8')).toBe(content)
+    expect(await readFile(created[0].path, 'utf8')).toBe(nextContent)
+    expect((await scanSkills()).skills.length).toBe(3)
+  })
+
   it('creates the fixed installation directory before any skill is scanned', async () => {
     expect(configureSkillsDirectory(directory)).toBe(join(directory, '.skills'))
     await ensureSkillsDirectory()

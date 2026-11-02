@@ -14,6 +14,7 @@ import { NewTabLayout } from '@/screens/newtab/layout/NewTabLayout'
 import { Personalize } from '@/screens/newtab/personalize/Personalize'
 import { OnboardingAiPage } from '@/screens/onboarding-ai/OnboardingAiPage'
 import { ScheduledTasksPage } from '@/screens/scheduled-tasks/ScheduledTasksPage'
+import { SkillRecorderPage } from '@/screens/skill-recorder/SkillRecorderPage'
 
 const OptionsRedirect: FC = () => {
   const params = useParams()
@@ -49,6 +50,7 @@ export const App: FC = () => {
 
           <Route path="connect-apps" element={<ConnectMCP />} />
           <Route path="scheduled" element={<ScheduledTasksPage />} />
+          <Route path="skill-recorder" element={<SkillRecorderPage />} />
         </Route>
 
         <Route element={<SettingsSidebarLayout />}>

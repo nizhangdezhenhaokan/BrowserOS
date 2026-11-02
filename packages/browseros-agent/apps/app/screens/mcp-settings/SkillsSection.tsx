@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Loader2, RefreshCw } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Collapsible,
@@ -34,6 +34,17 @@ export function SkillsSection() {
   } = useAgentServerUrl()
   const queryClient = useQueryClient()
   const queryKey = [SKILLS_QUERY_KEY, baseUrl]
+  // 从独立录制器窗口返回时立即刷新，补充原有轮询以显示刚保存的技能。
+  useEffect(() => {
+    if (!baseUrl) return
+    const refresh = () => {
+      void queryClient.invalidateQueries({
+        queryKey: [SKILLS_QUERY_KEY, baseUrl],
+      })
+    }
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [baseUrl, queryClient])
   const [editor, setEditor] = useState<{
     id: string
     content: string

@@ -1,4 +1,4 @@
-import { CalendarClock, Home, Settings } from 'lucide-react'
+import { CalendarClock, Home, Settings, Video } from 'lucide-react'
 import type { FC } from 'react'
 import { NavLink, useLocation } from 'react-router'
 import {
@@ -27,6 +27,7 @@ type NavItem = {
 
 const primaryNavItems: NavItem[] = [
   { name: '首页', to: '/home', icon: Home },
+  { name: '技能录制', to: '/skill-recorder', icon: Video },
   { name: '定时任务', to: '/scheduled', icon: CalendarClock },
   {
     name: '设置',

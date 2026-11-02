@@ -33,6 +33,7 @@ import { createRefinePromptRoutes } from './refine-prompt'
 import { createScheduledJobRunRoutes } from './scheduled-job-runs'
 import { createScheduledJobRoutes } from './scheduled-jobs'
 import { createShutdownRoute } from './shutdown'
+import { createSkillRecorderRoutes } from './skill-recorder'
 import { createSkillsRoutes } from './skills'
 import { createStatusRoute } from './status'
 
@@ -86,6 +87,7 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
       .route('/shutdown', createShutdownRoute({ onShutdown }))
       .route('/status', createStatusRoute({ browser, activity }))
       .route('/skills', createSkillsRoutes())
+      .route('/skill-recorder', createSkillRecorderRoutes({ resourcesDir }))
       .route('/oauth', oauthRoutes(tokenManager))
       .route(
         '/mcp',

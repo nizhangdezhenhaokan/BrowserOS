@@ -207,6 +207,25 @@ export async function saveSkill(
   return readSkill(id)
 }
 
+/** 录制器保存新技能时只创建新目录；用独占创建处理同名和并发，保留已有技能。 */
+export async function saveNewSkill(
+  name: string,
+  content: string,
+): Promise<Skill> {
+  validateId(name)
+  parseSkill(content)
+  for (let index = 1; index <= 1000; index++) {
+    const suffix = index === 1 ? '' : `-${index}`
+    const id = `${name.slice(0, 100 - suffix.length)}${suffix}`
+    try {
+      return await saveSkill(id, content, true)
+    } catch (error) {
+      if (!(error instanceof SkillError) || error.status !== 409) throw error
+    }
+  }
+  throw new SkillError('同名技能数量过多，请修改技能名称后重试', 409)
+}
+
 export async function setSkillEnabled(
   id: string,
   enabled: boolean,
