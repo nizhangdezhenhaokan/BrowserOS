@@ -70,7 +70,6 @@ test('chat creation reaches SQLite and the browser alarm before reporting succes
         suggestedName: '商品价格监控',
         query: '每天监控商品价格，降价时给出原价、现价和优惠链接。',
         scheduleType: 'daily',
-        testToolCallId: 'price-test',
       },
       {
         toolCallId: 'create-1',

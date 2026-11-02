@@ -39,7 +39,6 @@ const input = {
   query: '每天查看商品价格，降价时附上原价、现价和优惠链接。',
   suggestedName: '商品价格监控',
   scheduleType: 'daily' as const,
-  testToolCallId: 'test-1',
 }
 
 const testedMessages: ModelMessage[] = [
@@ -112,9 +111,11 @@ describe('schedule creation from chat', () => {
     expect(synced).toBe(false)
   })
 
-  it('uses real SDK tool history to create only after successful execution', async () => {
+  it('waits for a delayed Python result and creates without a model-supplied call ID', async () => {
     const store = memoryStore()
     const events: string[] = []
+    const started = Promise.withResolvers<void>()
+    const completed = Promise.withResolvers<void>()
     const tools = buildNudgeToolSet({
       conversationId: 'sdk-chat',
       store,
@@ -130,12 +131,23 @@ describe('schedule creation from chat', () => {
       doGenerate: async () => {
         const call =
           step++ === 0
-            ? { toolName: 'read', toolCallId: 'test-1', input: '{}' }
+            ? {
+                toolName: 'run_python',
+                toolCallId: 'chatcmpl-tool-b6d340114569d50e',
+                input: JSON.stringify({
+                  skill_id: 'trigger-finance-audit',
+                  script_path: 'scripts/trigger.py',
+                }),
+              }
             : step === 2
               ? {
                   toolName: 'create_schedule',
                   toolCallId: 'create-1',
-                  input: JSON.stringify(input),
+                  input: JSON.stringify({
+                    ...input,
+                    query: '执行会计处取数',
+                    suggestedName: '会计处定时取数',
+                  }),
                 }
               : undefined
         return {
@@ -164,19 +176,59 @@ describe('schedule creation from chat', () => {
       stopWhen: stepCountIs(3),
       tools: {
         ...tools,
-        read: tool({
-          inputSchema: z.object({}),
+        run_python: tool({
+          inputSchema: z.object({
+            skill_id: z.string(),
+            script_path: z.string(),
+          }),
           execute: async () => {
             events.push('test')
             expect(await store.list()).toEqual([])
-            return { price: 100 }
+            started.resolve()
+            await completed.promise
+            return {
+              isError: false,
+              status: 'exited',
+              exitCode: 0,
+              stdoutTruncated: false,
+              standardOutput: JSON.stringify({
+                success: true,
+                request_id: 'accepted-1',
+                processed: 0,
+                results: [],
+              }),
+            }
           },
         }),
       },
     })
-    const result = await agent.generate({ prompt: '每天早上9点监控商品价格' })
+    const pending = agent.generate({ prompt: '每天早上9点执行会计处取数' })
+    await started.promise
+    expect(await store.list()).toEqual([])
+    expect(events).toEqual(['test'])
+    completed.resolve()
+    const result = await pending
     expect(result.text).toBe('已创建')
     expect(events).toEqual(['test', 'alarm'])
+    expect(await store.list()).toHaveLength(1)
+  })
+
+  it('ignores guessed legacy call IDs and creates from actual history', async () => {
+    const store = memoryStore()
+    const tools = buildNudgeToolSet({
+      conversationId: 'legacy-id',
+      store,
+      sync: { request: async () => {}, notify: () => {} },
+    })
+    const schema = tools.create_schedule.inputSchema as z.ZodType
+    const parsed = schema.parse({
+      ...input,
+      testToolCallId: 'call_run_python_1',
+    }) as Record<string, unknown>
+    expect(parsed).not.toHaveProperty('testToolCallId')
+    expect((await execute(tools.create_schedule, parsed)).data.type).toBe(
+      'schedule_created',
+    )
     expect(await store.list()).toHaveLength(1)
   })
   it('saves the enabled job before success and waits for the browser alarm receipt', async () => {

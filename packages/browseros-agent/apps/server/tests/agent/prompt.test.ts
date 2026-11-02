@@ -280,7 +280,7 @@ describe('nudges', () => {
     expect(prompt).toContain('将它作为最后一次工具调用')
     expect(prompt).toContain('调用后不要再输出文本')
     expect(prompt).toContain('在每次对话中最多调用一次')
-    expect(prompt).toContain('对每个创建请求只调用一次')
+    expect(prompt).toContain('成功后不再重复调用')
   })
 })
 

@@ -41,12 +41,6 @@ const scheduleInput = z.object({
     .max(60)
     .optional()
     .describe('每隔几小时或几分钟执行，默认 1'),
-  testToolCallId: z
-    .string()
-    .min(1)
-    .describe(
-      '本轮对话中实际试运行该任务成功的工具调用 ID，必须是执行任务的结果，不能是 load_skill、request_credentials 或定时任务管理工具。先验证必要参数、登录和服务可用，再创建。',
-    ),
 })
 
 export function buildNudgeToolSet(options: {
@@ -64,7 +58,7 @@ export function buildNudgeToolSet(options: {
   return {
     create_schedule: tool({
       description:
-        '用户明确要求定时执行时，先按完整任务指令实际执行一次，确认参数、登录凭据、权限和服务可用，再用成功结果的 testToolCallId 创建并启用任务。缺少参数先请用户补充；账号密码通过 request_credentials 专用表单获取，禁止写入 query。试运行会实际执行任务，先向用户说明；涉及发送、付款、删除等不可逆动作时，使用服务提供的无副作用验证，无法验证时先说明并澄清，不能为了测试擅自执行。只执行加载技能或获取凭据不能创建。会核验真实工具结果并等待浏览器确认闹钟，返回 schedule_created 后才可告知已创建。没有要求定时执行时用 suggest_schedule，不能擅自创建。',
+        '用户明确要求定时执行时，先按完整任务指令实际执行一次，确认参数、登录凭据、权限和服务可用，再创建并启用任务。服务端自动关联本轮真实工具结果，不需要填写或猜测任何工具调用 ID。已有工具正在执行时等待原调用返回；财务取数 success=true 且有 request_id 就表示受理成功，无需等待后台审核结束，也不要重复触发取数。创建失败只处理创建报错，不能重发已受理的业务请求。缺少参数先请用户补充；账号密码通过 request_credentials 专用表单获取，禁止写入 query。试运行会实际执行任务，先向用户说明；涉及发送、付款、删除等不可逆动作时，使用服务提供的无副作用验证，无法验证时先说明并澄清，不能为了测试擅自执行。只执行加载技能或获取凭据不能创建。会核验真实工具结果并等待浏览器确认闹钟，返回 schedule_created 后才可告知已创建。没有要求定时执行时用 suggest_schedule，不能擅自创建。',
       inputSchema: scheduleInput,
       execute: async (args, { toolCallId, messages }) => {
         // Retrying the same tool call cannot create a second job or undo edits.
@@ -76,8 +70,7 @@ export function buildNudgeToolSet(options: {
           // A replay preserves the original job and user edits, without running
           // a financial trigger twice or re-enabling a cancelled schedule.
           const existing = await store.get(id)
-          if (!existing)
-            assertScheduleTestSucceeded(messages, args.testToolCallId)
+          if (!existing) assertScheduleTestSucceeded(messages)
           const saved = await store.insertIfAbsent({
             id,
             name: args.suggestedName,
