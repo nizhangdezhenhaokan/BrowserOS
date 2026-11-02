@@ -13,6 +13,8 @@ import { join } from 'node:path'
 import { closeDb, initializeDb } from '../../../src/lib/db'
 import { providers } from '../../../src/lib/db/schema'
 import { dbProviderStore } from '../../../src/lib/providers/provider-store'
+import { dbScheduledJobRunStore } from '../../../src/lib/schedules/run-store'
+import { dbScheduledJobStore } from '../../../src/lib/schedules/schedule-store'
 
 describe('database initialization', () => {
   const tempDirs: string[] = []
@@ -107,6 +109,112 @@ describe('database initialization', () => {
       closeDb()
       initializeDb(options)
       expect(await dbProviderStore.list()).toHaveLength(2)
+    },
+  )
+
+  it.each([false, true])(
+    'repairs missing schedule profile columns without losing jobs or runs (missing migrations: %s)',
+    async (missingMigrations) => {
+      const dbPath = join(mkTempDir(), 'browseros.sqlite')
+      const old = initializeDb({ dbPath })
+      await dbProviderStore.upsert({
+        id: 'existing-provider',
+        type: 'openai-compatible',
+        name: 'Existing',
+        modelId: 'model',
+        contextWindow: 128000,
+      })
+      const job = await dbScheduledJobStore.upsert({
+        id: 'existing-job',
+        name: 'Price monitor',
+        query: 'Check the saved product',
+        scheduleType: 'daily',
+        scheduleTime: '09:00',
+        enabled: false,
+        providerId: 'existing-provider',
+        lastRunAt: 100,
+        createdAt: 1,
+      })
+      const run = await dbScheduledJobRunStore.upsert({
+        id: 'existing-run',
+        jobId: job.id,
+        status: 'completed',
+        startedAt: 100,
+        completedAt: 200,
+        result: 'Saved result',
+        toolCalls: [
+          {
+            id: 'call-1',
+            name: 'read_page',
+            output: 'Saved tool output',
+            timestamp: '2026-10-31T01:00:00Z',
+          },
+        ],
+        createdAt: 1,
+      })
+      old.sqlite.exec('DROP INDEX scheduled_jobs_profile_id_idx')
+      old.sqlite.exec('ALTER TABLE scheduled_jobs DROP COLUMN profile_id')
+      old.sqlite.exec('ALTER TABLE scheduled_job_runs DROP COLUMN profile_id')
+      const migrationCount = old.sqlite
+        .query('SELECT count(*) AS count FROM __drizzle_migrations')
+        .get()
+      closeDb()
+
+      const options = {
+        dbPath,
+        ...(missingMigrations && {
+          migrationsDir: join(mkTempDir(), 'missing'),
+        }),
+      }
+      const repaired = initializeDb(options)
+      expect(await dbScheduledJobStore.get(job.id)).toEqual(job)
+      expect(await dbScheduledJobRunStore.get(run.id)).toEqual(run)
+      expect(
+        repaired.sqlite
+          .query('SELECT count(*) AS count FROM __drizzle_migrations')
+          .get(),
+      ).toEqual(migrationCount)
+      expect(
+        repaired.sqlite
+          .query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'scheduled_jobs_profile_id_idx'",
+          )
+          .get(),
+      ).toEqual({ name: 'scheduled_jobs_profile_id_idx' })
+
+      // Match the chat tool's insert-and-return path, including the implicit
+      // profile_id selected by SQLite RETURNING after the insert.
+      expect(
+        await dbScheduledJobStore.insertIfAbsent({
+          id: 'new-job',
+          name: 'New schedule',
+          query: 'Check the price daily',
+          scheduleType: 'daily',
+          scheduleTime: '10:30',
+          enabled: true,
+          providerId: 'existing-provider',
+        }),
+      ).toMatchObject({
+        id: 'new-job',
+        profileId: null,
+        providerId: 'existing-provider',
+      })
+      expect(
+        await dbScheduledJobRunStore.upsert({
+          id: 'new-run',
+          jobId: 'new-job',
+          status: 'running',
+          startedAt: 300,
+        }),
+      ).toMatchObject({ id: 'new-run', profileId: null })
+      expect(await dbScheduledJobStore.list()).toHaveLength(2)
+      await dbScheduledJobStore.remove('new-job')
+      expect(await dbScheduledJobRunStore.get('new-run')).toBeNull()
+
+      closeDb()
+      initializeDb(options)
+      expect(await dbScheduledJobStore.list()).toEqual([job])
+      expect(await dbScheduledJobRunStore.list()).toEqual([run])
     },
   )
 

@@ -49,7 +49,7 @@ export function openBrowserOsDatabase(options: OpenDbOptions): DbHandle {
 
   const db = drizzle(sqlite, { schema })
   if (options.runMigrations !== false) {
-    restoreProviderProfileColumn(sqlite)
+    restoreReservedProfileColumns(sqlite)
     if (migrationsDir) {
       migrate(db, { migrationsFolder: migrationsDir })
     } else {
@@ -71,29 +71,50 @@ export function openBrowserOsDatabase(options: OpenDbOptions): DbHandle {
   }
 }
 
-/** Some shipped databases dropped this reserved column without a matching journal change. */
-function restoreProviderProfileColumn(sqlite: BunDatabase): void {
-  const statement = sqlite.prepare<{ name: string }, []>(
-    'PRAGMA table_info(providers)',
-  )
-  let columns: { name: string }[]
-  try {
-    columns = statement.all()
-  } finally {
-    statement.finalize()
-  }
-  if (
-    columns.length === 0 ||
-    columns.some((column) => column.name === 'profile_id')
-  ) {
-    return
-  }
-  sqlite.transaction(() => {
-    sqlite.exec('ALTER TABLE providers ADD COLUMN profile_id text')
-    sqlite.exec(
-      'CREATE INDEX IF NOT EXISTS providers_profile_id_idx ON providers (profile_id)',
+/**
+ * Some shipped schemas removed these reserved columns while recording the
+ * original migrations as applied. Repair before both migration paths: recorded
+ * migrations will not run again, and fallback indexes require the columns.
+ */
+function restoreReservedProfileColumns(sqlite: BunDatabase): void {
+  const tables = [
+    'providers',
+    'llm_providers',
+    'scheduled_jobs',
+    'scheduled_job_runs',
+  ]
+  const needsRepair = (table: string): boolean => {
+    const statement = sqlite.prepare<{ name: string }, []>(
+      `PRAGMA table_info(${table})`,
     )
-  })()
+    let columns: { name: string }[]
+    try {
+      columns = statement.all()
+    } finally {
+      statement.finalize()
+    }
+    return (
+      columns.length > 0 &&
+      !columns.some((column) => column.name === 'profile_id')
+    )
+  }
+  if (!tables.some(needsRepair)) return
+  sqlite
+    .transaction(() => {
+      for (const table of tables) {
+        // Recheck after acquiring the write lock: another server may have
+        // repaired the same database between inspection and transaction start.
+        if (!needsRepair(table)) continue
+        sqlite.exec(`ALTER TABLE ${table} ADD COLUMN profile_id text`)
+        // Run history is indexed by job and execution time, not profile.
+        if (table !== 'scheduled_job_runs') {
+          sqlite.exec(
+            `CREATE INDEX IF NOT EXISTS ${table}_profile_id_idx ON ${table} (profile_id)`,
+          )
+        }
+      }
+    })
+    .immediate()
 }
 
 /** Resolves migrations from explicit test paths, packaged resources, or the source tree. */
