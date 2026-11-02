@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
-import type { z } from 'zod'
+import { type ModelMessage, stepCountIs, ToolLoopAgent, tool } from 'ai'
+import { MockLanguageModelV3 } from 'ai/test'
+import { z } from 'zod'
 import { buildNudgeToolSet } from '../../src/agent/nudge-tools'
 import { createScheduledJobRoutes } from '../../src/api/routes/scheduled-jobs'
 import type { ScheduledJobRow } from '../../src/lib/db/schema'
@@ -37,14 +39,42 @@ const input = {
   query: '每天查看商品价格，降价时附上原价、现价和优惠链接。',
   suggestedName: '商品价格监控',
   scheduleType: 'daily' as const,
+  testToolCallId: 'test-1',
 }
+
+const testedMessages: ModelMessage[] = [
+  { role: 'user', content: input.query },
+  {
+    role: 'assistant',
+    content: [
+      {
+        type: 'tool-call',
+        toolCallId: 'test-1',
+        toolName: 'read',
+        input: { page: 1 },
+      },
+    ],
+  },
+  {
+    role: 'tool',
+    content: [
+      {
+        type: 'tool-result',
+        toolCallId: 'test-1',
+        toolName: 'read',
+        output: { type: 'json', value: { price: 100 } },
+      },
+    ],
+  },
+]
 
 async function execute(
   tool: ReturnType<typeof buildNudgeToolSet>[string],
   args: Record<string, unknown> = input,
   toolCallId = 'call-1',
+  messages: ModelMessage[] = testedMessages,
 ) {
-  const result = (await tool.execute?.(args, { toolCallId, messages: [] })) as {
+  const result = (await tool.execute?.(args, { toolCallId, messages })) as {
     isError: boolean
     content: { text: string }[]
   }
@@ -62,6 +92,93 @@ async function nextEvent(reader: ReadableStreamDefaultReader<Uint8Array>) {
 }
 
 describe('schedule creation from chat', () => {
+  it('refuses to save or register an untested task', async () => {
+    const store = memoryStore()
+    let synced = false
+    const tools = buildNudgeToolSet({
+      conversationId: 'chat',
+      store,
+      sync: {
+        request: async () => {
+          synced = true
+        },
+        notify: () => {},
+      },
+    })
+    await expect(
+      execute(tools.create_schedule, input, 'untested', []),
+    ).rejects.toThrow('实际试运行')
+    expect(await store.list()).toEqual([])
+    expect(synced).toBe(false)
+  })
+
+  it('uses real SDK tool history to create only after successful execution', async () => {
+    const store = memoryStore()
+    const events: string[] = []
+    const tools = buildNudgeToolSet({
+      conversationId: 'sdk-chat',
+      store,
+      sync: {
+        request: async () => {
+          events.push('alarm')
+        },
+        notify: () => {},
+      },
+    })
+    let step = 0
+    const model = new MockLanguageModelV3({
+      doGenerate: async () => {
+        const call =
+          step++ === 0
+            ? { toolName: 'read', toolCallId: 'test-1', input: '{}' }
+            : step === 2
+              ? {
+                  toolName: 'create_schedule',
+                  toolCallId: 'create-1',
+                  input: JSON.stringify(input),
+                }
+              : undefined
+        return {
+          content: call
+            ? [{ type: 'tool-call' as const, ...call }]
+            : [{ type: 'text' as const, text: '已创建' }],
+          finishReason: {
+            unified: call ? ('tool-calls' as const) : ('stop' as const),
+            raw: undefined,
+          },
+          usage: {
+            inputTokens: {
+              total: 1,
+              noCache: 1,
+              cacheRead: undefined,
+              cacheWrite: undefined,
+            },
+            outputTokens: { total: 1, text: 1, reasoning: undefined },
+          },
+          warnings: [],
+        }
+      },
+    })
+    const agent = new ToolLoopAgent({
+      model,
+      stopWhen: stepCountIs(3),
+      tools: {
+        ...tools,
+        read: tool({
+          inputSchema: z.object({}),
+          execute: async () => {
+            events.push('test')
+            expect(await store.list()).toEqual([])
+            return { price: 100 }
+          },
+        }),
+      },
+    })
+    const result = await agent.generate({ prompt: '每天早上9点监控商品价格' })
+    expect(result.text).toBe('已创建')
+    expect(events).toEqual(['test', 'alarm'])
+    expect(await store.list()).toHaveLength(1)
+  })
   it('saves the enabled job before success and waits for the browser alarm receipt', async () => {
     const store = memoryStore()
     const sync = new ScheduleSync()
@@ -215,5 +332,98 @@ describe('schedule creation from chat', () => {
       scheduleInterval: 2,
       scheduleTime: null,
     })
+  })
+})
+
+describe('schedule cancellation from chat', () => {
+  it('lists IDs and waits for alarm removal before confirming cancellation', async () => {
+    const store = memoryStore()
+    const synced = Promise.withResolvers<void>()
+    const tools = buildNudgeToolSet({
+      conversationId: 'chat',
+      store,
+      sync: {
+        request: async () => synced.promise,
+        notify: () => {},
+      },
+    })
+    const job = await store.upsert({
+      id: 'job-1',
+      name: '会计处取数',
+      query: '执行会计处取数',
+      scheduleType: 'daily',
+      scheduleTime: '09:00',
+    })
+    expect((await execute(tools.list_schedules, {})).data.jobs).toMatchObject([
+      { jobId: job.id, enabled: true },
+    ])
+    let finished = false
+    const pending = execute(tools.cancel_schedule, { jobId: job.id }).then(
+      (result) => {
+        finished = true
+        return result
+      },
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect((await store.get(job.id))?.enabled).toBe(false)
+    expect(finished).toBe(false)
+    synced.resolve()
+    expect((await pending).data).toMatchObject({
+      type: 'schedule_cancelled',
+      jobId: job.id,
+      enabled: false,
+    })
+    expect(await store.list()).toHaveLength(1)
+    expect(
+      (await execute(tools.cancel_schedule, { jobId: job.id })).data.type,
+    ).toBe('schedule_cancelled')
+  })
+
+  it('keeps a task disabled after a sync failure and permits retry', async () => {
+    const store = memoryStore()
+    let fail = true
+    const tools = buildNudgeToolSet({
+      conversationId: 'chat',
+      store,
+      sync: {
+        request: async () => {
+          if (fail) throw new Error('worker offline')
+        },
+        notify: () => {},
+      },
+    })
+    const created = await store.upsert({
+      id: 'job-1',
+      name: '取数',
+      query: '取数',
+      scheduleType: 'daily',
+    })
+    await expect(
+      execute(tools.cancel_schedule, { jobId: created.id }),
+    ).rejects.toThrow('尚未确认清除闹钟')
+    expect((await store.get(created.id))?.enabled).toBe(false)
+    fail = false
+    expect(
+      (await execute(tools.cancel_schedule, { jobId: created.id })).data.type,
+    ).toBe('schedule_cancelled')
+    await expect(
+      execute(tools.cancel_schedule, { jobId: 'unknown' }),
+    ).rejects.toThrow('未找到')
+  })
+
+  it('does not reactivate cancelled schedules when creation is replayed', async () => {
+    const store = memoryStore()
+    const tools = buildNudgeToolSet({
+      conversationId: 'chat',
+      store,
+      sync: { request: async () => {}, notify: () => {} },
+    })
+    const created = (await execute(tools.create_schedule)).data
+    await execute(tools.cancel_schedule, { jobId: created.jobId })
+    expect(
+      (await execute(tools.create_schedule, input, 'call-1', [])).data.type,
+    ).toBe('schedule_inactive')
+    expect((await store.get(created.jobId))?.enabled).toBe(false)
+    expect(await store.list()).toHaveLength(1)
   })
 })

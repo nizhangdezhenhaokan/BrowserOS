@@ -25,7 +25,13 @@ After the agent completes a task that could run on a schedule, it will suggest s
 - "Can this run daily at 8am?"
 - "Automate this task"
 
-The agent fills in the task details for you. Just review and confirm. See [Smart Nudges](/browseros/features/smart-nudges#schedule-suggestion) for more details.
+When you ask the agent to create a schedule, it first runs the task to check its required parameters, credentials, permissions, and service access. If anything is missing, it asks you to supply it before creating the schedule. Passwords are collected through the dedicated credentials form. Loading a skill or collecting credentials alone does not count as a successful test. For financial data collection, the test must return a successful service acceptance and a request ID; this does not mean that the downstream audit has finished.
+
+The agent creates the schedule only after a successful test and confirmation that the browser has registered its alarm. The card then lets you edit the saved task. For irreversible actions, the agent uses a service-provided validation path instead of performing the action early. See [Smart Nudges](/browseros/features/smart-nudges#schedule-suggestion) for more details.
+
+A successful test verifies the current conditions. Later runs still require BrowserOS to be running, valid credentials, and an available service. Financial credentials are held in browser memory and must be entered again after closing the browser.
+
+You can also cancel a schedule in conversation, for example: "Cancel the daily accounting data collection task." The agent looks up the task, disables future runs, and waits for the browser to confirm that its alarm has been removed. The task and its history remain available in settings. Cancellation does not interrupt a run that has already started.
 
 ### From settings
 

@@ -112,6 +112,20 @@ describe('synchronizeScheduledAlarms', () => {
     )
   })
 
+  test('does not acknowledge cancellation while a stale alarm remains', async () => {
+    const { api } = alarmApi([
+      {
+        name: 'scheduled-job-deleted',
+        scheduledTime: 1,
+        persistAcrossSessions: true,
+      },
+    ])
+    api.clear = async () => false
+    await expect(synchronizeScheduledAlarms([], api)).rejects.toThrow(
+      '未能清除',
+    )
+  })
+
   test('rejects an invalid schedule instead of silently skipping its alarm', async () => {
     const { api } = alarmApi()
     await expect(

@@ -214,6 +214,8 @@ export class AiSdkAgent {
       reservedInternalToolNames.add('request_credentials')
       reservedInternalToolNames.add('create_schedule')
       reservedInternalToolNames.add('suggest_schedule')
+      reservedInternalToolNames.add('list_schedules')
+      reservedInternalToolNames.add('cancel_schedule')
       for (const name of EXPERT_TOOL_NAMES) reservedInternalToolNames.add(name)
 
       const customSpecs = await buildMcpServerSpecs({
@@ -324,7 +326,9 @@ export class AiSdkAgent {
       ) {
         delete tools.suggest_schedule
         delete tools.create_schedule
+        delete tools.cancel_schedule
       }
+      if (config.resolvedConfig.isScheduledTask) delete tools.list_schedules
 
       // Build system prompt with optional section exclusions
       const excludeSections: string[] = []

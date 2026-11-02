@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, rmdirSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { ModelMessage } from 'ai'
 import { Hono } from 'hono'
 import {
   type ScheduledJobRow,
@@ -62,15 +63,43 @@ test('chat creation reaches SQLite and the browser alarm before reporting succes
     const tools = buildNudgeToolSet({ conversationId: 'isolated-http-test' })
     const invoke = tools.create_schedule.execute as unknown as (
       input: Record<string, unknown>,
-      options: { toolCallId: string; messages: [] },
+      options: { toolCallId: string; messages: ModelMessage[] },
     ) => Promise<{ content: { text: string }[] }>
     const output = await invoke(
       {
         suggestedName: '商品价格监控',
         query: '每天监控商品价格，降价时给出原价、现价和优惠链接。',
         scheduleType: 'daily',
+        testToolCallId: 'price-test',
       },
-      { toolCallId: 'create-1', messages: [] },
+      {
+        toolCallId: 'create-1',
+        messages: [
+          { role: 'user', content: '每天监控商品价格' },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'price-test',
+                toolName: 'read',
+                input: {},
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'price-test',
+                toolName: 'read',
+                output: { type: 'json', value: { price: 100 } },
+              },
+            ],
+          },
+        ],
+      },
     )
     const created = JSON.parse(output.content[0].text)
     expect(created.type).toBe('schedule_created')
@@ -106,6 +135,21 @@ test('chat creation reaches SQLite and the browser alarm before reporting succes
     expect(new Date(alarm.scheduledTime).getHours()).toBe(10)
     expect(new Date(alarm.scheduledTime).getMinutes()).toBe(30)
     expect(errors).toEqual([])
+
+    // Conversational cancellation reaches SQLite and clears the real broker's
+    // alarm before confirming success, while retaining the job/history.
+    const cancel = tools.cancel_schedule.execute as typeof invoke
+    const cancelled = await cancel(
+      { jobId: created.jobId },
+      { toolCallId: 'cancel-1', messages: [] },
+    )
+    expect(JSON.parse(cancelled.content[0].text).type).toBe(
+      'schedule_cancelled',
+    )
+    expect((await list()).jobs).toMatchObject([
+      { id: created.jobId, enabled: false },
+    ])
+    expect(registered.size).toBe(0)
   } finally {
     broker.stop()
     await running

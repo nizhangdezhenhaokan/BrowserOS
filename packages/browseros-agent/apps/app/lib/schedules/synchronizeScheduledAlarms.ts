@@ -19,6 +19,9 @@ export async function synchronizeScheduledAlarms(
   for (const alarm of existing) {
     if (alarm.name.startsWith('scheduled-job-') && !names.has(alarm.name)) {
       await alarms.clear(alarm.name)
+      if (await alarms.get(alarm.name)) {
+        throw new Error(`未能清除定时任务闹钟“${alarm.name}”`)
+      }
     }
   }
   for (const job of enabled) {
