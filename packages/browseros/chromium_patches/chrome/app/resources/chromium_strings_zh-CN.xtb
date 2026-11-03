@@ -1,0 +1,14 @@
+diff --git a/chrome/app/resources/chromium_strings_zh-CN.xtb b/chrome/app/resources/chromium_strings_zh-CN.xtb
+--- a/chrome/app/resources/chromium_strings_zh-CN.xtb
++++ b/chrome/app/resources/chromium_strings_zh-CN.xtb
+@@ -1,6 +1,10 @@
+ <?xml version="1.0" ?>
+ <!DOCTYPE translationbundle>
+ <translationbundle lang="zh-CN">
++<!-- Session restore translations for the GensideAI branded message IDs. -->
++<translation id="643545457940177081">继续上次的浏览：GensideAI 已恢复您上次打开的标签页。如需关闭此功能，请前往</translation>
++<translation id="4827272815727575149">继续上次的浏览：GensideAI 会在每次重启时恢复上次打开的标签页。如需关闭此功能，请前往</translation>
++<translation id="5098454211314909467">继续上次的浏览：GensideAI 可以在每次重启时恢复上次打开的标签页。如需开启此功能，请前往</translation>
+ <translation id="1026101648481255140">继续安装</translation>
+ <translation id="1029669172902658969">重新启动以更新 Chromium 操作系统(&amp;C)</translation>
+ <translation id="1040916596585577953">Chromium 建议您检查此扩展程序</translation>

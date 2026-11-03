@@ -1,6 +1,5 @@
 import { type FC, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { getBrowserOSAdapter } from '@/lib/browseros/adapter'
 import { Capabilities, Feature } from '@/lib/browseros/capabilities'
@@ -12,8 +11,8 @@ export type ToolbarSettingsState = {
 }
 
 const DEFAULT_NATIVE_TOOLBAR_SETTINGS_STATE: ToolbarSettingsState = {
-  showToolbarLabels: true,
-  verticalTabsEnabled: true,
+  showToolbarLabels: false,
+  verticalTabsEnabled: false,
   supportsVerticalTabs: false,
 }
 
@@ -28,11 +27,11 @@ export async function loadToolbarSettingsState(): Promise<ToolbarSettingsState> 
     )
     const verticalTabsEnabled = supportsVerticalTabs
       ? (await adapter.getPref(BROWSEROS_PREFS.VERTICAL_TABS_ENABLED))
-          ?.value !== false
-      : true
+          ?.value === true
+      : false
 
     return {
-      showToolbarLabels: labelsPref?.value !== false,
+      showToolbarLabels: labelsPref?.value === true,
       verticalTabsEnabled,
       supportsVerticalTabs,
     }
@@ -42,8 +41,8 @@ export async function loadToolbarSettingsState(): Promise<ToolbarSettingsState> 
 }
 
 export const ToolbarSettingsCard: FC = () => {
-  const [showToolbarLabels, setShowToolbarLabels] = useState(true)
-  const [verticalTabsEnabled, setVerticalTabsEnabled] = useState(true)
+  const [showToolbarLabels, setShowToolbarLabels] = useState(false)
+  const [verticalTabsEnabled, setVerticalTabsEnabled] = useState(false)
   const [supportsVerticalTabs, setSupportsVerticalTabs] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
 
@@ -88,18 +87,20 @@ export const ToolbarSettingsCard: FC = () => {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div className="space-y-0.5">
-            <Label
-              htmlFor="show-toolbar-labels"
-              className="font-medium text-sm"
-            >
+            <p id="show-toolbar-labels-label" className="font-medium text-sm">
               显示按钮文字
-            </Label>
-            <p className="text-muted-foreground text-xs">
+            </p>
+            <p
+              id="show-toolbar-labels-description"
+              className="text-muted-foreground text-xs"
+            >
               在工具栏按钮图标旁显示文字标签
             </p>
           </div>
           <Switch
             id="show-toolbar-labels"
+            aria-labelledby="show-toolbar-labels-label"
+            aria-describedby="show-toolbar-labels-description"
             checked={showToolbarLabels}
             onCheckedChange={(checked) =>
               handleToggle(
@@ -115,18 +116,23 @@ export const ToolbarSettingsCard: FC = () => {
         {supportsVerticalTabs && (
           <div className="flex items-center justify-between border-border border-t pt-4">
             <div className="space-y-0.5">
-              <Label
-                htmlFor="vertical-tabs-enabled"
+              <p
+                id="vertical-tabs-enabled-label"
                 className="font-medium text-sm"
               >
                 使用垂直标签页
-              </Label>
-              <p className="text-muted-foreground text-xs">
+              </p>
+              <p
+                id="vertical-tabs-enabled-description"
+                className="text-muted-foreground text-xs"
+              >
                 关闭后将恢复为水平标签页栏
               </p>
             </div>
             <Switch
               id="vertical-tabs-enabled"
+              aria-labelledby="vertical-tabs-enabled-label"
+              aria-describedby="vertical-tabs-enabled-description"
               checked={verticalTabsEnabled}
               onCheckedChange={(checked) =>
                 handleToggle(

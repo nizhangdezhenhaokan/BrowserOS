@@ -205,9 +205,9 @@ describe('ToolbarSettingsCard', () => {
 
     const state = await loadToolbarSettingsState()
 
-    expect(state.showToolbarLabels).toBe(true)
+    expect(state.showToolbarLabels).toBe(false)
     expect(state.supportsVerticalTabs).toBe(false)
-    expect(state.verticalTabsEnabled).toBe(true)
+    expect(state.verticalTabsEnabled).toBe(false)
   })
 
   it('renders supported toolbar settings without the unsupported Hub control', () => {

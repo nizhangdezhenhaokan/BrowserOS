@@ -18,12 +18,17 @@ const SidebarLayoutContent: FC = () => {
   const isChatPage = location.pathname === '/home/chat'
   const isMobile = useIsMobile()
   const [sidebarOpen, setSidebarOpen] = useState(
-    () => location.state?.expandSidebar === true,
+    () =>
+      location.pathname === '/home' || location.state?.expandSidebar === true,
   )
   const [mobileOpen, setMobileOpen] = useState(false)
   const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false)
   const [newConversationKey, setNewConversationKey] = useState(0)
   const [historyFocusRequest, setHistoryFocusRequest] = useState(0)
+
+  useEffect(() => {
+    if (location.pathname === '/home') setSidebarOpen(true)
+  }, [location.pathname])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {

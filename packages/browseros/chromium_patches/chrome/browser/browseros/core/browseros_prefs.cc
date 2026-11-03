@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/core/browseros_prefs.cc b/chrome/browser/b
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/core/browseros_prefs.cc
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,124 @@
 +// Copyright 2025 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -25,9 +25,8 @@ new file mode 100644
 +
 +  registry->RegisterBooleanPref(prefs::kShowAssistant,
 +                                show_toolbar_controls_by_default);
-+  registry->RegisterBooleanPref(prefs::kShowToolbarLabels,
-+                                show_toolbar_controls_by_default);
-+  registry->RegisterBooleanPref(prefs::kVerticalTabsEnabled, true);
++  registry->RegisterBooleanPref(prefs::kShowToolbarLabels, false);
++  registry->RegisterBooleanPref(prefs::kVerticalTabsEnabled, false);
 +  registry->RegisterBooleanPref(prefs::kShowTabGroupsInBookmarkBar, false);
 +
 +  registry->RegisterStringPref(prefs::kProviders, "");

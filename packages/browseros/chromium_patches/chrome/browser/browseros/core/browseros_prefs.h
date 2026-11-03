@@ -27,10 +27,10 @@ new file mode 100644
 +// Boolean: Show Assistant in toolbar (default: true)
 +inline constexpr char kShowAssistant[] = "browseros.show_assistant";
 +
-+// Boolean: Show labels on BrowserOS toolbar actions (default: true)
++// Boolean: Show labels on BrowserOS toolbar actions (default: false)
 +inline constexpr char kShowToolbarLabels[] = "browseros.show_toolbar_labels";
 +
-+// Boolean: Enable vertical tabs (default: true)
++// Boolean: Enable vertical tabs (default: false)
 +inline constexpr char kVerticalTabsEnabled[] =
 +    "browseros.vertical_tabs_enabled";
 +
