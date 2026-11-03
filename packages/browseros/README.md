@@ -87,6 +87,26 @@ browseros package        # Package into distributable (DMG, installer, AppImage)
 browseros sign           # Code sign the binary (macOS/Windows)
 ```
 
+### Windows build memory
+
+On Windows, the build system chooses Ninja parallelism from available physical
+memory and remaining commit capacity, reserving 2 GB and budgeting 4 GB per job.
+Other running applications therefore reduce the automatic job count. If memory
+cannot be queried, the build uses one job. This is a startup estimate, not a
+guarantee against memory exhaustion as other processes grow during a build.
+
+For `LLVM ERROR: out of memory` or Windows error `0x5AF`, retry incrementally
+with a single job; already compiled files are reused:
+
+```powershell
+$env:BROWSEROS_NINJA_JOBS = '1'
+# Re-run your original build command in this PowerShell session.
+```
+
+If the error persists with one job, free memory by closing applications or
+check Windows virtual memory settings. `BROWSEROS_NINJA_JOBS` explicitly
+overrides automatic selection for both compilation and installer builds.
+
 ## Patch System
 
 BrowserOS applies patches on top of vanilla Chromium. Patches are organized in two directories:

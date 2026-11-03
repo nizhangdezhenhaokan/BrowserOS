@@ -31,7 +31,7 @@ class ComputeNinjaJobsTest(unittest.TestCase):
     def test_valid_override_on_windows_skips_memory_probe(self):
         with (
             mock.patch.object(standard, "IS_WINDOWS", return_value=True),
-            mock.patch.object(standard, "_windows_total_memory_gb") as probe,
+            mock.patch.object(standard, "_windows_memory_gb") as probe,
         ):
             jobs = standard.compute_ninja_jobs({"BROWSEROS_NINJA_JOBS": "24"})
         self.assertEqual(jobs, 24)
@@ -40,24 +40,69 @@ class ComputeNinjaJobsTest(unittest.TestCase):
     def test_invalid_override_on_windows_falls_through_to_memory_cap(self):
         with (
             mock.patch.object(standard, "IS_WINDOWS", return_value=True),
-            mock.patch.object(standard, "_windows_total_memory_gb", return_value=64.0),
+            mock.patch.object(
+                standard, "_windows_memory_gb", return_value=(64.0, 64.0, 128.0)
+            ),
             mock.patch("os.cpu_count", return_value=32),
         ):
             jobs = standard.compute_ninja_jobs({"BROWSEROS_NINJA_JOBS": "abc"})
-        self.assertEqual(jobs, 16)
+        self.assertEqual(jobs, 15)
 
-    def test_windows_caps_jobs_by_physical_memory(self):
+    def test_windows_caps_jobs_by_available_memory(self):
         with (
             mock.patch.object(standard, "IS_WINDOWS", return_value=True),
-            mock.patch.object(standard, "_windows_total_memory_gb", return_value=64.0),
+            mock.patch.object(
+                standard, "_windows_memory_gb", return_value=(64.0, 64.0, 128.0)
+            ),
             mock.patch("os.cpu_count", return_value=32),
         ):
-            self.assertEqual(standard.compute_ninja_jobs({}), 16)
+            self.assertEqual(standard.compute_ninja_jobs({}), 15)
+
+    def test_windows_busy_16gb_machine_uses_one_job(self):
+        with (
+            mock.patch.object(standard, "IS_WINDOWS", return_value=True),
+            mock.patch.object(
+                standard, "_windows_memory_gb", return_value=(15.7, 2.7, 11.6)
+            ),
+            mock.patch("os.cpu_count", return_value=24),
+        ):
+            self.assertEqual(standard.compute_ninja_jobs({}), 1)
+
+    def test_windows_commit_headroom_limits_jobs_despite_available_ram(self):
+        with (
+            mock.patch.object(standard, "IS_WINDOWS", return_value=True),
+            mock.patch.object(
+                standard, "_windows_memory_gb", return_value=(64.0, 32.0, 10.0)
+            ),
+            mock.patch("os.cpu_count", return_value=32),
+        ):
+            self.assertEqual(standard.compute_ninja_jobs({}), 2)
+
+    def test_windows_reserves_memory_before_calculating_jobs(self):
+        with (
+            mock.patch.object(standard, "IS_WINDOWS", return_value=True),
+            mock.patch.object(
+                standard, "_windows_memory_gb", return_value=(16.0, 10.0, 32.0)
+            ),
+            mock.patch("os.cpu_count", return_value=24),
+        ):
+            self.assertEqual(standard.compute_ninja_jobs({}), 2)
+
+    def test_windows_exhausted_commit_still_uses_one_job(self):
+        with (
+            mock.patch.object(standard, "IS_WINDOWS", return_value=True),
+            mock.patch.object(
+                standard, "_windows_memory_gb", return_value=(16.0, 8.0, 0.5)
+            ),
+        ):
+            self.assertEqual(standard.compute_ninja_jobs({}), 1)
 
     def test_windows_clamps_to_cpu_count(self):
         with (
             mock.patch.object(standard, "IS_WINDOWS", return_value=True),
-            mock.patch.object(standard, "_windows_total_memory_gb", return_value=256.0),
+            mock.patch.object(
+                standard, "_windows_memory_gb", return_value=(256.0, 256.0, 512.0)
+            ),
             mock.patch("os.cpu_count", return_value=16),
         ):
             self.assertEqual(standard.compute_ninja_jobs({}), 16)
@@ -65,26 +110,30 @@ class ComputeNinjaJobsTest(unittest.TestCase):
     def test_windows_never_returns_less_than_one_job(self):
         with (
             mock.patch.object(standard, "IS_WINDOWS", return_value=True),
-            mock.patch.object(standard, "_windows_total_memory_gb", return_value=2.0),
+            mock.patch.object(
+                standard, "_windows_memory_gb", return_value=(2.0, 2.0, 4.0)
+            ),
             mock.patch("os.cpu_count", return_value=8),
         ):
             self.assertEqual(standard.compute_ninja_jobs({}), 1)
 
-    def test_windows_memory_probe_failure_falls_back_to_default(self):
+    def test_windows_memory_probe_failure_uses_one_job(self):
         with (
             mock.patch.object(standard, "IS_WINDOWS", return_value=True),
-            mock.patch.object(standard, "_windows_total_memory_gb", return_value=None),
+            mock.patch.object(standard, "_windows_memory_gb", return_value=None),
             mock.patch("os.cpu_count", return_value=32),
         ):
-            self.assertIsNone(standard.compute_ninja_jobs({}))
+            self.assertEqual(standard.compute_ninja_jobs({}), 1)
 
     def test_windows_unknown_cpu_count_uses_memory_value(self):
         with (
             mock.patch.object(standard, "IS_WINDOWS", return_value=True),
-            mock.patch.object(standard, "_windows_total_memory_gb", return_value=64.0),
+            mock.patch.object(
+                standard, "_windows_memory_gb", return_value=(64.0, 64.0, 128.0)
+            ),
             mock.patch("os.cpu_count", return_value=None),
         ):
-            self.assertEqual(standard.compute_ninja_jobs({}), 16)
+            self.assertEqual(standard.compute_ninja_jobs({}), 15)
 
 
 class AutoninjaCommandTest(unittest.TestCase):
@@ -116,13 +165,15 @@ class AutoninjaCommandTest(unittest.TestCase):
     def test_windows_uses_bat_and_memory_capped_jobs(self):
         with (
             mock.patch.object(standard, "IS_WINDOWS", return_value=True),
-            mock.patch.object(standard, "_windows_total_memory_gb", return_value=64.0),
+            mock.patch.object(
+                standard, "_windows_memory_gb", return_value=(64.0, 64.0, 128.0)
+            ),
             mock.patch("os.cpu_count", return_value=32),
         ):
             cmd = standard.autoninja_command("out/Default_x64", ["chrome"], {})
         self.assertEqual(
             cmd,
-            ["autoninja.bat", "-C", "out/Default_x64", "-j", "16", "chrome"],
+            ["autoninja.bat", "-C", "out/Default_x64", "-j", "15", "chrome"],
         )
 
 

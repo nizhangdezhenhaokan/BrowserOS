@@ -20,10 +20,11 @@ from ...lib.utils import (
 )
 
 GB_PER_COMPILE_JOB = 4
+GB_MEMORY_RESERVE = 2
 
 
-def _windows_total_memory_gb() -> Optional[float]:
-    """Total physical RAM in GB via GlobalMemoryStatusEx; None when unavailable."""
+def _windows_memory_gb() -> Optional[tuple[float, float, float]]:
+    """Total RAM, available RAM and commit headroom via GlobalMemoryStatusEx."""
     if sys.platform != "win32":
         return None
     try:
@@ -46,13 +47,17 @@ def _windows_total_memory_gb() -> Optional[float]:
         status.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
         if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
             return None
-        return status.ullTotalPhys / (1024**3)
+        return (
+            status.ullTotalPhys / (1024**3),
+            status.ullAvailPhys / (1024**3),
+            status.ullAvailPageFile / (1024**3),
+        )
     except Exception:
         return None
 
 
 def compute_ninja_jobs(env: Optional[Mapping[str, str]] = None) -> Optional[int]:
-    """Resolve the -j value: env override, else Windows RAM cap, else None (autoninja default)."""
+    """Resolve -j from an override or the available Windows memory/commit budget."""
     if env is None:
         env = os.environ
 
@@ -70,22 +75,34 @@ def compute_ninja_jobs(env: Optional[Mapping[str, str]] = None) -> Optional[int]
     if not IS_WINDOWS():
         return None
 
-    total_gb = _windows_total_memory_gb()
-    if total_gb is None:
+    memory = _windows_memory_gb()
+    if memory is None:
         log_warning(
-            "Could not query physical memory; using autoninja default parallelism"
+            "Could not query available Windows memory; using -j 1 "
+            "(override with BROWSEROS_NINJA_JOBS)"
         )
-        return None
+        return 1
 
-    # Windows has no overcommit: official+ThinLTO clang-cl jobs peak ~4 GB each,
-    # and one-job-per-core exhausts commit (LLVM ERROR: out of memory).
-    jobs = max(1, int(total_gb) // GB_PER_COMPILE_JOB)
+    # Total RAM alone overestimates capacity when other applications already
+    # occupy memory. Bound both resident and committed allocations, leaving
+    # headroom for ninja, the OS and changes in other processes' memory use.
+    total_gb, available_gb, commit_gb = memory
+    budget_gb = max(0, min(available_gb, commit_gb) - GB_MEMORY_RESERVE)
+    jobs = max(
+        1,
+        min(
+            int(total_gb // GB_PER_COMPILE_JOB),
+            int(budget_gb // GB_PER_COMPILE_JOB),
+        ),
+    )
     cpus = os.cpu_count()
     if cpus:
         jobs = min(jobs, cpus)
     log_info(
-        f"Ninja parallelism: -j {jobs} (capped by {int(total_gb)} GB RAM / "
-        f"{GB_PER_COMPILE_JOB} GB per job; override with BROWSEROS_NINJA_JOBS)"
+        f"Ninja parallelism: -j {jobs} (RAM {total_gb:.1f} GB total, "
+        f"{available_gb:.1f} GB available; commit headroom {commit_gb:.1f} GB; "
+        f"reserve {GB_MEMORY_RESERVE} GB, {GB_PER_COMPILE_JOB} GB per job; "
+        "override with BROWSEROS_NINJA_JOBS)"
     )
     return jobs
 
