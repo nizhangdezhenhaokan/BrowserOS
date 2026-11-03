@@ -70,6 +70,11 @@ export interface ResourceBuildProductDescriptor extends ProductBuildSpec {
   includeArtifactIdentity?: boolean
   archiveFilesOnly?: boolean
   expectedArtifactFiles?: (target: BuildTarget) => readonly string[]
+  stageResources?: (context: {
+    sourceRoot: string
+    resourcesDir: string
+    target: BuildTarget
+  }) => Promise<void>
 }
 
 export interface BuildProductDescriptor extends ResourceBuildProductDescriptor {

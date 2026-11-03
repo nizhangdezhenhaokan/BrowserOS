@@ -20,6 +20,7 @@ export type RecorderLaunchResult = {
 
 interface LauncherOptions {
   resourcesDir?: string
+  logDirectory?: string
   projectDirectory?: string
   prepareRuntime?: (root: string) => Promise<Runtime>
   spawnProcess?: typeof spawn
@@ -131,7 +132,7 @@ export class SkillRecorderLauncher {
       const runtime = await (
         this.options.prepareRuntime ?? prepareReviewedRuntime
       )(root)
-      const logDir = path.join(root, 'log')
+      const logDir = this.options.logDirectory ?? path.join(root, 'log')
       mkdirSync(logDir, { recursive: true })
       logFile = path.join(
         logDir,
@@ -146,7 +147,7 @@ export class SkillRecorderLauncher {
           [root],
           {
             cwd: root,
-            env: runtime.env,
+            env: { ...runtime.env, SKILL_RECORDER_LOG_DIR: logDir },
             windowsHide: true,
             stdio: ['ignore', fd, fd, 'ipc'],
           },

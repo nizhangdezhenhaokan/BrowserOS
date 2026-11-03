@@ -87,7 +87,13 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
       .route('/shutdown', createShutdownRoute({ onShutdown }))
       .route('/status', createStatusRoute({ browser, activity }))
       .route('/skills', createSkillsRoutes())
-      .route('/skill-recorder', createSkillRecorderRoutes({ resourcesDir }))
+      .route(
+        '/skill-recorder',
+        createSkillRecorderRoutes({
+          resourcesDir,
+          executionDir: config.executionDir,
+        }),
+      )
       .route('/oauth', oauthRoutes(tokenManager))
       .route(
         '/mcp',

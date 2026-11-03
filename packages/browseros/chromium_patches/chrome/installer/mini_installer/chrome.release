@@ -23,7 +23,7 @@ diff --git a/chrome/installer/mini_installer/chrome.release b/chrome/installer/m
  Extensions\*.*: %(VersionDir)s\Extensions\
  locales\*.pak: %(VersionDir)s\Locales
 
-@@ -63,6 +68,23 @@
+@@ -63,6 +68,24 @@
  #
  MEIPreload\manifest.json: %(VersionDir)s\MEIPreload\
  MEIPreload\preloaded_data.pb: %(VersionDir)s\MEIPreload\
@@ -36,6 +36,7 @@ diff --git a/chrome/installer/mini_installer/chrome.release b/chrome/installer/m
 +BrowserOSServer\default\resources\bin\third_party\*.*: %(VersionDir)s\BrowserOSServer\default\resources\bin\third_party\
 +BrowserOSServer\default\resources\db\migrations\*.*: %(VersionDir)s\BrowserOSServer\default\resources\db\migrations\
 +BrowserOSServer\default\resources\db\migrations\meta\*.*: %(VersionDir)s\BrowserOSServer\default\resources\db\migrations\meta\
++BrowserOSServer\default\resources\skill-recorder: %(VersionDir)s\BrowserOSServer\default\resources\
 +
 +#
 +# BrowserClaw Server

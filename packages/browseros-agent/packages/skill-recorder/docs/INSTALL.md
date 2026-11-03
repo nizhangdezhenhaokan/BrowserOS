@@ -38,6 +38,18 @@ npm start
 
 `npm ci` 会重新安装依赖。执行后如果 Electron 校验元数据缺失，请重新执行 `npm run electron:install-reviewed`。该脚本用于准备开发运行时，与独立应用安装程序不同。
 
+## Windows 浏览器发行构建
+
+Windows x64 的 `bun scripts/build/server.ts --target=windows-x64 --no-upload`
+现在会一并构建记录器。构建机需安装上述 Node.js 和 npm，并放到 `PATH`。
+构建工具与目标运行依赖分开安装，兼容 Linux 上生成 Windows 资源包的发布流程。
+
+构建工具在独立临时目录中使用记录器的 `package-lock.json` 和安装脚本策略，
+准备并校验 Electron，生成 `dist`、`dist-electron`，再将生产依赖、离线 OCR
+模型和运行时复制到服务器产物的 `resources/skill-recorder`。
+该目录随浏览器 Windows 安装包递归分发；用户机器无需 Node.js、npm 或源码。
+从浏览器启动时，日志写入浏览器执行目录的 `skill-recorder/log`，不写入安装目录。
+
 ## 日常开发与启动
 
 依赖和运行时已准备好时：

@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 
 // 源码位于 electron，构建产物位于 dist-electron；两者的上级都是项目根目录。
-const logDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "log");
+const logDirectory = process.env.SKILL_RECORDER_LOG_DIR
+  ? path.resolve(process.env.SKILL_RECORDER_LOG_DIR)
+  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "log");
 const logFile = path.join(
   logDirectory,
   `runtime-${new Date().toISOString().slice(0, 10)}-${process.pid}.log`,

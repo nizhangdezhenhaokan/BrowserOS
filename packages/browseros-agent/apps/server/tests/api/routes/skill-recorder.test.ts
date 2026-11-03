@@ -62,6 +62,43 @@ async function withProject(run: (root: string) => Promise<void>) {
 }
 
 describe('技能录制入口', () => {
+  it('从打包资源启动，并把日志写到资源目录之外', async () => {
+    await withProject(async (root) => {
+      const resources = path.join(root, 'resources')
+      const recorder = path.join(resources, 'skill-recorder')
+      for (const file of [
+        'package.json',
+        'scripts/run-reviewed-electron.mjs',
+        'dist/index.html',
+        'dist-electron/main.js',
+      ]) {
+        await mkdir(path.dirname(path.join(recorder, file)), {
+          recursive: true,
+        })
+        await writeFile(path.join(recorder, file), '')
+      }
+      const logDirectory = path.join(root, 'execution', 'logs')
+      const launcher = new SkillRecorderLauncher({
+        resourcesDir: resources,
+        logDirectory,
+        prepareRuntime: async (directory) => {
+          expect(directory).toBe(recorder)
+          return { executable: 'reviewed-electron', env: {} }
+        },
+        spawnProcess: ((_executable, args, options) => {
+          expect(args).toEqual([recorder])
+          expect(options?.env?.SKILL_RECORDER_LOG_DIR).toBe(logDirectory)
+          const child = new FakeChild()
+          queueMicrotask(() =>
+            child.emit('message', { type: 'skill-recorder:ready' }),
+          )
+          return child as unknown as ChildProcess
+        }) as typeof spawn,
+      })
+      expect((await launcher.launch()).status).toBe('launched')
+    })
+  })
+
   it('私有保存通道保持请求标识，重试复用文件且浏览器技能列表可读', async () => {
     await withProject(async (root) => {
       configureSkillsDirectory(root)

@@ -2,6 +2,7 @@ import {
   type BuildProductDescriptor,
   wasmBinaryPlugin,
 } from '@browseros/build-server-tools'
+import { stageSkillRecorder } from './skill-recorder'
 
 export const SERVER_BUNDLE_ENTRYPOINT = 'apps/server/src/compiled-bootstrap.ts'
 
@@ -29,6 +30,7 @@ export const browserosServerBuildProduct: BuildProductDescriptor = {
   stagedBinaryBaseName: 'browseros_server',
   archiveBaseName: 'browseros-server-resources',
   defaultManifestPath: 'scripts/build/config/server-prod-resources.json',
+  stageResources: stageSkillRecorder,
   env: {
     requiredInlineEnvKeys: REQUIRED_PROD_VARS,
     inlineEnvKeys: INLINED_ENV_VARS,

@@ -244,6 +244,16 @@ jobs:
         working-directory: packages/browseros-agent
         run: bun ci
 
+      - name: Setup skill recorder Node.js
+        if: inputs.resource-mode == 'source' && inputs.product == 'browseros' && inputs.platform == 'windows'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24.19.0'
+
+      - name: Setup skill recorder npm
+        if: inputs.resource-mode == 'source' && inputs.product == 'browseros' && inputs.platform == 'windows'
+        run: npm install --global npm@11.17.0
+
       - name: Setup BrowserOS neo server toolchain
         if: inputs.resource-mode == 'source' && inputs.product == 'browserclaw'
         run: |

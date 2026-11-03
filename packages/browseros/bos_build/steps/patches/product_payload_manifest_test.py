@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Tests for product payload manifest patches."""
 
+import contextlib
+import importlib.util
+import os
 import re
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 
 from ...lib.paths import get_package_root
 
@@ -99,6 +105,58 @@ class ProductPayloadManifestPatchTest(unittest.TestCase):
             "browseros_extensions\\*.*: %(VersionDir)s\\browseros_extensions\\",
             manifest.splitlines(),
         )
+
+    @unittest.skipUnless(os.name == "nt", "Windows installer staging")
+    def test_installer_preserves_nested_skill_recorder_runtime(self) -> None:
+        chromium_src = Path(
+            os.environ.get(
+                "CHROMIUM_SRC", get_package_root().parents[2] / "chromium/src"
+            )
+        )
+        script = chromium_src / "chrome/tools/build/win/create_installer_archive.py"
+        if not script.is_file():
+            self.skipTest("Chromium checkout unavailable")
+        spec = importlib.util.spec_from_file_location("recorder_archive_test", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.options = SimpleNamespace(use_static_angle="False")
+        manifest = _patched_source("chrome/installer/mini_installer/chrome.release")
+        entries = [line for line in manifest.splitlines() if "skill-recorder:" in line]
+        self.assertEqual(len(entries), 1)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            relative = Path("BrowserOSServer/default/resources/skill-recorder")
+            files = [
+                "package.json",
+                "dist/assets/index.js",
+                "dist-electron/assets/tessdata/eng.traineddata",
+                "node_modules/electron/dist/electron.exe",
+                "node_modules/node-pty/prebuilds/win32-x64/conpty.node",
+            ]
+            for name in files:
+                file = root / relative / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(name)
+            config_file = root / "chrome.release"
+            config_file.write_text("[GENERAL]\n" + entries[0] + "\n")
+            config = module.Readconfig(str(config_file), "1.2.3.4")
+            staging = root / "staging"
+            staging.mkdir()
+            with contextlib.chdir(root):
+                module.CopySectionFilesToStagingDir(
+                    config, "GENERAL", str(staging), ".", False
+                )
+            installed = staging / "Chrome-bin/1.2.3.4" / relative
+            self.assertEqual(
+                {
+                    p.relative_to(installed).as_posix()
+                    for p in installed.rglob("*")
+                    if p.is_file()
+                },
+                set(files),
+            )
+            for name in files:
+                self.assertEqual((installed / name).read_text(), name)
 
     def test_gn_sources_follow_product_matrix(self) -> None:
         build = _patched_source("chrome/browser/browseros/bundled_extensions/BUILD.gn")

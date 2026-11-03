@@ -159,6 +159,12 @@ export async function stageTargetArtifact(
     await stageRule(rootDir, sourceRoot, rule, target, client, r2)
   }
 
+  await product.stageResources?.({
+    sourceRoot,
+    resourcesDir: join(rootDir, 'resources'),
+    target,
+  })
+
   return finalizeArtifact(rootDir, target, version, identity)
 }
 
@@ -184,6 +190,12 @@ export async function stageCompiledArtifact(
       target,
     )
   }
+
+  await product.stageResources?.({
+    sourceRoot,
+    resourcesDir: join(rootDir, 'resources'),
+    target,
+  })
 
   return finalizeArtifact(rootDir, target, version, identity)
 }

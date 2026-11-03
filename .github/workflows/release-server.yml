@@ -292,6 +292,14 @@ jobs:
           fi
           wine --version
 
+      - name: Setup skill recorder Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24.19.0'
+
+      - name: Setup skill recorder npm
+        run: npm install --global npm@11.17.0
+
       - name: Install browseros-agent dependencies
         working-directory: packages/browseros-agent
         run: bun ci
