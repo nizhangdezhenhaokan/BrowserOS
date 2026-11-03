@@ -32,17 +32,18 @@ import { NewProviderDialog } from './NewProviderDialog'
  */
 export const BrowserOsAiPane: FC = () => {
   const {
-    providers,
+    providers: runtimeProviders,
     defaultProviderId,
     saveProvider,
     setDefaultProvider,
     deleteProvider,
     isUnavailable: providersUnavailable,
   } = useLlmProviders()
+  const providers = runtimeProviders.filter((provider) => !provider.isBuiltIn)
   const { baseUrl: agentServerUrl } = useAgentServerUrl()
   const coding = useCodingAgents()
   const defaultTarget = useDefaultChatTarget({
-    providers,
+    providers: runtimeProviders,
     agents: coding.agents,
     defaultProviderId,
     setDefaultProvider,

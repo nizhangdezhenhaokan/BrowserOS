@@ -102,6 +102,8 @@ export interface ProviderStore {
    * is unknown, so a stale pointer cannot be stored.
    */
   setDefault(id: string): Promise<boolean>
+  /** Select the virtual built-in model without inserting a user provider. */
+  clearDefault(): Promise<void>
 }
 
 async function list(): Promise<PublicProviderRow[]> {
@@ -251,6 +253,14 @@ async function setDefault(id: string): Promise<boolean> {
   })
 }
 
+async function clearDefault(): Promise<void> {
+  getDb()
+    .update(providers)
+    .set({ isDefault: false })
+    .where(eq(providers.isDefault, true))
+    .run()
+}
+
 export const dbProviderStore: ProviderStore = {
   list,
   listLlm,
@@ -262,4 +272,5 @@ export const dbProviderStore: ProviderStore = {
   getDefault,
   getDefaultWithCredentials,
   setDefault,
+  clearDefault,
 }

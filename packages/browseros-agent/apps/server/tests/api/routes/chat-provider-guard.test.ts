@@ -88,7 +88,7 @@ describe('chat provider credentials', () => {
   // row is read, so the provenance flag alone would wave these through, and
   // the resolver would then hand over this machine's oauth token or the
   // gateway credential to a caller that proved nothing.
-  it.each(['chatgpt-pro', 'github-copilot', 'browseros'])(
+  it.each(['chatgpt-pro', 'github-copilot'])(
     'refuses an untrusted caller naming %s with an unknown id',
     async (provider) => {
       const response = await routes().request('/', {
@@ -104,6 +104,30 @@ describe('chat provider credentials', () => {
       expect(response.status).toBe(403)
     },
   )
+
+  it('refuses an untrusted caller selecting the built-in model', async () => {
+    const response = await routes().request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: chatBody({
+        target: { type: 'browseros', providerId: 'browseros-fixed-vllm' },
+      }),
+    })
+    expect(response.status).toBe(403)
+  })
+
+  it('rejects the retired hosted configuration before using any credentials', async () => {
+    const response = await routes().request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: chatBody({
+        target: { type: 'browseros', providerId: 'not-stored' },
+        provider: 'browseros',
+        model: 'some-model',
+      }),
+    })
+    expect(response.status).toBe(400)
+  })
 
   // Bringing your own configuration is what this path always allowed, and it
   // stays allowed: nothing of the user's is being spent.

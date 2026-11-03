@@ -96,7 +96,18 @@ export async function hydrateChatProvider(
   store: ChatProviderLookup,
   fixedConfig: FixedVllmConfig | null = loadFixedVllmConfig(),
 ): Promise<HydrationResult> {
-  if (fixedConfig) {
+  const namedId = request.target.providerId
+  const row =
+    fixedConfig && namedId === fixedConfig.providerId
+      ? null
+      : await resolveStoredProvider(store, namedId)
+  const useBuiltin =
+    fixedConfig &&
+    !row &&
+    (namedId === fixedConfig.providerId ||
+      ((!namedId || namedId === 'browseros') &&
+        (!request.provider || request.provider === 'browseros')))
+  if (useBuiltin) {
     return {
       ok: true,
       usedStoredProvider: true,
@@ -122,9 +133,6 @@ export async function hydrateChatProvider(
     }
   }
 
-  const namedId = request.target.providerId
-  const row = await resolveStoredProvider(store, namedId)
-
   if (row && row.kind !== 'llm') {
     // Reached by naming an acp agent on the browseros path, or by having one
     // selected while the client sends no target. Falling through would run the
@@ -144,7 +152,8 @@ export async function hydrateChatProvider(
   if (hydrated.provider === 'browseros') {
     return {
       ok: false,
-      error: 'Legacy BrowserOS hosted provider is unavailable; select a default LLM provider',
+      error:
+        'Legacy BrowserOS hosted provider is unavailable; select a default LLM provider',
     }
   }
 

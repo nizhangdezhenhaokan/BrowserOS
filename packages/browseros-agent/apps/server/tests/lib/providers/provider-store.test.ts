@@ -45,6 +45,16 @@ describe('dbProviderStore', () => {
     initializeDb({ dbPath: join(dir, 'db', 'browseros.sqlite') })
   }
 
+  test('clearing the selection keeps user configurations for switching back', async () => {
+    useTempDb()
+    await dbProviderStore.upsert(baseProvider())
+    await dbProviderStore.setDefault(PROVIDER_ID)
+    await dbProviderStore.clearDefault()
+    expect(await dbProviderStore.getDefault()).toBeNull()
+    expect(await dbProviderStore.get(PROVIDER_ID)).not.toBeNull()
+    expect(await dbProviderStore.setDefault(PROVIDER_ID)).toBe(true)
+  })
+
   test('persists header templates across reopen, edits, and explicit removal', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'browseros-providers-test-'))
     tempDirs.push(dir)

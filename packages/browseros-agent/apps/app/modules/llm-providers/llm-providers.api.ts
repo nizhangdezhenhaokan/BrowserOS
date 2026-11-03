@@ -64,15 +64,20 @@ export async function listProviders(): Promise<LlmProviderConfig[]> {
   return toProviderConfigs(providers)
 }
 
-/**
- * 获取前端可选择的模型。
- *
- * BrowserOS 托管模型仅保留在服务端历史数据中，智慧小财神前端不展示、
- * 不选择该模型，避免覆盖用户已经配置好的智谱模型。
- */
+/** Runtime model choices, including safe metadata for the built-in model. */
 export async function fetchProviders(): Promise<LlmProviderConfig[]> {
-  const configs = await listProviders()
-  return configs.filter((provider) => provider.type !== 'browseros')
+  const client = await providersClient()
+  const response = await client.runtime.$get()
+  if (!response.ok) {
+    throw new Error(`加载模型列表失败（HTTP ${response.status}）`)
+  }
+  const { providers, builtinProviderId } = await response.json()
+  return toProviderConfigs(providers)
+    .filter((provider) => provider.type !== 'browseros')
+    .map((provider) => ({
+      ...provider,
+      isBuiltIn: provider.id === builtinProviderId,
+    }))
 }
 
 /**
@@ -82,7 +87,7 @@ export async function listProvidersOrNull(): Promise<
   LlmProviderConfig[] | null
 > {
   try {
-    return await listProviders()
+    return await fetchProviders()
   } catch {
     return null
   }

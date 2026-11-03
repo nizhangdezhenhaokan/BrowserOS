@@ -50,7 +50,7 @@ const DEFAULT_PROVIDER_URLS: Record<string, string> = {
   openrouter: 'https://openrouter.ai/api/v1',
 }
 
-/** 与浏览器聊天一样，固定部署配置优先；否则使用当前选择，没有选择时沿用列表首项。 */
+/** 与浏览器聊天一样优先使用用户选择，没有选择时使用内置模型。 */
 export async function loadBrowserModelConfiguration(
   options: {
     store?: Pick<
@@ -74,20 +74,21 @@ export async function loadBrowserModelConfiguration(
   let temperature: number | undefined
   let reasoningEffort: string | undefined
   let supportsImages = true
-  if (fixed) {
+  let row = await store.getDefaultWithCredentials()
+  if (row?.type === 'browseros') row = null
+  if (!row && !fixed) {
+    const first = (await store.listLlm()).find(
+      (entry) => entry.type !== 'browseros',
+    )
+    row = first ? await store.getWithCredentials(first.id) : null
+  }
+  if (!row && fixed) {
     providerId = fixed.providerId
-    providerName = '浏览器固定模型'
+    providerName = fixed.model
     baseUrl = fixed.baseUrl
     apiKey = fixed.apiKey ?? ''
     model = fixed.model
   } else {
-    let row = await store.getDefaultWithCredentials()
-    if (!row || row.type === 'browseros') {
-      const first = (await store.listLlm()).find(
-        (entry) => entry.type !== 'browseros',
-      )
-      row = first ? await store.getWithCredentials(first.id) : null
-    }
     if (!row)
       throw new BrowserModelConfigError(
         'CONFIG_MISSING',

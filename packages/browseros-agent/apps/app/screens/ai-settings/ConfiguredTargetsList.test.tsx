@@ -27,10 +27,11 @@ beforeAll(async () => {
 })
 
 const builtIn = {
-  id: 'browseros',
-  name: 'BrowserOS',
-  type: 'browseros',
-  modelId: 'default',
+  id: 'browseros-fixed-vllm',
+  name: 'gemma-4-31B-it',
+  type: 'openai-compatible',
+  modelId: 'gemma-4-31B-it',
+  isBuiltIn: true,
 } as LlmProviderConfig
 
 const custom = {
@@ -68,7 +69,7 @@ function render(
     createElement(ConfiguredTargetsList, {
       providers: [builtIn, custom],
       coding,
-      selectedProviderId: 'browseros',
+      selectedProviderId: custom.id,
       selectedAgentId: null,
       testingProviderId: null,
       onSelectProvider: () => {},
@@ -84,14 +85,14 @@ function render(
 describe('ConfiguredTargetsList', () => {
   it('renders providers and agents in one list', () => {
     const html = render()
-    expect(html).toContain('BrowserOS')
+    expect(html).not.toContain('gemma-4-31B-it')
     expect(html).toContain('My OpenAI')
     expect(html).toContain('Review agent')
   })
 
   it('keeps the brand icons for each kind of target', () => {
     const html = render()
-    expect(html).toContain('data-icon="browseros"')
+    expect(html).not.toContain('data-icon="browseros"')
     expect(html).toContain('data-icon="provider"')
     expect(html).toContain('data-icon="adapter"')
   })
@@ -109,27 +110,27 @@ describe('ConfiguredTargetsList', () => {
   it('puts every target in one radio group', () => {
     const html = render()
     const radios = html.match(/name="default-provider"/g) ?? []
-    expect(radios).toHaveLength(3)
+    expect(radios).toHaveLength(2)
   })
 
   it('marks exactly one row as default', () => {
     const html = render()
-    expect((html.match(/Default</g) ?? []).length).toBe(1)
+    expect((html.match(/>默认</g) ?? []).length).toBe(1)
     expect((html.match(/checked=""/g) ?? []).length).toBe(1)
   })
 
   it('moves the default marker when an agent is selected instead', () => {
     const html = render({ selectedProviderId: null, selectedAgentId: 'a1' })
     const defaultRow = html.slice(html.indexOf('Review agent'))
-    expect(defaultRow).toContain('Default<')
+    expect(defaultRow).toContain('默认<')
   })
 
   it('offers an actions menu for user-owned targets only', () => {
     const html = render()
-    expect(html).toContain('aria-label="Actions for My OpenAI"')
-    expect(html).toContain('aria-label="Actions for Review agent"')
+    expect(html).toContain('aria-label="My OpenAI 的操作"')
+    expect(html).toContain('aria-label="Review agent 的操作"')
     // The built-in provider cannot be tested, edited or deleted.
-    expect(html).not.toContain('aria-label="Actions for BrowserOS"')
+    expect(html).not.toContain('aria-label="gemma-4-31B-it 的操作"')
   })
 
   // Asserting utility classes rather than layout because the reserved width

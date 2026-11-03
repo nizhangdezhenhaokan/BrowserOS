@@ -1,6 +1,10 @@
 import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
 import { z } from 'zod'
+import {
+  FIXED_VLLM_PROVIDER_ID,
+  loadFixedVllmConfig,
+} from '../../lib/clients/llm/fixed-vllm-config'
 import { refinePrompt } from '../../lib/clients/llm/refine-prompt'
 import { logger } from '../../lib/logger'
 import { AgentLLMConfigSchema } from '../types'
@@ -19,7 +23,11 @@ export function createRefinePromptRoutes(deps: RefinePromptRouteDeps = {}) {
     '/',
     zValidator('json', RefinePromptRequestSchema),
     async (c) => {
-      const { prompt, name, ...llmConfig } = c.req.valid('json')
+      const { prompt, name, ...requestedConfig } = c.req.valid('json')
+      const llmConfig =
+        requestedConfig.providerId === FIXED_VLLM_PROVIDER_ID
+          ? { ...requestedConfig, ...loadFixedVllmConfig() }
+          : requestedConfig
 
       logger.info('Refine prompt request', {
         provider: llmConfig.provider,

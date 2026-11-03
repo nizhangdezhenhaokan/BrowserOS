@@ -53,6 +53,11 @@ function store(
 }
 
 describe('录制器的浏览器模型来源', () => {
+  it('未选择用户模型时使用内置模型，名称与模型一致', async () => {
+    const result = await loadBrowserModelConfiguration({ store: store(null) })
+    expect(result.providerName).toBe('gemma-4-31B-it')
+    expect(result.config.model).toBe(result.providerName)
+  })
   it('使用当前选择的完整模型配置，保留自定义认证头和免密钥端点', async () => {
     const row = provider({
       apiKey: null,
@@ -73,7 +78,7 @@ describe('录制器的浏览器模型来源', () => {
     expect(result.config.supportsImages).toBe(false)
   })
 
-  it('固定部署覆盖浏览器选择；未设置默认项时与前端一样选择首个可见模型', async () => {
+  it('用户选择优先于内置部署；禁用内置模型时使用首个可见模型', async () => {
     const row = provider()
     const fixed = await loadBrowserModelConfiguration({
       store: store(row),
@@ -84,8 +89,8 @@ describe('录制器的浏览器模型来源', () => {
         baseUrl: 'http://127.0.0.1:9998/v1',
       },
     })
-    expect(fixed.config.model).toBe('fixed-model')
-    expect(fixed.config.apiKey).toBe('')
+    expect(fixed.config.model).toBe(row.modelId)
+    expect(fixed.config.apiKey).toBe(row.apiKey)
     const fallback = await loadBrowserModelConfiguration({
       store: store(null, [provider({ type: 'browseros', id: 'retired' }), row]),
       fixedConfig: null,

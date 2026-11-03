@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { createProvidersRoutes } from '../../../src/api/routes/providers'
+import { FIXED_VLLM_PROVIDER_ID } from '../../../src/lib/clients/llm/fixed-vllm-config'
 import type { ProviderRow } from '../../../src/lib/db/schema'
 import type {
   ProviderStore,
@@ -57,6 +58,9 @@ function memoryStore(initial: ProviderRow[] = []) {
     listLlm: async () => [...rows.values()].filter((row) => row.kind === 'llm'),
     getDefault: async () =>
       [...rows.values()].find((row) => row.isDefault) ?? null,
+    clearDefault: async () => {
+      for (const row of rows.values()) row.isDefault = false
+    },
     setDefault: async (id) => {
       if (!rows.has(id)) return false
       for (const row of rows.values()) row.isDefault = row.id === id
@@ -286,12 +290,14 @@ describe('llm provider routes', () => {
   })
 
   describe('default', () => {
-    it('reports no default when none is set', async () => {
+    it('uses the built-in model when none is selected', async () => {
       const routes = createProvidersRoutes(memoryStore([row()]))
       const response = await routes.request('/default')
 
       expect(response.status).toBe(200)
-      expect(await response.json()).toEqual({ provider: null })
+      expect(await response.json()).toMatchObject({
+        provider: { id: FIXED_VLLM_PROVIDER_ID, name: 'gemma-4-31B-it' },
+      })
     })
 
     it('points the default at a provider', async () => {
@@ -325,9 +331,62 @@ describe('llm provider routes', () => {
       const { store } = memoryStore([row({ id: 'default' })])
       const routes = createProvidersRoutes({ store })
 
-      expect(await (await routes.request('/default')).json()).toEqual({
-        provider: null,
+      expect(await (await routes.request('/default')).json()).toMatchObject({
+        provider: { id: FIXED_VLLM_PROVIDER_ID },
       })
     })
+  })
+
+  it('offers the built-in model only as redacted runtime metadata', async () => {
+    const { store, rows } = memoryStore()
+    const routes = createProvidersRoutes({ store })
+    expect(await (await routes.request('/')).json()).toEqual({ providers: [] })
+    const runtime = await (await routes.request('/runtime')).json()
+    expect(runtime).toMatchObject({
+      builtinProviderId: FIXED_VLLM_PROVIDER_ID,
+      providers: [
+        { id: FIXED_VLLM_PROVIDER_ID, name: 'gemma-4-31B-it', baseUrl: null },
+      ],
+    })
+    expect(runtime.providers[0]).not.toHaveProperty('apiKey')
+    expect(JSON.stringify(runtime)).not.toContain('10.208.211.245')
+    expect(rows.size).toBe(0)
+  })
+
+  it('switches between user and built-in models without creating a configured row', async () => {
+    const { store, rows } = memoryStore([row()])
+    const routes = createProvidersRoutes({ store })
+    for (const providerId of [
+      PROVIDER_ID,
+      FIXED_VLLM_PROVIDER_ID,
+      PROVIDER_ID,
+    ]) {
+      const response = await routes.request('/default', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ providerId }),
+      })
+      expect(response.status).toBe(200)
+      expect(await (await routes.request('/default')).json()).toMatchObject({
+        provider: { id: providerId },
+      })
+    }
+    await routes.request(`/${PROVIDER_ID}`, { method: 'DELETE' })
+    expect(await (await routes.request('/default')).json()).toMatchObject({
+      provider: { id: FIXED_VLLM_PROVIDER_ID },
+    })
+    expect(rows.size).toBe(0)
+  })
+
+  it('does not allow saving a user row with the built-in identity', async () => {
+    const { store, rows } = memoryStore()
+    const routes = createProvidersRoutes({ store })
+    const response = await routes.request(`/${FIXED_VLLM_PROVIDER_ID}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    expect(response.status).toBe(403)
+    expect(rows.size).toBe(0)
   })
 })

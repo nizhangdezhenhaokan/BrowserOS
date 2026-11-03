@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'bun:test'
 import {
   type ChatProviderLookup,
-  hydrateChatProvider,
+  hydrateChatProvider as hydrateWithBuiltin,
 } from '../../../src/api/services/chat-provider-config'
 import type { BrowserOsChatRequest } from '../../../src/api/types'
-import { FIXED_VLLM_PROVIDER_ID } from '../../../src/lib/clients/llm/fixed-vllm-config'
+import {
+  FIXED_VLLM_PROVIDER_ID,
+  type FixedVllmConfig,
+} from '../../../src/lib/clients/llm/fixed-vllm-config'
 import type { ProviderRow } from '../../../src/lib/db/schema'
+
+// Compatibility cases explicitly exercise a server without a built-in.
+const hydrateChatProvider = (
+  request: BrowserOsChatRequest,
+  store: ChatProviderLookup,
+  fixed: FixedVllmConfig | null = null,
+) => hydrateWithBuiltin(request, store, fixed)
 
 function row(overrides: Partial<ProviderRow> = {}): ProviderRow {
   return {
@@ -56,9 +66,45 @@ function request(
 }
 
 describe('hydrateChatProvider', () => {
-  it('forces the Server-owned vLLM config over a client selection', async () => {
+  it('uses the bundled model on a fresh profile', async () => {
+    const result = await hydrateWithBuiltin(request(), lookup())
+    expect(result.ok && result.usedStoredProvider).toBe(true)
+    expect(result.ok && result.request).toMatchObject({
+      provider: 'openai-compatible',
+      model: 'gemma-4-31B-it',
+      target: { type: 'browseros', providerId: FIXED_VLLM_PROVIDER_ID },
+    })
+  })
+
+  it('honors named and default user selections with the built-in deployment enabled', async () => {
+    for (const target of [
+      { type: 'browseros', providerId: 'anthropic-1' },
+      { type: 'browseros' },
+    ]) {
+      const result = await hydrateWithBuiltin(
+        request({ target }),
+        lookup([row({ isDefault: true })]),
+      )
+      expect(result.ok && result.request).toMatchObject({
+        provider: 'anthropic',
+        model: 'claude-sonnet-4-6',
+        apiKey: 'sk-stored',
+      })
+    }
+  })
+
+  it('does not silently replace a missing named provider with the built-in', async () => {
+    const result = await hydrateWithBuiltin(
+      request({ target: { type: 'browseros', providerId: 'deleted' } }),
+      lookup(),
+    )
+    expect(result.ok).toBe(false)
+  })
+
+  it('uses the Server-owned config when the built-in model is selected', async () => {
     const result = await hydrateChatProvider(
       request({
+        target: { type: 'browseros', providerId: FIXED_VLLM_PROVIDER_ID },
         provider: 'anthropic',
         model: 'client-model',
         apiKey: 'client-secret',

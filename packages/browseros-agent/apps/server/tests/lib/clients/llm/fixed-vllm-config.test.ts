@@ -5,8 +5,12 @@ import {
 } from '../../../../src/lib/clients/llm/fixed-vllm-config'
 
 describe('loadFixedVllmConfig', () => {
-  it('returns null when fixed vLLM is not configured', () => {
-    expect(loadFixedVllmConfig({})).toBeNull()
+  it('uses the bundled model without environment overrides', () => {
+    expect(loadFixedVllmConfig({})).toMatchObject({
+      providerId: FIXED_VLLM_PROVIDER_ID,
+      model: 'gemma-4-31B-it',
+      baseUrl: 'http://10.208.211.245:28070/v1',
+    })
   })
 
   it('creates one OpenAI-compatible provider', () => {
@@ -25,10 +29,11 @@ describe('loadFixedVllmConfig', () => {
     })
   })
 
-  it('rejects a partial fixed configuration', () => {
+  it('rejects an explicitly empty model', () => {
     expect(() =>
       loadFixedVllmConfig({
         BROWSEROS_VLLM_BASE_URL: 'http://127.0.0.1:8000/v1',
+        BROWSEROS_VLLM_MODEL: '',
       }),
     ).toThrow('BROWSEROS_VLLM_MODEL')
   })

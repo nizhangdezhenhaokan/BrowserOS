@@ -9,6 +9,12 @@ import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import {
+  builtinVllmProvider,
+  FIXED_VLLM_PROVIDER_ID,
+  type FixedVllmConfig,
+  loadFixedVllmConfig,
+} from '../../lib/clients/llm/fixed-vllm-config'
+import {
   dbProviderStore,
   type ProviderStore,
 } from '../../lib/providers/provider-store'
@@ -56,26 +62,53 @@ const ImportProvidersSchema = z.object({
   providers: z.array(UpsertProviderSchema.extend({ id: z.string().min(1) })),
 })
 
-export function createProvidersRoutes(options: { store?: ProviderStore } = {}) {
+export function createProvidersRoutes(
+  options: { store?: ProviderStore; fixedConfig?: FixedVllmConfig | null } = {},
+) {
   const store = options.store ?? dbProviderStore
+  const fixed =
+    options.fixedConfig === undefined
+      ? loadFixedVllmConfig()
+      : options.fixedConfig
+  const builtin = fixed ? builtinVllmProvider(fixed) : null
+  const getDefault = async () => {
+    const selected = await store.getDefault()
+    return selected?.kind === 'llm' && selected.type === 'browseros'
+      ? builtin
+      : (selected ?? builtin)
+  }
 
   return (
     new Hono<Env>()
       .get('/', async (c) => c.json({ providers: await store.list() }))
+      // Runtime choices include the virtual model; `/` stays user-configured only.
+      .get('/runtime', async (c) =>
+        c.json({
+          providers: [...(await store.list()), ...(builtin ? [builtin] : [])],
+          builtinProviderId: builtin?.id ?? null,
+        }),
+      )
       // The one selected provider, of any kind. Kept ahead of /:providerId so
       // the literal path is not read as an id.
-      .get('/default', async (c) =>
-        c.json({ provider: await store.getDefault() }),
-      )
+      .get('/default', async (c) => c.json({ provider: await getDefault() }))
       .put('/default', zValidator('json', SetDefaultSchema), async (c) => {
-        const updated = await store.setDefault(c.req.valid('json').providerId)
+        const providerId = c.req.valid('json').providerId
+        if (builtin && providerId === builtin.id) {
+          await store.clearDefault()
+          return c.json({ provider: builtin })
+        }
+        const updated = await store.setDefault(providerId)
         if (!updated) return c.json({ error: 'Unknown provider' }, 404)
-        return c.json({ provider: await store.getDefault() })
+        return c.json({ provider: await getDefault() })
       })
       .post('/import', zValidator('json', ImportProvidersSchema), async (c) => {
         const imported: string[] = []
         const skipped: string[] = []
         for (const provider of c.req.valid('json').providers) {
+          if (provider.id === FIXED_VLLM_PROVIDER_ID) {
+            skipped.push(provider.id)
+            continue
+          }
           const saved = await store.insertIfAbsent(provider)
           ;(saved ? imported : skipped).push(provider.id)
         }
@@ -91,6 +124,9 @@ export function createProvidersRoutes(options: { store?: ProviderStore } = {}) {
         zValidator('param', IdParamSchema),
         zValidator('json', UpsertProviderSchema),
         async (c) => {
+          if (c.req.valid('param').providerId === FIXED_VLLM_PROVIDER_ID) {
+            return c.json({ error: 'Built-in provider is read-only' }, 403)
+          }
           const provider = await store.upsert({
             ...c.req.valid('json'),
             id: c.req.valid('param').providerId,

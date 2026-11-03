@@ -86,22 +86,26 @@
 
 Provider Factory（`src/agent/provider-factory.ts`）根据运行时配置创建 AI SDK Provider，并支持在无需重启的情况下热切换不同 Provider。
 
-### 固定 vLLM 模型
+### 内置默认 vLLM 模型
 
-设置下面三个 Server 环境变量后，`/chat` 将固定使用一个 vLLM
-OpenAI-compatible 模型，并忽略客户端提交的 Provider、Base URL、API Key
-和模型选择：
+未配置或未选择用户模型时，`/chat` 默认使用内置的 OpenAI-compatible 模型
+`gemma-4-31B-it`。用户可添加自己的提供商并切换使用，也可在聊天模型选择器中
+切回内置模型。内置提供商名称始终与模型名一致，不出现在 AI 设置页的“已配置
+提供商”列表中，也不写入用户提供商数据库；地址和 API Key 仅由服务端持有。
+
+下面的 Server 环境变量可覆盖内置值（生产构建也会嵌入这些覆盖值）：
 
 ```env
-BROWSEROS_VLLM_BASE_URL=http://127.0.0.1:8000/v1
-BROWSEROS_VLLM_API_KEY=
-BROWSEROS_VLLM_MODEL=your-served-model-name
+BROWSEROS_VLLM_BASE_URL=http://10.208.211.245:28070/v1
+BROWSEROS_VLLM_API_KEY=xixian-sjailab@245
+BROWSEROS_VLLM_MODEL=gemma-4-31B-it
 ```
 
 `BROWSEROS_VLLM_BASE_URL` 必须包含 `/v1`。智能体通过 OpenAI-compatible
 Chat Completions 调用模型；模型需要支持 vLLM 的 `/v1/chat/completions`，并在
-智能体模式下支持工具调用。API Key 可留空（取决于 vLLM 启动参数）。只配置其中
-一部分会直接报出缺少的配置，避免退回到客户端选择的 Provider。
+智能体模式下支持工具调用。未设置的变量使用内置值；API Key 可显式设为空
+（取决于 vLLM 启动参数）。配置无效的地址或空模型名会报错。用户选择的模型
+优先于内置默认值，模型请求失败时不会自动切换服务。
 
 ## 目录结构
 

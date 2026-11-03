@@ -287,7 +287,7 @@ export const ENV_REGISTRY: readonly EnvKeySpec[] = [
     key: 'BROWSEROS_VLLM_BASE_URL',
     section: 'server',
     description:
-      'Fixed vLLM OpenAI-compatible base URL, including the /v1 prefix.',
+      'Optional override for the built-in vLLM base URL, including /v1. User-selected providers take priority.',
     secret: false,
     schema: urlSchema,
     modes: {
@@ -296,7 +296,7 @@ export const ENV_REGISTRY: readonly EnvKeySpec[] = [
         commented: true,
       },
       production: {
-        value: 'http://127.0.0.1:8000/v1',
+        value: 'http://10.208.211.245:28070/v1',
         commented: true,
       },
     },
@@ -305,24 +305,24 @@ export const ENV_REGISTRY: readonly EnvKeySpec[] = [
     key: 'BROWSEROS_VLLM_API_KEY',
     section: 'server',
     description:
-      'Optional API key sent to the fixed vLLM OpenAI-compatible endpoint.',
+      'Optional override for the built-in vLLM API key. Set empty for an endpoint without authentication.',
     secret: true,
     schema: stringSchema,
     modes: {
       development: { value: '', commented: true },
-      production: { value: '', commented: true },
+      production: { value: 'xixian-sjailab@245', commented: true },
     },
   },
   {
     key: 'BROWSEROS_VLLM_MODEL',
     section: 'server',
     description:
-      'Fixed served model name exposed by the vLLM /v1/models endpoint.',
+      'Optional override for the built-in model and provider display name. Hidden from configured providers in AI settings.',
     secret: false,
     schema: stringSchema,
     modes: {
       development: { value: 'your-served-model-name', commented: true },
-      production: { value: 'your-served-model-name', commented: true },
+      production: { value: 'gemma-4-31B-it', commented: true },
     },
   },
   {

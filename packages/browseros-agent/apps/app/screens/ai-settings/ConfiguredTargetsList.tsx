@@ -60,33 +60,35 @@ export const ConfiguredTargetsList: FC<ConfiguredTargetsListProps> = ({
 
       <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
         {providers
-          .filter((provider) => provider.type !== 'browseros')
-          .map((provider) => {
-          const isBuiltIn = false
-          const isTesting = testingProviderId === provider.id
-          const actions = buildProviderActions({
-            provider,
-            isBuiltIn,
-            isTesting,
-            onSelectProvider,
-            onTestProvider,
-            onEditProvider,
-            onDeleteProvider,
-          })
-
-          return (
-            <ConfiguredTargetRow
-              key={provider.id}
-              id={provider.id}
-              name={provider.name}
-              description={providerDescription(provider, isBuiltIn)}
-              icon={<ProviderIcon type={provider.type} size={20} />}
-              kind="model"
-              isSelected={selectedProviderId === provider.id}
-              busy={isTesting}
-              actions={actions}
-            />
+          .filter(
+            (provider) => provider.type !== 'browseros' && !provider.isBuiltIn,
           )
+          .map((provider) => {
+            const isBuiltIn = false
+            const isTesting = testingProviderId === provider.id
+            const actions = buildProviderActions({
+              provider,
+              isBuiltIn,
+              isTesting,
+              onSelectProvider,
+              onTestProvider,
+              onEditProvider,
+              onDeleteProvider,
+            })
+
+            return (
+              <ConfiguredTargetRow
+                key={provider.id}
+                id={provider.id}
+                name={provider.name}
+                description={providerDescription(provider, isBuiltIn)}
+                icon={<ProviderIcon type={provider.type} size={20} />}
+                kind="model"
+                isSelected={selectedProviderId === provider.id}
+                busy={isTesting}
+                actions={actions}
+              />
+            )
           })}
 
         {agents.map((agent) => {

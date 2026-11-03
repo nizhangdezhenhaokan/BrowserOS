@@ -21,6 +21,8 @@ export type ProviderType =
 export interface LlmProviderConfig {
   /** Unique identifier for the provider */
   id: string
+  /** Server-owned runtime model, hidden from provider settings. */
+  isBuiltIn?: boolean
   /** Provider type/template */
   type: ProviderType
   /** Display name for the provider */

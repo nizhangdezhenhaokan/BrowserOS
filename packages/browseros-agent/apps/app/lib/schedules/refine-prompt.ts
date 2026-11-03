@@ -50,6 +50,7 @@ export async function refinePrompt(params: {
     body: JSON.stringify({
       prompt: params.prompt,
       name: params.name,
+      providerId: provider.id,
       provider: provider.type,
       model: provider.modelId ?? 'default',
       apiKey: provider.apiKey,
