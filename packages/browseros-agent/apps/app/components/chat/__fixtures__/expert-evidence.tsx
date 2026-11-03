@@ -1,5 +1,9 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import {
+  MessageContent,
+  MessageResponse,
+} from '@/components/ai-elements/message'
 import { ExpertEvidenceCitations } from '../ExpertEvidenceCitations'
 
 const fileName =
@@ -52,11 +56,14 @@ function Fixture() {
         </div>
         {visible && (
           <div className="rounded-2xl border border-[#7fe2d7] bg-white/95 p-4 text-sm leading-7">
-            <p>“出差”是指工作人员临时到常驻地以外地区执行公务。</p>
-            <p className="mt-3">
-              判断本地区内市与县之间是否属于出差，关键在于是否超出“常驻地”范围，以及是否属于日常工作事项。
-            </p>
-            {completed && <ExpertEvidenceCitations slices={slices} />}
+            <MessageContent>
+              <MessageResponse>
+                {
+                  '“出差”是指工作人员临时到常驻地以外地区执行公务。\n\n判断本地区内市与县之间是否属于出差，关键在于是否超出“常驻地”范围，以及是否属于日常工作事项。'
+                }
+              </MessageResponse>
+              {completed && <ExpertEvidenceCitations slices={slices} />}
+            </MessageContent>
           </div>
         )}
       </div>

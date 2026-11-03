@@ -23,7 +23,7 @@ describe('runtime message protocol', () => {
   it('keeps the vulnerable content scripts off raw runtime message shapes', () => {
     const files = [
       'entrypoints/selection.content.ts',
-      'entrypoints/auth.content/index.ts',
+      'entrypoints/content.ts',
       'entrypoints/glow.content/index.ts',
     ]
 

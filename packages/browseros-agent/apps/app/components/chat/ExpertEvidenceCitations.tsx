@@ -4,7 +4,7 @@ import {
   groupExpertEvidence,
 } from '@browseros/shared/finance-rag/evidence'
 import { BookOpen, FileText, List, X } from 'lucide-react'
-import { Fragment, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Dialog,
   DialogClose,
@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { openExpertEvidenceOnPage } from '@/lib/browseros/expertEvidencePage'
 
 export function ExpertEvidenceDetails({ file }: { file: ExpertEvidenceFile }) {
   const groupClass =
@@ -65,6 +66,34 @@ export function ExpertEvidenceCitations({
   const files = useMemo(() => groupExpertEvidence(slices), [slices])
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const returnFocus = useRef<HTMLButtonElement | null>(null)
+  const pending = useRef(0)
+  const pageClose = useRef<(() => Promise<void>) | undefined>(undefined)
+  useEffect(
+    () => () => {
+      pending.current++
+      void pageClose.current?.()
+    },
+    [],
+  )
+  const openFile = async (file: ExpertEvidenceFile) => {
+    const version = ++pending.current
+    setSelectedKey(null)
+    try {
+      await pageClose.current?.()
+      pageClose.current = undefined
+      const close = await openExpertEvidenceOnPage(
+        file,
+        () => pending.current === version,
+      )
+      if (pending.current !== version) {
+        void close()
+        return
+      }
+      pageClose.current = close
+    } catch {
+      if (pending.current === version) setSelectedKey(file.key)
+    }
+  }
   const selected = files.find((file) => file.key === selectedKey)
   if (!files.length) return null
   return (
@@ -75,7 +104,8 @@ export function ExpertEvidenceCitations({
       }}
     >
       <section
-        className="mt-1 flex max-w-full flex-wrap gap-1.5"
+        className="flex max-w-full flex-wrap gap-1.5"
+        style={{ marginTop: -4 }}
         aria-label="引用文件"
         data-expert-evidence-tags
       >
@@ -88,7 +118,7 @@ export function ExpertEvidenceCitations({
             aria-haspopup="dialog"
             onClick={(event) => {
               returnFocus.current = event.currentTarget
-              setSelectedKey(file.key)
+              void openFile(file)
             }}
           >
             <FileText
@@ -125,6 +155,9 @@ export function ExpertEvidenceCitations({
           className="min-h-0 overflow-y-auto p-4 sm:p-5"
           style={{ maxHeight: 'calc(85dvh - 4.5rem)' }}
         >
+          <p role="status" className="mb-3 text-[#334155] text-xs">
+            当前页面无法展示网页浮层，已在侧边栏中打开。
+          </p>
           {selected && <ExpertEvidenceDetails file={selected} />}
         </div>
       </DialogContent>

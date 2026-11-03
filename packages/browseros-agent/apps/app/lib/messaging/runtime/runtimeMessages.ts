@@ -1,8 +1,11 @@
+import type { ExpertEvidenceFile } from '@browseros/shared/finance-rag/evidence'
 import { defineExtensionMessaging } from '@webext-core/messaging'
 
 export const RuntimeMessageType = {
   getTabId: 'runtime.getTabId',
   toggleSidePanel: 'runtime.toggleSidePanel',
+  showExpertEvidence: 'runtime.showExpertEvidence',
+  closeExpertEvidence: 'runtime.closeExpertEvidence',
   authSuccess: 'runtime.authSuccess',
   stopAgent: 'runtime.stopAgent',
 } as const
@@ -22,6 +25,11 @@ export interface RuntimeSidePanelToggleResponse {
 type RuntimeMessagesProtocol = {
   [RuntimeMessageType.getTabId](): RuntimeTabIdResponse
   [RuntimeMessageType.toggleSidePanel](): RuntimeSidePanelToggleResponse
+  [RuntimeMessageType.showExpertEvidence](data: {
+    requestId: string
+    file: ExpertEvidenceFile
+  }): void
+  [RuntimeMessageType.closeExpertEvidence](data: { requestId: string }): void
   [RuntimeMessageType.authSuccess](): void
   [RuntimeMessageType.stopAgent](data: RuntimeStopAgentData): void
 }
