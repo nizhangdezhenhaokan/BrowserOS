@@ -1,3 +1,4 @@
+import { readExpertEvidence } from '@browseros/shared/finance-rag/evidence'
 import type { UIMessage } from 'ai'
 import { Bot } from 'lucide-react'
 import { type FC, Fragment } from 'react'
@@ -17,6 +18,7 @@ import {
   ReasoningContent,
   ReasoningTrigger,
 } from '@/components/ai-elements/reasoning'
+import { ExpertEvidenceCitations } from '@/components/chat/ExpertEvidenceCitations'
 import type { ChatAction } from '@/lib/chat-actions/types'
 import { ChatMessageActions } from './ChatMessageActions'
 import { getMessageSegments } from './getMessageSegments'
@@ -138,6 +140,12 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
                         }
                       })
                     )}
+                    {message.role === 'assistant' &&
+                      (!isLastMessage || status === 'ready') && (
+                        <ExpertEvidenceCitations
+                          slices={readExpertEvidence(message.metadata)}
+                        />
+                      )}
                   </MessageContent>
                 </Message>
                 {message.role === 'assistant' &&

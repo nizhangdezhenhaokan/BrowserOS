@@ -176,7 +176,7 @@ try {
   await page.goto(pathToFileURL(direct.path).href, { waitUntil: 'load' })
   assert(
     (await page.$eval('#flow', (element) => element.textContent))?.includes(
-      '最终回复（程序附来源）',
+      '最终回复',
     ),
   )
   await page.click('.record[data-type="assistant-response"] summary')

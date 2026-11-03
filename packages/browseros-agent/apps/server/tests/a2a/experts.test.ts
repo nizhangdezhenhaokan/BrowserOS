@@ -80,7 +80,7 @@ async function invoke(tools: ToolSet, name: string, input: unknown) {
 
 describe('dynamic A2A expert registry', () => {
   it.each([false, true])(
-    'streams the main answer with compact expert context and programmatic links (legacy=%s)',
+    'streams the main answer with compact expert context without download links (legacy=%s)',
     async (legacy) => {
       const { registry } = fixture()
       const directUrl = `${sourceBaseUrl}?fileKey=docs/%E5%88%B6%E5%BA%A6.pdf`
@@ -135,7 +135,7 @@ describe('dynamic A2A expert registry', () => {
             expect(JSON.stringify(prompt)).toContain(
               '知识图谱的性能描述宜包括准确率、覆盖率、响应时间。',
             )
-            expect(JSON.stringify(prompt)).toContain('sourceReferences')
+            expect(JSON.stringify(prompt)).not.toContain('sourceReferences')
             expect(JSON.stringify(prompt)).not.toContain(directUrl)
             expect(JSON.stringify(prompt)).not.toContain('retrieved_slices')
           }
@@ -211,9 +211,7 @@ describe('dynamic A2A expert registry', () => {
         if (chunk.type === 'text-delta') text += chunk.delta
       }
       expect(requests).toBe(2)
-      expect(text).toBe(
-        `主模型流式回答：准确率、覆盖率、响应时间。\n\n**依据来源：**\n\n- 无链接.pdf\n- 制度.pdf [查看源文件](<${directUrl}>)`,
-      )
+      expect(text).toBe('主模型流式回答：准确率、覆盖率、响应时间。')
       expect(
         remote.requests.filter((request) =>
           ['SendMessage', 'message/send'].includes(request.body.method ?? ''),
@@ -317,8 +315,8 @@ describe('dynamic A2A expert registry', () => {
             `${sourceBaseUrl}?fileKey=docs/a.xlsx`,
           )
           expect(JSON.stringify(prompt)).not.toContain('retrieved_slices')
-          expect(JSON.stringify(prompt)).toContain('sourceReferences')
-          expect(JSON.stringify(prompt)).toContain('第一份无链接.pdf')
+          expect(JSON.stringify(prompt)).not.toContain('sourceReferences')
+          expect(JSON.stringify(prompt)).not.toContain('第一份无链接.pdf')
           return {
             content: [{ type: 'text', text: '已收到专家答案' }],
             finishReason: { unified: 'stop', raw: 'stop' },
@@ -381,7 +379,7 @@ describe('dynamic A2A expert registry', () => {
   })
 
   it.each([false, true])(
-    'returns source links through send, poll and cancel (legacy=%s)',
+    'does not build download URLs through send, poll or cancel (legacy=%s)',
     async (legacy) => {
       const { registry, store } = fixture()
       const remote = expert({
@@ -426,27 +424,15 @@ describe('dynamic A2A expert registry', () => {
       ] as const) {
         const output = await invoke(tools, name, input)
         const result = JSON.stringify(output)
-        if (name !== 'cancel_expert_task') {
-          expect(output).toMatchObject({
-            sourceReferences: [
-              {
-                file_name: '差旅费.xlsx',
-              },
-              {
-                file_name: '报销.pdf',
-              },
-            ],
-          })
-        }
-        expect(result).toContain(
-          `${sourceBaseUrl}?fileKey=docs/%E5%B7%AE%E6%97%85%E8%B4%B9.xlsx`,
-        )
-        expect(result).toContain(`${sourceBaseUrl}?fileKey=docs/a%20b.pdf`)
+        expect(output).not.toHaveProperty('sourceReferences')
+        expect(result).not.toContain(sourceBaseUrl)
+        expect(result).not.toContain('"download_url":')
+        expect(result).toContain('download_url_suffix')
         expect(result).not.toContain('%2520')
       }
       const saved = await store.task(agent.id, 'sources', 'task-1')
       expect(saved?.task.artifacts).toEqual([])
-      // Supplied links are preserved locally; only A2A calls go over the wire.
+      // Only A2A calls go over the wire; no source file is requested.
       expect(
         remote.requests.every((request) => !request.path.includes('download')),
       ).toBe(true)

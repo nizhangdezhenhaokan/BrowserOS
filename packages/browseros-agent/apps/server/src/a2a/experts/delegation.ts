@@ -9,7 +9,6 @@ import {
   TaskState,
 } from '../sdk/types'
 import { type ExpertRegistry, expertError } from './registry'
-import { withExpertSourceLinks } from './source-links'
 import type { ExpertRecord } from './store'
 
 const terminal = new Set([
@@ -79,15 +78,11 @@ export class ExpertDelegation {
           // Long-running tasks return an acknowledgement; the agent can query them without retransmission.
           configuration: { returnImmediately: true },
         })
-        const remoteResponse = await this.registry.client.sendMessage(
+        const response = await this.registry.client.sendMessage(
           record.remote,
           request,
           { signal },
         )
-        const response =
-          'id' in remoteResponse
-            ? withExpertSourceLinks(remoteResponse)
-            : remoteResponse
         if (
           'id' in response &&
           (!response.id ||
@@ -127,12 +122,10 @@ export class ExpertDelegation {
   async getTask(agentId: string, taskId: string, signal?: AbortSignal) {
     const record = await this.registry.enabled(agentId)
     await this.ownedTask(record, taskId)
-    const task = withExpertSourceLinks(
-      await this.registry.client.getTask(
-        record.remote,
-        GetTaskRequest.fromJSON({ id: taskId, historyLength: 10 }),
-        { signal },
-      ),
+    const task = await this.registry.client.getTask(
+      record.remote,
+      GetTaskRequest.fromJSON({ id: taskId, historyLength: 10 }),
+      { signal },
     )
     if (task.id !== taskId)
       throw new A2AClientError(
@@ -154,12 +147,10 @@ export class ExpertDelegation {
   async cancelTask(agentId: string, taskId: string, signal?: AbortSignal) {
     const record = await this.registry.enabled(agentId)
     await this.ownedTask(record, taskId)
-    const task = withExpertSourceLinks(
-      await this.registry.client.cancelTask(
-        record.remote,
-        CancelTaskRequest.fromJSON({ id: taskId }),
-        { signal },
-      ),
+    const task = await this.registry.client.cancelTask(
+      record.remote,
+      CancelTaskRequest.fromJSON({ id: taskId }),
+      { signal },
     )
     if (task.id !== taskId)
       throw new A2AClientError(

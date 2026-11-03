@@ -6,7 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
     'model-stream': '流式事件',
     'model-response': '模型回复',
     'expert-answer': '专家答案（程序附来源）',
-    'assistant-response': '最终回复（程序附来源）',
+    'assistant-response': '最终回复',
     'tool-call': '调用工具',
     'tool-result': '工具返回',
     'model-error': '模型错误',
@@ -281,7 +281,7 @@ document.addEventListener('DOMContentLoaded', () => {
         section(parent, '专家任务', { agentId: data.agentId, taskId: data.taskId })
         break
       case 'assistant-response':
-        section(parent, '最终回复（主模型流式正文，程序附来源）', data.text, true)
+        section(parent, '最终回复（主模型流式正文）', data.text, true)
         break
       case 'tool-call':
         section(parent, '执行入参', data.input)

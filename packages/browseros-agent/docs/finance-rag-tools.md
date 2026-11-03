@@ -12,55 +12,48 @@
 
 这项优化减少主模型查询状态的轮次、上下文和推理开销，不代表专家自身检索或生成答案会变快。状态等待与专家后台执行可能重叠，不能直接将等待时长全部算作节省时间。
 
-## 主模型流式回答，程序补充来源
+## 主模型流式回答
 
 专家结果返回后，主模型根据专家答案继续流式生成正文。工具不再提供 `responseMode`，也不会因收到专家 `answer` 提前结束主模型循环；需要比较、汇总或继续操作时保持正常流程。
 
-知识库工具通过 `toModelOutput` 精简模型输入：保留任务标识、状态、专家文本答案和 `sourceReferences`，移除原始 `retrieved_slices`、重复 history、分数、文件键、下载后缀及完整下载 URL。来源摘要保留每条切片的 `row_id`、`file_name`、`source_file`、`chapter`、`clause`；完整工具结果仍保存在执行记录中，供诊断及程序生成链接。其他非知识库专家的结果保持原有结构。
+A2A Task 通过 `toModelOutput` 精简模型输入：回答内容仅取 `name` 严格等于 `answer` 的 Artifact 中的文本 parts；不以 `artifactId` 代替 `name`。所有其他 Artifact、`sourceReferences`、history、元数据及下载字段均不进入模型上下文。保留任务标识、状态和等待信息供任务控制使用。原始工具结果仍保存在执行记录中供诊断，既不修改专家原始数据，也不作为模型的额外回答依据。
 
-主模型只回答正文，不输出来源段。程序在主模型正常结束后统一追加来源；流式识别并去除模型重复输出的来源标题或独立文件列表，保留正文及其后续解释。不会缓存整条答案后再一次性显示。多个已完成的知识库专家可合并来源。失败、未完成、缺少答案、生成报错或中断时不追加完成态来源。
+程序不再向正文追加来源段，主模型也不输出“依据来源”“检索来源”“参考来源”等来源段或文件清单。缺少、空白或非文本的 `answer` 不回退到其他 Artifact，主模型应如实说明缺少有效答案。没有 Artifact 的即时协议 Message 保持正常消息处理。
 
-来源段进入正常消息流和聊天历史，显示内容与持久化内容一致；后续模型请求会移除程序来源段，工具历史继续经过精简，避免再次带入长 URL。HTML 执行日志以“最终回复（程序附来源）”记录处理后的完整回复，原始模型回复仍独立保留。
+回复流会在显示前过滤来源段、移除“查看源文件”及源文件下载链接；只暂存可能构成来源标题或链接的片段，不缓存整条答案。处理后的回复进入聊天历史，HTML 执行日志以“最终回复”记录，原始模型回复仍独立保留。旧消息中的来源段与下载入口在界面渲染时同样隐藏，历史原始记录不修改；后续模型请求继续过滤旧的程序来源段。
 
-## 来源链接
+## 专家回答与下载限制
 
-专家在名为 `retrieved_slices` 的 Artifact 中返回 JSON data part：
+专家的回答 Artifact 示例：
 
 ```json
 {
-  "slices": [
-    {
-      "row_id": "2103048839692328962_excel_13",
-      "file_name": "差旅费.xlsx",
-      "source_file": "差旅费.xlsx",
-      "chapter": "第七章 报销管理",
-      "clause": "第X条 票据遗失需提供证明。",
-      "file_key": "test/dwpadmin/xxx/差旅费.xlsx",
-      "download_url_suffix": "?fileKey=test/dwpadmin/xxx/差旅费.xlsx"
-    }
-  ]
+  "name": "answer",
+  "parts": [{ "text": "出差是指工作人员临时到常驻地以外地区执行公务。" }]
 }
 ```
 
-Agent Server 遍历所有 `retrieved_slices` Artifact、所有 parts 及每个 `slices` 数组的全部元素。下载地址只由程序按以下规则生成：
+`retrieved_slices` 仅由程序提取用于界面展示，不参与模型回答；其他 Artifact 仍只保留在原始执行记录中。旧历史工具结果重放时也执行同样的 answer 筛选。
 
-```text
-http://25.75.5.105:30000/dwp-admin-file/download + download_url_suffix
-```
+## 回复完成后的引用文件标签
 
-不读取专家提供的 `download_url`，也不根据 `file_key`、文件名或 ID 猜测地址。后缀必须为非空的 `?fileKey=...` 单参数查询，拒绝控制字符、额外查询参数及片段；中文和空格由程序编码，已编码内容不会重复编码。无有效后缀的文件只显示名称和章节，继续处理后面的文件。
+程序遍历已完成专家任务的所有 `retrieved_slices` Artifact、parts 和 slices，支持 data part 与 JSON text part，仅提取 `file_name`、`source_file`、`chapter`、`clause` 四个字符串字段，并去除完全相同的切片。不读取下载字段，不请求文件服务。
 
-即时返回的 Task、后续查询及取消返回的 Task 均执行同样处理，兼容 A2A 1.0 和 0.3；JSON text part 也支持。程序生成的地址仅用于最终来源段，不发送给主模型。相同文件的多个切片在模型摘要中分别保留，展示时按文件合并章节和链接。
+主模型成功结束正文回复后，服务端通过流结束事件的消息元数据 `browseros.expertEvidence` 发布这些展示字段。未完成或失败的专家任务、缺少文本 answer、主模型报错、取消、输出截断或没有正文时不发布。元数据与聊天消息一起保存；后续模型请求会从请求副本中移除此元数据，不影响已经保存的界面记录。
 
-最终来源统一为 `- 文件名 · 章节 [查看源文件](完整地址)`。文件名保持普通文本，只有“查看源文件”作为超链接，不再由主模型决定链接文案。文件名与章节作为 Markdown 文本转义；界面不额外渲染“检索来源”或重复摘录条款。下载仅由用户点击触发，程序不会预取文件。
+界面在回复正文下方显示文件标签，标签文字取 `file_name`。同一文件的多个切片归入一个标签；点击打开“引用依据原文”，展示 `source_file`（引用文件）及所有切片的 `chapter`（对应章节）、`clause`（对应条例内容）。缺失字段显示“未提供…”；原文按纯文本显示，保留换行，支持长文本滚动、窄侧边栏换行、Esc 和关闭按钮。没有源文件下载入口，也不显示“依据来源”标题。
+
+源文件不允许下载。程序不再拼接 OBS 前缀与 `download_url_suffix`，不使用 `download_url`，也不根据 `file_key`、文件名或 ID 推导地址。发送、查询和取消任务均不会新增下载地址。专家答案进入模型前移除下载入口，提示词禁止生成源文件链接、下载提示或调用工具下载源文件；界面也禁用旧回复里的来源下载链接，不影响普通网站链接。
 
 ## 验证
 
 在 `apps/server` 下执行：
 
 ```powershell
-bun test --preload ./tests/__helpers__/test-env.ts ./tests/a2a/experts.test.ts ./tests/a2a/expert-task-wait.test.ts ./tests/a2a/expert-source-links.test.ts ./tests/agent/expert-sources.test.ts ./tests/agent/expert-registration.test.ts ./tests/lib/skills.test.ts
+bun test --preload ./tests/__helpers__/test-env.ts ./tests/a2a/experts.test.ts ./tests/a2a/expert-task-wait.test.ts ./tests/agent/expert-sources.test.ts ./tests/agent/expert-registration.test.ts ./tests/lib/skills.test.ts
 bun run typecheck
 ```
 
 测试使用本机模拟专家，不向实际知识库提交问题或下载源文件。
+
+在项目根目录执行 `bun test packages/shared/src/finance-rag/evidence.test.ts` 验证切片解析；在 `apps/app` 下执行 `bun test components/chat/ExpertEvidenceCitations.test.tsx` 验证展示字段。开发版前端构建后，可在根目录执行 `bun scripts/test-expert-evidence-browser.ts`，使用隔离浏览器与模拟数据验证文件标签、弹窗、键盘与侧边栏布局。

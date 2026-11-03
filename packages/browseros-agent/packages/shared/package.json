@@ -10,9 +10,13 @@
     "zod": "^4.5.2"
   },
   "exports": {
-    "./finance-rag/source-links": {
-      "types": "./src/finance-rag/source-links.ts",
-      "default": "./src/finance-rag/source-links.ts"
+    "./finance-rag/evidence": {
+      "types": "./src/finance-rag/evidence.ts",
+      "default": "./src/finance-rag/evidence.ts"
+    },
+    "./finance-rag/source-downloads": {
+      "types": "./src/finance-rag/source-downloads.ts",
+      "default": "./src/finance-rag/source-downloads.ts"
     },
     "./schemas/a2a-agent": {
       "types": "./src/schemas/a2a-agent.ts",

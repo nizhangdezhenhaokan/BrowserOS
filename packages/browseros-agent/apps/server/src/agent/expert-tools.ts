@@ -1,10 +1,7 @@
 import { type ToolSet, tool } from 'ai'
 import { z } from 'zod'
 import { ExpertDelegation } from '../a2a/experts/delegation'
-import {
-  expertResultForModel,
-  expertSourceSummary,
-} from '../a2a/experts/model-output'
+import { expertResultForModel } from '../a2a/experts/model-output'
 import type { ExpertRegistry } from '../a2a/experts/registry'
 import { createExpertRegistry } from '../a2a/experts/runtime'
 import {
@@ -20,7 +17,7 @@ export const EXPERT_TOOL_NAMES = [
 ] as const
 
 const SOURCE_GUIDANCE =
-  '知识库结果仅向模型提供答案、任务状态及 sourceReferences 来源摘要，完整切片和下载链接由程序保留。请结合专家答案流式回答用户问题，不要输出“依据来源”“检索来源”列表、文件超链接或下载地址；程序会在最终回复末尾统一附上来源文件及“查看源文件”链接。不得根据文件名、文件标识或后缀猜测下载地址。未完成、失败或需补充信息时如实处理，不要声称完成。'
+  '专家任务的回答内容仅采用 name 严格等于 "answer" 的 Artifact 文本；其他 Artifact、检索切片和来源摘要不参与回答。请根据 answer 流式回答正文，不输出“依据来源”“检索来源”“参考来源”等来源段，不添加文件清单、文件超链接、下载地址或“查看源文件”；程序不会追加来源。缺少有效 answer 时如实说明，不得从其他 Artifact 推断答案。未完成、失败或需补充信息时如实处理，不要声称完成。源文件不允许下载，不得拼接或猜测下载地址。'
 
 const toModelOutput = ({ output }: { output: unknown }) => ({
   type: 'text' as const,
@@ -43,21 +40,14 @@ export function buildExpertToolSet(options: {
   >(
     result: T,
     signal?: AbortSignal,
-  ) => {
-    const settled = await waitForExpertTask(
+  ) =>
+    waitForExpertTask(
       result,
       (agentId, taskId, pollSignal) =>
         delegation.getTask(agentId, taskId, pollSignal),
       signal,
       options.taskWait,
     )
-    const task = 'result' in settled ? settled.result : settled.task
-    const sourceReferences = expertSourceSummary(task)
-    return {
-      ...settled,
-      ...(sourceReferences.length ? { sourceReferences } : {}),
-    }
-  }
   const taskInput = z.object({
     agentId: z.string().uuid(),
     taskId: z.string().min(1),

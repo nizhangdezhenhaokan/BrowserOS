@@ -28,7 +28,7 @@
 | `model-request` | 模型实际收到的 `messages`（含完整 system、user、assistant、tool 消息）、工具定义、模型名和工具选择设置 |
 | `model-stream` | 模型返回的 SDK 流事件，包括文本、reasoning、工具调用 JSON 及结束信息；工具入参碎片会先合并再脱敏保存 |
 | `model-response` | 本步汇总的模型文字、reasoning、工具调用和完成/中断状态；非流式调用保存返回的 content、usage、finishReason |
-| `assistant-response` | 知识库问答的实际最终回复，包含主模型流式正文及程序统一追加的来源链接；可能与原始模型文字不同 |
+| `assistant-response` | 专家问答的实际最终回复；主模型流式正文过滤来源段及源文件下载入口，不追加来源文字；`evidence` 保留程序用于文件标签的四个展示字段，可能与原始模型文字不同 |
 | `tool-call` | 工具名、toolCallId、执行入参 |
 | `tool-result` | 工具名、toolCallId、入参、执行结果或异常、耗时 |
 | `model-error` / `run-error` | 请求或执行异常 |

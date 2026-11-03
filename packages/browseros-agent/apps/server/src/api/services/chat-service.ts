@@ -19,7 +19,7 @@ import {
 import { AiSdkAgent } from '../../agent/ai-sdk-agent'
 import { toChatErrorText } from '../../agent/chat-error'
 import {
-  expertSourcesTransform,
+  createExpertResponsePresentation,
   stripExpertSourcesFromMessages,
 } from '../../agent/expert-sources'
 import { formatUserMessage } from '../../agent/format-message'
@@ -480,7 +480,7 @@ export class ChatService {
         // Model-only filtering must not erase citations or reasoning from saved history.
         originalMessages: session.agent.messages as UIMessage<unknown, never>[],
         abortSignal,
-        experimental_transform: expertSourcesTransform({
+        ...createExpertResponsePresentation({
           log: executionLog,
           signal: abortSignal,
         }),

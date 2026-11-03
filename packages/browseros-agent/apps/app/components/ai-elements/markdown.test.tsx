@@ -8,6 +8,35 @@ import { Reasoning, ReasoningContent } from './reasoning'
 const render = (text: string) =>
   renderToStaticMarkup(<Markdown mode="static">{text}</Markdown>)
 
+describe('disabled source downloads in current and saved replies', () => {
+  it('hides source sections in saved replies while preserving the answer body', () => {
+    const html = render('回答正文。\n\n**依据来源：**\n\n- 不应输出的来源.pdf')
+    expect(html).toContain('回答正文。')
+    expect(html).not.toContain('依据来源')
+    expect(html).not.toContain('不应输出的来源.pdf')
+  })
+  const url =
+    'http://25.75.5.105:30000/dwp-admin-file/download?fileKey=docs/a.pdf'
+  it.each([
+    `[制度.pdf](${url}) [查看源文件](${url})`,
+    `[制度.pdf][source]\n\n[source]: ${url}`,
+    `<a href="${url}">制度.pdf</a>`,
+  ])('removes the source download entry: %s', (text) => {
+    const html = render(text)
+    expect(html).toContain('制度.pdf')
+    expect(html).not.toContain('查看源文件')
+    expect(html).not.toContain('dwp-admin-file/download')
+    expect(html).not.toContain('href=')
+    expect(html).not.toContain('data-streamdown="link"')
+  })
+
+  it('preserves ordinary website links', () => {
+    expect(render('[帮助](https://example.com/help)')).toContain(
+      'data-streamdown="link"',
+    )
+  })
+})
+
 describe('message math rendering', () => {
   it('renders single-dollar arrows and Chinese text as inline math', () => {
     const html = render('提交 $\\rightarrow$ 审核，$\\text{审核通过}$。')

@@ -1,4 +1,7 @@
-import { getExpertSourceReferences } from './source-links'
+import {
+  stripSourceFileDownloads,
+  stripSourceSections,
+} from '@browseros/shared/finance-rag/source-downloads'
 
 export function expertRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -6,106 +9,62 @@ export function expertRecord(value: unknown): Record<string, unknown> {
     : {}
 }
 
-export function expertKnowledgeTask(output: unknown) {
+export function expertArtifactTask(output: unknown) {
   const result = expertRecord(output)
   const task = expertRecord(result.task ?? result.result)
-  const artifacts = Array.isArray(task.artifacts)
-    ? task.artifacts.map(expertRecord)
-    : []
-  return artifacts.some(isRetrievedSlices)
-    ? { result, task, artifacts }
+  return Array.isArray(task.artifacts) ||
+    (typeof task.id === 'string' &&
+      typeof expertRecord(task.status).state === 'string')
+    ? {
+        result,
+        task,
+        artifacts: Array.isArray(task.artifacts)
+          ? task.artifacts.map(expertRecord)
+          : [],
+      }
     : undefined
 }
 
-function isRetrievedSlices(artifact: Record<string, unknown>) {
-  return (
-    artifact.name === 'retrieved_slices' ||
-    artifact.artifactId === 'retrieved_slices'
-  )
-}
-
-export function expertSourceSummary(task: unknown) {
-  return getExpertSourceReferences(task).map(
-    ({ download_url: _url, ...source }) => source,
-  )
-}
-
 export function stripExpertSourceSection(text: string): string {
-  const match =
-    /(?:^|\n)[ \t]{0,3}(?:#{1,6}[ \t]*)?(?:\*\*|__)?(?:依据来源|检索来源|参考来源)(?:\*\*|__)?[ \t]*(?:[：:]|(?=\r?\n))/u.exec(
-      text,
-    )
-  return match ? text.slice(0, match.index).trimEnd() : text
+  return stripSourceSections(text)
 }
 
-/** Retain the raw result for diagnostics; send only answer/state/source summaries to the model. */
+/** Only name="answer" contributes task content to the model; retain raw artifacts for diagnostics. */
 export function expertResultForModel(output: unknown): unknown {
-  const knowledge = expertKnowledgeTask(output)
-  if (!knowledge) return output
-  const { result, task, artifacts } = knowledge
-  const urls = getExpertSourceReferences(task)
-    .map((source) => source.download_url)
-    .filter((url): url is string => Boolean(url))
-  const clean = (value: unknown): unknown => {
-    if (typeof value === 'string') {
-      let text = value
-      for (const url of urls) {
-        text = text
-          .replaceAll(`(<${url}>)`, '')
-          .replaceAll(`(${url})`, '')
-          .replaceAll(url, '')
-      }
-      return text
-    }
-    if (Array.isArray(value)) return value.map(clean)
-    if (value && typeof value === 'object') {
-      return Object.fromEntries(
-        Object.entries(value)
-          .filter(
-            ([key]) =>
-              !['download_url', 'download_url_suffix', 'file_key'].includes(
-                key,
-              ),
-          )
-          .map(([key, field]) => [key, clean(field)]),
-      )
-    }
-    return value
-  }
-  const answers = artifacts.filter(
-    (artifact) =>
-      artifact.name === 'answer' || artifact.artifactId === 'answer',
-  )
-  const answerParts = answers.flatMap((artifact) =>
-    Array.isArray(artifact.parts) ? artifact.parts.map(expertRecord) : [],
-  )
-  const textAnswer =
-    answerParts.length > 0 &&
-    answerParts.every((part) => typeof part.text === 'string')
-  const remaining = artifacts.filter(
-    (artifact) =>
-      !isRetrievedSlices(artifact) &&
-      !(textAnswer && answers.includes(artifact)),
-  )
+  const artifactTask = expertArtifactTask(output)
+  if (!artifactTask) return output
+  const { result, task, artifacts } = artifactTask
+  const answerText = artifacts
+    .filter((artifact) => artifact.name === 'answer')
+    .flatMap((artifact) =>
+      Array.isArray(artifact.parts) ? artifact.parts : [],
+    )
+    .map(expertRecord)
+    .flatMap((part) => (typeof part.text === 'string' ? [part.text] : []))
+    .filter((text) => text.trim())
+    .join('\n\n')
+  const answer = stripSourceFileDownloads(stripSourceSections(answerText))
+  const status = expertRecord(task.status)
+  const wait = expertRecord(result.wait)
   return {
     agentId: result.agentId,
     [result.task !== undefined ? 'task' : 'result']: {
       id: task.id,
       contextId: task.contextId,
-      status: clean(task.status),
-      ...(textAnswer
-        ? {
-            answer: clean(
-              stripExpertSourceSection(
-                answerParts.map((part) => part.text).join('\n\n'),
-              ),
-            ),
-          }
-        : {}),
-      ...(remaining.length ? { artifacts: clean(remaining) } : {}),
+      status: { state: status.state, timestamp: status.timestamp },
+      ...(answer ? { answer } : {}),
     },
-    sourceReferences: expertSourceSummary(task),
-    ...(result.wait ? { wait: result.wait } : {}),
+    ...(result.wait
+      ? {
+          wait: {
+            status: wait.status,
+            taskId: wait.taskId,
+            reason: wait.reason,
+            retryAfterMs: wait.retryAfterMs,
+            errorCode: wait.errorCode,
+          },
+        }
+      : {}),
     source: result.source,
   }
 }
