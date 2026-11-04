@@ -1,7 +1,7 @@
 import { readExpertEvidence } from '@browseros/shared/finance-rag/evidence'
 import type { UIMessage } from 'ai'
 import { Bot } from 'lucide-react'
-import { type FC, Fragment } from 'react'
+import type { FC } from 'react'
 import SmartFinanceAvatar from '@/assets/smart-finance-avatar.png'
 import {
   Conversation,
@@ -79,7 +79,7 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
               onClickDislike(message.id, comment)
 
             return (
-              <Fragment key={message.id}>
+              <div key={message.id} className="flex flex-col gap-1">
                 <Message from={message.role}>
                   {message.role === 'assistant' && (
                     <img
@@ -160,7 +160,7 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
                     financeStyle={financeStyle}
                   />
                 ) : null}
-              </Fragment>
+              </div>
             )
           })}
         </ConversationContent>

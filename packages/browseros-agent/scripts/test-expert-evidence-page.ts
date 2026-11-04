@@ -80,6 +80,7 @@ try {
         ? resolve(process.argv[browserArg + 1])
         : 'D:/src/chromium/src/out/Default_browseros_x64/chrome.exe',
     headless: true,
+    protocolTimeout: 30_000,
     userDataDir: join(directory, 'profile'),
     args: [
       `--disable-extensions-except=${directory}`,
@@ -87,7 +88,7 @@ try {
       '--disable-background-networking',
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
-      '--window-size=1280,1000',
+      '--window-size=2048,1200',
       '--no-first-run',
       '--no-default-browser-check',
     ],
@@ -103,6 +104,15 @@ try {
   await business.goto(`${base}/business`, { waitUntil: 'networkidle0' })
   await other.goto(`${base}/other`, { waitUntil: 'networkidle0' })
   const ui = await browser.newPage()
+  const clickUI = async (selector: string) => {
+    await ui.bringToFront()
+    await ui.click(selector)
+  }
+  const resizeBusiness = async (width: number, height: number) => {
+    await business.bringToFront()
+    await business.setViewport({ width, height })
+    await business.evaluate(() => new Promise(requestAnimationFrame))
+  }
   await ui.setViewport({ width: 380, height: 900 })
   await ui.goto(`${origin}/fixture.html`)
   const tabId = await ui.evaluate(
@@ -114,7 +124,7 @@ try {
   await ui.goto(`${origin}/fixture.html?tabId=${tabId}`)
   await ui.waitForSelector('#finish-reply')
   console.log('Fixture loaded; testing extension-to-page routing')
-  await ui.click('#finish-reply')
+  await clickUI('#finish-reply')
   await ui.waitForSelector('[data-expert-evidence-tags] button')
   const cdp = await business.createCDPSession()
   // DevTools can inspect a closed shadow root without exposing it to the business page.
@@ -143,18 +153,23 @@ try {
     })
     const { result } = await cdp.send('Runtime.callFunctionOn', {
       objectId: object.objectId,
-      functionDeclaration: `function() { const b=this.getBoundingClientRect(); return {text:this.textContent,x:b.x,y:b.y,right:b.right,bottom:b.bottom,overflow:this.scrollWidth-this.clientWidth,links:this.querySelectorAll('a,[download]').length,scripts:this.querySelectorAll('script,img').length,close:(()=>{const b=this.querySelector('button').getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()}; }`,
+      functionDeclaration: `function() { const b=this.getBoundingClientRect(),m=this.querySelector('main'); return {text:this.textContent,x:b.x,y:b.y,width:b.width,height:b.height,right:b.right,bottom:b.bottom,overflow:this.scrollWidth-this.clientWidth,scrollable:m.scrollHeight>m.clientHeight,icons:[...this.querySelectorAll('h3 svg')].map(n=>n.innerHTML),links:this.querySelectorAll('a,[download]').length,scripts:this.querySelectorAll('script,img').length,handle:{x:b.x+40,y:b.y+20},close:(()=>{const b=this.querySelector('button').getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()}; }`,
       returnByValue: true,
     })
     return result.value as {
       text: string
       x: number
       y: number
+      width: number
+      height: number
       right: number
       bottom: number
       overflow: number
       links: number
       scripts: number
+      scrollable: boolean
+      icons: string[]
+      handle: { x: number; y: number }
       close: { x: number; y: number }
     }
   }
@@ -169,7 +184,7 @@ try {
   }
   const tags = '[data-expert-evidence-tags] button'
   assert.equal((await ui.$$(tags)).length, 2)
-  await ui.click(`${tags}:first-child`)
+  await clickUI(`${tags}:first-child`)
   let detail = await waitDialog()
   assert(detail.text.includes('第七章 报销管理'))
   assert(detail.text.includes('第一章 总则'))
@@ -179,6 +194,16 @@ try {
   )
   assert.equal(detail.scripts, 0)
   assert.equal(detail.links, 0)
+  assert.equal(
+    detail.width,
+    320,
+    'Keep the reading minimum at a 900px viewport',
+  )
+  assert.equal(detail.height, 400, 'Height follows width at a 1.25 ratio')
+  assert(detail.scrollable, 'Long evidence scrolls inside the compact dialog')
+  assert(detail.icons[0].includes('<polyline points="14 2 14 8 20 8"'))
+  assert(detail.icons[1].includes('M4 19.5A2.5 2.5 0 0 1 6.5 17H20'))
+  assert.equal((detail.icons[2].match(/<line /g) ?? []).length, 6)
   assert.equal(
     await ui.$('[role="dialog"]'),
     null,
@@ -210,15 +235,49 @@ try {
       detail.bottom <= 900 &&
       detail.overflow <= 1,
   )
+  await business.bringToFront()
+  const drag = async (x: number, y: number) => {
+    await business.bringToFront()
+    const before = await waitDialog()
+    await business.mouse.move(before.handle.x, before.handle.y)
+    await business.mouse.down()
+    await business.mouse.move(before.handle.x + x, before.handle.y + y, {
+      steps: 6,
+    })
+    await business.mouse.up()
+    return waitDialog()
+  }
+  const original = detail
+  detail = await drag(-150, 60)
+  assert(Math.abs(detail.x - (original.x - 150)) < 1)
+  assert(Math.abs(detail.y - (original.y + 60)) < 1)
+  detail = await drag(-2000, -2000)
+  assert.equal(detail.x, 12)
+  assert.equal(detail.y, 12)
+  detail = await drag(2000, 2000)
+  assert.equal(detail.right, 888)
+  assert.equal(detail.bottom, 888)
+  await business.keyboard.press('ArrowLeft')
+  const keyboardMoved = await waitDialog()
+  assert.equal(keyboardMoved.x, detail.x - 10)
+  for (const width of [1440, 1920, 900]) {
+    await resizeBusiness(width, 900)
+    detail = await waitDialog()
+    const expectedWidth = Math.min(480, Math.max(320, width / 4))
+    assert.equal(detail.width, expectedWidth)
+    assert.equal(detail.height, expectedWidth * 1.25)
+    assert(detail.x >= 12 && detail.right <= width - 12)
+    assert(detail.y >= 12 && detail.bottom <= 888)
+  }
   await business.screenshot({
     path: join(screenshots, 'expert-evidence-webpage.png'),
     captureBeyondViewport: false,
   })
-  await ui.click(`${tags}:last-child`)
+  await clickUI(`${tags}:last-child`)
   detail = await waitDialog('第二十一条 防护与应急资金专项列支')
   assert(detail.text.includes('第二十一条 防护与应急资金专项列支'))
   assert(!detail.text.includes('票据遗失'))
-  await business.setViewport({ width: 380, height: 650 })
+  await resizeBusiness(380, 650)
   detail = await waitDialog()
   assert(
     detail.x >= 0 &&
@@ -232,32 +291,35 @@ try {
   })
   await business.keyboard.press('Escape')
   assert.equal(await inspect(), null)
-  await ui.click(`${tags}:first-child`)
+  await clickUI(`${tags}:first-child`)
   detail = await waitDialog()
+  await business.bringToFront()
   await business.mouse.click(detail.close.x, detail.close.y)
   assert.equal(await inspect(), null)
-  await ui.click(`${tags}:last-child`)
+  await clickUI(`${tags}:last-child`)
   await waitDialog()
-  await ui.click('#switch-conversation')
+  await clickUI('#switch-conversation')
+  await business.bringToFront()
   await business.waitForFunction(
     () => !document.getElementById('browseros-expert-evidence-host'),
   )
   assert.equal(await inspect(), null)
-  await ui.click('#switch-conversation')
-  await ui.click(`${tags}:last-child`)
+  await clickUI('#switch-conversation')
+  await clickUI(`${tags}:last-child`)
   await waitDialog()
   await business.reload({ waitUntil: 'networkidle0' })
   assert.equal(await inspect(), null)
-  await ui.click(`${tags}:first-child`)
+  await clickUI(`${tags}:first-child`)
   await waitDialog()
-  await ui.click('#switch-conversation')
+  await clickUI('#switch-conversation')
+  await business.bringToFront()
   await business.waitForFunction(
     () => !document.getElementById('browseros-expert-evidence-host'),
   )
   // A protected page has no content script: the local dialog remains available.
   await business.goto('chrome://version')
-  await ui.click('#switch-conversation')
-  await ui.click(`${tags}:first-child`)
+  await clickUI('#switch-conversation')
+  await clickUI(`${tags}:first-child`)
   await ui.waitForSelector('[role="dialog"]')
   assert(
     (await ui.$eval('[role="dialog"]', (node) => node.textContent))?.includes(
@@ -271,7 +333,7 @@ try {
     JSON.stringify(requests),
   )
   console.log(
-    'PASS: real extension-to-content messaging, owning tab, all slices, file switch, closed shadow DOM, CSS isolation, narrow viewport, Esc/X, conversation cleanup, navigation/reopen, protected-page fallback, inert text and no downloads',
+    'PASS: extension messaging, owning tab, all slices, prototype icons, compact proportions, internal scrolling, pointer/keyboard dragging, viewport bounds and resize, file switch, CSS isolation, Esc/X, conversation cleanup, navigation/reopen, fallback and no downloads',
   )
   console.log(`Screenshots: ${screenshots}`)
 } catch (error) {

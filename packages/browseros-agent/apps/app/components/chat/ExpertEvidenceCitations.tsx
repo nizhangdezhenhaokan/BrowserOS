@@ -3,7 +3,7 @@ import {
   type ExpertEvidenceSlice,
   groupExpertEvidence,
 } from '@browseros/shared/finance-rag/evidence'
-import { BookOpen, FileText, List, X } from 'lucide-react'
+import { FileText, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Dialog,
@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { openExpertEvidenceOnPage } from '@/lib/browseros/expertEvidencePage'
+import { ExpertEvidenceIcon } from './ExpertEvidenceIcon'
 
 export function ExpertEvidenceDetails({ file }: { file: ExpertEvidenceFile }) {
   const groupClass =
@@ -24,7 +25,7 @@ export function ExpertEvidenceDetails({ file }: { file: ExpertEvidenceFile }) {
     <div className="grid min-w-0 gap-3" data-expert-evidence-details>
       <section className={groupClass}>
         <h3 className={labelClass}>
-          <FileText className="size-3.5" />
+          <ExpertEvidenceIcon name="file" />
           引用文件
         </h3>
         <p className="whitespace-pre-wrap break-words font-semibold text-[#0f172a] text-sm leading-relaxed [overflow-wrap:anywhere]">
@@ -35,7 +36,7 @@ export function ExpertEvidenceDetails({ file }: { file: ExpertEvidenceFile }) {
         <Fragment key={JSON.stringify([slice.chapter, slice.clause])}>
           <section className={groupClass}>
             <h3 className={labelClass}>
-              <BookOpen className="size-3.5" />
+              <ExpertEvidenceIcon name="chapter" />
               对应章节
             </h3>
             <p className="whitespace-pre-wrap break-words font-semibold text-[#1e293b] text-sm leading-relaxed [overflow-wrap:anywhere]">
@@ -44,7 +45,7 @@ export function ExpertEvidenceDetails({ file }: { file: ExpertEvidenceFile }) {
           </section>
           <section className={groupClass}>
             <h3 className={labelClass}>
-              <List className="size-3.5" />
+              <ExpertEvidenceIcon name="clause" />
               对应条例内容
             </h3>
             <p className="whitespace-pre-wrap break-words rounded-md border border-[#7fe2d7]/50 border-dashed bg-[#f0faf7]/60 px-3 py-2 text-[#334155] text-sm leading-7 [overflow-wrap:anywhere]">
