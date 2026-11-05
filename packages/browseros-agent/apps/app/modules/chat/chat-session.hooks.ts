@@ -698,7 +698,7 @@ export const useChatSession = (options?: ChatSessionOptions) => {
       },
       onError: (error) => {
         if (options?.origin === 'newtab')
-          setRestoreError('Couldn’t open this conversation. Please try again.')
+          setRestoreError('无法打开此对话，请重试。')
         sentry.captureException(error, {
           extra: { conversationId: conversationIdParam },
         })

@@ -161,14 +161,14 @@ export const NewTabChat: FC = () => {
                 onClick={retryRestoreConversation}
                 className="underline underline-offset-2"
               >
-                Try again
+                重试
               </button>
               <button
                 type="button"
                 onClick={handleNewConversation}
                 className="underline underline-offset-2"
               >
-                New conversation
+                新建对话
               </button>
             </div>
           </div>
