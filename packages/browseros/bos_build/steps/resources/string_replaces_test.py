@@ -118,6 +118,51 @@ class ApplyStringReplacementsTest(unittest.TestCase):
         self.assertIn("BrowserOS neo", content)
         self.assertNotIn("BrowserClaw", content)
 
+    def test_customize_labels_share_product_text_and_are_idempotent(self):
+        source = self.chromium.add_file(
+            "chrome/app/chromium_strings.grd", ""
+        )
+        source.write_text(
+            '<grit><messages>\n'
+            '  <message name="IDS_NTP_CUSTOMIZE_BUTTON_LABEL" desc="Button">\n'
+            '    Customize Chromium\n'
+            '  </message>\n'
+            '  <message name="IDS_NTP_CUSTOMIZE_BUTTON_LABEL" desc="Testing">'
+            'Customize GensideAI for Testing</message>\n'
+            '  <message name="IDS_SIDE_PANEL_CUSTOMIZE_CHROME_TITLE">'
+            'Customize GensideAI</message>\n'
+            '  <message name="IDS_OTHER">Customize Chromium</message>\n'
+            '</messages></grit>\n',
+            encoding="utf-8",
+        )
+
+        self.assertTrue(apply_string_replacements_impl(self.ctx))
+        first = source.read_text(encoding="utf-8")
+        self.assertEqual(first.count("自定义GensideAI"), 3)
+        self.assertIn(
+            '<message name="IDS_OTHER">Customize GensideAI</message>', first
+        )
+        self.assertTrue(apply_string_replacements_impl(self.ctx))
+        self.assertEqual(first, source.read_text(encoding="utf-8"))
+
+    def test_customize_labels_preserve_other_product_behavior(self):
+        source = self.chromium.add_file(
+            "chrome/app/chromium_strings.grd", ""
+        )
+        source.write_text(
+            '<message name="IDS_NTP_CUSTOMIZE_BUTTON_LABEL">'
+            'Customize Chromium</message>\n'
+            '<message name="IDS_SIDE_PANEL_CUSTOMIZE_CHROME_TITLE">'
+            'Customize Chromium</message>\n',
+            encoding="utf-8",
+        )
+        ctx = make_context(self.chromium, self.root, product="browserclaw")
+
+        self.assertTrue(apply_string_replacements_impl(ctx))
+        content = source.read_text(encoding="utf-8")
+        self.assertEqual(content.count("Customize BrowserOS neo"), 2)
+        self.assertNotIn("自定义GensideAI", content)
+
 
 class StringReplacesModuleValidateTest(unittest.TestCase):
     def test_missing_chromium_src_raises_validation_error(self):

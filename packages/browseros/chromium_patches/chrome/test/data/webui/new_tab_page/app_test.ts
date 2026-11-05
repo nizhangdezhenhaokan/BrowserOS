@@ -1,5 +1,5 @@
 diff --git a/chrome/test/data/webui/new_tab_page/app_test.ts b/chrome/test/data/webui/new_tab_page/app_test.ts
-index 1a279391f0..a7f2fbf522 100644
+index 1a279391f0..6cc93014ff 100644
 --- a/chrome/test/data/webui/new_tab_page/app_test.ts
 +++ b/chrome/test/data/webui/new_tab_page/app_test.ts
 @@ -47,6 +47,7 @@ suite('NewTabPageAppTest', () => {
@@ -10,28 +10,38 @@ index 1a279391f0..a7f2fbf522 100644
    });
    let app: AppElement;
    let customizeButtons: CustomizeButtonsElement;
-@@ -170,6 +171,53 @@ suite('NewTabPageAppTest', () => {
+@@ -170,6 +171,63 @@ suite('NewTabPageAppTest', () => {
      return app.shadowRoot.querySelector<HTMLElement>('#scrim');
    }
  
 +  suite('GensideAIBranding', () => {
++    let oneGoogleBarEnabled: boolean;
++
 +    suiteSetup(() => {
-+      loadTimeData.overrideValues({gensideaiBranding: true});
++      oneGoogleBarEnabled = loadTimeData.getBoolean('oneGoogleBarEnabled');
++      loadTimeData.overrideValues({
++        gensideaiBranding: true,
++        oneGoogleBarEnabled: true,
++      });
 +    });
 +
 +    suiteTeardown(() => {
-+      loadTimeData.overrideValues({gensideaiBranding: false});
++      loadTimeData.overrideValues({
++        gensideaiBranding: false,
++        oneGoogleBarEnabled,
++      });
 +    });
 +
 +    test('brand layout retains native search and shortcuts', () => {
 +      assertTrue(app.hasAttribute('gensideai-branding'));
 +      assertEquals(null, $$(app, 'ntp-logo'));
-+      const logo = $$<HTMLImageElement>(app, '.gensideai-mark')!;
-+      assertEquals('icons/gensideai_logo.png', logo.getAttribute('src'));
++      assertEquals(null, $$(app, '.gensideai-wordmark img'));
 +      assertEquals('GensideAI', $$(app, 'h1')!.textContent);
 +      assertTrue(!!$$(app, 'ntp-searchbox'));
 +      assertTrue(!!$$(app, 'cr-most-visited'));
 +      assertEquals(null, $$(app, '#drawer'));
++      assertEquals(null, $$(app, '#oneGoogleBar'));
++      assertEquals(null, $$(app, '#oneGoogleBarScrim'));
 +    });
 +
 +    test('customize opens the native side panel', () => {
@@ -56,7 +66,7 @@ index 1a279391f0..a7f2fbf522 100644
 +            theme.backgroundColor.value,
 +            (await backgroundManager.whenCalled('setBackgroundColor')).value);
 +        assertEquals(isDark, app.$.searchbox.hasAttribute('is-dark'));
-+        assertTrue(!!$$(app, '.gensideai-mark'));
++        assertEquals('GensideAI', $$(app, '.gensideai-wordmark h1')!.textContent);
 +      });
 +    }
 +  });

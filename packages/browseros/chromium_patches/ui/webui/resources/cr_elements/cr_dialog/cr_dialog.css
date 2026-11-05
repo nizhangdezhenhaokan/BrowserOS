@@ -1,0 +1,15 @@
+diff --git a/ui/webui/resources/cr_elements/cr_dialog/cr_dialog.css b/ui/webui/resources/cr_elements/cr_dialog/cr_dialog.css
+index 0e4351ce1a..119d39c3e3 100644
+--- a/ui/webui/resources/cr_elements/cr_dialog/cr_dialog.css
++++ b/ui/webui/resources/cr_elements/cr_dialog/cr_dialog.css
+@@ -72,7 +72,9 @@ dialog[open] #content-wrapper {
+ }
+ 
+ dialog::backdrop {
+-  background-color: rgba(0, 0, 0, 0.6);
++  backdrop-filter: var(--cr-dialog-backdrop-filter, none);
++  background-color: var(--cr-dialog-backdrop-background-color,
++      rgba(0, 0, 0, 0.6));
+   bottom: 0;
+   left: 0;
+   position: fixed;

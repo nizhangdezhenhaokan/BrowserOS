@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.ts b/chrome/browser/resources/new_tab_page/app.ts
-index c28f37eaed..2199017de9 100644
+index c28f37eaed..8f00fc6ce5 100644
 --- a/chrome/browser/resources/new_tab_page/app.ts
 +++ b/chrome/browser/resources/new_tab_page/app.ts
 @@ -239,6 +239,12 @@ export class AppElement extends AppElementBase {
@@ -25,7 +25,18 @@ index c28f37eaed..2199017de9 100644
    protected accessor showCustomize_: boolean = false;
    protected accessor showCustomizeChromeText_: boolean = false;
    protected accessor showWallpaperSearch_: boolean = false;
-@@ -1591,7 +1600,7 @@ export class AppElement extends AppElementBase {
+@@ -440,8 +449,9 @@ export class AppElement extends AppElementBase {
+       loadTimeData.getBoolean('contextManagementInComposeboxEnabled');
+   protected accessor logoEnabled_: boolean =
+       loadTimeData.getBoolean('logoEnabled');
++  // The branded page omits the Google bar iframe (Images and Google apps).
+   protected accessor oneGoogleBarEnabled_: boolean =
+-      loadTimeData.getBoolean('oneGoogleBarEnabled');
++      !this.gensideaiBranding_ && loadTimeData.getBoolean('oneGoogleBarEnabled');
+   protected accessor shortcutsEnabled_: boolean =
+       loadTimeData.getBoolean('shortcutsEnabled');
+   protected accessor middleSlotPromoEnabled_: boolean =
+@@ -1591,7 +1601,7 @@ export class AppElement extends AppElementBase {
      }
      for (const target of e.composedPath()) {
        switch (target) {

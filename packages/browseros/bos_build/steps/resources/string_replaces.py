@@ -60,6 +60,22 @@ def apply_string_replacements_impl(ctx: Context) -> bool:
                     replacement_count += matches
                     log_info(f"    ✓ Replaced {matches} occurrences of '{pattern}'")
 
+            # These shared resource IDs supply the NTP button, native side
+            # panel header, WebUI title and accessibility text. Set their
+            # product-owned source text together so every consumer agrees.
+            if (
+                ctx.product.id == "browseros"
+                and file_path == "chrome/app/chromium_strings.grd"
+            ):
+                content, matches = re.subn(
+                    r'(<message\b[^>]*\bname="(?:IDS_NTP_CUSTOMIZE_BUTTON_LABEL|'
+                    r'IDS_SIDE_PANEL_CUSTOMIZE_CHROME_TITLE)"[^>]*>\s*)'
+                    r'[^<]*?(\s*</message>)',
+                    r'\g<1>自定义GensideAI\g<2>',
+                    content,
+                )
+                replacement_count += matches
+
             # Write back if changes were made
             if content != original_content:
                 with open(full_path, "w", encoding="utf-8") as f:

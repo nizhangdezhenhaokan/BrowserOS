@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.html b/chrome/browser/resources/new_tab_page/app.html
-index 16c87dde86..93e17308fb 100644
+index 16c87dde86..348a62e5ab 100644
 --- a/chrome/browser/resources/new_tab_page/app.html
 +++ b/chrome/browser/resources/new_tab_page/app.html
-@@ -32,9 +32,21 @@ import {SubmitButtonIconType} from '//resources/cr_components/composebox/compose
+@@ -32,9 +32,19 @@ import {SubmitButtonIconType} from '//resources/cr_components/composebox/compose
         be nicer to use Lit's conditional rendering. However, that breaks
         StartupBrowserCreatorPickerNoParamsTest.ShowPickerWhenAlreadyLaunched on
         the msan builder. See crbug.com/40743659. -->
@@ -13,8 +13,6 @@ index 16c87dde86..93e17308fb 100644
 +    <section id="logo" class="gensideai-branding" aria-label="GensideAI"
 +        ?hidden="${!this.logoEnabled_}">
 +      <div class="gensideai-wordmark">
-+        <img class="gensideai-mark" src="icons/gensideai_logo.png"
-+            alt="" width="83" height="83">
 +        <h1>Genside<span>AI</span></h1>
 +      </div>
 +      <p class="gensideai-tagline">$i18n{gensideaiTagline}</p>
@@ -27,7 +25,7 @@ index 16c87dde86..93e17308fb 100644
    ${this.ntpRealboxNextEnabled_ ? html`
      <div id="scrim"
          @click="${this.onScrimClick_}"
-@@ -44,6 +56,7 @@ import {SubmitButtonIconType} from '//resources/cr_components/composebox/compose
+@@ -44,6 +54,7 @@ import {SubmitButtonIconType} from '//resources/cr_components/composebox/compose
        @focusin="${this.onSearchboxContainerFocusin_}"
        @focusout="${this.onSearchboxContainerFocusout_}">
      <ntp-searchbox id="searchbox" ?is-dark="${this.isThemeDark_()}"
@@ -35,7 +33,16 @@ index 16c87dde86..93e17308fb 100644
          placeholder-text="$i18n{searchBoxPlaceholder}"
          ?color-source-is-baseline="${this.colorSourceIsBaseline}"
          @open-composebox="${this.onOpenComposebox_}"
-@@ -141,7 +154,11 @@ import {SubmitButtonIconType} from '//resources/cr_components/composebox/compose
+@@ -63,7 +74,7 @@ import {SubmitButtonIconType} from '//resources/cr_components/composebox/compose
+         context-menu-glif-animation-state="${this.contextMenuGlifAnimationState_}"
+         .energyEffectAnimationEnabled="${this.energyEffectAnimationEnabled_}"
+         .contextManagementInComposeboxEnabled="${this.contextManagementInComposeboxEnabled_}"
+-        ?multi-line-enabled="${this.multiLineEnabled_}">
++        ?multi-line-enabled="${!this.gensideaiBranding_ && this.multiLineEnabled_}">
+     </ntp-searchbox>
+     <div id="dialogAnchor"></div>
+     ${this.showComposebox_ ? html`
+@@ -141,7 +152,11 @@ import {SubmitButtonIconType} from '//resources/cr_components/composebox/compose
    ` : ''}
    ${this.lazyRender_ ? html`
      ${this.shortcutsEnabled_ ? html`

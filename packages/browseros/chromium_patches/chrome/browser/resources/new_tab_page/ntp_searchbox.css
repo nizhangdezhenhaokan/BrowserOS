@@ -1,17 +1,110 @@
 diff --git a/chrome/browser/resources/new_tab_page/ntp_searchbox.css b/chrome/browser/resources/new_tab_page/ntp_searchbox.css
-index 08c6f1a607..e0b6692b01 100644
+index 08c6f1a607..b24068ce6c 100644
 --- a/chrome/browser/resources/new_tab_page/ntp_searchbox.css
 +++ b/chrome/browser/resources/new_tab_page/ntp_searchbox.css
-@@ -31,6 +31,12 @@
-   --cr-searchbox-shadow: 0 0 12px 4px var(--color-searchbox-shadow);
+@@ -376,3 +376,105 @@ cr-searchbox-dropdown::part(dropdown-content) {
+   box-shadow: none;
+   width: auto;
  }
- 
-+/* Keep the native autocomplete and search actions in the branded layout. */
++
++/* Keep the native input and dropdown behind the prototype's search layout. */
 +:host([gensideai-branding]) {
 +  --cr-searchbox-border-radius: 17px;
 +  --cr-searchbox-border: 1px solid var(--color-new-tab-page-border);
++  --cr-searchbox-height: 60px;
++  --cr-searchbox-input-height: 58px;
 +}
 +
- :host([searchbox-chrome-refresh-theming]:not([searchbox-steady-state-shadow]):not([dropdown-is-visible])) {
-   --cr-searchbox-shadow: none;
- }
++:host([gensideai-branding]) #inputWrapper {
++  --cr-searchbox-border-radius: 17px;
++  border: 1px solid var(--color-new-tab-page-border);
++  box-sizing: border-box;
++  transition: border-color 180ms, box-shadow 180ms;
++}
++
++:host([gensideai-branding]) #inputWrapper:focus-within {
++  border-color: #9ec9ca;
++  box-shadow: 0 12px 35px var(--color-searchbox-shadow),
++      0 0 0 4px rgb(88 149 155 / 10%);
++}
++
++:host([gensideai-branding]) cr-searchbox-input::part(input-inner-container) {
++  align-items: center;
++}
++
++:host([gensideai-branding]) #input::part(searchbox-input) {
++  box-sizing: border-box;
++  flex: 1;
++  font-size: 15px;
++  height: var(--cr-searchbox-input-height);
++  letter-spacing: .1px;
++  min-width: 0;
++  padding: 0;
++}
++
++:host([gensideai-branding]) cr-searchbox-input::part(searchbox-input):focus::placeholder {
++  visibility: visible;
++}
++
++:host([gensideai-branding]) cr-searchbox-input::part(icon),
++:host([gensideai-branding]) .searchbox-icon-button-container,
++:host([gensideai-branding]) .contextualEntrypointContainer,
++:host([gensideai-branding]) #composeButton,
++:host([gensideai-branding]) search-animated-glow {
++  display: none;
++}
++
++.gensideai-search-engine {
++  align-items: center;
++  align-self: stretch;
++  display: flex;
++  flex: none;
++  justify-content: center;
++  padding-inline: 22px 17px;
++  z-index: 100;
++}
++
++.gensideai-search-engine svg {
++  height: 22px;
++  width: 22px;
++}
++
++.gensideai-search-separator {
++  background-color: var(--color-new-tab-page-border);
++  flex: none;
++  height: 23px;
++  margin-inline: 1px 7px;
++  width: 1px;
++}
++
++.gensideai-search-submit {
++  align-items: center;
++  background: transparent;
++  border: 0;
++  border-radius: 11px;
++  color: var(--color-new-tab-page-secondary-foreground);
++  cursor: pointer;
++  display: flex;
++  flex: none;
++  height: 40px;
++  justify-content: center;
++  margin-inline-end: 10px;
++  padding: 0;
++  width: 40px;
++  z-index: 100;
++}
++
++.gensideai-search-submit:hover {
++  background-color: rgb(20 157 154 / 10%);
++  color: #149d9a;
++}
++
++.gensideai-search-submit:focus-visible {
++  outline: 2px solid var(--cr-focus-outline-color);
++  outline-offset: 2px;
++}
++
++.gensideai-search-submit svg {
++  height: 20px;
++  width: 20px;
++}

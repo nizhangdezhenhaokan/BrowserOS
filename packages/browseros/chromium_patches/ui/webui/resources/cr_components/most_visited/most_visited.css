@@ -1,5 +1,5 @@
 diff --git a/ui/webui/resources/cr_components/most_visited/most_visited.css b/ui/webui/resources/cr_components/most_visited/most_visited.css
-index 131eacc6af..57941121b2 100644
+index 131eacc6af..619a1121b3 100644
 --- a/ui/webui/resources/cr_components/most_visited/most_visited.css
 +++ b/ui/webui/resources/cr_components/most_visited/most_visited.css
 @@ -201,6 +201,30 @@
@@ -33,3 +33,175 @@ index 131eacc6af..57941121b2 100644
  .managed-tile-icon {
    align-items: center;
    background-color: var(--managed-tile-background-color);
+@@ -316,3 +340,171 @@ cr-icon-button {
+ cr-toast-manager {
+   --cr-toast-white-space: normal;
+ }
++
++/* The branded dialog keeps the native inputs, validation and save handlers. */
++:host([gensideai-branding]) #dialog {
++  --gensideai-dialog-background: white;
++  --gensideai-dialog-heading: #24303a;
++  --gensideai-dialog-hint: #9ca7ae;
++  --gensideai-dialog-placeholder: #80868b;
++  --gensideai-dialog-label: #637580;
++  --gensideai-dialog-field-background: #fafbfc;
++  --gensideai-dialog-field-border: #e5ecef;
++  --gensideai-dialog-cancel-background: #f2f5f6;
++  --gensideai-dialog-cancel-color: #6a7b85;
++  --cr-dialog-background-color: var(--gensideai-dialog-background);
++  --cr-dialog-backdrop-background-color: rgb(34 50 65 / 20%);
++  --cr-dialog-backdrop-filter: blur(5px);
++  --cr-dialog-border-radius: 23px;
++  --cr-dialog-width: 400px;
++  --cr-dialog-font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
++  --cr-dialog-title-font-size: 20px;
++  --cr-dialog-title-slot-padding-top: 27px;
++  --cr-dialog-title-slot-padding-bottom: 0;
++  --cr-dialog-title-slot-padding-start: 27px;
++  --cr-dialog-title-slot-padding-end: 78px;
++  --cr-dialog-body-padding-horizontal: 27px;
++  --cr-dialog-button-container-padding-top: 27px;
++  --cr-dialog-button-container-padding-bottom: 27px;
++  --cr-dialog-button-container-padding-horizontal: 27px;
++  --cr-primary-text-color: var(--gensideai-dialog-heading);
++  font-family: var(--cr-dialog-font-family);
++}
++
++:host([gensideai-branding][is-dark_]) #dialog {
++  --gensideai-dialog-background: #20262c;
++  --gensideai-dialog-heading: #edf2f5;
++  --gensideai-dialog-hint: #9cabb5;
++  --gensideai-dialog-placeholder: #a2b0b9;
++  --gensideai-dialog-label: #bdcbd3;
++  --gensideai-dialog-field-background: #293139;
++  --gensideai-dialog-field-border: #404c55;
++  --gensideai-dialog-cancel-background: #303b44;
++  --gensideai-dialog-cancel-color: #c1cdd5;
++}
++
++:host([gensideai-branding]) #dialog::part(dialog) {
++  background-image: none;
++  box-shadow: 0 24px 75px rgb(26 39 50 / 18%);
++  max-width: calc(100vw - 32px);
++}
++
++:host([gensideai-branding]) #dialog::part(wrapper) {
++  max-height: calc(100dvh - 32px);
++}
++
++:host([gensideai-branding]) #dialog [slot='title'] {
++  font-weight: 700;
++  letter-spacing: -.7px;
++  line-height: 35px;
++}
++
++:host([gensideai-branding]) #dialogContent,
++:host([gensideai-branding]) #dialogContent:has(#policySubtitleContainer:not([hidden])) {
++  height: auto;
++}
++
++#gensideaiShortcutDescription {
++  color: var(--gensideai-dialog-hint);
++  font-size: 12px;
++  line-height: 18px;
++  margin: 9px 0 24px;
++}
++
++#gensideaiDialogClose {
++  align-items: center;
++  background: var(--gensideai-dialog-background);
++  border: 1px solid var(--gensideai-dialog-field-border);
++  border-radius: 10px;
++  color: var(--gensideai-dialog-hint);
++  cursor: pointer;
++  display: flex;
++  height: 35px;
++  inset-inline-end: 27px;
++  justify-content: center;
++  padding: 0;
++  position: absolute;
++  top: 27px;
++  width: 35px;
++}
++
++#gensideaiDialogClose:hover {
++  background: var(--gensideai-dialog-cancel-background);
++}
++
++#gensideaiDialogClose:focus-visible {
++  outline: 2px solid var(--cr-focus-outline-color);
++  outline-offset: 2px;
++}
++
++#gensideaiDialogClose svg {
++  height: 18px;
++  width: 18px;
++}
++
++:host([gensideai-branding]) #dialog cr-input {
++  --cr-input-background-color: var(--gensideai-dialog-field-background);
++  --cr-input-border: 1px solid var(--gensideai-dialog-field-border);
++  --cr-input-border-bottom: none;
++  --cr-input-border-radius: 10px;
++  --cr-input-color: var(--gensideai-dialog-heading);
++  --cr-input-error-display: none;
++  --cr-input-focus-color: #149d9a;
++  --cr-input-font-size: 13px;
++  --cr-input-hover-background-color: transparent;
++  --cr-input-label-color: var(--gensideai-dialog-label);
++  --cr-input-padding-top: 13px;
++  --cr-input-padding-bottom: 13px;
++  --cr-input-padding-start: 12px;
++  --cr-input-padding-end: 12px;
++  --cr-input-placeholder-color: var(--gensideai-dialog-placeholder);
++  --cr-input-underline-display: none;
++  --cr-input-width: calc(100% - 2px);
++}
++
++:host([gensideai-branding]) #dialog cr-input::part(label) {
++  font-size: 12px;
++  font-weight: 600;
++  letter-spacing: 0;
++  line-height: 16px;
++}
++
++:host([gensideai-branding]) #dialog cr-input[focused_]:not([readonly]):not([invalid]) {
++  --cr-input-border: 1px solid #a2cbce;
++  --cr-input-focus-outline: 3px solid rgb(20 157 154 / 10%);
++}
++
++:host([gensideai-branding]) #dialog cr-input[invalid] {
++  --cr-input-border: 1px solid var(--cr-input-error-color);
++  --cr-input-error-display: block;
++}
++
++:host([gensideai-branding]) #dialogInputName {
++  margin-bottom: 16px;
++}
++
++:host([gensideai-branding]) #dialog [slot='button-container'] {
++  gap: 10px;
++}
++
++:host([gensideai-branding]) #dialog cr-button {
++  --cr-button-border: none;
++  --cr-button-height: 40px;
++  border-radius: 10px;
++  font-size: 12px;
++  margin: 0;
++  min-width: 58px;
++  padding: 0 16px;
++}
++
++:host([gensideai-branding]) #dialog .cancel-button {
++  --cr-button-background-color: var(--gensideai-dialog-cancel-background);
++  --cr-button-text-color: var(--gensideai-dialog-cancel-color);
++}
++
++:host([gensideai-branding]) #dialog .action-button {
++  --color-button-background-prominent: #149d9a;
++  --color-button-foreground-prominent: white;
++  --color-button-background-prominent-disabled: rgb(20 157 154 / 40%);
++  --color-button-foreground-disabled: rgb(255 255 255 / 80%);
++}

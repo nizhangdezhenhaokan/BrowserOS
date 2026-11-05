@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.css b/chrome/browser/resources/new_tab_page/app.css
-index a23fce1699..3906b203ef 100644
+index a23fce1699..48b5a01115 100644
 --- a/chrome/browser/resources/new_tab_page/app.css
 +++ b/chrome/browser/resources/new_tab_page/app.css
-@@ -474,3 +474,164 @@ ntp-lens-upload-dialog {
+@@ -474,3 +474,150 @@ ntp-lens-upload-dialog {
    pointer-events: none;
    position: absolute;
  }
@@ -54,16 +54,7 @@ index a23fce1699..3906b203ef 100644
 +.gensideai-wordmark {
 +  align-items: center;
 +  display: flex;
-+  gap: 12px;
 +  justify-content: center;
-+}
-+
-+.gensideai-mark {
-+  filter: drop-shadow(0 10px 18px rgb(14 149 137 / 12%));
-+  flex: none;
-+  height: 83px;
-+  object-fit: contain;
-+  width: 83px;
 +}
 +
 +.gensideai-wordmark h1 {
@@ -148,11 +139,6 @@ index a23fce1699..3906b203ef 100644
 +
 +  :host([gensideai-branding]) #logo {
 +    margin-bottom: 43px;
-+  }
-+
-+  .gensideai-mark {
-+    height: 60px;
-+    width: 60px;
 +  }
 +
 +  .gensideai-wordmark h1 {

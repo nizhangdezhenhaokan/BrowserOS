@@ -90,10 +90,18 @@ features:
       - chrome/browser/resources/new_tab_page/app.html
       - chrome/browser/resources/new_tab_page/app.ts
       - chrome/browser/resources/new_tab_page/ntp_searchbox.css
+      - chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts
+      - chrome/browser/resources/new_tab_page/ntp_searchbox.ts
       - chrome/browser/ui/webui/new_tab_page/BUILD.gn
       - chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
+      - chrome/browser/ui/webui/side_panel/customize_chrome/customize_chrome_ui.cc
       - chrome/test/data/webui/new_tab_page/app_test.ts
+      - chrome/test/data/webui/new_tab_page/searchbox_ntp_test.ts
       - ui/webui/resources/cr_components/most_visited/most_visited.css
+      - ui/webui/resources/cr_components/most_visited/most_visited.html.ts
+      - ui/webui/resources/cr_components/most_visited/most_visited.ts
+      - ui/webui/resources/cr_elements/cr_dialog/cr_dialog.css
+      - ui/webui/resources/cr_elements/cr_input/cr_input.html.ts
 
   browserclaw-product-dir:
     description: "feat: per-product user-data dir via browseros_product buildflag"
