@@ -153,7 +153,7 @@ try {
     })
     const { result } = await cdp.send('Runtime.callFunctionOn', {
       objectId: object.objectId,
-      functionDeclaration: `function() { const b=this.getBoundingClientRect(),m=this.querySelector('main'); return {text:this.textContent,x:b.x,y:b.y,width:b.width,height:b.height,right:b.right,bottom:b.bottom,overflow:this.scrollWidth-this.clientWidth,scrollable:m.scrollHeight>m.clientHeight,icons:[...this.querySelectorAll('h3 svg')].map(n=>n.innerHTML),links:this.querySelectorAll('a,[download]').length,scripts:this.querySelectorAll('script,img').length,handle:{x:b.x+40,y:b.y+20},close:(()=>{const b=this.querySelector('button').getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()}; }`,
+      functionDeclaration: `function() { const b=this.getBoundingClientRect(),m=this.querySelector('main'); return {text:this.textContent,x:b.x,y:b.y,width:b.width,height:b.height,right:b.right,bottom:b.bottom,bottomGap:b.bottom-m.lastElementChild.getBoundingClientRect().bottom,overflow:this.scrollWidth-this.clientWidth,scrollable:m.scrollHeight>m.clientHeight,icons:[...this.querySelectorAll('h3 svg')].map(n=>n.innerHTML),links:this.querySelectorAll('a,[download]').length,scripts:this.querySelectorAll('script,img').length,handle:{x:b.x+40,y:b.y+20},close:(()=>{const b=this.querySelector('button').getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()}; }`,
       returnByValue: true,
     })
     return result.value as {
@@ -164,6 +164,7 @@ try {
       height: number
       right: number
       bottom: number
+      bottomGap: number
       overflow: number
       links: number
       scripts: number
@@ -199,7 +200,7 @@ try {
     320,
     'Keep the reading minimum at a 900px viewport',
   )
-  assert.equal(detail.height, 400, 'Height follows width at a 1.25 ratio')
+  assert.equal(detail.height, 400, 'Long evidence reaches the height limit')
   assert(detail.scrollable, 'Long evidence scrolls inside the compact dialog')
   assert(detail.icons[0].includes('<polyline points="14 2 14 8 20 8"'))
   assert(detail.icons[1].includes('M4 19.5A2.5 2.5 0 0 1 6.5 17H20'))
@@ -265,7 +266,9 @@ try {
     detail = await waitDialog()
     const expectedWidth = Math.min(480, Math.max(320, width / 4))
     assert.equal(detail.width, expectedWidth)
-    assert.equal(detail.height, expectedWidth * 1.25)
+    assert(detail.height <= expectedWidth * 1.25)
+    if (!detail.scrollable)
+      assert(detail.bottomGap >= 0 && detail.bottomGap <= 16)
     assert(detail.x >= 12 && detail.right <= width - 12)
     assert(detail.y >= 12 && detail.bottom <= 888)
   }
@@ -277,6 +280,23 @@ try {
   detail = await waitDialog('第二十一条 防护与应急资金专项列支')
   assert(detail.text.includes('第二十一条 防护与应急资金专项列支'))
   assert(!detail.text.includes('票据遗失'))
+  await resizeBusiness(1920, 900)
+  detail = await waitDialog()
+  assert.equal(detail.width, 480)
+  assert(detail.height < 600, 'Short evidence shrinks below the height limit')
+  assert(!detail.scrollable, 'Short evidence needs no internal scrollbar')
+  assert(
+    detail.bottomGap >= 0 && detail.bottomGap <= 16,
+    `Only padding remains below the last clause: ${detail.bottomGap}px`,
+  )
+  await business.screenshot({
+    path: join(screenshots, 'expert-evidence-webpage-short.png'),
+    captureBeyondViewport: false,
+  })
+  await resizeBusiness(380, 280)
+  detail = await waitDialog()
+  assert(detail.height <= 256 && detail.y >= 12 && detail.bottom <= 268)
+  assert(detail.scrollable, 'Evidence still scrolls in a short viewport')
   await resizeBusiness(380, 650)
   detail = await waitDialog()
   assert(
@@ -333,7 +353,7 @@ try {
     JSON.stringify(requests),
   )
   console.log(
-    'PASS: extension messaging, owning tab, all slices, prototype icons, compact proportions, internal scrolling, pointer/keyboard dragging, viewport bounds and resize, file switch, CSS isolation, Esc/X, conversation cleanup, navigation/reopen, fallback and no downloads',
+    'PASS: extension messaging, owning tab, all slices, prototype icons, content-sized height without bottom whitespace, height limits and internal scrolling, pointer/keyboard dragging, viewport bounds and resize, file switch, CSS isolation, Esc/X, conversation cleanup, navigation/reopen, fallback and no downloads',
   )
   console.log(`Screenshots: ${screenshots}`)
 } catch (error) {

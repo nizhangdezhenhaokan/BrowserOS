@@ -37,8 +37,8 @@ export function createExpertEvidenceOverlay() {
         position: fixed; inset: 72px 16px auto auto; margin: 0;
         --evidence-width: min(clamp(320px,25vw,480px), calc(100vw - 24px));
         width: var(--evidence-width); max-width: none;
-        height: min(calc(var(--evidence-width) * 1.25), calc(100dvh - 24px));
-        max-height: calc(100dvh - 24px); padding: 0;
+        height: auto;
+        max-height: min(calc(var(--evidence-width) * 1.25), calc(100dvh - 24px)); padding: 0;
         border: 2px solid rgba(255,255,255,.95); border-radius: 12px;
         background: linear-gradient(135deg,#8ee8f5,#b8d8ff);
         color: #1e293b; box-shadow: 0 12px 40px #0f172a30;
@@ -61,7 +61,7 @@ export function createExpertEvidenceOverlay() {
       }
       button:hover { background: white; }
       button:focus-visible { outline: 2px solid #009d8f; outline-offset: 2px; }
-      main { flex: 1; min-height: 0; padding: 14px; display: grid; gap: 10px; overflow: auto;
+      main { flex: 0 1 auto; min-height: 0; padding: 14px; display: grid; gap: 10px; overflow: auto;
         align-content: start; overscroll-behavior: contain; }
       main:focus-visible { outline: 2px solid #009d8f; outline-offset: -3px; }
       section { min-width: 0; padding: 10px 12px; border: 1px solid #7fe2d7a6;
