@@ -1,5 +1,6 @@
 import { PanelLeft } from 'lucide-react'
 import type { FC } from 'react'
+import GensideAILogo from '@/assets/gensideai-logo.png'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -30,6 +31,13 @@ export const SidebarBranding: FC<SidebarBrandingProps> = ({
           expanded ? 'flex' : 'hidden',
         )}
       >
+        <img
+          src={GensideAILogo}
+          alt=""
+          width={32}
+          height={32}
+          className="size-8 shrink-0 object-contain"
+        />
         <span
           className={cn(
             'truncate font-semibold text-lg leading-none transition-opacity duration-200',

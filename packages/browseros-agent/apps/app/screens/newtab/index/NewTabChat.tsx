@@ -1,7 +1,6 @@
 import { Loader2 } from 'lucide-react'
 import { type FC, useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router'
-import type { Provider } from '@/components/chat/chatComponentTypes'
 import {
   createAITabAction,
   createBrowserOSAction,
@@ -21,15 +20,7 @@ import { useActiveConversation } from '@/modules/conversations/active-conversati
 import { ChatEmptyState } from '@/screens/sidepanel/index/ChatEmptyState'
 import { ChatError } from '@/screens/sidepanel/index/ChatError'
 import { ChatFooter } from '@/screens/sidepanel/index/ChatFooter'
-import { ChatHeader } from '@/screens/sidepanel/index/ChatHeader'
 import { ChatMessages } from '@/screens/sidepanel/index/ChatMessages'
-
-const fixedHeaderProvider: Provider = {
-  id: 'browseros-fixed-vllm',
-  name: 'GensideAI',
-  type: 'browseros',
-  kind: 'llm',
-}
 
 export const NewTabChat: FC = () => {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -139,20 +130,7 @@ export const NewTabChat: FC = () => {
 
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden">
-      <ChatHeader
-        selectedProvider={selectedProvider ?? fixedHeaderProvider}
-        providers={[]}
-        onSelectProvider={() => {}}
-        onNewConversation={handleNewConversation}
-        hasMessages={messages.length > 0}
-        hideHistory
-        fixedBrandName="GensideAI"
-        brandIcon="/gensideai-favicon.ico"
-        financeStyle={false}
-        className="shrink-0 px-4 sm:px-8"
-      />
-
-      {/* Keep transcript and composer widths in sync; only the header spans the page. */}
+      {/* Keep transcript and composer widths in sync. */}
       <main className="styled-scrollbar [&_[data-streamdown='code-block']]:!max-w-full [&_[data-streamdown='code-block']]:!w-auto [&_[data-streamdown='table-wrapper']]:!max-w-full [&_[data-streamdown='table-wrapper']]:!w-auto mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col space-y-4 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:w-[calc(100%-4rem)] [&_[data-streamdown='code-block']]:overflow-x-auto [&_[data-streamdown='table-wrapper']]:overflow-x-auto">
         {isRestoringConversation ? (
           <div className="flex flex-1 items-center justify-center">
