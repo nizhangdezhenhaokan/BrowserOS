@@ -19,6 +19,7 @@ features:
       - chrome/app/theme/default_200_percent/common/browseros_agent_toolbar.png
       - chrome/app/theme/default_300_percent/common/browseros_agent_toolbar.png
       - chrome/browser/browseros/onboarding/resources/
+      - chrome/browser/resources/new_tab_page/icons/gensideai_logo.png
       - chrome/installer/python_runtime/resources/
       - chrome/installer/collection_service/resources/
       - chrome/enterprise_companion/branding.gni
@@ -80,6 +81,19 @@ features:
       - chrome/browser/ui/cocoa/dock_icon.mm
       # Custom vector icons
       - components/vector_icons/BUILD.gn
+
+  gensideai-new-tab:
+    description: "feat: GensideAI native new tab branding with Chromium customization"
+    files:
+      - chrome/browser/resources/new_tab_page/BUILD.gn
+      - chrome/browser/resources/new_tab_page/app.css
+      - chrome/browser/resources/new_tab_page/app.html
+      - chrome/browser/resources/new_tab_page/app.ts
+      - chrome/browser/resources/new_tab_page/ntp_searchbox.css
+      - chrome/browser/ui/webui/new_tab_page/BUILD.gn
+      - chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
+      - chrome/test/data/webui/new_tab_page/app_test.ts
+      - ui/webui/resources/cr_components/most_visited/most_visited.css
 
   browserclaw-product-dir:
     description: "feat: per-product user-data dir via browseros_product buildflag"

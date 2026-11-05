@@ -1,0 +1,35 @@
+diff --git a/ui/webui/resources/cr_components/most_visited/most_visited.css b/ui/webui/resources/cr_components/most_visited/most_visited.css
+index 131eacc6af..57941121b2 100644
+--- a/ui/webui/resources/cr_components/most_visited/most_visited.css
++++ b/ui/webui/resources/cr_components/most_visited/most_visited.css
+@@ -201,6 +201,30 @@
+   width: 24px;
+ }
+ 
++/* Keep the native 112px tile geometry for responsive layout and dragging. */
++:host([gensideai-branding]) .tile-icon {
++  background-color: var(--color-searchbox-background);
++  border: 1px solid var(--color-new-tab-page-border);
++  border-radius: 18px;
++  box-shadow: 0 5px 14px rgb(35 48 68 / 4%);
++  box-sizing: border-box;
++  height: 58px;
++  margin-top: 10px;
++  width: 58px;
++}
++
++:host([gensideai-branding]) .tile,
++:host([gensideai-branding]) .tile a,
++:host([gensideai-branding]) #addShortcut,
++:host([gensideai-branding]) #showMore,
++:host([gensideai-branding]) #showLess {
++  border-radius: 17px;
++}
++
++:host([gensideai-branding]) .tile-title {
++  font-size: 12px;
++}
++
+ .managed-tile-icon {
+   align-items: center;
+   background-color: var(--managed-tile-background-color);

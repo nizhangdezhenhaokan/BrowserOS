@@ -1,0 +1,169 @@
+diff --git a/chrome/browser/resources/new_tab_page/app.css b/chrome/browser/resources/new_tab_page/app.css
+index a23fce1699..3906b203ef 100644
+--- a/chrome/browser/resources/new_tab_page/app.css
++++ b/chrome/browser/resources/new_tab_page/app.css
+@@ -474,3 +474,164 @@ ntp-lens-upload-dialog {
+   pointer-events: none;
+   position: absolute;
+ }
++
++/* GensideAI changes presentation only. Native theme colors, background
++ * images, search, shortcuts and Customize Chrome remain authoritative. */
++:host([gensideai-branding]) {
++  --cr-searchbox-font-size: 15px;
++  --cr-searchbox-height: 60px;
++  --cr-searchbox-shadow: 0 10px 29px var(--color-searchbox-shadow);
++  --ntp-search-box-width: min(760px, calc(100vw - 48px));
++}
++
++:host([gensideai-branding]) #content {
++  box-sizing: border-box;
++  height: auto;
++  min-height: 100vh;
++  min-width: 0;
++  padding: 151px 24px 96px;
++}
++
++:host([gensideai-branding]:not([show-background-image_])) #content::before {
++  background:
++      radial-gradient(ellipse 700px 500px at 50% -200px,
++          rgb(123 173 177 / 10%), transparent 73%),
++      radial-gradient(ellipse 620px 500px at 110% 120%,
++          rgb(153 170 227 / 10%), transparent 68%);
++  content: '';
++  inset: 0;
++  pointer-events: none;
++  position: fixed;
++  z-index: -1;
++}
++
++:host([gensideai-branding]) #logo {
++  align-items: center;
++  color: var(--color-new-tab-page-most-visited-foreground);
++  display: flex;
++  flex-direction: column;
++  flex-shrink: 0;
++  margin-bottom: 57px;
++  text-shadow: var(--ntp-theme-text-shadow);
++}
++
++:host([gensideai-branding]) #logo[hidden] {
++  display: none;
++}
++
++.gensideai-wordmark {
++  align-items: center;
++  display: flex;
++  gap: 12px;
++  justify-content: center;
++}
++
++.gensideai-mark {
++  filter: drop-shadow(0 10px 18px rgb(14 149 137 / 12%));
++  flex: none;
++  height: 83px;
++  object-fit: contain;
++  width: 83px;
++}
++
++.gensideai-wordmark h1 {
++  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
++  font-size: 50px;
++  font-weight: 650;
++  letter-spacing: -2.4px;
++  line-height: 1.18;
++  margin: 0;
++}
++
++.gensideai-wordmark h1 span {
++  color: #16a89c;
++}
++
++.gensideai-tagline {
++  color: var(--color-new-tab-page-secondary-foreground);
++  font-size: 14px;
++  letter-spacing: .24px;
++  margin: 17px 0 0;
++  text-align: center;
++}
++
++:host([gensideai-branding][show-background-image_]) .gensideai-tagline {
++  color: inherit;
++}
++
++:host([gensideai-branding]) #searchboxContainer {
++  margin-bottom: 61px;
++}
++
++#shortcutsHeading {
++  align-items: center;
++  box-sizing: border-box;
++  color: var(--color-new-tab-page-most-visited-foreground);
++  display: none;
++  font-size: 13px;
++  font-weight: 600;
++  gap: 10px;
++  margin: 0 0 19px;
++  max-width: 840px;
++  padding-inline: 7px;
++  text-shadow: var(--ntp-theme-text-shadow);
++  width: 100%;
++}
++
++/* Follow the native shortcut visibility setting, including updates from
++ * Customize Chrome, rather than keeping a separate page preference. */
++#content:has(> cr-most-visited[visible_]) #shortcutsHeading {
++  display: flex;
++}
++
++#shortcutsHeading::before {
++  background: #149d9a;
++  border-radius: 4px;
++  content: '';
++  flex: none;
++  height: 14px;
++  width: 4px;
++}
++
++:host([gensideai-branding]) #customizeButtons {
++  bottom: 30px;
++}
++
++:host-context([dir='ltr']):host([gensideai-branding]) #customizeButtons {
++  right: 31px;
++}
++
++:host-context([dir='rtl']):host([gensideai-branding]) #customizeButtons {
++  left: 31px;
++}
++
++@media (max-width: 750px) {
++  :host([gensideai-branding]) {
++    --ntp-search-box-width: calc(100vw - 40px);
++  }
++
++  :host([gensideai-branding]) #content {
++    padding: 104px 20px 80px;
++  }
++
++  :host([gensideai-branding]) #logo {
++    margin-bottom: 43px;
++  }
++
++  .gensideai-mark {
++    height: 60px;
++    width: 60px;
++  }
++
++  .gensideai-wordmark h1 {
++    font-size: 37px;
++  }
++
++  .gensideai-tagline {
++    font-size: 12px;
++  }
++
++  :host([gensideai-branding]) #searchboxContainer {
++    margin-bottom: 44px;
++  }
++}

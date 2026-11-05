@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/ui/webui/new_tab_page/BUILD.gn b/chrome/browser/ui/webui/new_tab_page/BUILD.gn
+index 4d1404005e..bf04f853cd 100644
+--- a/chrome/browser/ui/webui/new_tab_page/BUILD.gn
++++ b/chrome/browser/ui/webui/new_tab_page/BUILD.gn
+@@ -79,6 +79,7 @@ source_set("impl") {
+     "//chrome/browser:browser_process",
+     "//chrome/browser:buildflags",
+     "//chrome/browser/autocomplete:aim_eligibility_service",
++    "//chrome/browser/browseros/core:product",
+     "//chrome/browser/contextual_search",
+     "//chrome/browser/desktop_to_mobile_promos:utils",
+     "//chrome/browser/enterprise",

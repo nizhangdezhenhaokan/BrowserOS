@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/resources/new_tab_page/BUILD.gn b/chrome/browser/resources/new_tab_page/BUILD.gn
+index 7ff206be28..434a8f2799 100644
+--- a/chrome/browser/resources/new_tab_page/BUILD.gn
++++ b/chrome/browser/resources/new_tab_page/BUILD.gn
+@@ -20,6 +20,7 @@ build_webui("build") {
+   ]
+ 
+   static_files = [
++    "icons/gensideai_logo.png",
+     "new_tab_page.html",
+     "shared_vars.css",
+   ]

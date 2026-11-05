@@ -1,0 +1,36 @@
+diff --git a/chrome/browser/resources/new_tab_page/app.ts b/chrome/browser/resources/new_tab_page/app.ts
+index c28f37eaed..2199017de9 100644
+--- a/chrome/browser/resources/new_tab_page/app.ts
++++ b/chrome/browser/resources/new_tab_page/app.ts
+@@ -239,6 +239,12 @@ export class AppElement extends AppElementBase {
+       oneGoogleBarIframePath_: {type: String},
+       oneGoogleBarLoaded_: {type: Boolean},
+       theme_: {type: Object},
++
++      gensideaiBranding_: {
++        type: Boolean,
++        reflect: true,
++        attribute: 'gensideai-branding',
++      },
+       showCustomize_: {type: Boolean},
+       showCustomizeChromeText_: {type: Boolean},
+       showWallpaperSearch_: {type: Boolean},
+@@ -400,6 +406,9 @@ export class AppElement extends AppElementBase {
+   protected accessor oneGoogleBarIframePath_: string|undefined;
+   protected accessor oneGoogleBarLoaded_: boolean = false;
+   protected accessor theme_: Theme|null = null;
++  protected accessor gensideaiBranding_: boolean =
++      loadTimeData.valueExists('gensideaiBranding') &&
++      loadTimeData.getBoolean('gensideaiBranding');
+   protected accessor showCustomize_: boolean = false;
+   protected accessor showCustomizeChromeText_: boolean = false;
+   protected accessor showWallpaperSearch_: boolean = false;
+@@ -1591,7 +1600,7 @@ export class AppElement extends AppElementBase {
+     }
+     for (const target of e.composedPath()) {
+       switch (target) {
+-        case $$(this, 'ntp-logo'):
++        case $$(this, '#logo'):
+           recordClick(NtpElement.LOGO);
+           return;
+         case $$(this, 'ntp-searchbox'):

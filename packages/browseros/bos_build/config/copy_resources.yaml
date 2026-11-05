@@ -1,4 +1,10 @@
 copy_operations:
+  - name: "GensideAI Native New Tab Logo"
+    source: "resources/browseros/new_tab/gensideai_logo.png"
+    destination: "chrome/browser/resources/new_tab_page/icons/gensideai_logo.png"
+    type: "file"
+    required: true
+
   - name: "GensideAI Collection Service - Windows x64"
     source: "resources/collection_service"
     destination: "chrome/installer/collection_service/resources"
