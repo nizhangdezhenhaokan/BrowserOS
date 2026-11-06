@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts b/chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts
-index 4b2228b227..b8dc7a3a7a 100644
+index 4b2228b227..6fb4a69bc3 100644
 --- a/chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts
 +++ b/chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts
 @@ -44,6 +44,17 @@ export function getHtml(this: NtpSearchboxElement) {
@@ -20,7 +20,15 @@ index 4b2228b227..b8dc7a3a7a 100644
      ${this.ntpRealboxNextEnabled ? html`
        <div class="contextualEntrypointContainer contextualEntrypointContainerCompact" slot="contextual-entrypoint">
          ${getContextualEntrypointHtml.bind(this)()}
-@@ -72,6 +83,24 @@ export function getHtml(this: NtpSearchboxElement) {
+@@ -65,13 +76,36 @@ export function getHtml(this: NtpSearchboxElement) {
+         </button>
+       </div>
+     ` : ''}
+-    ${this.showComposeButton_ ? html`
++    ${!this.gensideaiBranding && this.showComposeButton_ ? html`
+       <cr-searchbox-compose-button id="composeButton" slot="compose-button"
+           ?dynamic="${this.ntpRealboxDynamicAiModeButtonEnabled_}"
+           ?has-user-input="${this.hasUserInput_}"
            @compose-click="${this.onComposeClick_}">
        </cr-searchbox-compose-button>
      ` : ''}
@@ -32,7 +40,7 @@ index 4b2228b227..b8dc7a3a7a 100644
 +          title="${this.i18n('gensideaiSearchLabel')}"
 +          aria-label="${this.i18n('gensideaiSearchLabel')}"
 +          @mousedown="${this.onGensideaiSearchMousedown_}"
-+          @keydown="${this.onGensideaiSearchKeydown_}"
++          @keydown="${this.onGensideaiActionKeydown_}"
 +          @click="${this.onGensideaiSearchClick_}">
 +        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 +            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
@@ -41,6 +49,11 @@ index 4b2228b227..b8dc7a3a7a 100644
 +          <path d="m16 16 5 5"></path>
 +        </svg>
 +      </button>
++      <a id="gensideaiAiButton" class="gensideai-ai-button"
++          slot="compose-button" target="_self"
++          href="chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/home"
++          @keydown="${this.onGensideaiActionKeydown_}"
++          @click="${this.onGensideaiAiModeClick_}">AI模式</a>
 +    ` : ''}
    </cr-searchbox-input>
    <div class="dropdownContainer">
