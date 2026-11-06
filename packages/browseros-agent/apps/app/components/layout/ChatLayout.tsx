@@ -5,7 +5,6 @@ import {
   ChatSessionProvider,
   useChatSessionContext,
 } from '@/modules/chat/chat-session-context'
-import { PageBindings } from '@/modules/page-context/PageBindings'
 import { ChatHeader } from '@/screens/sidepanel/index/ChatHeader'
 import { ConversationHistoryOverlay } from '@/screens/sidepanel/index/ConversationHistoryOverlay'
 
@@ -43,7 +42,6 @@ const ChatLayoutContent: FC = () => {
         onOpenHistory={() => setIsHistoryOpen((open) => !open)}
         isHistoryOpen={isHistoryOpen}
       />
-      <PageBindings />
       <div className="finance-sidebar-content relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <Outlet />
         <ConversationHistoryOverlay

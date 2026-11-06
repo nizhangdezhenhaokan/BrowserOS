@@ -23,7 +23,6 @@ import {
 import { onServerMessage } from '@/lib/messaging/server/serverMessages'
 import { onOpenSidePanelWithSearch } from '@/lib/messaging/sidepanel/openSidepanelWithSearch'
 import { authRedirectPathStorage } from '@/lib/onboarding/onboardingStorage'
-import { registerLocalPageContext } from '@/lib/page-context/background'
 import { createScheduleSyncBroker } from '@/lib/schedules/scheduleSyncBroker.browser'
 import { searchActionsStorage } from '@/lib/search-actions/searchActionsStorage'
 import { selectedTextStorage } from '@/lib/selected-text/selectedTextStorage'
@@ -47,7 +46,6 @@ const cleanupLegacyToolApprovalStorage = async () => {
 }
 
 export default defineBackground(() => {
-  registerLocalPageContext()
   registerDiagnostics('browseros', getAgentServerUrl)
   const tasks = new BackgroundTaskLifecycle((error, operation) => {
     sentry.captureException(error, { extra: { operation } })

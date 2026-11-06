@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createBrowserOSAction } from '@/lib/chat-actions/types'
 import {
   SIDEPANEL_AI_TRIGGERED_EVENT,
@@ -9,7 +9,6 @@ import {
 } from '@/lib/constants/analyticsEvents'
 import { track } from '@/lib/metrics/track'
 import { useChatSessionContext } from '@/modules/chat/chat-session-context'
-import { usePageContext } from '@/modules/page-context/PageContextProvider'
 import { buildChatErrorProps } from './Chat.helpers'
 import { ChatError } from './ChatError'
 import { ChatFooter } from './ChatFooter'
@@ -44,30 +43,18 @@ export const Chat = () => {
 
   const [input, setInput] = useState('')
   const [attachedTabs, setAttachedTabs] = useState<chrome.tabs.Tab[]>([])
-  const { snapshot, bind } = usePageContext()
-  const initializedReferences = useRef(false)
 
   useEffect(() => {
-    if (
-      initializedReferences.current ||
-      !snapshot?.pages.some((page) => page.windowId >= 0)
-    )
-      return
-    initializedReferences.current = true
-    setAttachedTabs(
-      snapshot.pages
-        .filter((page) => page.url.startsWith('http'))
-        .map(
-          (page) =>
-            ({
-              id: page.tabId,
-              windowId: page.windowId,
-              title: page.title,
-              url: page.url,
-            }) as chrome.tabs.Tab,
-        ),
-    )
-  }, [snapshot])
+    ;(async () => {
+      const currentTab = (
+        await chrome.tabs.query({
+          active: true,
+          currentWindow: true,
+        })
+      ).filter((tab) => tab.url?.startsWith('http'))
+      setAttachedTabs(currentTab)
+    })()
+  }, [])
 
   const handleStop = () => {
     track(SIDEPANEL_STOP_CLICKED_EVENT)
@@ -75,22 +62,21 @@ export const Chat = () => {
   }
 
   const toggleTabSelection = (tab: chrome.tabs.Tab) => {
-    initializedReferences.current = true
-    const isSelected = attachedTabs.some((t) => t.id === tab.id)
-    track(SIDEPANEL_TAB_TOGGLED_EVENT, {
-      action: isSelected ? 'removed' : 'added',
+    setAttachedTabs((prev) => {
+      const isSelected = prev.some((t) => t.id === tab.id)
+      track(SIDEPANEL_TAB_TOGGLED_EVENT, {
+        action: isSelected ? 'removed' : 'added',
+      })
+      if (isSelected) {
+        return prev.filter((t) => t.id !== tab.id)
+      }
+      return [...prev, tab]
     })
-    const next = isSelected
-      ? attachedTabs.filter((t) => t.id !== tab.id)
-      : [...attachedTabs, tab]
-    setAttachedTabs(next)
-    bind(next.flatMap((item) => (item.id === undefined ? [] : [item.id])))
   }
 
   const removeTab = (tabId?: number) => {
     track(SIDEPANEL_TAB_REMOVED_EVENT)
     setAttachedTabs((prev) => prev.filter((t) => t.id !== tabId))
-    bind((snapshot?.tabIds ?? []).filter((id) => id !== tabId))
   }
 
   const executeMessage = (customMessageText?: string) => {
@@ -108,7 +94,6 @@ export const Chat = () => {
       sendMessage({ text: messageText })
     }
     setInput('')
-    // Chat references are temporary; the common capture binding survives sending.
     setAttachedTabs([])
   }
 
