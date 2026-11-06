@@ -1,0 +1,19 @@
+diff --git a/chrome/browser/resources/settings/safety_hub/safety_hub_page.html b/chrome/browser/resources/settings/safety_hub/safety_hub_page.html
+index f2f91dbf5fe73e7cd6c311124b2312e65f88a237..309a4691f90f7a1d43a14dab603fe5cef1c72b77 100644
+--- a/chrome/browser/resources/settings/safety_hub/safety_hub_page.html
++++ b/chrome/browser/resources/settings/safety_hub/safety_hub_page.html
+@@ -90,14 +90,6 @@
+       subheader="$i18n{safetyHubEmptyStateModuleSubheader}"
+       header-icon="cr:check">
+   </settings-safety-hub-module>
+-  <settings-safety-hub-module
+-      id="userEducationModule"
+-      on-sh-module-item-link-click="onEducationLinkClick_"
+-      class="module box"
+-      header="$i18n{safetyHubUserEduModuleHeader}"
+-      header-icon="settings20:lightbulb"
+-      sites="[[userEducationItemList_]]">
+-  </settings-safety-hub-module>
+ </template>
+ <if expr="not is_chromeos">
+   <template is="dom-if" if="[[shouldShowRelaunchDialog]]" restamp>

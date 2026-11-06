@@ -1,0 +1,44 @@
+diff --git a/chrome/browser/resources/settings/privacy_page/security/security_page_v2.html b/chrome/browser/resources/settings/privacy_page/security/security_page_v2.html
+index d0fcde3b870e82b132f4e00814cee1748d5aa3c6..2c147296fd29e80f9f625108eeb0b25f866bc540 100644
+--- a/chrome/browser/resources/settings/privacy_page/security/security_page_v2.html
++++ b/chrome/browser/resources/settings/privacy_page/security/security_page_v2.html
+@@ -158,8 +158,7 @@
+     padding-block-end: var(--cr-section-vertical-padding);
+   }
+ 
+-  #safeBrowsingRadioGroup .settings-columned-section,
+-  #learnMoreLabelContainer {
++  #safeBrowsingRadioGroup .settings-columned-section {
+     font-size: 90%;
+     font-weight: 80;
+     padding-inline: 0 36px;
+@@ -312,7 +311,7 @@
+                   $i18n{securitySafeBrowsingStandardWhatItDoesHeading}
+                 </h2>
+                 <div class="cr-secondary-text">
+-                  $i18nRaw{securitySafeBrowsingStandardWhatItDoesContent}
++                  [[i18n('securitySafeBrowsingStandardWhatItDoesContent')]]
+                 </div>
+               </div>
+               <div class="column">
+@@ -320,7 +319,7 @@
+                   $i18n{securitySafeBrowsingStandardHowItWorksHeading}
+                 </h2>
+                 <div class="cr-secondary-text">
+-                  $i18nRaw{securitySafeBrowsingStandardHowItWorksContent}
++                  [[i18n('securitySafeBrowsingStandardHowItWorksContent')]]
+                 </div>
+               </div>
+             </div>
+@@ -396,11 +395,6 @@
+                 </ul>
+               </div>
+             </div>
+-            <div id="learnMoreLabelContainer">
+-              <div class="cr-secondary-text">
+-                $i18nRaw{safeBrowsingEnhancedLearnMoreLabel}
+-              </div>
+-            </div>
+           </controlled-radio-button>
+         </settings-radio-group>
+       </div>

@@ -1,0 +1,31 @@
+diff --git a/components/strings/components_strings_zh-CN.xtb b/components/strings/components_strings_zh-CN.xtb
+index dd8f424db49c2ad8677266039e118822023ef520..75e435eb94647a0d9265064a2561945638feb1e1 100644
+--- a/components/strings/components_strings_zh-CN.xtb
++++ b/components/strings/components_strings_zh-CN.xtb
+@@ -965,7 +965,7 @@
+ <translation id="24699311393038040">纸（涂布纸）</translation>
+ <translation id="2471632709106952369">比较表格</translation>
+ <translation id="2473810985261856484">法律服务</translation>
+-<translation id="2477607419416067650">其他 Google 数据</translation>
++<translation id="2477607419416067650">其他已保存数据</translation>
+ <translation id="247903268499247848">不允许使用移动传感器和光传感器</translation>
+ <translation id="2479148705183875116">前往“设置”</translation>
+ <translation id="2479410451996844060">搜索网址无效。</translation>
+@@ -1542,7 +1542,7 @@
+ <translation id="3405664148539009465">自定义字体</translation>
+ <translation id="3407789382767355356">第三方登录</translation>
+ <translation id="3409896703495473338">管理安全设置</translation>
+-<translation id="3410151451624226773">在 Google 密码管理工具中管理</translation>
++<translation id="3410151451624226773">在密码管理工具中管理</translation>
+ <translation id="3411091017011773343"><ph name="HOURS" /> 小时后上传</translation>
+ <translation id="3413466783792948876">如果您使用的是公共网络，安全起见，建议您稍后再访问此网站。使用您信任的网络（例如家中或单位的 Wi-Fi）可以降低风险。</translation>
+ <translation id="3414275587143250384">分布式计算与云计算</translation>
+@@ -2631,7 +2631,7 @@
+ <translation id="5097468150760963273">27 x 39 英寸</translation>
+ <translation id="5097501891273180634">A2</translation>
+ <translation id="5102512728737175215">依次按 Tab 键和 Enter 键即可问问 AI 模式</translation>
+-<translation id="5105442806410269908">管理其他 Google 数据</translation>
++<translation id="5105442806410269908">管理已保存数据</translation>
+ <translation id="510644072453496781">纸板（封边）</translation>
+ <translation id="5106648964679263509">已填写<ph name="BNPL_ISSUER_NAME" />的虚拟卡信息</translation>
+ <translation id="5108567515277121477">会员卡</translation>

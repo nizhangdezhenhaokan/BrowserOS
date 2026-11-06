@@ -1,0 +1,31 @@
+diff --git a/chrome/browser/resources/password_manager/settings_section.html b/chrome/browser/resources/password_manager/settings_section.html
+index cf2bd87d8f47eafc3961147f02552eb79de731e2..6ec227f6a9fc0768edb37bdc64584be3fc211070 100644
+--- a/chrome/browser/resources/password_manager/settings_section.html
++++ b/chrome/browser/resources/password_manager/settings_section.html
+@@ -34,12 +34,6 @@
+     --cr-icon-button-margin-end: 10px;
+   }
+ 
+-  @media all and (display-mode: standalone) {
+-    #addShortcutBanner {
+-      display: none;
+-    }
+-  }
+-
+   /* Hide the default icon element.*/
+   cr-link-row[hide-icon]::part(icon) {
+     display: none;
+@@ -133,13 +127,6 @@
+   <template is="dom-if" if="[[hasPasswordsToExport_]]" restamp>
+     <passwords-exporter></passwords-exporter>
+   </template>
+-  <template is="dom-if" if="[[canAddShortcut_]]"
+-      on-dom-change="onShortcutBannerDomChanged_" restamp>
+-    <cr-link-row id="addShortcutBanner" class="cr-row settings-cr-link-row"
+-        on-click="onAddShortcutClick_" label="$i18n{addShortcut}"
+-        sub-label="$i18n{addShortcutDescription}" role-description="button">
+-    </cr-link-row>
+-  </template>
+   <template is="dom-if" if="[[isConnectedToCloudAuthenticator_]]" restamp>
+     <cr-link-row id="disconnectCloudAuthenticatorRow"
+         class="cr-row settings-cr-link-row"

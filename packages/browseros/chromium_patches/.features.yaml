@@ -63,8 +63,10 @@ features:
       - base/version_info/BUILD.gn
       - base/version_info/version_info.h
       - base/version_info/version_info_values.h.version
-      # Simplified Chinese address-bar placeholder wording
+      # Simplified Chinese branding and settings text
+      - chrome/app/resources/chromium_strings_zh-CN.xtb
       - chrome/app/resources/generated_resources_zh-CN.xtb
+      - components/strings/components_strings_zh-CN.xtb
       # Branding file paths
       - chrome/browser/extensions/extension_url_overrides.cc
       - chrome/app/BUILD.gn
@@ -424,11 +426,25 @@ features:
   chromium-ui-fixes:
     description: "fix: chromium ui and behavior fixes"
     files:
+      - chrome/browser/profiles/profile.cc
+      - chrome/browser/prefs/pref_functional_browsertest.cc
       - chrome/browser/about_flags.cc
       - chrome/browser/browser_features.cc
       - chrome/browser/browser_features.h
       - chrome/browser/net/profile_network_context_service.cc
       - chrome/browser/ssl/https_first_mode_settings_tracker.cc
+      - chrome/browser/resources/password_manager/settings_section.html
+      - chrome/browser/resources/password_manager/settings_section.ts
+      - chrome/browser/resources/settings/autofill_page/autofill_page.html
+      - chrome/browser/resources/settings/autofill_page/autofill_page.ts
+      - chrome/browser/resources/settings/your_saved_info_page/your_saved_info_page.html
+      - chrome/browser/resources/settings/your_saved_info_page/your_saved_info_page.ts
+      - chrome/browser/resources/settings/safety_hub/safety_hub_page.html
+      - chrome/browser/resources/settings/safety_hub/safety_hub_page.ts
+      - chrome/browser/resources/settings/privacy_page/security/security_page.html
+      - chrome/browser/resources/settings/privacy_page/security/security_page.ts
+      - chrome/browser/resources/settings/privacy_page/security/security_page_v2.html
+      - chrome/browser/resources/settings/privacy_page/security/security_page_v2.ts
       - chrome/browser/resources/settings/reset_page/reset_profile_dialog.html.ts
       - chrome/browser/themes/BUILD.gn
       - chrome/browser/themes/theme_service.cc

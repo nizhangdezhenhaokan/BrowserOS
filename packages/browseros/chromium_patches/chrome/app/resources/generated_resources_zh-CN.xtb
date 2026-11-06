@@ -1,7 +1,52 @@
 diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
-index 617723345b4bad153e76d769a0a5aa03d8862d71..f25f3c5fed7331e8850a1955f4fc7c324fdf58a3 100644
+index 617723345b4bad153e76d769a0a5aa03d8862d71..c5cab02c23d06b12fe000d7ff3891c94afa3e175 100644
 --- a/chrome/app/resources/generated_resources_zh-CN.xtb
 +++ b/chrome/app/resources/generated_resources_zh-CN.xtb
+@@ -6,7 +6,7 @@
+ <translation id="1002085272681738789">标签页重新变为活动状态</translation>
+ <translation id="1003088604756913841">在<ph name="APP" />的新窗口中打开链接</translation>
+ <translation id="100323615638474026">USB 设备 (<ph name="VENDOR_ID" />:<ph name="PRODUCT_ID" />)</translation>
+-<translation id="1003355351496161312">Google 安全浏览</translation>
++<translation id="1003355351496161312">安全浏览</translation>
+ <translation id="1003917207516838287">近期的下载记录</translation>
+ <translation id="1004218526896219317">有权访问的网站</translation>
+ <translation id="1005230401424685968">YYYY</translation>
+@@ -2053,7 +2053,7 @@
+ <translation id="2521427645491031107">在设备设置中设置应用同步</translation>
+ <translation id="2521835766824839541">上一首</translation>
+ <translation id="252277619743753687">选择密码</translation>
+-<translation id="2523184218357549926">将您访问的网页网址发送给 Google</translation>
++<translation id="2523184218357549926">帮助 GensideAI 改善搜索和浏览体验</translation>
+ <translation id="2524093372979370955">此操作将为系统中的所有新 USB 外围设备停用通知功能。确定要继续吗？</translation>
+ <translation id="252418934079508528">安装 <ph name="DEVICE_OS" /></translation>
+ <translation id="252513908494776481">询问关于此标签页的问题</translation>
+@@ -2643,7 +2643,7 @@
+ <translation id="29488703364906173">一款快速、简单且安全的网络浏览器，能很好满足现代网络对浏览器的要求。</translation>
+ <translation id="2953218713108551165">不允许 <ph name="SITE" /> 传送通知。当您下次访问时，系统会再次询问您。</translation>
+ <translation id="2954777802959138493">未能查询更新程序状态。</translation>
+-<translation id="2955048943983973430">相关 Google 服务</translation>
++<translation id="2955048943983973430">相关服务</translation>
+ <translation id="2956070239128776395">有区段嵌套在分组中：<ph name="ERROR_LINE" /></translation>
+ <translation id="2957124229512318478">开启开发者模式即可使用此扩展程序，但请注意，Chrome 应用商店无法审核此扩展程序。</translation>
+ <translation id="2958721676848865875">打包扩展程序警告</translation>
+@@ -3679,7 +3679,7 @@
+ <translation id="3719310907809321183">已填充<ph name="CARD_IDENTIFIER" />。</translation>
+ <translation id="3719826155360621982">主页</translation>
+ <translation id="372062398998492895">CUPS</translation>
+-<translation id="3721119614952978349">您与 Google</translation>
++<translation id="3721119614952978349">您与GensideAI</translation>
+ <translation id="3721178866505920080">详细了解如何开启扩展预加载功能</translation>
+ <translation id="3722624153992426516">已收到<ph name="IMPORT_CERTIFICATE__INSTRUCTION_NAME" />说明</translation>
+ <translation id="3726334084188857295"><ph name="SITE_ETLD_PLUS_ONE" /> • <ph name="LAST_USED" /></translation>
+@@ -4409,7 +4409,7 @@
+ <translation id="4254414375763576535">大号指针</translation>
+ <translation id="4254813446494774748">翻译语言：</translation>
+ <translation id="4255016471934258618">张大嘴</translation>
+-<translation id="4255841059940367080">根据系统向 Google 发送的浏览数据，实时提供 AI 赋能的保护，防范危险的网站、下载内容和扩展程序</translation>
++<translation id="4255841059940367080">根据系统向浏览器内置接口发送的浏览数据，实时提供 AI 赋能的保护，防范危险的网站、下载内容和扩展程序</translation>
+ <translation id="4256316378292851214">将视频另存为(&amp;V)...</translation>
+ <translation id="4257175174234042421">自动更改密码</translation>
+ <translation id="4258348331913189841">文件系统</translation>
 @@ -4693,7 +4693,7 @@
  <translation id="4449247303975391730">管理权限</translation>
  <translation id="4449948729197510913">您的用户名属于贵单位的企业账号。如需将设备注册到该账号，请先在管理控制台中验证域名所有权。您需要拥有该账号的管理员权限才能进行验证。</translation>
@@ -11,3 +56,66 @@ index 617723345b4bad153e76d769a0a5aa03d8862d71..f25f3c5fed7331e8850a1955f4fc7c32
  <translation id="4457472090507035117">请选择当前的声音：</translation>
  <translation id="4460014764210899310">取消分组</translation>
  <translation id="4461483878391246134">添加一律不提供翻译的语言</translation>
+@@ -6481,7 +6481,7 @@
+ <translation id="5841270259333717135">配置以太网</translation>
+ <translation id="5841338463993781099">要保存到账号吗？</translation>
+ <translation id="5842497610951477805">蓝牙开关</translation>
+-<translation id="5844284118433003733">当您登录后，这些数据将与您的 Google 账号关联，以便在各种 Google 服务中保护您，例如：于安全事件发生后在 Gmail 中加强对您的保护力度。</translation>
++<translation id="5844284118433003733">当您登录后，这些数据将与您的账号关联，以便在各种内置服务中保护您。</translation>
+ <translation id="5844624110926956645">{NUM_NOTIFICATION,plural, =1{每天大约 1 条通知}other{每天大约 {NUM_NOTIFICATION} 条通知}}</translation>
+ <translation id="5844685625984052392">提示</translation>
+ <translation id="5846200638699387931">相关语法错误：<ph name="ERROR_LINE" /></translation>
+@@ -9068,7 +9068,7 @@
+ <translation id="7774581652827321413">获取此网页的摘要、进行相关搜索以及查询关于此网页的其他实用信息</translation>
+ <translation id="7775694664330414886">此标签页已移至未命名的组中 - 该组包含<ph name="GROUP_CONTENTS" /></translation>
+ <translation id="7776106026456236463">将光标悬停在已收起的标签页上即可展开标签页</translation>
+-<translation id="777637629667389858">当您登录后，在各种 Google 服务中保护您。</translation>
++<translation id="777637629667389858">当您登录后，将在各种内置服务中保护您。</translation>
+ <translation id="7776701556330691704">未找到任何语音</translation>
+ <translation id="7776950606649732730">请在文件同步完毕后重试。</translation>
+ <translation id="7777624210360383048">“<ph name="EXTENSION_NAME" />”的快捷方式 <ph name="SHORTCUT" /></translation>
+@@ -9100,7 +9100,7 @@
+ <translation id="7800518121066352902">逆时针旋转(&amp;O)</translation>
+ <translation id="780254490276923052">第 2 层级：中</translation>
+ <translation id="780301667611848630">不用了</translation>
+-<translation id="7803714812705886512">Google 采用更少数据（例如网址片段、下载信息）来检测威胁</translation>
++<translation id="7803714812705886512">GensideAI采用更少数据（例如网址片段、下载信息）来检测威胁</translation>
+ <translation id="7804072833593604762">已关闭标签页</translation>
+ <translation id="7805371082115476536">轻</translation>
+ <translation id="7805768142964895445">状态</translation>
+@@ -9150,7 +9150,7 @@
+ <translation id="784273751836026224">卸载 Linux</translation>
+ <translation id="784475655832336580">开启 ChromeVox 后，无法使用键盘焦点突出显示此内容</translation>
+ <translation id="7846161022626028328">出错了，请重试。</translation>
+-<translation id="7846296061357476882">Google 服务</translation>
++<translation id="7846296061357476882">浏览器服务</translation>
+ <translation id="7846634333498149051">键盘</translation>
+ <translation id="7848244988854036372">在新标签页分组中打开所有（<ph name="URL_COUNT" /> 个）网址</translation>
+ <translation id="7848892492535275379"><ph name="USER_EMAIL" /> 的<ph name="CREDENTIAL_TYPE" /></translation>
+@@ -10132,7 +10132,7 @@
+ <translation id="8571213806525832805">过去 4 周</translation>
+ <translation id="8571323456914890254">在拆分视图中打开</translation>
+ <translation id="8571687764447439720">添加 Kerberos 票据</translation>
+-<translation id="8572052284359771939">将您访问过的网站网址以及网页内容、下载内容、扩展程序活动和系统信息的少量样本发送至“Google 安全浏览”功能，以检查这些内容是否有害。</translation>
++<translation id="8572052284359771939">将您访问过的网站网址以及网页内容、下载内容、扩展程序活动和系统信息的少量样本发送至“安全浏览”功能，以检查这些内容是否有害。</translation>
+ <translation id="8573111744706778015">输入“uo7”即可显示“ươ”</translation>
+ <translation id="8574990355410201600">始终允许 <ph name="HOST" /> 播放声音</translation>
+ <translation id="8575286410928791436">按住 <ph name="KEY_EQUIVALENT" /> 键即可退出</translation>
+@@ -10167,7 +10167,7 @@
+ <translation id="8598249292448297523">打印</translation>
+ <translation id="8600362954032151088">在 <ph name="GOOGLE_PASSWORD_MANAGER" />中管理您的密码和通行密钥</translation>
+ <translation id="8602851771975208551">您计算机上的其他程序添加了一个应用，该应用可能会改变 Chrome 的工作方式。</translation>
+-<translation id="8602867356511778172">Google 采用更多数据（例如网址、网页内容样本、系统信息），以便更快、更准确地检测威胁</translation>
++<translation id="8602867356511778172">GensideAI采用更多数据（例如网址、网页内容样本、系统信息），以便更快、更准确地检测威胁</translation>
+ <translation id="860399903490378651">关闭此视图</translation>
+ <translation id="8605428685123651449">SQLite 内存</translation>
+ <translation id="8607171490667464784">处于闲置状态且使用电池时</translation>
+@@ -10750,7 +10750,7 @@
+ <translation id="9011393886518328654">版本说明</translation>
+ <translation id="9012013036616593083">目前无法使用 Gemini，请稍后重试。</translation>
+ <translation id="9012122671773859802">鼠标指针移动时，画面随之移动</translation>
+-<translation id="9012585441087414258">防范已知危险的网站、下载内容和扩展程序。如果发现某个网页有可疑之处，系统会将相应网址连同少量网页内容发送到“Google 安全浏览”功能进行检查。</translation>
++<translation id="9012585441087414258">防范已知危险的网站、下载内容和扩展程序。如果发现某个网页有可疑之处，系统会将相应网址连同少量网页内容发送到“安全浏览”功能进行检查。</translation>
+ <translation id="9014206344398081366">ChromeVox 教程</translation>
+ <translation id="9014674417732091912">已移至第 <ph name="ROW_NUMBER" /> 行</translation>
+ <translation id="9015111999662965458">为确保您可以安全地使用此设备，您的组织可能需要查看与设备操作系统、浏览器、设置以及设备上安装的软件相关的信息</translation>
