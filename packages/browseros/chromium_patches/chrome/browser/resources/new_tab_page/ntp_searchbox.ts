@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/ntp_searchbox.ts b/chrome/browser/resources/new_tab_page/ntp_searchbox.ts
-index ab653e49ba..22c34bd92e 100644
+index ab653e49ba..dea27be1a1 100644
 --- a/chrome/browser/resources/new_tab_page/ntp_searchbox.ts
 +++ b/chrome/browser/resources/new_tab_page/ntp_searchbox.ts
 @@ -29,7 +29,7 @@ import {loadTimeData} from '//resources/js/load_time_data.js';
@@ -109,7 +109,7 @@ index ab653e49ba..22c34bd92e 100644
    override updateDropdownVisibility(): void {
      if (!this.result) {
        this.dropdownIsVisible = false;
-@@ -527,6 +567,39 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+@@ -527,6 +567,41 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
    // Event handlers
    //============================================================================
  
@@ -142,14 +142,16 @@ index ab653e49ba..22c34bd92e 100644
 +  }
 +
 +  protected onGensideaiAiModeClick_() {
-+    // Let the link navigate without a pending search taking precedence.
++    // Cancel pending searches before opening the extension in this tab.
 +    this.clearAutocompleteMatches();
++    window.location.assign(
++        'chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/home');
 +  }
 +
    // Perform animation work in this file (`ntp_searchbox.ts`) since this
    // file owns the animation state while `new_tab_page/app.ts` owns the
    // voice component and its initialization.
-@@ -873,6 +946,9 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
+@@ -873,6 +948,9 @@ export class NtpSearchboxElement extends NtpSearchboxElementBase implements
    }
  
    protected computePlaceholderText_(placeholderText: string): string {

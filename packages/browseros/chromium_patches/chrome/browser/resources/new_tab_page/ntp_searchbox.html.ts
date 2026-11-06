@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts b/chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts
-index 4b2228b227..6fb4a69bc3 100644
+index 4b2228b227..cfb93f9cd0 100644
 --- a/chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts
 +++ b/chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts
 @@ -44,6 +44,17 @@ export function getHtml(this: NtpSearchboxElement) {
@@ -20,7 +20,7 @@ index 4b2228b227..6fb4a69bc3 100644
      ${this.ntpRealboxNextEnabled ? html`
        <div class="contextualEntrypointContainer contextualEntrypointContainerCompact" slot="contextual-entrypoint">
          ${getContextualEntrypointHtml.bind(this)()}
-@@ -65,13 +76,36 @@ export function getHtml(this: NtpSearchboxElement) {
+@@ -65,13 +76,42 @@ export function getHtml(this: NtpSearchboxElement) {
          </button>
        </div>
      ` : ''}
@@ -49,11 +49,17 @@ index 4b2228b227..6fb4a69bc3 100644
 +          <path d="m16 16 5 5"></path>
 +        </svg>
 +      </button>
-+      <a id="gensideaiAiButton" class="gensideai-ai-button"
-+          slot="compose-button" target="_self"
-+          href="chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/home"
++      <button id="gensideaiAiButton" class="gensideai-ai-button"
++          type="button" slot="compose-button"
 +          @keydown="${this.onGensideaiActionKeydown_}"
-+          @click="${this.onGensideaiAiModeClick_}">AI模式</a>
++          @click="${this.onGensideaiAiModeClick_}">
++        <svg class="ai-sparkle" viewBox="0 0 24 24" fill="none"
++            aria-hidden="true" focusable="false">
++          <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"
++              fill="currentColor"></path>
++        </svg>
++        <span>AI 模式</span>
++      </button>
 +    ` : ''}
    </cr-searchbox-input>
    <div class="dropdownContainer">
