@@ -1,0 +1,13 @@
+diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
+index 617723345b4bad153e76d769a0a5aa03d8862d71..f25f3c5fed7331e8850a1955f4fc7c324fdf58a3 100644
+--- a/chrome/app/resources/generated_resources_zh-CN.xtb
++++ b/chrome/app/resources/generated_resources_zh-CN.xtb
+@@ -4693,7 +4693,7 @@
+ <translation id="4449247303975391730">管理权限</translation>
+ <translation id="4449948729197510913">您的用户名属于贵单位的企业账号。如需将设备注册到该账号，请先在管理控制台中验证域名所有权。您需要拥有该账号的管理员权限才能进行验证。</translation>
+ <translation id="4452898361839215358">或选择 PPD。<ph name="LINK_BEGIN" />了解详情<ph name="LINK_END" /></translation>
+-<translation id="4453946976636652378">在 <ph name="SEARCH_ENGINE_NAME" /> 中搜索，或输入网址</translation>
++<translation id="4453946976636652378">使用<ph name="SEARCH_ENGINE_NAME" />搜索，或输入网址</translation>
+ <translation id="4457472090507035117">请选择当前的声音：</translation>
+ <translation id="4460014764210899310">取消分组</translation>
+ <translation id="4461483878391246134">添加一律不提供翻译的语言</translation>

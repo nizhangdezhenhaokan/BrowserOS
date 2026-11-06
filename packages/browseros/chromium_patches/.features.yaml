@@ -63,6 +63,8 @@ features:
       - base/version_info/BUILD.gn
       - base/version_info/version_info.h
       - base/version_info/version_info_values.h.version
+      # Simplified Chinese address-bar placeholder wording
+      - chrome/app/resources/generated_resources_zh-CN.xtb
       # Branding file paths
       - chrome/browser/extensions/extension_url_overrides.cc
       - chrome/app/BUILD.gn

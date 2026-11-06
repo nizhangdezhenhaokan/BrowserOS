@@ -65,7 +65,8 @@ export function ExpertEvidenceCitations({
   slices: ExpertEvidenceSlice[]
 }) {
   const files = useMemo(() => groupExpertEvidence(slices), [slices])
-  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [selected, setSelected] = useState<ExpertEvidenceFile | null>(null)
   const returnFocus = useRef<HTMLButtonElement | null>(null)
   const pending = useRef(0)
   const pageClose = useRef<(() => Promise<void>) | undefined>(undefined)
@@ -78,7 +79,7 @@ export function ExpertEvidenceCitations({
   )
   const openFile = async (file: ExpertEvidenceFile) => {
     const version = ++pending.current
-    setSelectedKey(null)
+    setDialogOpen(false)
     try {
       await pageClose.current?.()
       pageClose.current = undefined
@@ -92,18 +93,16 @@ export function ExpertEvidenceCitations({
       }
       pageClose.current = close
     } catch {
-      if (pending.current === version) setSelectedKey(file.key)
+      if (pending.current === version) {
+        setSelected(file)
+        setDialogOpen(true)
+      }
     }
   }
-  const selected = files.find((file) => file.key === selectedKey)
   if (!files.length) return null
   return (
-    <Dialog
-      open={Boolean(selected)}
-      onOpenChange={(open) => {
-        if (!open) setSelectedKey(null)
-      }}
-    >
+    // Keep the selected file through the exit animation; replace it on the next open.
+    <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
       <section
         className="flex max-w-full flex-wrap gap-1.5"
         style={{ marginTop: -4 }}

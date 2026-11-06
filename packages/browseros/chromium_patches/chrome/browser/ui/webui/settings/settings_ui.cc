@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index d5c37bda84eb781a47d7f723629dd1e6099a4343..89f0972a7020b1c79724fd7bb28db3bf419f6090 100644
+index d5c37bda84..4541765c42 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -66,6 +66,7 @@
@@ -27,3 +27,31 @@ index d5c37bda84eb781a47d7f723629dd1e6099a4343..89f0972a7020b1c79724fd7bb28db3bf
  
  #if BUILDFLAG(IS_CHROMEOS)
    InitBrowserSettingsWebUIHandlers();
+@@ -662,12 +666,9 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+     show_ai_features_section |= visible;
+   }
+ 
+-  // Within the AI subpage are separate sections for Glic and for all other AI
+-  // features, the visibility of these are separately controlled but we want to
+-  // show the subpage if any of the AI features or Glic are enabled.
+-  html_source->AddBoolean("showAiPage", show_glic_section ||
+-                                            show_ai_features_section ||
+-                                            enable_ai_mode_search);
++  // BrowserOS provides AI through its built-in agent. Hide Chrome's AI settings
++  // page to avoid presenting a second, overlapping AI experience.
++  html_source->AddBoolean("showAiPage", false);
+   html_source->AddBoolean("showAiPageAiFeatureSection",
+                           show_ai_features_section);
+ 
+@@ -902,9 +903,8 @@ void SettingsUI::UpdateShowGlicState() {
+   base::DictValue update;
+   update.Set("showGlicSettings", show_glic);
+   update.Set("glicDisallowedByAdmin", enablement.DisallowedByAdmin());
+-  if (show_glic) {
+-    update.Set("showAiPage", true);
+-  }
++  // Keep Chrome's AI settings hidden when Gemini eligibility changes.
++  update.Set("showAiPage", false);
+ 
+   content::WebUIDataSource::Update(
+       web_ui()->GetWebContents()->GetBrowserContext(),

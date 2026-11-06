@@ -8,7 +8,6 @@ import {
   getHealthCheckUrl,
   getMcpServerUrl,
 } from '@/lib/browseros/helpers'
-import { installHomeBookmark } from '@/lib/browseros/installHomeBookmark'
 import {
   initializeSidePanelOptions,
   openSidePanel,
@@ -156,7 +155,6 @@ export default defineBackground(() => {
   chrome.runtime.onInstalled.addListener((details) => {
     if (details.reason === chrome.runtime.OnInstalledReason.INSTALL) {
       void tasks.run('side-panel:install', initializeSidePanelOptions)
-      void tasks.run('bookmarks:install', installHomeBookmark)
     }
 
     if (details.reason === chrome.runtime.OnInstalledReason.UPDATE) {

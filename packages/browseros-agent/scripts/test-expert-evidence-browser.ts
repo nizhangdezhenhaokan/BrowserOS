@@ -14,12 +14,19 @@ import puppeteer from '../apps/server/node_modules/puppeteer'
 
 const root = resolve(import.meta.dir, '..')
 const appRoot = join(root, 'apps/app')
-const assets = join(appRoot, 'dist/chrome-mv3-dev/assets')
+const assetsArg = process.argv.indexOf('--assets')
+const assets =
+  assetsArg >= 0
+    ? resolve(process.argv[assetsArg + 1])
+    : join(appRoot, 'dist/chrome-mv3-dev/assets')
 const directory = await mkdtemp(join(tmpdir(), 'expert-evidence-e2e-'))
 const screenshots = resolve(root, '../..', '.tmp')
 await mkdir(screenshots, { recursive: true })
 const css = (await readdir(assets)).filter((name) => name.endsWith('.css'))
-assert(css.length, 'Build the development extension before this test')
+assert(
+  css.length,
+  'Build the extension or pass its CSS directory with --assets',
+)
 await writeFile(
   join(directory, 'styles.css'),
   (
@@ -100,6 +107,72 @@ try {
     path: join(screenshots, 'expert-evidence-tags-desktop.png'),
   })
   const firstTag = '[data-expert-evidence-tags] button:first-child'
+  type CloseFrame = {
+    state: string | null
+    height: number
+    text: string | null
+  }
+  const closeDialog = async (method: 'button' | 'Escape' | 'outside') => {
+    await page.waitForFunction(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      return (
+        dialog?.getAttribute('data-state') === 'open' &&
+        dialog
+          .getAnimations()
+          .every((animation) => animation.playState === 'finished')
+      )
+    })
+    const before = await page.$eval('[role="dialog"]', (node) => ({
+      height: (node as HTMLElement).offsetHeight,
+      text: node.querySelector('[data-expert-evidence-details]')?.textContent,
+    }))
+    assert(before.text, 'Evidence must be populated before closing')
+    await page.evaluate(() => {
+      const frames: CloseFrame[] = []
+      ;(
+        window as Window & { evidenceCloseFrames?: CloseFrame[] }
+      ).evidenceCloseFrames = frames
+      const sample = () => {
+        const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
+        if (!dialog) return
+        frames.push({
+          state: dialog.getAttribute('data-state'),
+          height: dialog.offsetHeight,
+          text:
+            dialog.querySelector('[data-expert-evidence-details]')
+              ?.textContent ?? null,
+        })
+        requestAnimationFrame(sample)
+      }
+      sample()
+    })
+    if (method === 'button') await page.click('[aria-label="关闭引用依据原文"]')
+    else if (method === 'outside') await page.mouse.click(2, 2)
+    else await page.keyboard.press(method)
+    await page.waitForSelector('[role="dialog"]', { hidden: true })
+    const frames = await page.evaluate(
+      () =>
+        (window as Window & { evidenceCloseFrames?: CloseFrame[] })
+          .evidenceCloseFrames ?? [],
+    )
+    const closing = frames.filter((frame) => frame.state === 'closed')
+    assert(closing.length > 0, 'Exercise the actual dialog exit animation')
+    for (const frame of closing) {
+      assert.equal(
+        frame.text,
+        before.text,
+        'Keep every clause through the exit animation',
+      )
+      assert.equal(
+        frame.height,
+        before.height,
+        'Do not collapse into a short closing shell',
+      )
+    }
+    console.log(
+      `PASS: ${method} closes without collapsing (${closing.length} animation frames)`,
+    )
+  }
   for (const width of [1280, 380]) {
     await page.setViewport({ width, height: 900 })
     await page.click(firstTag)
@@ -168,8 +241,7 @@ try {
         `expert-evidence-${width === 380 ? 'sidebar' : 'desktop'}.png`,
       ),
     })
-    await page.keyboard.press('Escape')
-    await page.waitForSelector('[role="dialog"]', { hidden: true })
+    await closeDialog(width === 1280 ? 'button' : 'Escape')
     assert(
       await page.$eval(firstTag, (node) => node === document.activeElement),
       'Focus must return to the clicked citation',
@@ -177,8 +249,7 @@ try {
   }
   await page.keyboard.press('Enter')
   await page.waitForSelector('[role="dialog"]')
-  await page.click('[aria-label="关闭引用依据原文"]')
-  await page.waitForSelector('[role="dialog"]', { hidden: true })
+  await closeDialog('outside')
   await page.click('[data-expert-evidence-tags] button:last-child')
   await page.waitForSelector('[role="dialog"]')
   const other = await page.$eval(
@@ -200,7 +271,7 @@ try {
   assert.deepEqual(errors, [])
   assert.deepEqual(remoteRequests, [])
   console.log(
-    'PASS: post-answer citations, grouping, all clauses, desktop/sidebar layout, click/keyboard/close/focus, conversation switching, inert content and no downloads or external requests',
+    'PASS: post-answer citations, grouping, all clauses, desktop/sidebar layout, stable content throughout close animations, click/keyboard/outside/close/focus, conversation switching, inert content and no downloads or external requests',
   )
   console.log(`Screenshots: ${screenshots}`)
 } finally {

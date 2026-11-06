@@ -71,7 +71,6 @@ export default defineConfig({
       'tabs',
       'tabGroups',
       'sidePanel',
-      'bookmarks',
       'history',
       'browserOS',
       'alarms',
