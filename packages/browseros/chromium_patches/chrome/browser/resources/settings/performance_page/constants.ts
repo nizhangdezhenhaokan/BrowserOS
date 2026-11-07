@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/performance_page/constants.ts b/chrome/browser/resources/settings/performance_page/constants.ts
-index e25de9adbd3c37c98de30d296476902e5e31e92a..c4963b2e86d38820e1049fb4f1f784be995cfb3a 100644
+index e25de9adbd3c37c98de30d296476902e5e31e92a..a11b1e409bf1ad442322a3a11414dd3fd2e8dbfc 100644
 --- a/chrome/browser/resources/settings/performance_page/constants.ts
 +++ b/chrome/browser/resources/settings/performance_page/constants.ts
 @@ -2,6 +2,10 @@
@@ -23,5 +23,5 @@ index e25de9adbd3c37c98de30d296476902e5e31e92a..c4963b2e86d38820e1049fb4f1f784be
 +  const fragment = parseHtmlSubset(
 +      loadTimeData.getString(key), undefined, ['id', 'aria-description']);
 +  fragment.querySelectorAll('a').forEach(link => link.remove());
-+  return fragment.textContent!.trim();
++  return fragment.textContent.trim();
 +}
