@@ -1,12 +1,15 @@
 diff --git a/chrome/app/resources/chromium_strings_zh-CN.xtb b/chrome/app/resources/chromium_strings_zh-CN.xtb
-index 5c949b734078b252017a35fae56e9eaab72b101c..3434201255d87b4489f2678098de5403245955c9 100644
+index 5c949b734078b252017a35fae56e9eaab72b101c..8809ec36053116622fe4852333e670e19dc0a3fa 100644
 --- a/chrome/app/resources/chromium_strings_zh-CN.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-CN.xtb
-@@ -1,6 +1,22 @@
+@@ -1,6 +1,25 @@
  <?xml version="1.0" ?>
  <!DOCTYPE translationbundle>
  <translationbundle lang="zh-CN">
 +<!-- Translations for the GensideAI branded message IDs. -->
++<translation id="1369404867046701422">增强型保护会对 GensideAI 无法识别的网站关闭 JavaScript 优化</translation>
++<translation id="6843602745189774052">如果 GensideAI 发现您的某个密码出现在公开的数据泄露事件中，会向您发出警告</translation>
++<translation id="3554700733392607171">让能够访问您网络流量的人更难了解您访问了哪些网站。GensideAI 会通过安全连接，在 DNS（域名系统）中查询网站的 IP 地址。</translation>
 +<translation id="4641664024716112342">当您访问某个网站时，GensideAI 会通过可隐藏您 IP 地址的隐私保护服务器，将经过混淆处理的网址片段发送给“<ph name="BEGIN_LINK" />安全浏览<ph name="END_LINK" />”功能。如果网站有可疑行为，系统还会发送完整网址和少量网页内容。</translation>
 +<translation id="374488922895554063">启用更多功能，提供 GensideAI 最强的安全保护</translation>
 +<translation id="5443865344401320551">通过分析比标准保护更多的网站数据，提醒您注意危险网站，包括 GensideAI 之前未识别的网站。您可以选择忽略 GensideAI 的警告。</translation>

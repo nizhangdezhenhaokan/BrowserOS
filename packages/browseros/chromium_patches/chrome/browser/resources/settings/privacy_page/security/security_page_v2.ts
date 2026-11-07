@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/privacy_page/security/security_page_v2.ts b/chrome/browser/resources/settings/privacy_page/security/security_page_v2.ts
-index 77f81ea0615ddd6e566414dca631ef3d508d88a3..6b6a61e304a168506e1f6249f720c03f30bcf8dc 100644
+index 77f81ea0615ddd6e566414dca631ef3d508d88a3..9668fe07bdb457af08f1cc6439da8d2686c5fa28 100644
 --- a/chrome/browser/resources/settings/privacy_page/security/security_page_v2.ts
 +++ b/chrome/browser/resources/settings/privacy_page/security/security_page_v2.ts
 @@ -24,6 +24,7 @@ import {CrSettingsPrefs} from '/shared/settings/prefs/prefs_types.js';
@@ -19,3 +19,23 @@ index 77f81ea0615ddd6e566414dca631ef3d508d88a3..6b6a61e304a168506e1f6249f720c03f
  
  export class SettingsSecurityPageV2Element extends
      SettingsSecurityPageV2ElementBase {
+@@ -610,19 +611,6 @@ export class SettingsSecurityPageV2Element extends
+     Router.getInstance().navigateTo(routes.SECURITY_KEYS);
+   }
+ 
+-  private onAdvancedProtectionProgramClick_(e: Event) {
+-    OpenWindowProxyImpl.getInstance().openUrl(
+-        loadTimeData.getString('advancedProtectionURL'));
+-    // The Advanced Protection Program link is part of a string that is
+-    // contained in a link-row. The default link navigation action will
+-    // be ignored to ensure that the click will only be registered for
+-    // the link inside the string and not also for the link-row.
+-    if ((e.target as HTMLElement).tagName === 'A') {
+-      e.preventDefault();
+-      return;
+-    }
+-  }
+-
+   private onManageSiteExceptionsClick_() {
+     Router.getInstance().navigateTo(routes.SITE_SETTINGS_JAVASCRIPT_OPTIMIZER);
+   }
