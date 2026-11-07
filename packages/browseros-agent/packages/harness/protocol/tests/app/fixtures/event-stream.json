@@ -1,0 +1,340 @@
+{
+  "read": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "method": "events/read",
+      "params": {
+        "threadId": "thr_1",
+        "afterSeq": 0,
+        "limit": 2
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "result": {
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "afterSeq": 0,
+        "throughSeq": 6,
+        "events": [
+          {
+            "schemaVersion": 1,
+            "eventId": "stream_event_1",
+            "profileId": "profile-1",
+            "threadId": "thr_1",
+            "seq": 1,
+            "occurredAt": "2026-11-01T00:00:00.100Z",
+            "type": "thread/created",
+            "payload": {
+              "thread": {
+                "threadId": "thr_1",
+                "profileId": "profile-1",
+                "agentDefinitionId": "orchestrator",
+                "driver": "native-loop",
+                "title": "读取页面标题",
+                "archived": false,
+                "origin": {
+                  "type": "root"
+                },
+                "createdAt": 1793491200000,
+                "updatedAt": 1793491200000
+              }
+            }
+          },
+          {
+            "schemaVersion": 1,
+            "eventId": "stream_event_2",
+            "profileId": "profile-1",
+            "threadId": "thr_1",
+            "seq": 2,
+            "turnId": "turn_1",
+            "occurredAt": "2026-11-01T00:00:00.200Z",
+            "type": "turn/created",
+            "payload": {
+              "turn": {
+                "threadId": "thr_1",
+                "turnId": "turn_1",
+                "clientRequestId": "send_001",
+                "driver": "native-loop",
+                "status": "created",
+                "acceptedSeq": 2,
+                "createdAt": 1793491200000,
+                "startedAt": null,
+                "completedAt": null,
+                "error": null
+              }
+            }
+          }
+        ],
+        "nextAfterSeq": 2
+      }
+    }
+  },
+  "subscribe": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": "ui:subscribe:1",
+      "method": "thread/subscribe",
+      "params": {
+        "threadId": "thr_1",
+        "afterSeq": 4
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": "ui:subscribe:1",
+      "result": {
+        "subscriptionId": "subscription_1",
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "afterSeq": 4,
+        "throughSeq": 6,
+        "status": "subscribed"
+      }
+    }
+  },
+  "unsubscribe": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": "ui:unsubscribe:1",
+      "method": "thread/unsubscribe",
+      "params": {
+        "threadId": "thr_1",
+        "subscriptionId": "subscription_1"
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": "ui:unsubscribe:1",
+      "result": {
+        "threadId": "thr_1",
+        "subscriptionId": "subscription_1",
+        "status": "unsubscribed"
+      }
+    }
+  },
+  "middlePage": {
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "afterSeq": 2,
+    "throughSeq": 6,
+    "events": [
+      {
+        "schemaVersion": 1,
+        "eventId": "stream_event_3",
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "seq": 3,
+        "turnId": "turn_1",
+        "occurredAt": "2026-11-01T00:00:00.300Z",
+        "type": "turn/started",
+        "payload": {
+          "turn": {
+            "threadId": "thr_1",
+            "turnId": "turn_1",
+            "clientRequestId": "send_001",
+            "driver": "native-loop",
+            "status": "running",
+            "acceptedSeq": 2,
+            "createdAt": 1793491200000,
+            "startedAt": 1793491200100,
+            "completedAt": null,
+            "error": null
+          }
+        }
+      },
+      {
+        "schemaVersion": 1,
+        "eventId": "stream_event_4",
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "seq": 4,
+        "turnId": "turn_1",
+        "itemId": "item_assistant_1",
+        "occurredAt": "2026-11-01T00:00:00.400Z",
+        "type": "item/created",
+        "payload": {
+          "item": {
+            "profileId": "profile-1",
+            "threadId": "thr_1",
+            "turnId": "turn_1",
+            "itemId": "item_assistant_1",
+            "createdAt": 1793491201000,
+            "updatedAt": 1793491203000,
+            "createdSeq": 4,
+            "lastSeq": 4,
+            "payload": {
+              "type": "assistant_message",
+              "text": "",
+              "status": "in_progress"
+            }
+          }
+        }
+      }
+    ],
+    "nextAfterSeq": 4
+  },
+  "lastPage": {
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "afterSeq": 4,
+    "throughSeq": 6,
+    "events": [
+      {
+        "schemaVersion": 1,
+        "eventId": "stream_event_5",
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "seq": 5,
+        "turnId": "turn_1",
+        "itemId": "item_assistant_1",
+        "occurredAt": "2026-11-01T00:00:00.500Z",
+        "type": "item/text_delta",
+        "payload": {
+          "previousSeq": 4,
+          "textOffset": 0,
+          "delta": "A😀"
+        }
+      },
+      {
+        "schemaVersion": 1,
+        "eventId": "stream_event_6",
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "seq": 6,
+        "turnId": "turn_1",
+        "itemId": "item_assistant_1",
+        "occurredAt": "2026-11-01T00:00:00.600Z",
+        "type": "item/completed",
+        "payload": {
+          "item": {
+            "profileId": "profile-1",
+            "threadId": "thr_1",
+            "turnId": "turn_1",
+            "itemId": "item_assistant_1",
+            "createdAt": 1793491201000,
+            "updatedAt": 1793491203000,
+            "createdSeq": 4,
+            "lastSeq": 6,
+            "payload": {
+              "type": "assistant_message",
+              "text": "A😀",
+              "status": "completed"
+            }
+          }
+        }
+      }
+    ],
+    "nextAfterSeq": null
+  },
+  "notifications": [
+    {
+      "jsonrpc": "2.0",
+      "method": "thread/event",
+      "params": {
+        "subscriptionId": "subscription_1",
+        "afterSeq": 4,
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "stream_event_5",
+          "profileId": "profile-1",
+          "threadId": "thr_1",
+          "seq": 5,
+          "turnId": "turn_1",
+          "itemId": "item_assistant_1",
+          "occurredAt": "2026-11-01T00:00:00.500Z",
+          "type": "item/text_delta",
+          "payload": {
+            "previousSeq": 4,
+            "textOffset": 0,
+            "delta": "A😀"
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "thread/event",
+      "params": {
+        "subscriptionId": "subscription_1",
+        "afterSeq": 5,
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "stream_event_6",
+          "profileId": "profile-1",
+          "threadId": "thr_1",
+          "seq": 6,
+          "turnId": "turn_1",
+          "itemId": "item_assistant_1",
+          "occurredAt": "2026-11-01T00:00:00.600Z",
+          "type": "item/completed",
+          "payload": {
+            "item": {
+              "profileId": "profile-1",
+              "threadId": "thr_1",
+              "turnId": "turn_1",
+              "itemId": "item_assistant_1",
+              "createdAt": 1793491201000,
+              "updatedAt": 1793491203000,
+              "createdSeq": 4,
+              "lastSeq": 6,
+              "payload": {
+                "type": "assistant_message",
+                "text": "A😀",
+                "status": "completed"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "thread/event",
+      "params": {
+        "subscriptionId": "subscription_1",
+        "afterSeq": 6,
+        "event": {
+          "schemaVersion": 1,
+          "eventId": "stream_event_7",
+          "profileId": "profile-1",
+          "threadId": "thr_1",
+          "seq": 7,
+          "turnId": "turn_1",
+          "occurredAt": "2026-11-01T00:00:00.700Z",
+          "type": "turn/settled",
+          "payload": {
+            "turn": {
+              "threadId": "thr_1",
+              "turnId": "turn_1",
+              "clientRequestId": "send_001",
+              "driver": "native-loop",
+              "status": "completed",
+              "acceptedSeq": 2,
+              "createdAt": 1793491200000,
+              "startedAt": 1793491200100,
+              "completedAt": 1793491204000,
+              "error": null
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expiredErrorResponse": {
+    "jsonrpc": "2.0",
+    "id": "ui:read:expired",
+    "error": {
+      "code": -32000,
+      "message": "Event cursor expired",
+      "data": {
+        "code": "CURSOR_EXPIRED",
+        "retryable": false,
+        "threadId": "thr_1",
+        "snapshotThroughSeq": 6
+      }
+    }
+  }
+}

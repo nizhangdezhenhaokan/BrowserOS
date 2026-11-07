@@ -1,0 +1,124 @@
+{
+  "create": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "method": "thread/create",
+      "params": {
+        "title": "读取页面标题",
+        "agentDefinitionId": "orchestrator"
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "result": {
+        "thread": {
+          "threadId": "thr_1",
+          "profileId": "profile-1",
+          "agentDefinitionId": "orchestrator",
+          "driver": "native-loop",
+          "title": "读取页面标题",
+          "archived": false,
+          "origin": { "type": "root" },
+          "createdAt": 1793491200000,
+          "updatedAt": 1793491200000
+        },
+        "activeTurnId": null,
+        "throughSeq": 1
+      }
+    }
+  },
+  "read": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": "ui:read:1",
+      "method": "thread/read",
+      "params": { "threadId": "thr_1" }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": "ui:read:1",
+      "result": {
+        "thread": {
+          "threadId": "thr_1",
+          "profileId": "profile-1",
+          "agentDefinitionId": "orchestrator",
+          "driver": "native-loop",
+          "title": "读取页面标题",
+          "archived": false,
+          "origin": { "type": "root" },
+          "createdAt": 1793491200000,
+          "updatedAt": 1793491201000
+        },
+        "activeTurnId": "turn_1",
+        "throughSeq": 12
+      }
+    }
+  },
+  "list": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": "ui:list:1",
+      "method": "thread/list",
+      "params": {
+        "limit": 20,
+        "cursor": "  Page/ABC+=  ",
+        "query": "标题",
+        "archived": false,
+        "includeInternal": true
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": "ui:list:1",
+      "result": {
+        "items": [
+          {
+            "threadId": "thr_browser_1",
+            "profileId": "profile-1",
+            "agentDefinitionId": "browser",
+            "driver": "tool-task",
+            "title": "委派读取标题",
+            "archived": false,
+            "origin": {
+              "type": "delegation",
+              "delegationId": "delegation_1",
+              "parentThreadId": "thr_1"
+            },
+            "createdAt": 1793491201000,
+            "updatedAt": 1793491202000
+          }
+        ],
+        "nextCursor": null
+      }
+    }
+  },
+  "resume": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": "ui:resume:1",
+      "method": "thread/resume",
+      "params": { "threadId": "thr_1" }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": "ui:resume:1",
+      "result": {
+        "thread": {
+          "threadId": "thr_1",
+          "profileId": "profile-1",
+          "agentDefinitionId": "orchestrator",
+          "driver": "native-loop",
+          "title": "读取页面标题",
+          "archived": false,
+          "origin": { "type": "root" },
+          "createdAt": 1793491200000,
+          "updatedAt": 1793491202000
+        },
+        "activeTurnId": null,
+        "throughSeq": 15
+      }
+    }
+  }
+}

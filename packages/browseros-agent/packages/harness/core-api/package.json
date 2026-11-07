@@ -1,0 +1,24 @@
+{
+  "name": "@browseros/harness-core-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@browseros/harness-protocol": "workspace:*"
+  },
+  "exports": {
+    "./execution-context": "./src/execution-context.ts",
+    "./configuration": "./src/configuration.ts",
+    "./execution-driver": "./src/execution-driver.ts",
+    "./runtime-facade": "./src/runtime-facade.ts",
+    "./ports/persistence": "./src/ports/persistence.ts",
+    "./ports/model": "./src/ports/model.ts",
+    "./ports/context": "./src/ports/context.ts",
+    "./ports/tool-executor": "./src/ports/tool-executor.ts",
+    "./ports/policy": "./src/ports/policy.ts",
+    "./ports/observability": "./src/ports/observability.ts"
+  }
+}

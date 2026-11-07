@@ -1,0 +1,34 @@
+{
+  "name": "@browseros/harness-protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "dependencies": {
+    "zod": "4.5.2"
+  },
+  "exports": {
+    "./rpc/types": "./src/rpc/types.ts",
+    "./rpc/version": "./src/rpc/version.ts",
+    "./rpc/errors": "./src/rpc/errors.ts",
+    "./rpc/messages": "./src/rpc/messages.ts",
+    "./rpc/schema": "./src/rpc/schema.ts",
+    "./app/initialize": "./src/app/initialize.ts",
+    "./app/capabilities": "./src/app/capabilities.ts",
+    "./app/health": "./src/app/health.ts",
+    "./app/common": "./src/app/common.ts",
+    "./app/thread": "./src/app/thread.ts",
+    "./app/turn": "./src/app/turn.ts",
+    "./app/approval": "./src/app/approval.ts",
+    "./app/item": "./src/app/item.ts",
+    "./app/event-stream": "./src/app/event-stream.ts",
+    "./app/history": "./src/app/history.ts",
+    "./app/methods": "./src/app/methods.ts",
+    "./app/schema": "./src/app/schema.ts",
+    "./events/envelope": "./src/events/envelope.ts",
+    "./events/lifecycle": "./src/events/lifecycle.ts"
+  }
+}

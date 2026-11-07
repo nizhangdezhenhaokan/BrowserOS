@@ -1,0 +1,11 @@
+{
+  "reservedCreationSeq": 1,
+  "invalidChildBoundaries": [1, 2],
+  "validChildBoundaries": [3, 100],
+  "overflowDeltas": [
+    { "textOffset": 9007199254740991, "delta": "A" },
+    { "textOffset": 9007199254740990, "delta": "😀" }
+  ],
+  "supportedVersion": 1,
+  "unsupportedVersions": [0, 2, "1"]
+}

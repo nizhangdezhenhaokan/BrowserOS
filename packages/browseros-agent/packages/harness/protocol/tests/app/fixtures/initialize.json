@@ -1,0 +1,56 @@
+{
+  "request": {
+    "jsonrpc": "2.0",
+    "id": "ui:init:1",
+    "method": "initialize",
+    "params": {
+      "protocolVersion": 1,
+      "clientInfo": {
+        "name": "gensideai-client",
+        "version": "0.1.0",
+        "title": "GensideAI"
+      },
+      "capabilities": {
+        "threadEvents": true,
+        "approvalResponses": true,
+        "interactionResponses": true
+      }
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": "ui:init:1",
+    "result": {
+      "protocolVersion": 1,
+      "eventSchemaVersion": 1,
+      "hostEpoch": "host-1",
+      "serverInfo": { "name": "gensideai-harness", "version": "0.1.0" },
+      "session": {
+        "connectionId": "connection-1",
+        "profileId": "profile-1",
+        "subjectId": "subject-1"
+      },
+      "capabilities": {
+        "drivers": [
+          {
+            "kind": "native-loop",
+            "capabilities": {
+              "interrupt": true,
+              "resume": false,
+              "steer": false,
+              "approvalBridge": true,
+              "contextInspection": "full"
+            }
+          }
+        ],
+        "transport": {
+          "kind": "websocket",
+          "subscriptions": true,
+          "maxMessageBytes": 1048576,
+          "maxSubscriptionsPerConnection": 16
+        }
+      }
+    }
+  },
+  "initialized": { "jsonrpc": "2.0", "method": "initialized" }
+}

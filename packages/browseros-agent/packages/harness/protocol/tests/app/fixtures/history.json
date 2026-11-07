@@ -1,0 +1,160 @@
+{
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "method": "history/read",
+    "params": {
+      "threadId": "thr_1",
+      "limit": 1
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "result": {
+      "profileId": "profile-1",
+      "threadId": "thr_1",
+      "throughSeq": 6,
+      "items": [
+        {
+          "profileId": "profile-1",
+          "threadId": "thr_1",
+          "turnId": "turn_1",
+          "itemId": "history_user_1",
+          "createdAt": 1793491200300,
+          "updatedAt": 1793491200300,
+          "createdSeq": 3,
+          "lastSeq": 3,
+          "payload": {
+            "type": "user_message",
+            "content": [
+              {
+                "type": "text",
+                "text": "读取已授权页面的标题"
+              }
+            ]
+          }
+        }
+      ],
+      "nextCursor": "opaque-history-page-2"
+    }
+  },
+  "nextRequest": {
+    "jsonrpc": "2.0",
+    "id": "history:page:2",
+    "method": "history/read",
+    "params": {
+      "threadId": "thr_1",
+      "limit": 1,
+      "cursor": "opaque-history-page-2",
+      "throughSeq": 6
+    }
+  },
+  "nextResponse": {
+    "jsonrpc": "2.0",
+    "id": "history:page:2",
+    "result": {
+      "profileId": "profile-1",
+      "threadId": "thr_1",
+      "throughSeq": 6,
+      "items": [
+        {
+          "profileId": "profile-1",
+          "threadId": "thr_1",
+          "turnId": "turn_1",
+          "itemId": "history_assistant_1",
+          "createdAt": 1793491200500,
+          "updatedAt": 1793491200600,
+          "createdSeq": 5,
+          "lastSeq": 6,
+          "payload": {
+            "type": "assistant_message",
+            "text": "A😀",
+            "status": "in_progress"
+          }
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  "newerResult": {
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "throughSeq": 7,
+    "items": [
+      {
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "itemId": "history_user_1",
+        "createdAt": 1793491200300,
+        "updatedAt": 1793491200300,
+        "createdSeq": 3,
+        "lastSeq": 3,
+        "payload": {
+          "type": "user_message",
+          "content": [
+            {
+              "type": "text",
+              "text": "读取已授权页面的标题"
+            }
+          ]
+        }
+      },
+      {
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "itemId": "history_assistant_1",
+        "createdAt": 1793491200500,
+        "updatedAt": 1793491200700,
+        "createdSeq": 5,
+        "lastSeq": 7,
+        "payload": {
+          "type": "assistant_message",
+          "text": "A😀 标题",
+          "status": "in_progress"
+        }
+      }
+    ],
+    "nextCursor": null
+  },
+  "notification": {
+    "jsonrpc": "2.0",
+    "method": "thread/event",
+    "params": {
+      "subscriptionId": "history_subscription_1",
+      "afterSeq": 6,
+      "event": {
+        "schemaVersion": 1,
+        "eventId": "history_event_7",
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "seq": 7,
+        "turnId": "turn_1",
+        "itemId": "history_assistant_1",
+        "occurredAt": "2026-11-01T00:00:00.700Z",
+        "type": "item/text_delta",
+        "payload": {
+          "previousSeq": 6,
+          "textOffset": 3,
+          "delta": " 标题"
+        }
+      }
+    }
+  },
+  "expiredErrorResponse": {
+    "jsonrpc": "2.0",
+    "id": "history:page:2",
+    "error": {
+      "code": -32000,
+      "message": "History cursor expired",
+      "data": {
+        "code": "CURSOR_EXPIRED",
+        "retryable": false,
+        "threadId": "thr_1",
+        "snapshotThroughSeq": 7
+      }
+    }
+  }
+}

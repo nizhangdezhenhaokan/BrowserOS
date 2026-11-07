@@ -1,0 +1,75 @@
+{
+  "pending": {
+    "approvalId": "approval_1",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "turnId": "turn_1",
+    "invocationId": "call_1",
+    "toolName": "browser.act",
+    "reason": "需要用户确认本次页面写操作",
+    "argumentsDigest": "args-digest-1",
+    "argumentsSummary": "在指定输入框填写已确认的文本",
+    "resourceScopeSummary": "当前授权页面中的指定输入框",
+    "policyRevision": "policy-rev-1",
+    "requestedAt": 1793491200000,
+    "expiresAt": 1793491380000
+  },
+  "delegatedPending": {
+    "approvalId": "approval_browser_1",
+    "profileId": "profile-1",
+    "threadId": "thr_browser_1",
+    "turnId": "turn_browser_1",
+    "invocationId": "call_browser_1",
+    "toolName": "browser.act",
+    "reason": "子任务需要确认本次页面写操作",
+    "argumentsDigest": "args-digest-browser-1",
+    "argumentsSummary": "填写已确认的任务字段",
+    "resourceScopeSummary": "本次委派已授权的页面字段",
+    "policyRevision": "policy-rev-1",
+    "requestedAt": 1793491201000,
+    "expiresAt": 1793491380000,
+    "delegationId": "delegation_1"
+  },
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "method": "approval/respond",
+    "params": {
+      "approvalId": "approval_1",
+      "threadId": "thr_1",
+      "turnId": "turn_1",
+      "invocationId": "call_1",
+      "decision": "approve_once"
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "result": {
+      "approvalId": "approval_1",
+      "threadId": "thr_1",
+      "turnId": "turn_1",
+      "invocationId": "call_1",
+      "decision": "approve_once",
+      "status": "recorded",
+      "decidedAt": 1793491202000,
+      "decidedSeq": 20
+    }
+  },
+  "expiredErrorResponse": {
+    "jsonrpc": "2.0",
+    "id": "ui:approval:expired:1",
+    "error": {
+      "code": -32000,
+      "message": "审批已过期",
+      "data": {
+        "code": "APPROVAL_EXPIRED",
+        "retryable": false,
+        "approvalId": "approval_1",
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "invocationId": "call_1"
+      }
+    }
+  }
+}

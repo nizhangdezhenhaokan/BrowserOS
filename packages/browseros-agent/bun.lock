@@ -401,6 +401,27 @@
         "react": "^19.2.8",
       },
     },
+    "packages/harness/core": {
+      "name": "@browseros/harness-core",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-protocol": "workspace:*",
+      },
+    },
+    "packages/harness/core-api": {
+      "name": "@browseros/harness-core-api",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-protocol": "workspace:*",
+      },
+    },
+    "packages/harness/protocol": {
+      "name": "@browseros/harness-protocol",
+      "version": "0.1.0",
+      "dependencies": {
+        "zod": "4.5.2",
+      },
+    },
     "packages/onboarding-video": {
       "name": "@browseros/onboarding-video",
       "version": "0.2.0",
@@ -700,7 +721,13 @@
 
     "@browseros/diagnostics": ["@browseros/diagnostics@workspace:packages/diagnostics"],
 
+    "@browseros/harness-core": ["@browseros/harness-core@workspace:packages/harness/core"],
+
+    "@browseros/harness-core-api": ["@browseros/harness-core-api@workspace:packages/harness/core-api"],
+
     "@browseros/harness-integrations-rust": ["@browseros/harness-integrations-rust@workspace:crates/harness-integrations"],
+
+    "@browseros/harness-protocol": ["@browseros/harness-protocol@workspace:packages/harness/protocol"],
 
     "@browseros/onboarding-video": ["@browseros/onboarding-video@workspace:packages/onboarding-video"],
 

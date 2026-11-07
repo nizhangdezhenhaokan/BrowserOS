@@ -1,0 +1,46 @@
+{
+  "metadata": {
+    "schemaVersion": 1,
+    "eventId": "event_14",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 14,
+    "turnId": "turn_1",
+    "itemId": "item_1",
+    "causationId": "event_13",
+    "occurredAt": "2026-11-01T00:00:01.000Z"
+  },
+  "threadEvent": {
+    "schemaVersion": 1,
+    "eventId": "event_1",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 1,
+    "occurredAt": "2026-11-01T00:00:00.000Z",
+    "type": "example/thread_fact",
+    "payload": { "label": "线程级示例" }
+  },
+  "correlatedEvent": {
+    "schemaVersion": 1,
+    "eventId": "event_14",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 14,
+    "turnId": "turn_1",
+    "itemId": "item_1",
+    "causationId": "event_13",
+    "occurredAt": "2026-11-01T00:00:01.000Z",
+    "type": "example/text_changed",
+    "payload": { "text": "已读取页面标题" }
+  },
+  "unregisteredEvent": {
+    "schemaVersion": 1,
+    "eventId": "event_unregistered_1",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 15,
+    "occurredAt": "2026-11-01T00:00:02.000Z",
+    "type": "example/not_registered",
+    "payload": null
+  }
+}

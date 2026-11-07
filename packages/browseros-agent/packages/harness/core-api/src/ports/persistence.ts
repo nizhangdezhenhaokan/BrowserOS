@@ -1,0 +1,324 @@
+/**
+ * Core 的统一持久化端口，只声明事务、仓储与一致读取契约。
+ * Core 决定领域规则和投影，Storage 实现原子性、隔离、约束与耐久性，不在此引入 SQL。
+ */
+
+import type {
+  EventsReadParams,
+  EventsReadResult,
+} from '@browseros/harness-protocol/app/event-stream'
+import type {
+  HistoryReadParams,
+  HistoryReadResult,
+} from '@browseros/harness-protocol/app/history'
+import type { ThreadItem } from '@browseros/harness-protocol/app/item'
+import type {
+  Thread,
+  ThreadListParams,
+  ThreadListResult,
+  ThreadSnapshot,
+} from '@browseros/harness-protocol/app/thread'
+import type {
+  Turn,
+  TurnSnapshot,
+  TurnStartParams,
+  TurnStartResult,
+} from '@browseros/harness-protocol/app/turn'
+import type {
+  HarnessEventEnvelope,
+  ThreadEventCursor,
+} from '@browseros/harness-protocol/events/envelope'
+import type { HarnessLifecycleEvent } from '@browseros/harness-protocol/events/lifecycle'
+import type { TurnConfigurationSnapshot } from '../configuration'
+import type {
+  ExecutionContext,
+  TurnExecutionContext,
+} from '../execution-context'
+
+/** 只转换协议和持久数据，不将事务函数、signal 或仓储句柄转成 JSON。 */
+type ReadonlyData<TData> = TData extends readonly (infer TItem)[]
+  ? ReadonlyDataArray<TItem>
+  : TData extends object
+    ? { readonly [TKey in keyof TData]: ReadonlyData<TData[TKey]> }
+    : TData
+
+/** 延迟展开数组，保留持久记录和事件载荷的嵌套只读约束。 */
+interface ReadonlyDataArray<TItem> extends ReadonlyArray<ReadonlyData<TItem>> {}
+
+/** 已解析的持久化访问范围；它不是凭据，也不从工具执行的 readOnly 推导写权限。 */
+export type PersistenceScope = Readonly<
+  Pick<ExecutionContext, 'hostEpoch' | 'principal'>
+> & {
+  /** 持久化授权范围及策略版本关联，仍须核对当前权限和真实归属。 */
+  readonly authorization: Readonly<
+    Pick<ExecutionContext['authorization'], 'scopeId' | 'policyRevision'>
+  >
+} & (
+    | {
+        /** 只允许查询持久记录。 */
+        readonly access: 'read'
+      }
+    | {
+        /** 允许 Core 持久化事实，不代表可以写入工具目标资源。 */
+        readonly access: 'write'
+      }
+  )
+
+/** 单次数据库操作的取消信号，不保存到记录，也不直接取消已接纳 Turn。 */
+export interface PersistenceOperationOptions {
+  /** 提交已确认后触发取消也不能把结果改成回滚；未知提交结果必须另行核对。 */
+  readonly signal?: AbortSignal
+}
+
+/** 存储在当前事务内分配的元数据；事件工厂只补充业务内容，不能改写这些字段。 */
+export type PersistenceEventPosition = Readonly<
+  Pick<
+    HarnessEventEnvelope,
+    | 'schemaVersion'
+    | 'eventId'
+    | 'profileId'
+    | 'threadId'
+    | 'seq'
+    | 'occurredAt'
+  >
+>
+
+/** 公共 turn/start 的不可变接纳记录；原请求用于比较幂等输入，凭据始终返回原值。 */
+export interface PersistedTurnAdmission {
+  /** 保存完整已解析请求，包括请求预算；不能只比较文本或重新解析最新默认值。 */
+  readonly request: ReadonlyData<TurnStartParams>
+  /** 原 created 接纳凭据，不随当前 Turn 状态更新。 */
+  readonly receipt: Readonly<TurnStartResult>
+  /** 接纳时固定的非秘密配置引用。 */
+  readonly configuration: TurnConfigurationSnapshot
+  /**
+   * 保存实际主体、执行/父子身份、有效预算、期限及历史授权关联。
+   * 不保存 AbortSignal、活动资源句柄或原生 grants；重放不恢复旧权限或启动执行。
+   */
+  readonly context: Readonly<
+    Pick<
+      TurnExecutionContext,
+      | 'hostEpoch'
+      | 'principal'
+      | 'execution'
+      | 'lineage'
+      | 'authorization'
+      | 'budget'
+      | 'deadlineAt'
+    >
+  >
+}
+
+/** 公共 Thread/Turn/Item 投影检查点，不冒充完整执行状态或模型上下文检查点。 */
+export interface ThreadProjectionCheckpoint {
+  /** Core 投影算法的正安全整数版本，独立于事件格式及数据库迁移版本。 */
+  readonly projectorVersion: number
+  /** 检查点的 Profile/Thread 与 throughSeq 从同一快照取得。 */
+  readonly snapshot: ReadonlyData<ThreadSnapshot>
+  /** 该边界上的完整公共 Turn 投影，不能混入之后的状态。 */
+  readonly turns: readonly ReadonlyData<Turn>[]
+  /** 该边界上的完整公共 Item 投影，按创建序号排列。 */
+  readonly items: readonly ReadonlyData<ThreadItem>[]
+}
+
+/**
+ * 同一读取快照中的受控仓储，只读入口不启动运行、不修复日志，也不提供 SQL/KV 逃生口。
+ * 所有查询由外层 scope 绑定 Profile/主体/授权范围，不能先跨范围读取再靠 UI 过滤。
+ * 句柄仅在回调期间有效；可返回已物化数据，不能让游标、事务或仓储逃逸后继续使用。
+ */
+export interface PersistenceReadView {
+  /** 当前公共投影版本；不支持的检查点不能按当前结构直接加载。 */
+  readonly projectorVersion: ThreadProjectionCheckpoint['projectorVersion']
+  /** 事件页必须校验为已知 lifecycle，固定数字窗口内不得静默漏失或忽略未来版本。 */
+  readonly events: {
+    /** 上界省略时在本快照中捕获；后续页仍须沿用返回的 throughSeq。 */
+    readonly read: (
+      params: ReadonlyData<EventsReadParams>,
+    ) => Promise<ReadonlyData<EventsReadResult>>
+  }
+  /** Thread 元数据及活跃槽位投影；null 仅表示已授权范围内没有该记录。 */
+  readonly threads: {
+    /** 读取同一边界的元数据、activeTurnId 和 throughSeq。 */
+    readonly read: (
+      threadId: Thread['threadId'],
+    ) => Promise<ReadonlyData<ThreadSnapshot> | null>
+    /** 列表 cursor 仍不透明，授权先于筛选和分页；可返回带续页的空扫描页。 */
+    readonly list: (
+      params: ReadonlyData<ThreadListParams>,
+    ) => Promise<ReadonlyData<ThreadListResult>>
+  }
+  /** Turn 定位必须同时提供 Thread 和 Turn，不能依赖调用者自报 Profile。 */
+  readonly turns: {
+    /** 返回同一快照边界上的状态，不以原接纳凭据替代当前状态。 */
+    readonly read: (
+      threadId: Thread['threadId'],
+      turnId: Turn['turnId'],
+    ) => Promise<ReadonlyData<TurnSnapshot> | null>
+  }
+  /** 公共展示投影与固定历史页，不包含完整工具参数、输出或模型请求。 */
+  readonly items: {
+    /** 读取当前快照中的指定 Item。 */
+    readonly read: (
+      threadId: Thread['threadId'],
+      itemId: ThreadItem['itemId'],
+    ) => Promise<ReadonlyData<ThreadItem> | null>
+    /** 旧 throughSeq 须读取其历史版本或重建，不能简单过滤掉已被更新的当前 Item。 */
+    readonly history: (
+      params: ReadonlyData<HistoryReadParams>,
+    ) => Promise<ReadonlyData<HistoryReadResult>>
+  }
+  /** 接纳记录的唯一键为 scope Profile + Thread + clientRequestId，不能随内存清理丢失。 */
+  readonly admissions: {
+    /** 查找原始请求和凭据；Core 比较输入并判定重试或冲突。 */
+    readonly find: (
+      threadId: Thread['threadId'],
+      clientRequestId: TurnStartParams['clientRequestId'],
+    ) => Promise<PersistedTurnAdmission | null>
+  }
+  /** 只读取公共投影检查点，恢复/回放仍由 Core 选择并校验事件后缀。 */
+  readonly checkpoints: {
+    /** 返回指定版本中不晚于目标边界的最近检查点，没有则 null；不得退回其他版本。 */
+    readonly latest: (
+      threadId: Thread['threadId'],
+      throughSeq: ThreadEventCursor,
+      projectorVersion: ThreadProjectionCheckpoint['projectorVersion'],
+    ) => Promise<ThreadProjectionCheckpoint | null>
+  }
+}
+
+/**
+ * 同一写事务中的事件与类型化仓储；派生状态由 Core 计算，经此事务一起保存。
+ * 任何写操作失败都使事务不可提交，即使回调捕获错误也不能提交部分结果。
+ * 回调内可见自己的暂存写入；只有提交前校验完成的投影才可对外发布。
+ */
+export interface PersistenceTransaction extends PersistenceReadView {
+  /** 事件唯一追加入口，不允许覆盖/删除已提交事实或直接传入陌生事件名。 */
+  readonly events: PersistenceReadView['events'] & {
+    /**
+     * 按 expectedThroughSeq 检查事务内当前日志头，分配下一正安全整数序号与唯一身份。
+     * 纯同步工厂每次 append 最多调用一次；返回值须通过 lifecycle Schema，元数据须原样匹配。
+     * 跨异步等待前物化稳定 JSON 快照，校验值必须就是保存值，不能再次读取 getter 或可变别名。
+     * 返回仍是未提交事实；Thread 创建占 seq=1，其余事实/引用及 UTF-16 边界继续严格校验。
+     */
+    readonly append: <TEvent extends ReadonlyData<HarnessLifecycleEvent>>(
+      threadId: Thread['threadId'],
+      expectedThroughSeq: ThreadEventCursor,
+      create: (position: PersistenceEventPosition) => TEvent,
+    ) => Promise<ReadonlyData<TEvent>>
+  }
+  /** Thread 写入与创建事实/逻辑活跃槽位一起提交；此端口不决定公共或内部创建权限。 */
+  readonly threads: PersistenceReadView['threads'] & {
+    /** 暂存新 Thread，初始投影水位为 0 且无活跃 Turn；提交前必须补齐创建事实。 */
+    readonly insert: (thread: ReadonlyData<Thread>) => Promise<void>
+    /** 按旧投影水位比较更新；它与 append 的日志头比较是不同职责。 */
+    readonly save: (
+      snapshot: ReadonlyData<ThreadSnapshot>,
+      expectedThroughSeq: ThreadEventCursor,
+    ) => Promise<void>
+  }
+  /** Turn 状态仍由控制器决定，存储用外键/唯一约束阻止多活跃 Turn 与错误归属。 */
+  readonly turns: PersistenceReadView['turns'] & {
+    /** 只插入已接纳 created Turn，接纳记录和对应事实必须同事务存在。 */
+    readonly insert: (
+      turn: ReadonlyData<Turn> & { readonly status: 'created' },
+    ) => Promise<void>
+    /** 按当前状态比较更新，终态不可重开；cancelling 仍占活跃槽位。 */
+    readonly save: (
+      turn: ReadonlyData<Turn>,
+      expectedStatus: Turn['status'],
+    ) => Promise<void>
+  }
+  /** Item 只是可重建的公共投影，不能通过它反向派发工具或消费审批。 */
+  readonly items: PersistenceReadView['items'] & {
+    /** 首次记录必须与 item/created 事实和创建序号一致。 */
+    readonly insert: (item: ReadonlyData<ThreadItem>) => Promise<void>
+    /** 按旧 lastSeq 比较更新；新 lastSeq、文本累计和对应事实须一致。 */
+    readonly save: (
+      item: ReadonlyData<ThreadItem>,
+      expectedLastSeq: ThreadItem['lastSeq'],
+    ) => Promise<void>
+  }
+  /** 幂等记录只允许首次插入，不能将冲突输入覆盖为“重试成功”。 */
+  readonly admissions: PersistenceReadView['admissions'] & {
+    /** 核对所有身份、配置、预算与序号关联，并与 created Turn/事实一起提交。 */
+    readonly insert: (admission: PersistedTurnAdmission) => Promise<void>
+  }
+  /** 检查点与所属事实在同一事务范围，不存通用 JSON blob 或执行句柄。 */
+  readonly checkpoints: PersistenceReadView['checkpoints'] & {
+    /** 校验版本、完整性、归属和边界；同一版本/Thread/边界的不同内容不得覆盖。 */
+    readonly insert: (checkpoint: ThreadProjectionCheckpoint) => Promise<void>
+  }
+}
+
+/** 回调必须显式选择提交或回滚；返回业务失败对象本身不决定事务结果。 */
+export interface PersistenceDecision<TValue> {
+  /** rollback 撤销本次全部写入，适合返回命令服务已经判定的业务拒绝。 */
+  readonly action: 'commit' | 'rollback'
+  /** 仅返回已物化数据；不得返回事务句柄或把未提交事实提前广播。 */
+  readonly value: TValue
+}
+
+/** 已观察到的事务结果；unknown cause 只供内部诊断，不能原样发送给 Client。 */
+export type PersistenceWriteResult<TValue> =
+  | {
+      /** 仅在确认耐久提交后返回，取消或后续观察者失败不能改写此事实。 */
+      readonly status: 'committed'
+      /** 回调的已提交结果，不代表整个 Turn 已完成。 */
+      readonly value: TValue
+      /** 本次实际追加的有界事实批次；各 Thread 内有序，跨 Thread 无全局 seq。 */
+      readonly events: readonly ReadonlyData<HarnessLifecycleEvent>[]
+      /** 已提交结果不混入原始失败。 */
+      readonly cause?: never
+    }
+  | {
+      /** 回调主动选择回滚，且存储确认没有提交任何本次写入。 */
+      readonly status: 'rolled-back'
+      /** 供 Core 返回业务拒绝或原幂等凭据，不是假装发生了新提交。 */
+      readonly value: TValue
+      /** 回滚不能携带可广播的事实。 */
+      readonly events: readonly []
+      /** 主动回滚与基础设施异常分开。 */
+      readonly cause?: never
+    }
+  | {
+      [TStatus in 'failed' | 'indeterminate']: {
+        /** 两种状态独立可提取：failed 确认未提交，indeterminate 须核对且不能自动重做。 */
+        readonly status: TStatus
+        /** 回调、校验、取消或数据库错误，必须隔离并脱敏。 */
+        readonly cause: unknown
+        /** 失败或结果未知不能发布成功值。 */
+        readonly value?: never
+        /** 未确认提交不能提供可广播批次。 */
+        readonly events?: never
+      }
+    }['failed' | 'indeterminate']
+
+/**
+ * 由可信 Core owner 使用的统一事务设施，不作为任意插件可写仓储公开。
+ * Storage 须绑定同一事务连接、范围过滤、Host 写入隔离与必要约束；read 范围禁止写。
+ * 不公开手动 commit/rollback/close，也不自动重试已经开始的回调、模型或工具副作用。
+ */
+export interface HarnessPersistence {
+  /**
+   * 在单次一致数据库快照中执行有限读取，结束即释放；失败 reject，不修复或启动执行。
+   * 分页请求可使用不同读事务，但固定窗口/cursor 的历史边界必须保持一致。
+   */
+  readonly read: <TValue>(
+    scope: PersistenceScope,
+    work: (view: PersistenceReadView) => Promise<TValue>,
+    options?: PersistenceOperationOptions,
+  ) => Promise<TValue>
+  /**
+   * 回调最多执行一次，先取得写入资格，再开始读取；不得嵌套事务或等待模型/工具/网络。
+   * 所有操作收尾后核对事件、投影、幂等及活跃槽位一致性，再原子提交或完整回滚。
+   * 提交后的事实供 Core Dispatcher 按日志顺序读取；订阅原子交接不由本接口自动实现。
+   * 已观察失败须归入明确结果；意外 reject 也不能被解释为“已回滚，可以重做”。
+   */
+  readonly write: <TValue>(
+    scope: Extract<PersistenceScope, { access: 'write' }>,
+    work: (
+      transaction: PersistenceTransaction,
+    ) => Promise<PersistenceDecision<TValue>>,
+    options?: PersistenceOperationOptions,
+  ) => Promise<PersistenceWriteResult<TValue>>
+}

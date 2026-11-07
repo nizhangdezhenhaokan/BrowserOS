@@ -1,0 +1,23 @@
+{
+  "zeroEventSnapshot": { "activeTurnId": "turn_1", "throughSeq": 0 },
+  "delegatedCreateOrigin": {
+    "type": "delegation",
+    "delegationId": "delegation_audit",
+    "parentThreadId": "parent_audit"
+  },
+  "advancedStatuses": [
+    "running",
+    "waiting_approval",
+    "waiting_remote",
+    "cancelling",
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted"
+  ],
+  "listConflicts": [
+    { "field": "threadId", "value": "duplicate" },
+    { "field": "profileId", "value": "other-profile" }
+  ],
+  "approvalBoundaryOffsets": [-1, 0]
+}

@@ -1,0 +1,380 @@
+{
+  "threadCreated": {
+    "schemaVersion": 1,
+    "eventId": "event_thread_created_1",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 1,
+    "occurredAt": "2026-11-01T00:00:00.100Z",
+    "type": "thread/created",
+    "payload": {
+      "thread": {
+        "threadId": "thr_1",
+        "profileId": "profile-1",
+        "agentDefinitionId": "orchestrator",
+        "driver": "native-loop",
+        "title": "读取页面标题",
+        "archived": false,
+        "origin": {
+          "type": "root"
+        },
+        "createdAt": 1793491200000,
+        "updatedAt": 1793491200000
+      }
+    }
+  },
+  "turnCreated": {
+    "schemaVersion": 1,
+    "eventId": "event_turn_created_12",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 12,
+    "turnId": "turn_1",
+    "occurredAt": "2026-11-01T00:00:01.200Z",
+    "type": "turn/created",
+    "payload": {
+      "turn": {
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "clientRequestId": "send_001",
+        "driver": "native-loop",
+        "status": "created",
+        "acceptedSeq": 12,
+        "createdAt": 1793491200000,
+        "startedAt": null,
+        "completedAt": null,
+        "error": null
+      }
+    }
+  },
+  "turnStarted": {
+    "schemaVersion": 1,
+    "eventId": "event_turn_started_13",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 13,
+    "turnId": "turn_1",
+    "occurredAt": "2026-11-01T00:00:01.300Z",
+    "type": "turn/started",
+    "payload": {
+      "turn": {
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "clientRequestId": "send_001",
+        "driver": "native-loop",
+        "status": "running",
+        "acceptedSeq": 12,
+        "createdAt": 1793491200000,
+        "startedAt": 1793491200100,
+        "completedAt": null,
+        "error": null
+      }
+    }
+  },
+  "turnStatusChanged": {
+    "schemaVersion": 1,
+    "eventId": "event_turn_status_changed_18",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 18,
+    "turnId": "turn_1",
+    "occurredAt": "2026-11-01T00:00:01.800Z",
+    "type": "turn/status_changed",
+    "payload": {
+      "turn": {
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "clientRequestId": "send_001",
+        "driver": "native-loop",
+        "status": "waiting_approval",
+        "acceptedSeq": 12,
+        "createdAt": 1793491200000,
+        "startedAt": 1793491200100,
+        "completedAt": null,
+        "error": null
+      }
+    }
+  },
+  "turnSettled": {
+    "schemaVersion": 1,
+    "eventId": "event_turn_settled_40",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 40,
+    "turnId": "turn_1",
+    "occurredAt": "2026-11-01T00:00:04.000Z",
+    "type": "turn/settled",
+    "payload": {
+      "turn": {
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "clientRequestId": "send_001",
+        "driver": "native-loop",
+        "status": "completed",
+        "acceptedSeq": 12,
+        "createdAt": 1793491200000,
+        "startedAt": 1793491200100,
+        "completedAt": 1793491204000,
+        "error": null
+      }
+    }
+  },
+  "itemCreated": {
+    "schemaVersion": 1,
+    "eventId": "event_item_created_13",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 13,
+    "turnId": "turn_1",
+    "itemId": "item_assistant_1",
+    "occurredAt": "2026-11-01T00:00:01.300Z",
+    "type": "item/created",
+    "payload": {
+      "item": {
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "itemId": "item_assistant_1",
+        "createdAt": 1793491201000,
+        "updatedAt": 1793491203000,
+        "createdSeq": 13,
+        "lastSeq": 13,
+        "payload": {
+          "type": "assistant_message",
+          "text": "",
+          "status": "in_progress"
+        }
+      }
+    }
+  },
+  "itemUpdated": {
+    "schemaVersion": 1,
+    "eventId": "event_item_updated_17",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 17,
+    "turnId": "turn_1",
+    "itemId": "item_tool_1",
+    "occurredAt": "2026-11-01T00:00:01.700Z",
+    "type": "item/updated",
+    "payload": {
+      "item": {
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "itemId": "item_tool_1",
+        "createdAt": 1793491201000,
+        "updatedAt": 1793491203000,
+        "createdSeq": 13,
+        "lastSeq": 17,
+        "payload": {
+          "type": "tool_call",
+          "invocationId": "call_1",
+          "toolName": "browser.act",
+          "argumentsDigest": "args-digest-1",
+          "argumentsSummary": "填写已确认的文本",
+          "status": "dispatched",
+          "resultSummary": null,
+          "error": null,
+          "artifactIds": []
+        }
+      }
+    }
+  },
+  "itemTextDelta": {
+    "schemaVersion": 1,
+    "eventId": "event_item_text_delta_14",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 14,
+    "turnId": "turn_1",
+    "itemId": "item_assistant_1",
+    "occurredAt": "2026-11-01T00:00:01.400Z",
+    "type": "item/text_delta",
+    "payload": {
+      "previousSeq": 13,
+      "textOffset": 0,
+      "delta": "A😀"
+    }
+  },
+  "itemCompleted": {
+    "schemaVersion": 1,
+    "eventId": "event_item_completed_16",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 16,
+    "turnId": "turn_1",
+    "itemId": "item_assistant_1",
+    "occurredAt": "2026-11-01T00:00:01.600Z",
+    "type": "item/completed",
+    "payload": {
+      "item": {
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "itemId": "item_assistant_1",
+        "createdAt": 1793491201000,
+        "updatedAt": 1793491203000,
+        "createdSeq": 13,
+        "lastSeq": 16,
+        "payload": {
+          "type": "assistant_message",
+          "text": "A😀!",
+          "status": "completed"
+        }
+      }
+    }
+  },
+  "approvalRequested": {
+    "schemaVersion": 1,
+    "eventId": "event_approval_requested_18",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 18,
+    "turnId": "turn_1",
+    "itemId": "item_approval_1",
+    "occurredAt": "2026-11-01T00:00:01.800Z",
+    "type": "approval/requested",
+    "payload": {
+      "approval": {
+        "approvalId": "approval_1",
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "invocationId": "call_1",
+        "toolName": "browser.act",
+        "reason": "需要用户确认本次页面写操作",
+        "argumentsDigest": "args-digest-1",
+        "argumentsSummary": "在指定输入框填写已确认的文本",
+        "resourceScopeSummary": "当前授权页面中的指定输入框",
+        "policyRevision": "policy-rev-1",
+        "requestedAt": 1793491200000,
+        "expiresAt": 1793491380000
+      }
+    }
+  },
+  "approvalDecided": {
+    "schemaVersion": 1,
+    "eventId": "event_approval_decided_20",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 20,
+    "turnId": "turn_1",
+    "itemId": "item_approval_1",
+    "occurredAt": "2026-11-01T00:00:02.000Z",
+    "type": "approval/decided",
+    "payload": {
+      "result": {
+        "approvalId": "approval_1",
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "invocationId": "call_1",
+        "decision": "approve_once",
+        "status": "recorded",
+        "decidedAt": 1793491202000,
+        "decidedSeq": 20
+      }
+    }
+  },
+  "approvalExpired": {
+    "schemaVersion": 1,
+    "eventId": "event_approval_expired_21",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 21,
+    "turnId": "turn_1",
+    "itemId": "item_approval_expired_1",
+    "occurredAt": "2026-11-01T00:03:00.000Z",
+    "type": "approval/expired",
+    "payload": {
+      "approval": {
+        "approvalId": "approval_expired_1",
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "invocationId": "call_1",
+        "toolName": "browser.act",
+        "reason": "需要用户确认本次页面写操作",
+        "argumentsDigest": "args-digest-1",
+        "argumentsSummary": "在指定输入框填写已确认的文本",
+        "resourceScopeSummary": "当前授权页面中的指定输入框",
+        "policyRevision": "policy-rev-1",
+        "requestedAt": 1793491200000,
+        "expiresAt": 1793491380000
+      }
+    }
+  },
+  "approvalCancelled": {
+    "schemaVersion": 1,
+    "eventId": "event_approval_cancelled_22",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 22,
+    "turnId": "turn_1",
+    "itemId": "item_approval_cancelled_1",
+    "occurredAt": "2026-11-01T00:00:02.200Z",
+    "type": "approval/cancelled",
+    "payload": {
+      "approval": {
+        "approvalId": "approval_cancelled_1",
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "invocationId": "call_1",
+        "toolName": "browser.act",
+        "reason": "需要用户确认本次页面写操作",
+        "argumentsDigest": "args-digest-1",
+        "argumentsSummary": "在指定输入框填写已确认的文本",
+        "resourceScopeSummary": "当前授权页面中的指定输入框",
+        "policyRevision": "policy-rev-1",
+        "requestedAt": 1793491200000,
+        "expiresAt": 1793491380000
+      }
+    }
+  },
+  "delegationCreated": {
+    "schemaVersion": 1,
+    "eventId": "event_delegation_created_24",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 24,
+    "turnId": "turn_1",
+    "itemId": "item_delegate_1",
+    "occurredAt": "2026-11-01T00:00:02.400Z",
+    "type": "delegation/created",
+    "payload": {
+      "invocationId": "call_delegate_1",
+      "delegation": {
+        "delegationId": "delegation_1",
+        "targetAgentId": "browser",
+        "childThreadId": "thr_browser_1",
+        "childTurnId": "turn_browser_1"
+      }
+    }
+  },
+  "delegationSettled": {
+    "schemaVersion": 1,
+    "eventId": "event_delegation_settled_30",
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "seq": 30,
+    "turnId": "turn_1",
+    "itemId": "item_delegate_1",
+    "occurredAt": "2026-11-01T00:00:03.000Z",
+    "type": "delegation/settled",
+    "payload": {
+      "invocationId": "call_delegate_1",
+      "delegation": {
+        "delegationId": "delegation_1",
+        "targetAgentId": "browser",
+        "childThreadId": "thr_browser_1",
+        "childTurnId": "turn_browser_1"
+      },
+      "status": "completed",
+      "childThroughSeq": 100,
+      "summary": "子任务已完成，详细步骤保留在子线程",
+      "error": null,
+      "unresolved": []
+    }
+  }
+}

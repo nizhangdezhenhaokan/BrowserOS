@@ -1,0 +1,15 @@
+{
+  "params": { "limit": 20, "cursor": "page:next/ABC+=" },
+  "page": {
+    "items": [{ "id": "item-1", "title": "第一页" }],
+    "nextCursor": "page:2"
+  },
+  "lastPage": {
+    "items": [],
+    "nextCursor": null
+  },
+  "emptyContinuedPage": {
+    "items": [],
+    "nextCursor": "page:3"
+  }
+}

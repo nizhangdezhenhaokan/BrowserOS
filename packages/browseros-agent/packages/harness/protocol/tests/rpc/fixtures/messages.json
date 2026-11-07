@@ -1,0 +1,164 @@
+{
+  "valid": [
+    {
+      "name": "带对象参数的请求",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": "ui:1",
+        "method": "turn/start",
+        "params": {
+          "threadId": "thr_1",
+          "input": [{ "type": "text", "text": "读取页面标题" }]
+        }
+      }
+    },
+    {
+      "name": "零请求 ID 和位置参数",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "method": "example/sum",
+        "params": [1, 2.5]
+      }
+    },
+    {
+      "name": "无参数通知",
+      "message": { "jsonrpc": "2.0", "method": "initialized" }
+    },
+    {
+      "name": "结果为 null 的成功响应",
+      "message": { "jsonrpc": "2.0", "id": "ui:1", "result": null }
+    },
+    {
+      "name": "无法识别请求 ID 的错误响应",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": null,
+        "error": { "code": -32700, "message": "Parse error" }
+      }
+    },
+    {
+      "name": "带快照游标的业务错误",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": "ui:2",
+        "error": {
+          "code": -32000,
+          "message": "Cursor expired",
+          "data": {
+            "code": "CURSOR_EXPIRED",
+            "retryable": false,
+            "threadId": "thr_1",
+            "snapshotThroughSeq": 12
+          }
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "错误版本",
+      "message": { "jsonrpc": "1.0", "id": 1, "method": "health/ping" }
+    },
+    { "name": "缺少版本", "message": { "id": 1, "method": "health/ping" } },
+    {
+      "name": "请求 ID 为 null",
+      "message": { "jsonrpc": "2.0", "id": null, "method": "health/ping" }
+    },
+    {
+      "name": "布尔请求 ID",
+      "message": { "jsonrpc": "2.0", "id": true, "method": "health/ping" }
+    },
+    {
+      "name": "标量参数",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "health/ping",
+        "params": "invalid"
+      }
+    },
+    {
+      "name": "null 参数",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "health/ping",
+        "params": null
+      }
+    },
+    {
+      "name": "请求混入结果",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "health/ping",
+        "result": null
+      }
+    },
+    {
+      "name": "结果和错误同时存在",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": null,
+        "error": { "code": -32603, "message": "Failure" }
+      }
+    },
+    {
+      "name": "成功响应缺少 ID",
+      "message": { "jsonrpc": "2.0", "result": null }
+    },
+    {
+      "name": "成功响应使用 null ID",
+      "message": { "jsonrpc": "2.0", "id": null, "result": null }
+    },
+    { "name": "缺少结果或错误", "message": { "jsonrpc": "2.0", "id": 1 } },
+    {
+      "name": "非整数错误码",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "error": { "code": -32603.5, "message": "Failure" }
+      }
+    },
+    {
+      "name": "缺少错误说明",
+      "message": { "jsonrpc": "2.0", "id": 1, "error": { "code": -32603 } }
+    },
+    {
+      "name": "业务错误缺少 data",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "error": { "code": -32000, "message": "Failure" }
+      }
+    },
+    {
+      "name": "游标过期缺少快照位置",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "error": {
+          "code": -32000,
+          "message": "Cursor expired",
+          "data": { "code": "CURSOR_EXPIRED", "retryable": false }
+        }
+      }
+    },
+    {
+      "name": "未知顶层字段",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "health/ping",
+        "extra": true
+      }
+    },
+    { "name": "空 batch", "message": [] },
+    {
+      "name": "非空 batch",
+      "message": [{ "jsonrpc": "2.0", "id": 1, "method": "health/ping" }]
+    }
+  ]
+}

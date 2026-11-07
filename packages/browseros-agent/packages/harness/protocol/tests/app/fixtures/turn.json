@@ -1,0 +1,89 @@
+{
+  "start": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "method": "turn/start",
+      "params": {
+        "threadId": "thr_1",
+        "clientRequestId": "send_001",
+        "input": [{ "type": "text", "text": "读取已授权页面的标题" }],
+        "budget": {
+          "maxSteps": 20,
+          "maxToolCalls": 60,
+          "timeoutMs": 180000
+        }
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 0,
+      "result": {
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "status": "created",
+        "acceptedSeq": 12
+      }
+    }
+  },
+  "read": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": "ui:turn:read:1",
+      "method": "turn/read",
+      "params": { "threadId": "thr_1", "turnId": "turn_1" }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": "ui:turn:read:1",
+      "result": {
+        "turn": {
+          "threadId": "thr_1",
+          "turnId": "turn_1",
+          "clientRequestId": "send_001",
+          "driver": "native-loop",
+          "status": "running",
+          "acceptedSeq": 12,
+          "createdAt": 1793491200000,
+          "startedAt": 1793491200100,
+          "completedAt": null,
+          "error": null
+        },
+        "throughSeq": 15
+      }
+    }
+  },
+  "interrupt": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": "ui:turn:interrupt:1",
+      "method": "turn/interrupt",
+      "params": { "threadId": "thr_1", "turnId": "turn_1" }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": "ui:turn:interrupt:1",
+      "result": {
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "status": "cancelling",
+        "throughSeq": 16
+      }
+    }
+  },
+  "failedTurn": {
+    "threadId": "thr_1",
+    "turnId": "turn_failed_1",
+    "clientRequestId": "send_failed_001",
+    "driver": "acp",
+    "status": "failed",
+    "acceptedSeq": 20,
+    "createdAt": 1793491210000,
+    "startedAt": null,
+    "completedAt": 1793491210100,
+    "error": {
+      "code": "DRIVER_START_FAILED",
+      "message": "执行驱动未能启动"
+    }
+  }
+}

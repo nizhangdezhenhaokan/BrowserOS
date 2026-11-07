@@ -1,0 +1,98 @@
+{
+  "unknownMethods": [
+    "unknown/method",
+    "constructor",
+    "toString",
+    "__proto__",
+    "hasOwnProperty",
+    "initialized",
+    "thread/event",
+    "approval/requested"
+  ],
+  "parseFailures": [
+    { "text": "{", "id": null, "code": -32700 },
+    { "text": "", "id": null, "code": -32700 },
+    { "text": "null", "id": null, "code": -32600 },
+    { "text": "[]", "id": null, "code": -32600 },
+    {
+      "text": "[{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"health/ping\"}]",
+      "id": null,
+      "code": -32600
+    },
+    {
+      "text": "{\"id\":0,\"method\":\"health/ping\"}",
+      "id": 0,
+      "code": -32600
+    },
+    {
+      "text": "{\"jsonrpc\":\"1.0\",\"id\":0,\"method\":\"health/ping\"}",
+      "id": 0,
+      "code": -32600
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"health/ping\"}",
+      "id": null,
+      "code": -32600
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"id\":0.5,\"method\":\"health/ping\"}",
+      "id": null,
+      "code": -32600
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"health/ping\",\"params\":1}",
+      "id": 0,
+      "code": -32600
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"health/ping\",\"profileId\":\"other\"}",
+      "id": 0,
+      "code": -32600
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"unknown/method\"}",
+      "id": 0,
+      "code": -32601
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"id\":\"unknown:1\",\"method\":\"constructor\"}",
+      "id": "unknown:1",
+      "code": -32601
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"health/ping\",\"params\":{}}",
+      "id": 0,
+      "code": -32602
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"capabilities/read\",\"params\":[]}",
+      "id": 0,
+      "code": -32602
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"turn/start\"}",
+      "id": 0,
+      "code": -32602
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":2,\"clientInfo\":{\"name\":\"ui\",\"version\":\"1\"}}}",
+      "id": 0,
+      "code": -32602
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\"}",
+      "id": null,
+      "code": -32600
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":null}",
+      "id": 0,
+      "code": -32600
+    },
+    {
+      "text": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}",
+      "id": null,
+      "code": -32600
+    }
+  ]
+}

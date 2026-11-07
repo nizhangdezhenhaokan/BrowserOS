@@ -1,0 +1,79 @@
+{
+  "base": {
+    "profileId": "profile-1",
+    "threadId": "thr_1",
+    "turnId": "turn_1",
+    "itemId": "item_1",
+    "createdAt": 1793491201000,
+    "updatedAt": 1793491203000,
+    "createdSeq": 13,
+    "lastSeq": 22
+  },
+  "payloads": {
+    "userMessage": {
+      "type": "user_message",
+      "content": [{ "type": "text", "text": "读取已授权页面的标题" }]
+    },
+    "assistantMessage": {
+      "type": "assistant_message",
+      "text": "正在读取页面标题",
+      "status": "in_progress"
+    },
+    "toolCall": {
+      "type": "tool_call",
+      "invocationId": "call_1",
+      "toolName": "browser.act",
+      "argumentsDigest": "args-digest-1",
+      "argumentsSummary": "填写已确认的文本",
+      "status": "dispatched",
+      "resultSummary": null,
+      "error": null,
+      "artifactIds": []
+    },
+    "approval": {
+      "type": "approval",
+      "status": "pending",
+      "request": {
+        "approvalId": "approval_1",
+        "profileId": "profile-1",
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "invocationId": "call_1",
+        "toolName": "browser.act",
+        "reason": "需要用户确认本次页面写操作",
+        "argumentsDigest": "args-digest-1",
+        "argumentsSummary": "在指定输入框填写已确认的文本",
+        "resourceScopeSummary": "当前授权页面中的指定输入框",
+        "policyRevision": "policy-rev-1",
+        "requestedAt": 1793491200000,
+        "expiresAt": 1793491380000
+      },
+      "resolution": null
+    },
+    "compaction": {
+      "type": "context_compaction",
+      "fromSeq": 1,
+      "throughSeq": 12,
+      "projectorVersion": 1,
+      "summary": "已压缩前序会话上下文"
+    },
+    "expertTask": {
+      "type": "expert_task_reference",
+      "remoteTaskBindingId": "binding_expert_1",
+      "expertId": "finance",
+      "expertRevision": "expert-rev-1",
+      "label": "专家分析任务"
+    },
+    "artifact": {
+      "type": "artifact_reference",
+      "artifactId": "artifact_1",
+      "label": "页面截图"
+    }
+  },
+  "delegation": {
+    "delegationId": "delegation_1",
+    "targetAgentId": "browser",
+    "childThreadId": "thr_browser_1",
+    "childTurnId": "turn_browser_1"
+  }
+}

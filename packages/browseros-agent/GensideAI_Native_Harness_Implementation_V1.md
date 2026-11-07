@@ -1,6 +1,6 @@
-# GensideAI Native Agent Harness 实施方案 V1.8
+# GensideAI Native Agent Harness 实施方案 V1.9
 
-> 修订日期：2026-10-23。初次源码审查基线：`8412af353` 及当时的本地修改；本轮目录核对基线：`3931fa24c`。目录现状与调用关系见第 2、3、20 节证据索引。
+> 修订日期：2026-11-05。初次源码审查基线：`8412af353` 及当时的本地修改；V1.8 目录核对基线：`3931fa24c`。目录现状与调用关系见第 2、3、20 节证据索引。V1.9 的 DeepSeek Harness 源码复用核对基线为本地上游提交 `47f943859bef60e4160492346772ded9b24f765a`，范围见第 15.9 节；不表示重新审查了全部 Chromium/旧 Server 实现。
 >
 > 架构定位：Codex 式 App Server / 运行控制 + DeepSeek Harness 式 Cordis 插件内核 + Chromium 原生浏览器能力网关。
 >
@@ -20,6 +20,34 @@
 
 > V1.8 按最新要求重新划定目标：完整纳入第 15.2 节列出的 18 类能力，不以旧 `apps/server` 实现或七包规模为约束。采用 `packages/harness/*` 领域包与全新 Server Host；旧 Server 整体替换，现状审查只服务于功能核对、数据导入和按需兼容。本次决定取代前述版本中“必须逐项提取旧服务/沿用旧迁移链”的安排，仍保持先 CoreReady、再 CordisReady、最终 PlatformReady 的实施顺序。
 
+> V1.9 补充上游源码复用设计：按固定提交列出保留原文件、提取实现、接口适配、替换和新增的范围、目标落点及原因，并规定依赖闭包、源码来源、测试迁移与更新流程。旧 Server 替换不等于拒绝复用 DeepSeek 源码；新目录和接口不构成从零重写已有能力的理由。本次只补充方案，不迁入源码、不更改运行时代码。
+
+## 章节目录
+
+- [1. 修订结论与设计原则](#chapter-1)
+- [2. 当前仓库的架构边界](#chapter-2)
+- [3. 当前执行链与 Harness 缺口](#chapter-3)
+- [4. 目标架构与部署决策](#chapter-4)
+- [5. 责任唯一归属与服务契约](#chapter-5)
+- [6. 领域模型、状态机与并发](#chapter-6)
+- [7. Cordis 内核与插件模型](#chapter-7)
+- [8. App Server 协议与兼容接口](#chapter-8)
+- [9. 事件存储、上下文与恢复](#chapter-9)
+- [10. 统一工具执行、权限与审批](#chapter-10)
+- [11. Chromium Native Capability Gateway](#chapter-11)
+- [12. 领域能力如何通过插件组合](#chapter-12)
+- [13. 定时触发、后台任务与统一执行](#chapter-13)
+- [14. Orchestrator、Browser Agent 与前端接管](#chapter-14)
+- [15. 目录和依赖落点](#chapter-15)
+- [16. 分阶段实施与门禁](#chapter-16)
+- [17. 数据切换、功能开关与旧实现退出](#chapter-17)
+- [18. 验证矩阵与发行要求](#chapter-18)
+- [19. 待验证事项与完成定义](#chapter-19)
+- [20. 本次源码证据索引](#chapter-20)
+- [21. 外部参考的使用范围](#chapter-21)
+
+<a id="chapter-1"></a>
+
 ## 1. 修订结论与设计原则
 
 当前系统已有的模型循环、浏览器工具、ACP、A2A、会话、技能和定时任务用于核对功能及迁移数据。新 Harness 从目标能力与统一执行契约出发建设，不要求延续旧模块的类、接口或目录结构，并将浏览器执行授权下沉到 Chromium。
@@ -32,7 +60,7 @@
 
 | 原 V1.0 假设或安排 | 本次修订 |
 | --- | --- |
-| 必须逐项提取旧 Server 并保持七个 workspace 包 | V1.8 按目标领域包重新实现，旧 Server 整体替换；算法/协议库只作可选参考，数据导入与兼容单独设计 |
+| 必须逐项提取旧 Server 并保持七个 workspace 包 | V1.8 按目标领域包建设，旧 Server 整体替换；旧 Server 算法/协议库可选，DeepSeek 源码按第 15.9 节优先复用，数据导入与兼容单独设计 |
 | 新平台建设等于同时运行第二套常驻 Host | 新 Host 替换原产品执行入口，仍由一个 Chromium manager 托管；不允许两个 Host 重复执行同一任务 |
 | 一 Profile 一 Host 被作为初始实现 | 当前是进程级 Server Manager 单例，数据默认位于用户产品目录。先实现受信任 Profile 绑定及逻辑隔离；独立进程/独立数据库属于后续部署决策 |
 | 浏览器原生能力基本待建 | 已有 Chromium 扩展 CDP、Tab/窗口/历史等处理器、Python 进程和原生扩展 API；需要增加受控网关并复用底层能力 |
@@ -78,6 +106,8 @@ GensideAI 的目标是让用户任务在浏览器中被接纳、执行、授权�
 
 首期继续执行 CoreReady 顺序：先把上述核心职责做成一个能独立工作的运行时，再接 Cordis、业务智能体、原生能力和动态 UI。Orchestrator 是运行在平台上的预置 Agent，不承担平台内核本身的职责。
 
+<a id="chapter-2"></a>
+
 ## 2. 当前仓库的架构边界
 
 本文路径除注明外，相对于 `packages/browseros-agent`。源码证据及定位见第 20 节。
@@ -110,6 +140,8 @@ GensideAI 的目标是让用户任务在浏览器中被接纳、执行、授权�
 - 定时任务的配置/结果保存在 Server，但闹钟、执行发起和取消控制器仍在扩展 Background。当前调度请求构造固定 `target.type=browseros`，而聊天配置解析拒绝把 ACP 行当 LLM；数据库可关联 ACP 并不证明定时 ACP 已端到端可用。
 
 以上是源码审查结果，不表示已在安装版或完整 Chromium 构建上验证。
+
+<a id="chapter-3"></a>
 
 ## 3. 当前执行链与 Harness 缺口
 
@@ -156,6 +188,8 @@ UI 的 Server 端口与外部 MCP 的代理端口不同，前端通过 BrowserOS
 | 执行环境 | workspace/output grants、ACP/Python 进程及浏览器资源 | 统一执行上下文、真实隔离能力声明、进程/资源生命周期和撤权，不能以插件 scope 冒充沙箱 |
 | 调度 | 配置表、结果表、chrome.alarms | Server 持有触发、去重、恢复与取消，UI 断开不影响结果写入 |
 | 运维 | 托管进程、健康检查、资源打包 | 插件 readiness、优雅退出、受控 IPC、恢复标记、协议/数据兼容门禁 |
+
+<a id="chapter-4"></a>
 
 ## 4. 目标架构与部署决策
 
@@ -223,6 +257,8 @@ flowchart TB
 
 未来若要改名为独立 `harness-host`，需以 ADR 说明收益，并同步修改产品 descriptor、资源 manifest、发现机制、健康探测、更新回退及安装包；不是本轮内核落地的必要条件。
 
+<a id="chapter-5"></a>
+
 ## 5. 责任唯一归属与服务契约
 
 | 责任 | 目标唯一拥有者 | 建设方式 / 旧行为参考 |
@@ -283,6 +319,8 @@ UI、调度器、本地委派服务和未来其他触发器调用同一 `startTu
 
 外部 MCP 单次调用没有用户 Thread 时，创建 `source=external-mcp` 的 ToolInvocation 和审计关联，使用调用方独立的权限主体。不要为每次 tabs/list 强制建立一个 Agent Turn，也不能借用交互 Agent 的活跃租约。
 
+<a id="chapter-6"></a>
+
 ## 6. 领域模型、状态机与并发
 
 | 实体 | 语义与身份 |
@@ -331,6 +369,8 @@ RUNNING -> COMPLETED | FAILED
 - EventDispatcher 的队列只用于有界投递，Thread 顺序取自 EventStore seq。客户端落后通过日志重读，不引入第二份事件事实；进程异常仍按 INTERRUPTED 恢复，不根据残留队列自动重做执行。
 
 执行环境以 Profile/Thread/Turn 的 ExecutionContext 描述工作目录、资源引用、授权、deadline、signal 和清理 ownership。浏览器操作交给 Native Gateway，文件/脚本/ACP 由 sandbox/subprocess/fs 服务治理。隔离后端必须如实报告实际文件/网络/进程边界；完整平台必须验证首发 OS 后端，要求隔离时不能以 trusted-local 静默替代。CoreReady 的 Fake 环境只验证执行契约，Cordis scope、Worker 或超时机制均不等于 OS 沙箱。
+
+<a id="chapter-7"></a>
 
 ## 7. Cordis 内核与插件模型
 
@@ -436,6 +476,8 @@ Host 能力禁用/卸载立即阻止新 admission 和相关工具调用；在途
 
 插件设置、专家展示绑定及 catalogRevision 通过现有唯一迁移链持久化；可新增 harness_plugin_settings、harness_expert_presentations 等表，按 Profile 查询。随包代码目录由构建产物提供，数据库不存可执行源码或安装命令。
 
+<a id="chapter-8"></a>
+
 ## 8. App Server 协议与兼容接口
 
 Codex App Server 提供 Thread/Turn/Item、运行中事件、审批和中断等客户端控制面；这里借鉴其职责划分。下面方法及 envelope 均是 GensideAI 自定义协议，不声明 wire-compatible，也不要求使用 Codex 作为内置引擎。[官方 App Server 文档](https://learn.chatgpt.com/docs/app-server)
@@ -529,6 +571,8 @@ interface HarnessEvent {
 现有 `src/rpc.ts` 是 Hono route types 导出，不是双向运行协议。新协议由独立 Schema 包承载；现有 typed API exports 在前端迁移前继续提供。
 
 旧 MCP/ACP 调用方存在不同传输行为，只有纳入兼容范围时才据此增加契约用例。新 mcp/subagent backend 按明确声明的协议/版本测试，不以保留旧路由或旧 SDK 实现为前提。
+
+<a id="chapter-9"></a>
 
 ## 9. 事件存储、上下文与恢复
 
@@ -644,6 +688,8 @@ observability 的新 logger 可选 Pino 等结构化后端，在进入日志/tra
 
 远端遥测默认关闭，启用时显式声明 endpoint、数据字段、采样与保留策略，遵守产品及 Profile 设置；不得因注册专家或启用业务插件自动上传。删除会话同步清理本地相关 trace、索引和受管理导出，异步清理有可重试状态且不能被后台 projector 再生；已由用户下载或明确导出到外部系统的数据需另行处理，不能承诺本地删除即可撤回所有副本。
 
+<a id="chapter-10"></a>
+
 ## 10. 统一工具执行、权限与审批
 
 ### 10.1 执行管线
@@ -682,6 +728,8 @@ MCP 的 `readOnlyHint/destructiveHint` 是元数据，不能直接作为最终�
 页面文本、快照、外部 MCP/A2A 描述和返回值都保留来源标签，不能变成系统指令。技能是用户选择的流程内容，不是 Cordis 代码插件；加载 SKILL.md 不扩大任何资源权限，脚本仍经工具执行管线。
 
 Provider/OAuth 凭据、MCP headers 和 A2A 认证仅由 credentials resolver 按用途提供；不进入模型工具列表、公开 RPC、事件 payload 或完整请求日志。显式 Provider/model 策略在 UI、任务、调度及 Orchestrator 入口一致解析并固定，不能在目标模型不可用时偷偷回退。
+
+<a id="chapter-11"></a>
 
 ## 11. Chromium Native Capability Gateway
 
@@ -758,9 +806,11 @@ Windows launcher 的当前实现没有 pipe 继承。POC 要覆盖受控句柄�
 
 多 Profile 开放前至少完成：providers 默认项约束改为真正的 scope 唯一、调度及专家关联补齐 Profile、跨 Profile 查询拒绝、原生资源过滤、输出授权隔离和 Profile 关闭撤权。物理分库/每 Profile Host 可后续选择，但逻辑隔离不可延后到上线之后。
 
+<a id="chapter-12"></a>
+
 ## 12. 领域能力如何通过插件组合
 
-领域服务按第 15.2 节契约重新实现，boot 负责显式接线，Cordis 薄插件负责注册和释放。下列是重点集成行为，不能解释为必须提取或包装旧 Server 类；其余 sandbox/fs/workflow/jobs/goal/plan 等同样属于必需平台能力。
+领域服务按第 15.2 节契约构建，内部实现按第 15.9 节优先复用上游源码，boot 负责显式接线，Cordis 薄插件负责注册和释放。下列是重点集成行为，不能解释为必须提取或包装旧 Server 类，也不能解释为已有上游算法和后端必须重写；其余 sandbox/fs/workflow/jobs/goal/plan 等同样属于必需平台能力。
 
 ### 12.1 Provider 与模型
 
@@ -810,6 +860,8 @@ skill 实现 SKILL.md 解析、作用域、启停、版本及 load_skill，fs/su
 
 Python 通过 subprocess 与相应 sandbox/backend 执行，可按发行选择受管解释器或 Chromium 适配；不依赖旧 Server 的 Python 工具函数。它是进程能力，不属于浏览器 Tab grant，也不因脚本位于技能目录就获得 OS 沙箱。
 
+<a id="chapter-13"></a>
+
 ## 13. 定时触发、后台任务与统一执行
 
 SchedulerService 是时间触发生产者，JobsService 是持久任务派发者，WorkflowService 管理业务节点依赖，三者不拥有第二套 Agent Loop。目标链路：
@@ -828,6 +880,8 @@ SchedulerService 是时间触发生产者，JobsService 是持久任务派发者
 - 取消调用 TurnController.interrupt，停止后才落终态；不能只 abort Background 的 fetch。隐藏页/面板展示属于 presentation policy，保留现有后台任务不自动打开可见面板的行为。
 - ProviderId 解析经统一 DriverResolver，验证 LLM 与 ACP 定时任务都能跑通；删除配置或模型不可用时明确失败，不能静默使用另一个默认模型。
 - 迁移时按调度配置持久标记 schedulerOwner。先关闭对应 chrome.alarms/Background 执行入口，再开启 Server 触发，保证切换窗口中只有一个 owner；过渡提醒若保留只能唤醒查询，不能直接再 POST /chat。
+
+<a id="chapter-14"></a>
 
 ## 14. Orchestrator、Browser Agent 与前端接管
 
@@ -1090,6 +1144,8 @@ WXT 构建阶段将首期可信 Client 插件、共享 React/UI 依赖和样式�
 
 以上属于 CoreReady 之后的能力扩展和 UI 集成验收，不回填为核心阶段前置要求，也不扩大首版本地 Orchestrator -> Browser 的单层串行限制。
 
+<a id="chapter-15"></a>
+
 ## 15. 目录和依赖落点
 
 ### 15.1 目标组织方式：执行内核与完整能力服务结合
@@ -1216,6 +1272,7 @@ packages/browseros-agent/
     │       ├── service.ts
     │       ├── sessions/                 # 进程句柄、stdin/out、输出限制、deadline
     │       ├── lifecycle/                # 取消、进程树回收、Host 退出和崩溃
+    │       ├── tools/                    # Bash/PowerShell 工具贡献，经 Executor 调用进程服务
     │       └── backends/                 # 本地/受 sandbox 管理的启动器
     ├── fs/                               # 工作区文件和 artifact 能力
     │   └── src/
@@ -1495,7 +1552,7 @@ Context/Compaction、Sandbox/Subprocess/FS、Credentials/模型与协议连接�
 
 ### 15.6 替换策略：旧实现不约束目标目录
 
-本轮决定的是新平台的源码组织，不能把“先给旧类增加接口”作为新包的强制前置。models、storage、sandbox、subprocess、fs、credentials、MCP、子 Agent、Workflow 等均按新契约实现。旧代码只作为功能清单、测试样本或可选实现参考；是否采用某个算法/第三方库不改变新服务边界。
+本轮决定的是新平台的源码组织，不能把“先给旧类增加接口”作为新包的强制前置。models、storage、sandbox、subprocess、fs、credentials、MCP、子 Agent、Workflow 等均对外满足新契约，内部优先使用第 15.9 节确认可复用的实现。此处“旧代码”指待替换的 GensideAI 旧 Server，只作为功能清单、测试样本或可选实现参考；不表示 DeepSeek Harness 源码只能用于参考。上游代码能满足目标行为时保留或适配，存在明确语义冲突时才替换，不以包名、目录或文件名差异作为重写依据。
 
 数据与外部调用兼容单独处理：
 
@@ -1556,13 +1613,155 @@ Context/Compaction、Sandbox/Subprocess/FS、Credentials/模型与协议连接�
 
 凭据秘密保存在 credentials 的安全后端，SQLite/JSON 只保存允许的配置与引用。目录键来自宿主绑定，校验真实路径、链接/目录和实际平台权限；工作区、artifact 和代码/安装目录分离。各领域记录拥有的资源和保留策略，删除跨 DB/文件时使用持久清理任务并可重试，不能被 projector 重新生成。必要状态事务失败阻止相关执行；诊断 sink/OTel 失败只降低观测能力。
 
+### 15.9 上游源码复用设计
+
+#### 15.9.1 基线、范围与当前状态
+
+本节将 DeepSeek Harness 从“架构参考”细化为明确的源码复用来源。核对日期为 2026-11-05，本地来源为 `D:/codehub/gensideai/deepseek-harness`，提交为 `47f943859bef60e4160492346772ded9b24f765a`，核对时上游工作树无修改。该绝对路径仅记录本次证据，不能成为产品构建依赖；后续取得源码须固定同一提交或记录升级后的新基线。
+
+下文表格的“上游文件”均相对于该仓库根；多个文件分别列在同一格，`src/` 目录项只限定候选集合，不表示其中全部文件已获准引入。“目标落点”相对于本项目 `packages/harness/`，另有说明除外。这里给出文件处置与实现边界，不要求新旧 TS 文件一一同名，也不要求维持上游的 workspace 粒度。
+
+本地上游与早期目录清单已有差异：会话 SQLite 后端实际为 `packages/session/session-persistence-sqlite`，工作流后端为 `packages/workflow/workflow-worker-thread`，计划插件为 `packages/plan/plan-mode`，预设为 `packages/preset/agent-presets`；基础库实际目录为 `vendor/cosmokit`，apps 下只有 cli 和 web。本次基线没有清单中那些独立的 `mcp-resources`、`browser-use`、`computer-use`、`session-log-deepseek` 包或 Electron 应用目录，不能据此虚构文件或把近似名称当作已实现能力。
+
+当前目标 Harness 只有 `protocol`、`core-api` 两个已建模块；本节其余落点、vendor 清单及验证均为实施设计，尚未迁入或验证。以下判断来自源码职责、导入关系和相关测试文件的核对，不是整仓兼容性审计，不给出未经实施测量的复用百分比。
+
+#### 15.9.2 五类处置与源码落盘
+
+| 标记 | 处置 | 允许的修改与判断依据 |
+| --- | --- | --- |
+| K：保留 | 保留选定原文件及其必要依赖，优先保持相对目录和源码正文 | 仅调整目标构建元数据、exports 或已记录的机械导入变化；函数行为、状态归属或错误语义变化须改记 E/A，不能继续称原样复用 |
+| E：提取 | 从上游文件中提取函数、算法或底层后端，放入对应领域目录 | 去掉无关插件装配、上游 Session/Agent 访问和传递依赖，保留有效实现与边界处理；记录具体符号、改动和原有测试 |
+| A：适配 | 保留主要实现，改接本项目端口、身份、事件和生命周期 | 适配层位于消费该能力的领域包或 boot/cordis；不能在 adapter 内再建一套 Loop、Turn、审批或事实日志 |
+| R：替换 | 不运行该文件所拥有的控制/持久化实现，按目标契约重建 | 必须指出具体冲突；同一文件中可独立的纯函数仍可记 E，不因主体被替换而一并丢弃 |
+| N：新增 | 为本项目特有契约或上游未提供的目标能力新增实现 | 说明上游缺口及本项目已有基础；新增接口文件不意味着下层算法、SDK 或平台实现也全部新写 |
+
+同一行中的 E+A 表示先分离已有实现，再接入新端口；R+E 表示替换主体、保留可独立片段。下表没有列出的文件默认不引入，不能为了补齐目录自动复制整个上游包；若后续需要其中的文件，先补充处置记录，再实现。未引入文件也不等于它们对应的目标能力被取消。
+
+K 类源码拟按原相对路径放在 `packages/browseros-agent/vendor/deepseek-harness/`，例如 `vendor/deepseek-harness/packages/client/ui-slots/src/index.ts` 和 `vendor/deepseek-harness/vendor/cordis/src/context.ts`。E/A 类的可执行目标源码直接落入各领域包，避免同一实现同时在 vendor 和目标包各自维护。两类均保留适用的 LICENSE、版权与来源记录；Cordis 自身的上游版本和 DeepSeek 本地补丁还要保留其 `vendor/README.md` 中的来源链。
+
+实施时建立 `vendor/deepseek-harness/UPSTREAM.json`，每项记录 `id、decision、sourceCommit、sourceFiles/sourceSha256、symbols、targetFiles、localChanges、runtimeDependencies、testMapping、status`。`symbols` 标明提取符号，`localChanges` 解释语义差异，`status` 区分 planned/imported/verified；单凭本节表格不能标记 verified。K 文件有行为修改时更新处置类别与差异记录。只将实际参与构建的 vendor 单元显式加入 workspace 或构建清单，不把整个上游仓库加入 workspace。
+
+#### 15.9.3 执行内核、协议和会话：替换什么，仍保留什么
+
+| 上游文件 | 处置 | 目标落点 | 原因与保留范围 |
+| --- | --- | --- | --- |
+| `packages/sdk/protocol/src/types.ts`、`packages/sdk/server/src/server.ts`；`packages/api/gateway/src/index.ts` | R | protocol、app-server | 上游 SDK/Remote 的方法、会话 DTO 和认证/订阅约定不是本项目协议；实现自己的控制面，不能只改方法名后宣称兼容 |
+| `packages/sdk/protocol/src/transport.ts`、`packages/sdk/client/src/dispose.ts` | E+A | client/src/transports、app-server/src/transport、boot/src/lifecycle | 提取行分帧、请求关联和关闭阶梯；上游忽略畸形行等策略须改为本项目的校验、帧大小、错误和关闭规则。stdio 与 WebSocket 不共用字节分帧实现 |
+| `packages/sdk/client/src/client.ts`、`packages/sdk/client/src/api.ts` | R+E | client/src/client.ts、client/src/services | 上游 Client 会启动并拥有 DSH 子进程，浏览器 Client 不拥有 Chromium 托管的 Host；可提取请求等待/释放模式，不能迁入自动启动子进程行为 |
+| `packages/core/agent/src/index.ts`、`packages/core/agent/src/inbox.ts`、`packages/core/agent/src/dispatch.ts`；`packages/core/agent-loop/src/agent.ts`、`packages/core/agent-loop/src/index.ts`、`packages/core/agent-loop/src/tool-calls.ts` | R+E | core/src/runtime、agents、loop、drivers | 上游已有 turn/step/inbox，不是没有生命周期。冲突在于它直接拥有 Cordis Context、Session 和工具循环，而目标由唯一 TurnController、Driver 和 Executor 拥有。提取适用的输入认领、流结算、取消和失败处理算法并迁移场景；不运行被替换的 ReactLoopAgent 来嵌套第二层循环 |
+| `packages/core/tools/src/index.ts` | R+E | core/src/tools、policy、approval | 上游 ToolRuntime 继承 Service，以 waterfall 参与执行。保留适用的参数处理、输出限额和错误归类逻辑；注册、强制策略、审批消费、intent/result 事务及最终派发由新 Executor 实现，不能用 Hook 等价替代 |
+| `packages/core/tools/src/json-schema.ts`、`packages/core/tools/src/schema.ts`、`packages/core/tools/src/presentation.ts` | E+A | core/src/tools；protocol/src/contributions；client-ui/src/renderer | 提取 Schema 子集校验与展示描述转换；去掉上游工具运行时类型依赖。TS/Python 代码模式生成器不随普通工具执行器自动引入 |
+| `packages/core/session/src/index.ts`、`packages/core/session/src/preparation.ts`；`packages/session/session-persistence/src/coordinator.ts`、`packages/session/session-persistence/src/write-behind.ts` | R+E | core/src/events、recovery；storage/src/unit-of-work、sqlite | 上游以 Session 内存 append、事件订阅及 flush/coordinator 协作持久化；目标要求状态与事实同事务、提交后广播。不得套上薄 wrapper 后继续依赖另一套缓冲写入作为权威日志；复制/冻结和异常恢复中的独立算法按需提取 |
+| `packages/core/session/src/repair.ts`、`packages/core/session/src/surface.ts`；`packages/session/session-projection/src/index.ts`、`packages/session/session-projection-cache/src/index.ts` | E+A | core/src/recovery、events、history；context/src/sources | 复用未闭合工具调用修复、投影和缓存失效的适用算法，改用 Harness 事件、真实 invocationId 与来源 seq。未知结果不得被修复成可重试失败；上游 Surface 缓存不成为第二份执行事实 |
+| `packages/core/scope/src/index.ts`、`packages/core/scope/src/store.ts`；`packages/core/system-prompt/src/index.ts` | R+E / E+A | core/src/scopes；context/src/contributors；cordis/src/bindings | 提取可撤销注册及提示词排序逻辑；核心 scope/owner 独立于 Cordis，映射关系在 P4 建立。提示词贡献改接 ContextService，不能让上游 Context 隐式决定授权或资源归属 |
+| `packages/session/session-title/src/normalize.ts`；`packages/session/session-stats/src/projection.ts` | E+A | core/src/history；observability；client-ui/src/views | 保留标题清洗/UTF-8 截断与可适用统计计算；事件输入和写回走新门面，标题模型调用必须经受监督的模型端口，统计不另建预算账本 |
+| 无本项目 Thread/Turn/Item、Profile/grant 与事务端口的同等实现 | N | protocol、core-api、core/src/state、thread-store、recovery | 沿用已建契约并补齐运行实现；不能因为接口新建，就把所有领域后端也判定为 N |
+
+Thread/Turn 身份、持久事件写入口、实际工具派发和预算账本各有唯一 owner。对 R 类核心文件先提取不带 owner 的独立片段；若某片段只有连同整个上游 Session/Context 才能运行，应继续拆依赖或按新契约实现，不伪造 Context/Session 兼容对象来绕过 CoreReady。
+
+#### 15.9.4 模型、上下文、压缩与存储
+
+| 上游文件 | 处置 | 目标落点 | 原因与适配要求 |
+| --- | --- | --- | --- |
+| `packages/llm/llm-deepseek/src/sse.ts`、`packages/llm/llm-deepseek/src/serialize.ts`、`packages/llm/llm-deepseek/src/translate.ts`、`packages/llm/llm-deepseek/src/types.ts` | E+A | models/src/adapters/deepseek | 优先保留 SSE 完整性处理、请求编码及流转换实现，改接本项目 ModelMessage/ModelEvent/错误类型。`sse.ts` 通过上游 llm 总入口导入 LlmError，不能仅因未直接导入 Cordis 就按独立纯库接入 |
+| `packages/llm/llm-deepseek/src/adapter.ts`；`packages/llm/llm-pi-ai/src/adapter.ts`、`packages/llm/llm-pi-ai/src/context.ts`、`packages/llm/llm-pi-ai/src/stream.ts` | E+A | models/src/adapters | 保留单次模型请求、超时和供应商转换，替换凭据/配置/匿名身份等依赖；pi-ai 的 context/stream 转换不意味着自动支持全部上游多模态或不透明推理状态，按目标 capability 验证 |
+| `packages/llm/llm/src/assembler.ts`、`packages/llm/llm/src/adapter-failure.ts`、`packages/llm/llm/src/retry-policy.ts`；`packages/llm/llm-retry/src/history.ts` | E+A | models/src/messages、retry-policy；core/src/loop | 提取组装、错误归类、重试条件及历史修复算法。attempt 的创建、预算、退避期间取消和最终结算由 Core 监督；不挂载上游 llm-retry 插件再自行重试一层 |
+| `packages/llm/llm/src/index.ts`、`packages/llm/llm-deepseek/src/index.ts`、`packages/llm/llm-pi-ai/src/index.ts` | R+E / A | models/src/service.ts、catalog；boot/src/plugins | 服务注册和配置接线按新端口建设，保留适用的目录/配置转换；插件入口不与 adapter 一起进入 CoreReady 依赖图 |
+| `packages/llm/token-meter/src/estimate.ts`、`packages/llm/token-meter/src/usage-projection.ts`、`packages/llm/token-meter/src/surface-fold.ts` | E+A | models/src/usage；context/src/request-snapshot | 提取估算和 usage 归一化、改接新消息与事件；字符密度估算必须标记 estimated，不能当精确 tokenizer 或实际计费，Core 仍拥有预算消费 |
+| `packages/context/agent-instructions/src/digest.ts`；`packages/context/time-context/src/timestamp.ts` | K | vendor 中对应原文件；context/src/instructions、sources 的调用适配 | 两个叶子文件分别只依赖 node:crypto 或 Intl，可保留正文与测试。内容去重算法不自动决定指令优先级；显示时区由可信客户端/Host 绑定，不隐式改用服务器时区 |
+| `packages/context/agent-instructions/src/files.ts`、`packages/context/agent-instructions/src/render.ts`；`packages/context/time-context/src/request-zone.ts`；`packages/context/session-reference/src/uri.ts`、`packages/context/session-reference/src/serialization.ts` | E+A | context/src/instructions、sources、request-snapshot | 保留有界读取、渲染、时区和引用解析的适用实现，替换 DSH home、UserMessage/Session 及文件访问入口；来源标签、Profile 过滤和最终快照由新服务控制 |
+| `packages/compaction/compaction/src/tool-pairing.ts`、`packages/compaction/compaction/src/checkpoint.ts`；`packages/compaction/compaction-basic/src/region.ts`、`packages/compaction/compaction-basic/src/summarizer.ts` | E+A | compaction/src/strategies、validation、checkpoints | 保留配对安全切点、保留区间、摘要组织算法，替换 Session surface/cache 和写日志路径。摘要模型请求必须经 Core 监督，checkpoint 引用本项目来源 seq，保留原始事实；不得直接挂载上游压缩 Hook 绕过预算 |
+| `packages/storage/storage-sqlite/src/schema.ts`、`packages/storage/storage-sqlite/src/unit.ts`；`packages/session/session-persistence-sqlite/src/schema.ts`、`packages/session/session-persistence-sqlite/src/index.ts` | R+E | storage/src/sqlite、schema、migrations | 上游有 SQLite 实现，不等于适合直接用：KV unit 以单语句原子性工作，session 后端接入独立 coordinator，且使用 node:sqlite。保留适用的打开/权限/pragma/编码处理，替换 schema、迁移、仓储与跨状态/事件事务；Bun 驱动接口另做适配验证 |
+| `packages/storage/storage-domain/src/domain.ts`、`packages/storage/storage-domain/src/spec.ts`、`packages/storage/storage-domain/src/events.ts`；`packages/storage/storage-json/src/format.ts`、`packages/storage/storage-json/src/atomic.ts` | E+A | storage/src/domain、json | 提取合法的领域描述、版本检查和耐久文件写入逻辑，接入统一 UnitOfWork；文件原子 rename 与 SQL 事务不等价。JSON 后端仅承担允许的配置/导出，不能再存一份活动执行状态 |
+| `packages/session/session-persistence-jsonl/src/format.ts`、`packages/session/session-persistence-jsonl/src/zstd.ts` | E，按需 | core/src/rollout 的格式适配；storage/src/json 的导入导出 | 只有明确要求读取/交换上游格式时才提取解析和压缩实现；Harness 自有导出格式不冒充 DSH 格式，不迁入 JSONL 持久化运行时作为第二权威源 |
+| `packages/util/atomic-write/src/index.ts`、`packages/util/output-retention/src/index.ts`、`packages/util/timeout/src/index.ts` | K | vendor 中对应原文件；storage/fs/subprocess/mcp 的窄调用入口 | 保留独立的原子文件替换、输出保留、超时/信号工具；调用方仍负责授权、完整结果限额和实际停止机制。原子写入不等于秘密安全存储，AbortSignal 也不证明子进程已经停止 |
+
+模型迁入后的最短链路为 `Core -> ModelService -> 消息/流适配 -> 保留的单次请求实现`。新增 ModelService、配置解析和错误映射的 TS 文件属于新平台接线，不要求重写已验证的 HTTP/SSE 实现；若接口差异可以在该边界消化，优先改 adapter，不扩散到每个叶子文件。
+
+#### 15.9.5 文件、进程、沙箱、技能和协议连接
+
+| 上游文件 | 处置 | 目标落点 | 原因与适配要求 |
+| --- | --- | --- | --- |
+| `packages/fs/fs-local/src/fsio.ts`、`packages/fs/fs-local/src/win32.ts`；`packages/fs/fs-sandbox/src/containment.ts` | E+A | fs/src/backends、scope | 优先移植 UTF-8/二进制检查、原子替换、Windows DACL 处理和路径包含算法，替换 FsError/FsTarget 等依赖；最终文件访问仍须验证当前 grant/真实路径，不能只在模型工具入口校验 |
+| `packages/fs/tool-fs/src/read.ts`、`packages/fs/tool-fs/src/write.ts`、`packages/fs/tool-fs/src/edit.ts`、`packages/fs/tool-fs/src/diff.ts`；`packages/fs/tool-fs-search/src/glob.ts`、`packages/fs/tool-fs-search/src/grep.ts`、`packages/fs/tool-fs-search/src/search-core.ts` | E+A | fs/src/tools；fs/src/artifacts | 复用读写/编辑/差异和搜索处理，改接 FS、Subprocess、Artifact 端口与 ToolExecutor。search-core 依赖 ctx.subprocess/spillStore，必须拆掉；ripgrep 等真实二进制进入发行清单，不能假设用户系统已安装 |
+| `packages/subprocess/subprocess-local/src/spawn.ts`、`packages/subprocess/subprocess-local/src/process-inspector.ts`、`packages/subprocess/subprocess-local/src/terminal.ts` | E+A | subprocess/src/backends、sessions、lifecycle | 保留输出收集、进程身份检查及进程树退出实现，替换上游 SpawnSpec、spill、deadline 与错误映射；terminal 仅在声明支持 PTY 时接入。Windows/POSIX 分支及 Bun/原生依赖均须实测，不因 Node 源码存在就标记可用 |
+| `packages/shell/pwsh-local/src/resolve.ts`；`packages/shell/bash-sandbox/src/helpers.ts`、`packages/shell/pwsh-sandbox/src/helpers.ts`；`packages/shell/tool-bash/src/index.ts`、`packages/shell/tool-pwsh/src/index.ts` | E+A / R+E | subprocess/src/backends、sessions、tools；boot/src/plugins | 当前目标树没有 shell 领域包，保留可执行文件解析与 argv/环境处理，Bash/PowerShell 工具声明放在 subprocess/src/tools 并改接唯一 Executor。工具贡献与进程执行分开；原后台任务注册改接 Jobs，不能把上游内存后台控制器一并挂载 |
+| `packages/sandbox/sandbox/src/roots.ts`、`packages/sandbox/sandbox-local/src/profiles.ts`；`packages/sandbox/sandbox-windows-acl/src/acl.ts`、`packages/sandbox/sandbox-windows-acl/src/ffi.ts`、`packages/sandbox/sandbox-windows-acl/src/token.ts`、`packages/sandbox/sandbox-windows-acl/src/spawn.ts`、`packages/sandbox/sandbox-windows-acl/src/path-boundary.ts`、`packages/sandbox/sandbox-windows-acl/src/runner.ts` | E+A | sandbox/src/policy、backends、capabilities | 优先移植根目录/平台 profile 与 Windows ACL/token/启动逻辑及必要依赖；Context 注册、租约和撤权改接新服务。koffi、ABI/helper、runner 的独立 Node 启动约定均需发行验证；ACL 写限制不能据名称宣称网络/读取等全部隔离成立，缺失能力按第 11、18 节拒绝 |
+| `packages/skill/skill-filesystem/src/index.ts`；`packages/skill/skill/src/index.ts`、`packages/skill/tool-skill/src/index.ts` | E+A / R+E | skill/src/loaders、registry、versions、prompts、tools | 从单文件提取 frontmatter、目录发现、名称/资源解析与 watcher 实现；替换 ctx.skills/ctx.fs、DSH 路径、Agent 上下文写入与工具注册。新增真实路径/摘要及 Turn 固定版本，不另写一套 Markdown/YAML 解析器 |
+| `packages/mcp/mcp-client/src/transport.ts`、`packages/mcp/mcp-client/src/connection.ts`、`packages/mcp/mcp-client/src/tools.ts`；`packages/mcp/mcp-client/src/index.ts` | E+A / A | mcp/src/clients、tool-adapter；boot/src/plugins | 保留 SDK transport 构造、连接代际、重连退避与工具列表更新，替换 ctx、凭据、子进程环境和注册句柄；所有调用改走 Executor，连接释放撤销目录。stdio 启动改用受控进程/沙箱或其兼容 transport，不保留 SDK 直接启动的旁路 |
+| 当前 MCP 包未提供本项目的统一 resources/prompts 上下文服务与对外 server-facade | N+A | mcp/src/resources、server-facade | 基于 MCP SDK 补齐，入口仍接上下文/Executor/授权端口；不能把不存在的 mcp-resources 目录记作已复用，也不能用上游工具连接器代替全部目标能力 |
+| `packages/subagent/subagent-acp/src/run.ts`、`packages/subagent/subagent-codex/src/run.ts`、`packages/subagent/subagent-codex/src/wire.ts`；`packages/subagent/subagent/src/assistant-output.ts`、`packages/subagent/subagent/src/out-of-process.ts` | E+A，按所选 backend 引入 | subagent/src/backends；ACP 执行适配器 | 保留协议编解码、输出折叠和进程取消/结算算法，改接 Child Thread/Turn、父权限/预算和审批。Codex wire 是特定上游版本适配，不能当本项目协议；Codex backend 不因列入候选就成为首发必选。移除其 unattended approval 决策，审批回到本项目策略 |
+| `packages/subagent/subagent-spawn-in-process/src/index.ts`、`packages/subagent/subagent-in-process-driver/src/index.ts`；`packages/subagent/subagent/src/lifecycle.ts`、`packages/subagent/subagent/src/run-settlement.ts` | R+E | subagent/src/delegation、policies、backends；core/src/recovery | 本地子执行必须经同一 RuntimeFacade/TurnController，不创建上游 AgentFactory 和 Session 树。提取竞态/取消/结果结算处理，按单层串行和真实父子事务重新接线；fork provider 不自动进入首版 |
+| `packages/credentials/credentials/src/types.ts`、`packages/credentials/credentials/src/index.ts`；`packages/credentials/credentials-local/src/index.ts` | E+A / R+E | credentials/src/api.ts、resolvers、vaults、oauth | 保留凭据引用及适用的解析/变更通知接口，替换 Context 注册。上游 local provider 读取环境/.env，并维护 .credentials.yaml；不能整包充当目标系统安全存储，来源优先级由 Host 显式配置。安全后端、按主体/用途解析与 OAuth 缺口另建 |
+
+工具适配统一形成 `上游工具 Schema/处理算法 -> 平台工具贡献 -> ToolExecutor -> 授权后的领域端口`；禁止为兼容原工具而给它传入可任意查找服务的假 ctx，或把其旧 execute 入口同时发布到 MCP/Workflow。读取、搜索和 Shell 这类底层实现应复用，权限判定和运行账本由本平台统一提供。
+
+#### 15.9.6 编排、交互、配置和观测
+
+| 上游文件 | 处置 | 目标落点 | 原因与适配要求 |
+| --- | --- | --- | --- |
+| `packages/jobs/jobs-local/src/index.ts`；`packages/jobs/jobs/src/types.ts`、`packages/jobs/tool-jobs/src/index.ts` | R+E | jobs/src/queue、runs、lifecycle、registry | jobs-local 明确把记录保存在内存，不能直接承担持久接纳/恢复。提取状态与等待/取消/快照处理的适用逻辑，队列、幂等、数据库记录和 handler 接线按目标实现 |
+| `packages/workflow/workflow/src/index.ts`；`packages/workflow/workflow-worker-thread/src/host.ts`、`packages/workflow/workflow-worker-thread/src/runtime.ts`、`packages/workflow/workflow-worker-thread/src/worker.ts` | R+E | workflow/src/definitions、runs、orchestration、nodes | 上游主要执行编排脚本及 Worker 子调用，目标要求版本化节点和持久检查点，不能以 Worker 完成代替可恢复 WorkflowRun。保留适用的并发/取消/子结果处理场景，首个顺序工作流不依赖脚本 Worker |
+| `packages/workflow/workflow-worker-thread/src/realm.ts`、`packages/workflow/workflow-worker-thread/src/protocol.ts` | E，按需 | workflow/src/nodes 或后续明确的脚本执行适配器 | 只有启用脚本节点时提取跨 realm JSON 物化和消息转换；Worker/vm 不是 OS 沙箱，节点执行仍进入 Core/受控进程。首版未使用时不迁入运行时 |
+| `packages/schedule/schedule/src/domain.ts` | E+A | schedule/src/definitions、clock | 提取时间解析、时区/DST 校验与 fixed-rate occurrence 计算，替换 SessionEvent 输入和上游提醒文案。现有规则不覆盖目标全部 misfire/重启要求，缺口明确新增 |
+| `packages/schedule/schedule/src/runtime.ts`、`packages/schedule/schedule/src/transaction.ts`、`packages/schedule/schedule/src/persistence.ts` | R+E | schedule/src/occurrences、dispatch；storage 领域仓储 | 上游 timer 按 exact root Agent 投影、事务按 Agent 内存串行化，并向 Agent 发送提醒；目标是 Profile 范围持久 occurrence -> Jobs。替换触发 owner、去重与持久提交，保留适用的到期排序和定时器溢出处理 |
+| `packages/goal/goal/src/fold.ts`、`packages/goal/goal/src/domain.ts`；`packages/goal/goal-round-driver/src/index.ts`、`packages/goal/tool-goal/src/authority.ts` | E+A / R+E | goal/src/state、evaluators、definitions | 提取版本/revision、目标状态和证据折叠逻辑，替换 SessionEvent 与上游 authority。不上载同 Session 自动推进的 round driver；后续任务经已授权 Jobs/Workflow，并保留根预算与祖先关系 |
+| `packages/plan/plan-mode/src/index.ts`、`packages/plan/plan-mode/src/types.ts` | R+E | plan/src/definitions、service.ts、progress、execution | 上游提供 logged plan mode 和 exit_plan_mode，不能等同于目标版本化计划/确认/实际节点进度。保留规划提示和模式展示片段；计划存储、revision/确认和 Workflow/Jobs 转换新增，不复制整个模式插件后声称完成 plan |
+| `packages/preset/agent-presets/src/discovery.ts`、`packages/preset/agent-presets/src/metadata.ts`、`packages/preset/agent-presets/src/preset.ts`；`packages/preset/agent-presets/src/mount.ts` | E+A / R+E | preset/src/registry、schema、resolver；boot/src/plugins | 提取预设发现、元数据与引用解析；上游 mount 会加载 Cordis 子树，替换为声明式能力解析和静态可信入口。Preset 不得动态扩大工具权限或按会话重建进程级服务 |
+| `packages/interaction/user-approval/src/index.ts`、`packages/interaction/user-questions/src/index.ts`；`packages/interaction/tool-ask-user/src/index.ts` | R+E / E+A | core/src/approval；interaction/src/questions、approval-bridge | 保留问题/选项规范化、等待和取消处理；决定与问题必须持久化并支持重连，审批只桥接 Core。上游进程内等待对象不能成为新审批权威状态 |
+| `packages/interaction/commands/src/index.ts`、`packages/interaction/permission-presets/src/index.ts`；`packages/boot/app-boot/src/profile.ts`、`packages/boot/cmdline/src/index.ts` | E+A | interaction/src/commands；config/src/loader、schema；boot | 提取命令解析、配置分层和显式预设选择；权限预设转换到新 Policy 配置后仍由执行点判定。DSH 启动路径/环境变量/Loader 不自动继承，首期不引入可执行 YAML 配置 |
+| `packages/settings/settings/src/index.ts`、`packages/settings/settings/src/redact.ts`、`packages/settings/settings/src/types.ts`；`packages/settings/settings-file/src/index.ts` | E+A | config/src/schema、settings、loader、features | 提取 namespace/配置层叠、秘密字段脱敏与 YAML/JSON 文档更新算法；改接目标 Schema、配置 revision、数据根与订阅。移除 Service/ctx 注册，不能为复用配置文件 provider 引入第二套配置权威状态；watcher 随唯一 Host 关闭 |
+| `packages/session/session-telemetry/src/coordinator.ts`、`packages/session/session-telemetry-otel/src/index.ts`；`packages/session/session-stats/src/projection.ts` | E+A | observability/src/rollout-trace、otel、diagnostics | 提取有界收集、flush/关闭期限和 OTel SDK 接线；替换身份、同意/配置、关联 ID 与脱敏字段。上游日志 exporter 不等于完整 trace/metric 实现，缺口单列；观测失败不回滚业务事实 |
+| 本项目 Profile/Chromium grants、A2A 专家目录/任务与六个 sidebar Slots 的业务契约 | N+A | browser、experts、client-ui；Chromium Gateway | 本节未发现可直接满足这些本项目契约的上游模块；新建治理与接线，浏览器底层继续按第 11、15.4 节复用本仓库 CDP/C++ handler，A2A 使用适用 SDK。不能把不存在的同名上游包当可迁入实现 |
+
+#### 15.9.7 Client、Cordis 与应用装配
+
+| 上游文件 | 处置 | 目标落点 | 原因与适配要求 |
+| --- | --- | --- | --- |
+| `packages/client/ui-slots/src/index.ts`、`packages/client/ui-slots/src/store.ts`、`packages/client/ui-slots/src/renderer.ts` | K | vendor 中对应原文件；client-ui/src/slots | SlotCore 是无运行时框架依赖的注册内核，保留声明、排序、授权与撤销语义；React 仅为类型依赖。本项目 SlotMap 和六个 sidebar 名称在客户端适配层声明，不为改 slot 名重写内核 |
+| `packages/client/web-react/src/bind.ts`、`packages/client/web-react/src/scoped-slots.tsx`、`packages/client/web-react/src/session-provider.tsx`；`packages/client/runtime/src/client/slots.ts` | E+A / R+E | client-ui/src/slots、plugins、renderer | 保留 snapshot/React 渲染、子 slot 绑定和错误隔离实现；上游 runtime SlotRegistry 是 Cordis Service，改接独立 ClientPluginRuntime、已授权视图模型和新 client。Host 不导入这些组件 |
+| `packages/client/ui-primitives/src/`；`packages/client/ui-tool/src/client/tool/models/`、`packages/client/ui-tool/src/client/tool/toolviews/` | E+A，逐文件选择 | client-ui/src/renderer、shell、views | 优先选通用按钮、代码/差异/终端显示和工具卡片算法，核对每个组件的 CSS、资源、locale 与 DTO 依赖后迁入；品牌、整页布局和全局样式不整包复制，不为复用单卡片拉入上游全部 Client |
+| `packages/client/connection/src/client/connection.ts`、`packages/client/runtime/src/client/sessions/projection-store.ts`；`packages/client/ui-conversation/src/client/` | R+E | client/src/subscriptions；client-ui/src/connection、store、shell | 上游连接、Remote 和 Session 投影不同，替换协议/游标/状态归属，提取重连、局部投影和输入交互算法；不保留上游连接再套一层新 Client，也不让聊天组件拥有 Turn 生命周期 |
+| `vendor/cordis/src/` 及其真实依赖闭包；按需包含 `vendor/cosmokit/src/`、`vendor/schemastery/src/` | K，P4 后 | 本项目 vendor；harness/cordis 的窄绑定 | 固定 DeepSeek 已修改的框架源码及依赖，不凭相同版本号换成 registry 原版；`vendor/README.md` 记录了本地修改。只保留一份 Cordis 实例/类型身份，不整体导入上游 core/session/tools 服务 |
+| 无与本项目跨进程贡献描述、可信入口表和 Core ownership 完全一致的上游协议文件 | N | plugin-api/src/manifest.ts、contributions、ownership.ts | 新建纯数据/窄注册契约，参考上游注入与可撤销 effect 语义；不导入 Cordis Context/Fiber 类型作为公共插件协议。实际框架桥接留在 cordis，避免为描述插件提前启动插件内核 |
+| `vendor/loader/src/`、`vendor/group/src/`、`vendor/include/src/`、`vendor/hmr/src/`、`vendor/timer/src/`；`packages/boot/app-boot/src/index.ts` | R+E / K，按需 | cordis/src/loader、plugin-manager；boot/src/lifecycle | 首期采用可信静态入口表，应用启动流程按新 Host 接线；不默认加载上游完整 Loader/HMR/可执行配置链。确有必要使用某个框架单元时按 K 引入其完整必要依赖并记录原因；注册回滚、失败清理算法可先提取 |
+| `packages/bundle/`、`apps/cli/`、`apps/web/`；`packages/extensions/cordis-host-runner/src/`、`packages/extensions/cordis-client-runner/src/` | R，默认不引入 | bundle、boot、新 apps/server 和现有 apps/app | 上游发行组合、DSH CLI/独立 Web 入口及运行时生成插件链不符合 Chromium Host/可信静态插件首期范围。复用的是选定能力实现，不是另一套产品入口；新建薄装配与浏览器 Shell 接线 |
+
+目录项的最终文件列表在对应实施 PR 中收窄；例如 ui-primitives 不能以整个目录的“E+A”代替逐文件清单。本节 K 类不新增一套 Slots/基础库实现，E/A 类不要求照搬上游的所有 exports；只公开目标消费方实际需要的窄入口。
+
+#### 15.9.8 依赖、验证与上游更新规则
+
+1. **先查依赖，再决定迁入粒度。** 每个 K/E/A 条目列出运行时与类型导入的传递闭包。重点检查通过 `@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-session`、`@deepseek-ai/dsh-tools` 等总入口间接加载的 Cordis Service、全局注册及 Node-only 模块。只复制叶子函数仍需替换这些导入；不得为保留一个工具函数把上游整个运行时拉进来。
+2. **保持第 15.5 节约束。** protocol/core-api 不导入上游 SDK/服务实现；Core 不新增对 Cordis 或上游能力实现的依赖。Core 使用的独立算法以 E 落在所属目录或经已有端口注入；领域实现可依赖已隔离的纯库。原文件有 `.ts` 相对导入时，在独立 vendor 构建单元中保留并正确生成产物，或记录机械转换，不要求为迁入统一改写所有 TS 文件。
+3. **区分源码与构建入口。** K 原路径保存于 vendor，但产品只通过显式窄 exports 使用；不得依赖本机旁边的 deepseek-harness checkout、它的 node_modules 或开发态 tsconfig paths。需要的 workspace 名称/peer、React/Cordis 实例、第三方 SDK 与原生二进制版本显式锁定。ui-slots 源文件没有运行时 Cordis 依赖，但原 package.json 仍声明 Cordis/invariants peer；纯入口构建清单应隔离 invariant 子入口并剔除未使用的 peer，不能照抄 manifest 后把框架带进纯库。调整构建清单不能隐式启用上游插件。
+4. **迁移测试意图与适用 fixtures。** K 优先运行原有测试；E/A 保留有效算法/边界用例并改接目标端口。R 保留适用的取消、恢复、授权和错误场景，按新语义断言，不能为追求“上游测试全绿”重新引入被替换的状态模型。两边输出应相同的纯算法使用同一输入比较；有意不同的事件/审批/重试行为明确记录，不做虚假的全流程等价比较。
+5. **跨平台及产物验证随能力进行。** Node/Bun、node:sqlite/选定 SQLite 驱动、koffi/ACL、PTY、ripgrep、runner 等分别在实际使用阶段验证。CoreReady 不要求提前完成 Windows 沙箱，但进入 P6/发行前必须运行真实后端与无开发依赖的构建产物，不能把 mock 通过写成平台支持。
+6. **升级采用三方对照。** 以已记录提交/文件散列作为 base，对照新上游与本地改动；K 更新原文件与依赖闭包，E/A 按提取符号合并修复，R 只评估相关算法或场景是否需要同步。不直接用上游目录覆盖目标领域包；升级提交、差异、测试证据和来源链一起更新。
+
+首批测试对应关系如下；路径仍相对于上游。列出测试表示实施时应迁移/执行的依据，不表示本次已执行：
+
+| 复用项 | 上游测试依据 | 目标补充验证 |
+| --- | --- | --- |
+| 模型编码与流 | `packages/llm/llm-deepseek/tests/sse.spec.ts`、`packages/llm/llm-deepseek/tests/serialize.spec.ts`、`packages/llm/llm-deepseek/tests/translate.spec.ts`、`packages/llm/llm-deepseek/tests/adapter.spec.ts` | ModelService 单次请求、分片工具参数/取消、真实 Provider；Core 监督 attempt 和 usage |
+| SlotCore | `packages/client/ui-slots/tests/core.client.spec.ts`、`packages/client/ui-slots/tests/dynamic-keys.client.spec.ts` | 六个 sidebar Slots、声明/卸载/重挂载、React renderer 与 WXT 产物 |
+| 文件/搜索/进程 | `packages/fs/fs-local/tests/fsio.spec.ts`、`packages/fs/fs-local/tests/win32.spec.ts`、`packages/subprocess/subprocess-local/tests/spawn.spec.ts`、`packages/subprocess/subprocess-local/tests/process-inspector.spec.ts` | 真实根目录/链接/撤权、输出及 artifact、Bun/Windows 进程树取消和安装后的搜索二进制 |
+| Windows ACL | `packages/sandbox/sandbox-windows-acl/tests/path-boundary.spec.ts`、`packages/sandbox/sandbox-windows-acl/tests/runner.spec.ts`、`packages/sandbox/sandbox-windows-acl/tests/token-failure-paths.spec.ts` | 实际隔离能力探测、租约/撤销、原生依赖与 runner 打包；未支持能力拒绝 |
+| Skill/MCP | `packages/skill/skill-filesystem/tests/skill-filesystem.spec.ts`、`packages/skill/skill-filesystem/tests/skill-filesystem-watcher.spec.ts`、`packages/mcp/mcp-client/tests/reconnect.spec.ts` | 版本固定与真实路径；MCP 目录代际/取消/凭据/受控启动和统一 Executor |
+| 压缩/调度 | `packages/compaction/compaction/tests/tool-pairing.spec.ts`、`packages/schedule/schedule/tests/domain.spec.ts`、`packages/schedule/schedule/tests/recurrence.spec.ts` | 新事件来源和工具配对、受监督摘要；持久 occurrence/misfire/重启去重与 Jobs 链路 |
+
+复用决策随工作包落实：PR-01 固定基线、候选清单与不兼容项；PR-03/04 提取会话/工具中的适用算法并替换 owner；PR-05 先迁入模型/上下文/压缩叶子实现；PR-07/08 才引入选定 Cordis 源码及绑定；PR-09～13 落实环境、连接器和持久编排；PR-16 复用 Slots/React/视图片段；PR-17/18 完成调度与产物验证。不得为提前“复用整包”把 P4 运行时依赖放到 CoreReady 之前。
+
+每个实施 PR 附本次使用/排除的上游文件、目标文件、K/E/A/R/N 决策、具体修改与原因、依赖变化和测试结果；R/N 必须解释为什么不能保留或在窄边界适配已有实现。新增/改名 TS 的数量不作为重写量或复用率指标，建出同名目录也不作为复用证据。完成标准是可追溯的源码复用与目标行为均通过验证，不以搬入多少文件或达到某个百分比验收。
+
+<a id="chapter-16"></a>
+
 ## 16. 分阶段实施与门禁
 
 本节取代 V1.1/V1.2 的原阶段和 PR 排序。执行顺序固定为“稳定 Core -> Cordis -> 业务适配与本地委派 -> Native Gateway -> 调度/UI/发行”。前期可做浏览器边界只读调查，但不让 Cordis、真实 Chromium IPC、多 Agent 或调度改造阻塞核心闭环。
 
 | 阶段 | 具体工作与主要落点 | 完成证据 / 门禁 |
 | --- | --- | --- |
-| P0：目标契约 | 确定新 workspace、32 个领域包职责、18 类能力清单、Profile/资源/协议/配置与持久化契约；盘点需导入的数据和必要兼容调用方 | 每类能力有可验收范围，Core/服务/OS 边界明确；旧实现不成为构造前置 |
+| P0：目标契约 | 确定新 workspace、32 个领域包职责、18 类能力清单、Profile/资源/协议/配置与持久化契约；固定第 15.9 节上游基线和复用清单，盘点需导入的数据和必要兼容调用方 | 每类能力有可验收范围，Core/服务/OS 边界及上游文件处置明确；旧 Server 不成为构造前置 |
 | P1：协议与持久运行控制 | 协议/事件、State/ThreadRepository、EventStore、ThreadService/TurnController、基础 rollout/history、有界接纳、FakeDriver | 同事务、幂等、单 Thread 互斥、历史投影重建、取消及时性和重启中断处理 |
 | P2：工具执行与独立 Loop | ToolRegistry/Executor、Policy/Approval、ModelAdapter、ContextService、NativeLoopDriver、最小 HookRegistry 与 Observability 端口；先静态注册 Fake Tool/Model | 多 step 循环、统一执行；取消/审批/预算和未知结果可验证；Hook 不能绕过策略，观察失败不改结果 |
 | P3：稳定 Harness App Server | 全新 app-server/client/Host、WebSocket RPC、基础历史/交互/诊断、静态 boot；核心生命周期与编译验证 | 第 16.2 节 CoreReady 全部通过；不依赖旧 Server、Cordis、Collector、ACP、A2A 或真实 Chromium |
@@ -1692,7 +1891,7 @@ CordisReady 的证据是“同一套核心实现由插件装配且原契约继�
 
 | 工作包 | 可评审产物 | 明确验收 |
 | --- | --- | --- |
-| PR-01 目标契约与工作区 | 领域包发现、18 类能力清单、Profile/存储/传输/权限 ADR、数据导入范围 | 目标边界明确，旧 Server 不作实现前置，不创建空包充数 |
+| PR-01 目标契约与工作区 | 领域包发现、18 类能力清单、Profile/存储/传输/权限 ADR、数据导入范围、第 15.9 节上游基线/文件处置及依赖清单 | 目标边界明确，复用项可追溯、替换有具体原因，旧 Server 不作实现前置，不创建空包充数 |
 | PR-02 协议与 Core API | protocol/core-api、Schema/错误/fixtures、端口与 Thread/领域游标 | 版本/幂等固定，契约无 Cordis/Hono/SDK 实现依赖 |
 | PR-03 持久运行控制 | storage 新 schema/迁移、Core 状态/Thread/日志/历史、TurnController、FakeDriver | 同事务、互斥/幂等、取消/恢复、投影与授权查询通过 |
 | PR-04 Tool Executor | Registry、Policy/Approval、scope/Hook、Native/ToolTask 执行端口 | 拒绝不派发，参数变换重判，超时/未知结果及观察失败隔离通过 |
@@ -1711,7 +1910,9 @@ CordisReady 的证据是“同一套核心实现由插件装配且原契约继�
 | PR-17 Schedule 与跨领域闭环 | Schedule -> Jobs -> Workflow/Core、目标/计划 UI 与恢复 | 时区/misfire/去重、后台不弹窗、18 类能力端到端矩阵通过 |
 | PR-18 发行切换 / PlatformReady | 新构建/清单、数据导入、全量替换、安装/升级/回退 | 18 类必需能力、原生/隔离/插件/数据及版本门禁全部通过 |
 
-可根据规模进一步拆分 PR，但不能把 Cordis POC 移回 CoreReady 之前，也不能把真实 Native 演示当作运行控制稳定性的替代。每个 PR 标明新增/复用/替换文件、数据版本、兼容接口、测试和回退条件。
+可根据规模进一步拆分 PR，但不能把 Cordis POC 移回 CoreReady 之前，也不能把真实 Native 演示当作运行控制稳定性的替代。每个 PR 标明新增/复用/替换文件、数据版本、兼容接口、测试和回退条件；涉及上游源码时同步落实第 15.9 节的 K/E/A/R/N 清单、来源/差异和测试对应，不以新目录为由默认重写。
+
+<a id="chapter-17"></a>
 
 ## 17. 数据切换、功能开关与旧实现退出
 
@@ -1735,6 +1936,8 @@ CordisReady 的证据是“同一套核心实现由插件装配且原契约继�
 - 构建入口、exports、manifest、env、Sidecar 配置、GN、CI 和测试不再引用被移除实现。
 
 是否采用某个独立协议库/浏览器基础组件另行评估，不以保留旧 Server 类或删除代码量衡量完成。
+
+<a id="chapter-18"></a>
 
 ## 18. 验证矩阵与发行要求
 
@@ -1794,6 +1997,8 @@ Server OTA 轮询在当前 Chromium 配置中暂时关闭，但版本管理和�
 
 本轮仅改文档，验证 Markdown/本地引用和 diff 即可。实施 PR 再按改动运行相关 Bun 测试、check、构建及 Chromium 原生测试；不会把当前文档审查说成这些测试已经通过。
 
+<a id="chapter-19"></a>
+
 ## 19. 待验证事项与完成定义
 
 | 待验证事项 | 已有依据 | 关闭条件 |
@@ -1823,6 +2028,8 @@ CoreReady 和 CordisReady 分别表示核心稳定与插件装配完成；Platfo
 8. 第 15.2 节 18 类能力全部具有实现与端到端证据；Workflow/Jobs/Schedule/Goal/Plan 共用执行控制，Sandbox/Subprocess/FS/Credentials 验证真实边界，Client 覆盖使用、交互和诊断入口。
 
 仅增加插件目录、统一工具列表或把多个 HTTP endpoint 包装成一个 Orchestrator，都不足以满足以上定义。
+
+<a id="chapter-20"></a>
 
 ## 20. 本次源码证据索引
 
@@ -1870,11 +2077,13 @@ CoreReady 和 CordisReady 分别表示核心稳定与插件装配完成；Platfo
 | 原生扩展 API / Python | [browser_os_api.cc](../browseros/chromium_patches/chrome/browser/extensions/api/browser_os/browser_os_api.cc)、[python_handler.cc](../browseros/chromium_patches/chrome/browser/devtools/protocol/python_handler.cc) |
 | 补丁工作流和资源接入 | [browseros README](../browseros/README.md)、[feature registry](../browseros/chromium_patches/.features.yaml)、[server BUILD.gn](../browseros/chromium_patches/chrome/browser/browseros/server/BUILD.gn)、[copy_resources](../browseros/bos_build/config/copy_resources.yaml) |
 
+<a id="chapter-21"></a>
+
 ## 21. 外部参考的使用范围
 
-外部资料核对日期为 2026-10-23；main/master 链接会变化，实际引入依赖时另行固定版本。
+外部资料核对日期为 2026-10-23；main/master 链接会变化，实际引入依赖时另行固定版本。2026-11-05 补充的 DeepSeek 源码复用判断以第 15.9 节本地固定提交为依据，不表示重新核验了以下在线页面。
 
 - Codex 的客户端运行控制职责参照[官方 App Server 文档](https://learn.chatgpt.com/docs/app-server)。本文协议方法、存储、Profile 和 Chromium 集成是本项目设计，不能按名称认定与 Codex 兼容。
-- 插件服务与生命周期思路参照 [DeepSeek Harness 架构](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md)及 [Cordis 教程](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cordis-tutorial/index.md)。其安装、配置和运行方式不是对本仓库的直接施工指令。
-- React 动态组合机制参照 [Web Client Slots](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/slots.md)，客户端与 Host 职责参照 [Web Client architecture](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/web-client.md)。本文 sidebar.*、展示绑定、目录协议及 WXT 接入是 GensideAI 的目标设计，不是上游已提供的浏览器插件。
+- 插件服务与生命周期思路参照 [DeepSeek Harness 架构](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md)及 [Cordis 教程](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cordis-tutorial/index.md)；实际源码复用按第 15.9 节固定提交、逐文件处置与验证。其安装、配置和运行方式不是对本仓库的直接施工指令。
+- React 动态组合机制参照 [Web Client Slots](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/slots.md)，客户端与 Host 职责参照 [Web Client architecture](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/web-client.md)。SlotCore 与渲染文件可按第 15.9.7 节保留/适配；本文 sidebar.*、展示绑定、目录协议及 WXT 接入是 GensideAI 的目标设计，不是上游已提供的浏览器插件。
 - Chromium 实现依据本仓库实际补丁；平台进程 API 可进一步核对 [Chromium launch.h](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/base/process/launch.h)。完整 Chromium 编译与浏览器运行证据仍需在实施阶段取得。

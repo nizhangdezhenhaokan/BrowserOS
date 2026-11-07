@@ -1,0 +1,51 @@
+{
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "method": "capabilities/read"
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "result": {
+      "drivers": [
+        {
+          "kind": "native-loop",
+          "capabilities": {
+            "interrupt": true,
+            "resume": false,
+            "steer": false,
+            "approvalBridge": true,
+            "contextInspection": "full"
+          }
+        },
+        {
+          "kind": "acp",
+          "capabilities": {
+            "interrupt": true,
+            "resume": false,
+            "steer": false,
+            "approvalBridge": true,
+            "contextInspection": "opaque"
+          }
+        },
+        {
+          "kind": "tool-task",
+          "capabilities": {
+            "interrupt": true,
+            "resume": false,
+            "steer": false,
+            "approvalBridge": false,
+            "contextInspection": "partial"
+          }
+        }
+      ],
+      "transport": {
+        "kind": "websocket",
+        "subscriptions": true,
+        "maxMessageBytes": 1048576,
+        "maxSubscriptionsPerConnection": 16
+      }
+    }
+  }
+}
