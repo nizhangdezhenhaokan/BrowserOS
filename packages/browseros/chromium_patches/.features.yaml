@@ -78,6 +78,7 @@ features:
       # About page (version + branding display)
       - chrome/browser/resources/settings/about_page/about_page.html.ts
       - chrome/browser/resources/settings/about_page/about_page.css
+      - chrome/browser/resources/settings/about_page/about_page.ts
       - chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
       # Dock icon variants
       - chrome/browser/chrome_browser_application_mac.mm
@@ -433,8 +434,15 @@ features:
       - chrome/browser/browser_features.h
       - chrome/browser/net/profile_network_context_service.cc
       - chrome/browser/ssl/https_first_mode_settings_tracker.cc
+      - chrome/browser/resources/extensions/item_list.html.ts
+      - chrome/browser/resources/extensions/item_list.ts
+      - chrome/browser/resources/extensions/sidebar.html.ts
+      - chrome/browser/resources/extensions/sidebar.ts
+      - chrome/browser/resources/extensions/sidebar.css
       - chrome/browser/resources/password_manager/settings_section.html
       - chrome/browser/resources/password_manager/settings_section.ts
+      - chrome/browser/resources/settings/a11y_page/a11y_page.html
+      - chrome/browser/resources/settings/a11y_page/a11y_page.ts
       - chrome/browser/resources/settings/autofill_page/autofill_page.html
       - chrome/browser/resources/settings/autofill_page/autofill_page.ts
       - chrome/browser/resources/settings/your_saved_info_page/your_saved_info_page.html
@@ -445,6 +453,14 @@ features:
       - chrome/browser/resources/settings/privacy_page/security/security_page.ts
       - chrome/browser/resources/settings/privacy_page/security/security_page_v2.html
       - chrome/browser/resources/settings/privacy_page/security/security_page_v2.ts
+      - chrome/browser/resources/settings/performance_page/constants.ts
+      - chrome/browser/resources/settings/performance_page/performance_page.html
+      - chrome/browser/resources/settings/performance_page/performance_page.ts
+      - chrome/browser/resources/settings/performance_page/memory_page.html
+      - chrome/browser/resources/settings/performance_page/memory_page.ts
+      - chrome/browser/resources/settings/performance_page/speed_page.html
+      - chrome/browser/resources/settings/performance_page/speed_page.ts
+      - chrome/browser/resources/settings/search_page/search_page.html
       - chrome/browser/resources/settings/reset_page/reset_profile_dialog.html.ts
       - chrome/browser/themes/BUILD.gn
       - chrome/browser/themes/theme_service.cc

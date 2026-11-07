@@ -1,12 +1,30 @@
 diff --git a/chrome/app/resources/chromium_strings_zh-CN.xtb b/chrome/app/resources/chromium_strings_zh-CN.xtb
-index 5c949b734078b252017a35fae56e9eaab72b101c..8809ec36053116622fe4852333e670e19dc0a3fa 100644
+index 5c949b734078b252017a35fae56e9eaab72b101c..9fa7f789efe025800347ea79269b41fc85da7dc4 100644
 --- a/chrome/app/resources/chromium_strings_zh-CN.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-CN.xtb
-@@ -1,6 +1,25 @@
+@@ -1,6 +1,43 @@
  <?xml version="1.0" ?>
  <!DOCTYPE translationbundle>
  <translationbundle lang="zh-CN">
 +<!-- Translations for the GensideAI branded message IDs. -->
++<translation id="362165712339936547">为您的 GensideAI 个人资料命名</translation>
++<translation id="6489745085938464523">此操作将：<ph name="LINE_BREAKS" />• 重置启动页、新标签页、搜索引擎和固定的标签页<ph name="LINE_BREAK" />• 停用扩展程序<ph name="LINE_BREAK" />• 删除 Cookie 及其他临时网站数据<ph name="LINE_BREAK" />• 重置 GensideAI 快捷方式<ph name="LINE_BREAKS" />书签、历史记录和已保存的密码不会受到影响。</translation>
++<translation id="1212240534999609947">关闭 GensideAI 后继续运行后台应用</translation>
++<translation id="1126094285847452523">此语言用于显示 GensideAI 中的菜单、设置、提醒及其他文字</translation>
++<translation id="8542979625168798270">Windows 启动时自动启动 GensideAI</translation>
++<translation id="6416830991373949810">自动启动 GensideAI，即刻开始浏览。</translation>
++<translation id="177497473149104069">点击消息、文档及其他应用中的链接时，均可使用 GensideAI 打开</translation>
++<translation id="2481804557302299818">如需搜索特定的 GensideAI 功能或扩展程序，请在地址栏中输入其快捷字词，然后按您选择的键盘按键</translation>
++<translation id="5816315531592649519">某些 GensideAI 功能和扩展程序自带快捷字词。您可以选择重新启用它们。</translation>
++<translation id="4606179729676389734">GensideAI 会释放闲置标签页占用的内存，为活跃标签页和其他应用提供更多计算机资源，并保持 GensideAI 快速运行。当您再次访问闲置标签页时，它们会自动恢复为活跃状态。<ph name="BEGIN_LINK" />详细了解内存节省模式<ph name="END_LINK" /></translation>
++<translation id="784216981019067595">GensideAI 会预加载网页，让浏览和搜索速度更快。<ph name="BEGIN_LINK" />详细了解预加载网页<ph name="END_LINK" /></translation>
++<translation id="8526230168980033747">GensideAI 会预加载更多您可能访问的网页，让这些网页在您访问时加载得更快</translation>
++<translation id="8490626216636958239">如果您允许使用 Cookie，GensideAI 可能会在预加载时使用 Cookie</translation>
++<translation id="704718847225936626">当网站请求以私密方式预加载其网页上的链接时，GensideAI 会使用 GensideAI 服务器。这会向被预加载的网站隐藏您的身份，但 GensideAI 会得知预加载了哪些网站。</translation>
++<translation id="481048615006082180">GensideAI 会预加载您可能访问的网页，让这些网页在您访问时加载得更快</translation>
++<translation id="7052882712271821412">使用 GensideAI 的 V8 引擎加快网站运行速度，但会略微降低 GensideAI 抵御攻击的能力</translation>
++<translation id="6418339884245254421">GensideAI 运行速度更快，使用 JavaScript 的功能应能正常运行</translation>
++<translation id="8190111454640050723">降低运行性能，但可增强 GensideAI 抵御攻击的能力</translation>
 +<translation id="1369404867046701422">增强型保护会对 GensideAI 无法识别的网站关闭 JavaScript 优化</translation>
 +<translation id="6843602745189774052">如果 GensideAI 发现您的某个密码出现在公开的数据泄露事件中，会向您发出警告</translation>
 +<translation id="3554700733392607171">让能够访问您网络流量的人更难了解您访问了哪些网站。GensideAI 会通过安全连接，在 DNS（域名系统）中查询网站的 IP 地址。</translation>

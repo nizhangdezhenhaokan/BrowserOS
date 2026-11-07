@@ -1,0 +1,25 @@
+diff --git a/chrome/browser/resources/settings/performance_page/performance_page.html b/chrome/browser/resources/settings/performance_page/performance_page.html
+index 9a2eedd65343ba77214d541be9140b3829b23677..beb35d424f02ce32cbdfdcb5149e77d62511e3aa 100644
+--- a/chrome/browser/resources/settings/performance_page/performance_page.html
++++ b/chrome/browser/resources/settings/performance_page/performance_page.html
+@@ -8,16 +8,15 @@
+     on-change="onPerformanceInterventionToggleButtonChange_"
+     pref="{{prefs.performance_tuning.intervention_notification.enabled}}"
+     label="$i18n{performanceInterventionEnabledLabel}"
+-    sub-label-with-link="$i18n{performanceInterventionEnabledDescription}"
+-    on-sub-label-link-clicked="onPerformanceInterventionLearnMoreLinkClick_">
++    sub-label="[[getDescriptionWithoutLinks_(
++        'performanceInterventionEnabledDescription')]]">
+   </settings-toggle-button>
+   <settings-toggle-button id="discardRingTreatmentToggleButton"
+     on-change="onDiscardRingChange_"
+     pref="{{prefs.performance_tuning.discard_ring_treatment.enabled}}"
+     label="$i18n{discardRingTreatmentEnabledLabel}"
+-    sub-label-with-link="
+-          $i18n{discardRingTreatmentEnabledDescriptionWithLearnLink}"
+-    on-sub-label-link-clicked="onDiscardRingTreatmentLearnMoreLinkClick_">
++    sub-label="[[getDescriptionWithoutLinks_(
++        'discardRingTreatmentEnabledDescriptionWithLearnLink')]]">
+   </settings-toggle-button>
+   <cr-link-row
+       label="$i18n{tabHoverPreviewCardLinkTitle}"

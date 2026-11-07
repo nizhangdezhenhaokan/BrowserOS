@@ -1,0 +1,30 @@
+diff --git a/chrome/browser/resources/extensions/sidebar.css b/chrome/browser/resources/extensions/sidebar.css
+index caca7faf444b8297ab4b9518227f757834b3a716..3c204e344e5bbcc2d7c4229508c81eab24fa5b19 100644
+--- a/chrome/browser/resources/extensions/sidebar.css
++++ b/chrome/browser/resources/extensions/sidebar.css
+@@ -45,25 +45,16 @@
+   margin-bottom: 8px;
+ }
+ 
+-#web-store-icon {
+-  --iron-icon-height: 24px;
+-  --iron-icon-width: 24px;
+-  margin-inline-end: 18px;
+-  margin-inline-start: -2px;
+-}
+-
+ .cr-secondary-text {
+   line-height: 19px;
+   margin-inline-end: 10px;
+ }
+ 
+-#discover-more-text a,
+ #promo-message-text a {
+   color: var(--cr-link-color);
+ }
+ 
+ :host-context([webui-refresh-2026]) {
+-  #discover-more-text a:focus,
+   #promo-message-text a:focus {
+     border-radius: 2px;
+     outline: solid 2px var(--cr-focus-outline-color);

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..d002c9386e1425b38e9015d3ce4d544fc98a6dd7 100644
+index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..2fac79f47e79e50535402f916ca867340daf143d 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
 @@ -13,7 +13,7 @@ export function getHtml(this: SettingsAboutPageElement) {
@@ -27,7 +27,7 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..d002c9386e1425b38e9015d3ce4d544f
          </a>
        </span>
  </if>
-+      <div class="secondary">BrowserOS - $i18n{aboutBrowserOSVersion}</div>
++      <div class="secondary">GensideAI - $i18n{aboutBrowserOSVersion}</div>
        <div class="secondary">$i18n{aboutBrowserVersion}</div>
      </div>
  <if expr="not is_chromeos">
@@ -44,11 +44,46 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..d002c9386e1425b38e9015d3ce4d544f
        </div>
        <cr-icon-button class="subpage-arrow"
            ?hidden="${!this.promoteUpdaterStatus_.actionable}"
-@@ -108,7 +98,6 @@ export function getHtml(this: SettingsAboutPageElement) {
- <settings-section>
-   <div class="info-sections">
-     <div class="info-section">
--      <div class="secondary">$i18n{aboutProductTitle}</div>
-       <div class="secondary">$i18n{aboutProductCopyright}</div>
+@@ -89,8 +79,6 @@ export function getHtml(this: SettingsAboutPageElement) {
      </div>
+   ` : ''}
+ </if>
+-  <cr-link-row class="hr" id="help" @click="${this.onHelpClick_}"
+-      label="$i18n{aboutGetHelpUsingChrome}" external></cr-link-row>
+ <if expr="_google_chrome">
+   <cr-link-row class="hr" id="reportIssue" @click="${this.onReportIssueClick_}"
+       ?hidden="${!this.feedbackAllowedPref_?.value}"
+@@ -105,29 +93,12 @@ export function getHtml(this: SettingsAboutPageElement) {
+       ?hidden="${!this.isManaged_}"></cr-link-row>
+ </settings-section>
  
+-<settings-section>
+-  <div class="info-sections">
+-    <div class="info-section">
+-      <div class="secondary">$i18n{aboutProductTitle}</div>
+-      <div class="secondary">$i18n{aboutProductCopyright}</div>
+-    </div>
+-
+-    <div class="info-section">
+-      <div class="secondary">$i18nRaw{aboutProductLicense}</div>
+-    </div>
+-<if expr="_google_chrome or _is_chrome_for_testing_branded">
+-    <div class="secondary">
+-      <a id="tos" href="$i18n{aboutTermsURL}">$i18n{aboutProductTos}</a>
+-    </div>
+-</if>
+ <if expr="not is_chromeos">
+-    ${this.shouldShowRelaunchDialog ? html`
+-      <relaunch-confirmation-dialog .restartType="${RestartType.RELAUNCH}"
+-          @close="${this.onRelaunchDialogClose}"></relaunch-confirmation-dialog>
+-    ` : ''}
++${this.shouldShowRelaunchDialog ? html`
++  <relaunch-confirmation-dialog .restartType="${RestartType.RELAUNCH}"
++      @close="${this.onRelaunchDialogClose}"></relaunch-confirmation-dialog>
++` : ''}
+ </if>
+-  </div>
+-</settings-section>
+ <!--_html_template_end_-->`;
+   // clang-format on
+ }

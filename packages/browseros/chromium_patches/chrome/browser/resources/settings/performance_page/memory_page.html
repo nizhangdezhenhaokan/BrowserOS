@@ -1,0 +1,14 @@
+diff --git a/chrome/browser/resources/settings/performance_page/memory_page.html b/chrome/browser/resources/settings/performance_page/memory_page.html
+index c801df4ced1247136d6ca9a80c6e8a2ca5c1b1f0..36e863a785299b0514abf388ce1862c723a0c688 100644
+--- a/chrome/browser/resources/settings/performance_page/memory_page.html
++++ b/chrome/browser/resources/settings/performance_page/memory_page.html
+@@ -12,8 +12,7 @@
+   <settings-toggle-button id="toggleButton" on-change="onMemorySaverModeChange_"
+       pref="{{prefs.performance_tuning.high_efficiency_mode.state}}"
+       label="$i18n{memorySaverModeLabel}"
+-      sub-label-with-link="$i18n{memorySaverModeDescription}"
+-      on-sub-label-link-clicked="onMemorySaverLearnMoreLinkClick_"
++      sub-label="[[getDescriptionWithoutLinks_('memorySaverModeDescription')]]"
+       numeric-unchecked-values="[[numericUncheckedValues_]]"
+       numeric-checked-value="[[numericCheckedValue_]]">
+   </settings-toggle-button>

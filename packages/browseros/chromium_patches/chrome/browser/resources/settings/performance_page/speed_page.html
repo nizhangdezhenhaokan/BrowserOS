@@ -1,0 +1,14 @@
+diff --git a/chrome/browser/resources/settings/performance_page/speed_page.html b/chrome/browser/resources/settings/performance_page/speed_page.html
+index 6703afd8da6cd9c7d79443c44df997e8c744f91e..2754a7f2da79cb8d7c755bf867ebc71147f46208 100644
+--- a/chrome/browser/resources/settings/performance_page/speed_page.html
++++ b/chrome/browser/resources/settings/performance_page/speed_page.html
+@@ -29,8 +29,7 @@
+   <settings-toggle-button id="preloadingToggle"
+       pref="{{prefs.net.network_prediction_options}}"
+       label="$i18n{preloadingPageTitle}"
+-      sub-label-with-link="$i18n{preloadingToggleSummary}"
+-      on-sub-label-link-clicked="onPreloadingLearnMoreLinkClick_"
++      sub-label="[[getDescriptionWithoutLinks_('preloadingToggleSummary')]]"
+       numeric-unchecked-values="[[numericUncheckedValues_]]"
+       numeric-checked-value="[[networkPredictionOptionsEnum_.STANDARD]]"
+       on-change="onPreloadingStateChange_">

@@ -1,5 +1,5 @@
 diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
-index 617723345b4bad153e76d769a0a5aa03d8862d71..688ecf2d15b55b0568ce29301fc4373855f99a95 100644
+index 617723345b4bad153e76d769a0a5aa03d8862d71..d19cf969e52924444b4423f6d6cd3196f5b71182 100644
 --- a/chrome/app/resources/generated_resources_zh-CN.xtb
 +++ b/chrome/app/resources/generated_resources_zh-CN.xtb
 @@ -6,7 +6,7 @@
@@ -56,6 +56,24 @@ index 617723345b4bad153e76d769a0a5aa03d8862d71..688ecf2d15b55b0568ce29301fc43738
  <translation id="4457472090507035117">请选择当前的声音：</translation>
  <translation id="4460014764210899310">取消分组</translation>
  <translation id="4461483878391246134">添加一律不提供翻译的语言</translation>
+@@ -5701,7 +5701,7 @@
+ <translation id="5214639857958972833">已创建“<ph name="BOOKMARK_TITLE" />”书签。</translation>
+ <translation id="5215450412607891876">开启延长安全更新</translation>
+ <translation id="5215502535566372932">选择国家/地区</translation>
+-<translation id="5216674789212441076">自动翻译实时字幕。系统会将字幕发送给 Google 进行翻译。</translation>
++<translation id="5216674789212441076">自动翻译实时字幕。系统会将字幕进行翻译</translation>
+ <translation id="5220011581825921581">搜索键 + 向上键</translation>
+ <translation id="5221516927483787768">无法投放 <ph name="HOST_NAME" /> 中的内容</translation>
+ <translation id="5222403284441421673">已阻止不安全的下载</translation>
+@@ -6238,7 +6238,7 @@
+ <translation id="5638170200695981015">请选择“在基本编辑器中打开”，以便使用有限的查看和编辑选项。</translation>
+ <translation id="5638202526629811571">请向家长或监护人展示此界面，以便他们决定是否同意你添加此扩展程序</translation>
+ <translation id="563821631542362636">允许网站保存数据</translation>
+-<translation id="5638309510554459422">在 <ph name="BEGIN_LINK" />Chrome 应用商店<ph name="END_LINK" />中查找扩展程序和主题背景</translation>
++<translation id="5638309510554459422">在<ph name="BEGIN_LINK" />应用商城<ph name="END_LINK" />中查找扩展程序和主题背景</translation>
+ <translation id="5639549361331209298">重新加载此网页，按下可查看更多选项</translation>
+ <translation id="5640133431808313291">管理安全密钥</translation>
+ <translation id="5640159004008030285">这个密码仅会保存到此设备上。若要在其他设备上使用该密码，请<ph name="BEGIN_LINK" />将它保存到您的 Google 账号<ph name="END_LINK" />。</translation>
 @@ -6312,7 +6312,7 @@
  <translation id="5701786609538182967">其他应用已设为与<ph name="APP_NAME" />打开同样的链接。此操作会阻止<ph name="APP_NAME_2" />、<ph name="APP_NAME_3" />、<ph name="APP_NAME_4" />和另外 1 款应用打开受支持的链接。</translation>
  <translation id="5702161882524398150">询问关于上一个标签页的问题</translation>
