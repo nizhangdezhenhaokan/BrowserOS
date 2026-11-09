@@ -1,12 +1,22 @@
 diff --git a/chrome/app/resources/chromium_strings_zh-CN.xtb b/chrome/app/resources/chromium_strings_zh-CN.xtb
-index 5c949b734078b252017a35fae56e9eaab72b101c..9fa7f789efe025800347ea79269b41fc85da7dc4 100644
+index 5c949b734078b252017a35fae56e9eaab72b101c..cf218476ac794665d4dc8f3717c977f096be50f4 100644
 --- a/chrome/app/resources/chromium_strings_zh-CN.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-CN.xtb
-@@ -1,6 +1,43 @@
+@@ -1,6 +1,53 @@
  <?xml version="1.0" ?>
  <!DOCTYPE translationbundle>
  <translationbundle lang="zh-CN">
 +<!-- Translations for the GensideAI branded message IDs. -->
++<translation id="1146418094888714464">自定义及控制 GensideAI</translation>
++<translation id="2448999379107304048">自定义及控制 GensideAI。有可用更新。</translation>
++<translation id="5191221363426704058">自定义及控制 GensideAI。有需要您注意的事项，点击查看详情。</translation>
++<translation id="3292929344834420527">自定义及控制 GensideAI。将 GensideAI 设为默认浏览器。</translation>
++<translation id="6856957651804060232">谁在使用 GensideAI？</translation>
++<translation id="6938538917260265169">使用 GensideAI 个人资料，您可以分别管理各自的浏览数据。为亲友创建个人资料，或将工作与生活分开。</translation>
++<translation id="5375401427119340283">管理 GensideAI 个人资料</translation>
++<translation id="2240344589213614065">管理 GensideAI 个人资料</translation>
++<translation id="6192677535772128809">添加 GensideAI 个人资料</translation>
++<translation id="1528449733214730223">添加 GensideAI 个人资料</translation>
 +<translation id="362165712339936547">为您的 GensideAI 个人资料命名</translation>
 +<translation id="6489745085938464523">此操作将：<ph name="LINE_BREAKS" />• 重置启动页、新标签页、搜索引擎和固定的标签页<ph name="LINE_BREAK" />• 停用扩展程序<ph name="LINE_BREAK" />• 删除 Cookie 及其他临时网站数据<ph name="LINE_BREAK" />• 重置 GensideAI 快捷方式<ph name="LINE_BREAKS" />书签、历史记录和已保存的密码不会受到影响。</translation>
 +<translation id="1212240534999609947">关闭 GensideAI 后继续运行后台应用</translation>

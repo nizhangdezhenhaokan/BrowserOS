@@ -1,5 +1,5 @@
 diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
-index 617723345b4bad153e76d769a0a5aa03d8862d71..d19cf969e52924444b4423f6d6cd3196f5b71182 100644
+index 617723345b4bad153e76d769a0a5aa03d8862d71..c008ef882463203757cf2858370e6fa8e456d548 100644
 --- a/chrome/app/resources/generated_resources_zh-CN.xtb
 +++ b/chrome/app/resources/generated_resources_zh-CN.xtb
 @@ -6,7 +6,7 @@
@@ -83,6 +83,15 @@ index 617723345b4bad153e76d769a0a5aa03d8862d71..d19cf969e52924444b4423f6d6cd3196
  <translation id="5705005699929844214">总是显示无障碍选项</translation>
  <translation id="5705882733397021510">返回</translation>
  <translation id="5707079561391284762">跟随光标移动</translation>
+@@ -6337,7 +6337,7 @@
+ <translation id="5729712731028706266">视图(&amp;V)</translation>
+ <translation id="5731247495086897348">粘贴并转到(&amp;S)</translation>
+ <translation id="5733109311583381874">将您自己的字词添加到用户字典中，以便自定义候选转换字词。</translation>
+-<translation id="5733669387494115331">Google 服务设置</translation>
++<translation id="5733669387494115331">服务设置</translation>
+ <translation id="5734362860645681824">通讯</translation>
+ <translation id="5734697361979786483">添加文件共享</translation>
+ <translation id="573520097779121706">使用 7、8、9、u、o、j、k、l 键可移动光标</translation>
 @@ -6481,7 +6481,7 @@
  <translation id="5841270259333717135">配置以太网</translation>
  <translation id="5841338463993781099">要保存到账号吗？</translation>
@@ -92,6 +101,15 @@ index 617723345b4bad153e76d769a0a5aa03d8862d71..d19cf969e52924444b4423f6d6cd3196
  <translation id="5844624110926956645">{NUM_NOTIFICATION,plural, =1{每天大约 1 条通知}other{每天大约 {NUM_NOTIFICATION} 条通知}}</translation>
  <translation id="5844685625984052392">提示</translation>
  <translation id="5846200638699387931">相关语法错误：<ph name="ERROR_LINE" /></translation>
+@@ -7616,7 +7616,7 @@
+ <translation id="6707389671160270963">SSL 客户端证书</translation>
+ <translation id="6707671917294473995">不允许网站使用您的摄像头</translation>
+ <translation id="6709002550153567782">{NUM_PAGES,plural, =0{<ph name="PAGE_TITLE" />}=1{<ph name="PAGE_TITLE" /> 及另外 1 个标签页}other{<ph name="PAGE_TITLE" /> 及另外 # 个标签页}}</translation>
+-<translation id="6710172959248731469">Google 服务设置</translation>
++<translation id="6710172959248731469">服务设置</translation>
+ <translation id="6710213216561001401">上一项</translation>
+ <translation id="6710394144992407503">在网页上输入文字时检查是否有拼写错误</translation>
+ <translation id="6711236403841768371"><ph name="END_DATE" />之前</translation>
 @@ -9068,7 +9068,7 @@
  <translation id="7774581652827321413">获取此网页的摘要、进行相关搜索以及查询关于此网页的其他实用信息</translation>
  <translation id="7775694664330414886">此标签页已移至未命名的组中 - 该组包含<ph name="GROUP_CONTENTS" /></translation>

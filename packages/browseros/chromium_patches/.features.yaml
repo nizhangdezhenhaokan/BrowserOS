@@ -67,6 +67,8 @@ features:
       - chrome/app/resources/chromium_strings_zh-CN.xtb
       - chrome/app/resources/generated_resources_zh-CN.xtb
       - components/strings/components_strings_zh-CN.xtb
+      # Hide the profile picker logo until the product artwork is ready.
+      - chrome/browser/resources/signin/profile_picker/profile_picker_main_view.html.ts
       # Branding file paths
       - chrome/browser/extensions/extension_url_overrides.cc
       - chrome/app/BUILD.gn
@@ -427,6 +429,8 @@ features:
   chromium-ui-fixes:
     description: "fix: chromium ui and behavior fixes"
     files:
+      - chrome/browser/ui/toolbar/app_menu_model.cc
+      - chrome/browser/ui/toolbar/app_menu_model_unittest.cc
       - chrome/browser/profiles/profile.cc
       - chrome/browser/prefs/pref_functional_browsertest.cc
       - chrome/browser/about_flags.cc
