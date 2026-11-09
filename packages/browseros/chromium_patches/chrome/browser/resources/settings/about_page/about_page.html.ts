@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..0e7f6e7b7b402bf6d0f8d62c543901cf69dd371a 100644
+index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..ca3a90fd9ddc9b0fd84eadff616df01558051d26 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
 @@ -13,7 +13,7 @@ export function getHtml(this: SettingsAboutPageElement) {
@@ -23,7 +23,7 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..0e7f6e7b7b402bf6d0f8d62c543901cf
        </div>
        <span id="deprecationWarning"
            ?hidden="${!this.obsoleteSystemInfo_.obsolete}">
-@@ -55,7 +50,7 @@ export function getHtml(this: SettingsAboutPageElement) {
+@@ -55,11 +50,19 @@ export function getHtml(this: SettingsAboutPageElement) {
          </a>
        </span>
  </if>
@@ -32,7 +32,19 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..0e7f6e7b7b402bf6d0f8d62c543901cf
      </div>
  <if expr="not is_chromeos">
      <div class="separator" ?hidden="${!this.showButtonContainer_}"></div>
-@@ -75,12 +70,6 @@ export function getHtml(this: SettingsAboutPageElement) {
+     <span id="buttonContainer" ?hidden="${!this.showButtonContainer_}">
++<if expr="is_win">
++      <cr-button id="checkForUpdates"
++          ?hidden="${!this.shouldShowCheckForUpdates_()}"
++          ?disabled="${this.isCheckForUpdatesDisabled_()}"
++          @click="${this.onCheckForUpdatesClick_}">
++        $i18n{aboutCheckForUpdates}
++      </cr-button>
++</if>
+       <cr-button id="relaunch" ?hidden="${!this.showRelaunch_}"
+           @click="${this.onRelaunchClick_}">
+         $i18n{aboutRelaunch}
+@@ -75,12 +78,6 @@ export function getHtml(this: SettingsAboutPageElement) {
          @click="${this.onPromoteUpdaterClick_}">
        <div class="flex">
          ${this.promoteUpdaterStatus_.text}
@@ -45,7 +57,7 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..0e7f6e7b7b402bf6d0f8d62c543901cf
        </div>
        <cr-icon-button class="subpage-arrow"
            ?hidden="${!this.promoteUpdaterStatus_.actionable}"
-@@ -89,8 +78,6 @@ export function getHtml(this: SettingsAboutPageElement) {
+@@ -89,8 +86,6 @@ export function getHtml(this: SettingsAboutPageElement) {
      </div>
    ` : ''}
  </if>
@@ -54,10 +66,10 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..0e7f6e7b7b402bf6d0f8d62c543901cf
  <if expr="_google_chrome">
    <cr-link-row class="hr" id="reportIssue" @click="${this.onReportIssueClick_}"
        ?hidden="${!this.feedbackAllowedPref_?.value}"
-@@ -105,29 +92,12 @@ export function getHtml(this: SettingsAboutPageElement) {
+@@ -105,29 +100,12 @@ export function getHtml(this: SettingsAboutPageElement) {
        ?hidden="${!this.isManaged_}"></cr-link-row>
  </settings-section>
- 
+
 -<settings-section>
 -  <div class="info-sections">
 -    <div class="info-section">
