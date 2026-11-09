@@ -218,6 +218,14 @@ function bootstrapCurrentSchema(sqlite: BunDatabase): void {
     if (!conversationColumns.some((column) => column.name === 'title')) {
       sqlite.exec('ALTER TABLE conversations ADD COLUMN title text')
     }
+    const scheduleColumns = sqlite
+      .query<{ name: string }, []>('PRAGMA table_info(scheduled_jobs)')
+      .all()
+    if (!scheduleColumns.some((column) => column.name === 'skill_ids')) {
+      sqlite.exec(
+        "ALTER TABLE scheduled_jobs ADD COLUMN skill_ids text DEFAULT '[]' NOT NULL",
+      )
+    }
     const insertMigration = sqlite.prepare(`
       INSERT INTO __drizzle_migrations ("hash", "created_at")
       SELECT ?, ?
@@ -316,6 +324,11 @@ const currentMigrationHistory = [
     hash: 'e2892e07629b88c53a33dda9e8e980a6f91ee0be5b2dce333f2ed3258d48b1ac',
     createdAt: 1792570145265,
   },
+  {
+    tag: '0015_add_scheduled_job_skills',
+    hash: '06cab44f215f99ab99dd44889c17f42c22a3bbc723274680f27884d59566cec1',
+    createdAt: 1794192124193,
+  },
 ]
 
 // TODO(nikhil): Remove this fallback once Windows/Linux packaging always includes Drizzle migrations.
@@ -368,6 +381,7 @@ const currentSchemaStatements = [
       profile_id text,
       name text NOT NULL,
       query text NOT NULL,
+      skill_ids text DEFAULT '[]' NOT NULL,
       schedule_type text NOT NULL,
       schedule_time text,
       schedule_interval integer,

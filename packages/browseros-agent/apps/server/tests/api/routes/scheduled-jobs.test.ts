@@ -14,6 +14,7 @@ function row(overrides: Partial<ScheduledJobRow> = {}): ScheduledJobRow {
     profileId: null,
     name: 'Morning digest',
     query: 'summarise my inbox',
+    skillIds: [],
     scheduleType: 'daily',
     scheduleTime: '09:00',
     scheduleInterval: null,
@@ -35,6 +36,7 @@ function memoryStore(initial: ScheduledJobRow[] = []) {
       const existing = rows.get(input.id)
       const saved = {
         ...row(),
+        ...existing,
         ...input,
         createdAt: existing?.createdAt ?? input.createdAt ?? 100,
         updatedAt: 200,
@@ -117,6 +119,36 @@ describe('scheduled job routes', () => {
     expect(response.status).toBe(200)
     expect(rows.get(JOB_ID)?.providerId).toBeNull()
   })
+
+  it('saves, deduplicates and clears selected skills', async () => {
+    const { store, rows } = memoryStore()
+    const routes = createScheduledJobRoutes({ store })
+    const response = await put(routes, {
+      ...body,
+      skillIds: ['finance', 'summary', 'finance'],
+    })
+    expect(response.status).toBe(200)
+    expect((await response.json()).job.skillIds).toEqual(['finance', 'summary'])
+    expect((await (await routes.request('/')).json()).jobs[0].skillIds).toEqual(
+      ['finance', 'summary'],
+    )
+    await put(routes, { ...body, skillIds: [] })
+    expect(rows.get(JOB_ID)?.skillIds).toEqual([])
+  })
+
+  it('preserves skills when an older client omits them', async () => {
+    const { store, rows } = memoryStore([row({ skillIds: ['finance'] })])
+    await put(createScheduledJobRoutes({ store }), { ...body, lastRunAt: 123 })
+    expect(rows.get(JOB_ID)?.skillIds).toEqual(['finance'])
+  })
+
+  it.each([{ skillIds: [''] }, { skillIds: [null] }, { skillIds: 'finance' }])(
+    'rejects invalid skill IDs: %j',
+    async ({ skillIds }) => {
+      const routes = createScheduledJobRoutes(memoryStore())
+      expect((await put(routes, { ...body, skillIds })).status).toBe(400)
+    },
+  )
 
   it('rejects an unknown schedule type', async () => {
     const routes = createScheduledJobRoutes(memoryStore())

@@ -68,6 +68,13 @@ describe('toScheduledJob', () => {
     expect(job.providerId).toBeUndefined()
     expect(job.scheduleInterval).toBeUndefined()
   })
+
+  it('defaults old jobs to no selected skills and round-trips selections', () => {
+    expect(toScheduledJob(jobRow()).skillIds).toEqual([])
+    const job = toScheduledJob(jobRow({ skillIds: ['finance', 'summary'] }))
+    expect(toScheduledJobPayload(job).skillIds).toEqual(['finance', 'summary'])
+    expect(toScheduledJobPayload({ ...job, skillIds: [] }).skillIds).toEqual([])
+  })
 })
 
 describe('toScheduledJobPayload', () => {
@@ -156,7 +163,12 @@ describe('applyLastRunAt', () => {
   it('keeps an edit made to any field while the run was going', () => {
     const current = [
       toScheduledJob(
-        jobRow({ enabled: false, query: 'changed', providerId: 'other' }),
+        jobRow({
+          enabled: false,
+          query: 'changed',
+          providerId: 'other',
+          skillIds: ['new-skill'],
+        }),
       ),
     ]
 
@@ -164,6 +176,7 @@ describe('applyLastRunAt', () => {
       enabled: false,
       query: 'changed',
       providerId: 'other',
+      skillIds: ['new-skill'],
     })
   })
 

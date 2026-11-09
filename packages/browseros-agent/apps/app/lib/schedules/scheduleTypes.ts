@@ -2,6 +2,7 @@ export interface ScheduledJob {
   id: string
   name: string
   query: string
+  skillIds?: string[]
   scheduleType: 'daily' | 'hourly' | 'minutes'
   scheduleTime?: string
   scheduleInterval?: number

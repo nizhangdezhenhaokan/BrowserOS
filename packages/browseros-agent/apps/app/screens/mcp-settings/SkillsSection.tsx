@@ -23,7 +23,7 @@ import {
   SKILLS_QUERY_KEY,
   type Skill,
   type SkillCatalog,
-} from './skills-api'
+} from '@/modules/skills/skills.api'
 
 export function SkillsSection() {
   const [isOpen, setIsOpen] = useState(false)

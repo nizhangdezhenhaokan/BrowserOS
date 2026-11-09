@@ -28,6 +28,11 @@ const UpsertJobSchema = z.object({
   profileId: z.string().nullish(),
   name: z.string().min(1),
   query: z.string().min(1),
+  // Optional so older clients can update a job without clearing its skills.
+  skillIds: z
+    .array(z.string().trim().min(1))
+    .transform((ids) => [...new Set(ids)])
+    .optional(),
   scheduleType: z.enum(['daily', 'hourly', 'minutes']),
   scheduleTime: z.string().nullish(),
   scheduleInterval: z.number().nullish(),

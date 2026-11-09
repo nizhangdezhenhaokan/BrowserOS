@@ -1,0 +1,1 @@
+ALTER TABLE `scheduled_jobs` ADD `skill_ids` text DEFAULT '[]' NOT NULL;

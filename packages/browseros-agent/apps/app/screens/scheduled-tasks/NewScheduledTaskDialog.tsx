@@ -45,6 +45,7 @@ import { useAcpAgents } from '@/modules/agents/agents.hooks'
 import { toProviderOption } from '@/modules/chat/chat-session-request'
 import { buildSidepanelChatTargets } from '@/modules/chat/sidepanel-chat-targets'
 import { useLlmProviders } from '@/modules/llm-providers/llm-providers.hooks'
+import { ScheduledTaskSkillsSelector } from './ScheduledTaskSkillsSelector'
 import type { ScheduledJob } from './types'
 
 const formSchema = z
@@ -54,6 +55,7 @@ const formSchema = z
       .min(1, '请输入任务名称')
       .max(100, '任务名称不能超过 100 个字符'),
     query: z.string().min(1, '请输入任务指令'),
+    skillIds: z.array(z.string()),
     scheduleType: z.enum(['daily', 'hourly', 'minutes']),
     scheduleTime: z.string().optional(),
     scheduleInterval: z.number().int().min(1).max(60).optional(),
@@ -111,6 +113,7 @@ export const NewScheduledTaskDialog: FC<NewScheduledTaskDialogProps> = ({
     defaultValues: {
       name: '',
       query: '',
+      skillIds: [],
       scheduleType: 'daily',
       scheduleTime: '09:00',
       scheduleInterval: 1,
@@ -136,6 +139,7 @@ export const NewScheduledTaskDialog: FC<NewScheduledTaskDialogProps> = ({
         form.reset({
           name: initialValues.name,
           query: initialValues.query,
+          skillIds: initialValues.skillIds ?? [],
           scheduleType: initialValues.scheduleType,
           scheduleTime: initialValues.scheduleTime || '09:00',
           scheduleInterval: initialValues.scheduleInterval || 1,
@@ -146,6 +150,7 @@ export const NewScheduledTaskDialog: FC<NewScheduledTaskDialogProps> = ({
         form.reset({
           name: '',
           query: '',
+          skillIds: [],
           scheduleType: 'daily',
           scheduleTime: '09:00',
           scheduleInterval: 1,
@@ -248,6 +253,7 @@ export const NewScheduledTaskDialog: FC<NewScheduledTaskDialogProps> = ({
       await onSave({
         name: values.name.trim(),
         query: values.query.trim(),
+        skillIds: [...new Set(values.skillIds)],
         scheduleType: values.scheduleType,
         scheduleTime:
           values.scheduleType === 'daily' ? values.scheduleTime : undefined,
@@ -268,7 +274,7 @@ export const NewScheduledTaskDialog: FC<NewScheduledTaskDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {isEditing ? '编辑定时任务' : '新建定时任务'}
@@ -346,6 +352,29 @@ export const NewScheduledTaskDialog: FC<NewScheduledTaskDialogProps> = ({
                   ) : (
                     <FormDescription>将发送给智能体的任务指令</FormDescription>
                   )}
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="skillIds"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>使用技能（可选）</FormLabel>
+                  <FormControl>
+                    <ScheduledTaskSkillsSelector
+                      active={open}
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    可选择一个或多个技能，不选时由智能体自行判断。
+                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}

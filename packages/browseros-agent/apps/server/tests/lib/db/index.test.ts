@@ -224,6 +224,7 @@ describe('database initialization', () => {
       const dbPath = join(mkTempDir(), 'browseros.sqlite')
       const old = initializeDb({ dbPath })
       old.sqlite.exec('ALTER TABLE providers DROP COLUMN headers')
+      old.sqlite.exec('ALTER TABLE scheduled_jobs DROP COLUMN skill_ids')
       old.sqlite.exec('ALTER TABLE conversations DROP COLUMN title')
       // Recreate the schema before these migrations, including tables added later.
       old.sqlite.exec('DROP TABLE a2a_expert_tasks')
@@ -270,6 +271,7 @@ describe('database initialization', () => {
       const old = initializeDb({ dbPath })
       old.sqlite.exec('ALTER TABLE conversations DROP COLUMN title')
       old.sqlite.exec('DROP TABLE a2a_expert_tasks')
+      old.sqlite.exec('ALTER TABLE scheduled_jobs DROP COLUMN skill_ids')
       old.sqlite.exec('DROP TABLE a2a_expert_contexts')
       old.sqlite.exec('DROP TABLE a2a_experts')
       old.sqlite
@@ -297,6 +299,61 @@ describe('database initialization', () => {
         messages: '[]',
         last_messaged_at: 123,
       })
+    },
+  )
+
+  it.each([false, true])(
+    'adds selected skills to existing tasks without losing history (missing migrations: %s)',
+    async (missingMigrations) => {
+      const dbPath = join(mkTempDir(), 'browseros.sqlite')
+      const old = initializeDb({ dbPath })
+      const input = {
+        id: 'existing-task',
+        name: '任务',
+        query: '原始指令',
+        scheduleType: 'daily' as const,
+        scheduleTime: '09:00',
+      }
+      await dbScheduledJobStore.upsert(input)
+      await dbScheduledJobRunStore.upsert({
+        id: 'existing-run',
+        jobId: input.id,
+        status: 'completed',
+        startedAt: 100,
+      })
+      old.sqlite.exec('ALTER TABLE scheduled_jobs DROP COLUMN skill_ids')
+      old.sqlite
+        .query('DELETE FROM __drizzle_migrations WHERE created_at >= ?')
+        .run(1794192124193)
+      closeDb()
+      initializeDb({
+        dbPath,
+        ...(missingMigrations && {
+          migrationsDir: join(mkTempDir(), 'missing'),
+        }),
+      })
+      expect(await dbScheduledJobStore.get(input.id)).toMatchObject({
+        ...input,
+        skillIds: [],
+      })
+      expect(await dbScheduledJobRunStore.get('existing-run')).toMatchObject({
+        status: 'completed',
+      })
+      await dbScheduledJobStore.upsert({
+        ...input,
+        skillIds: ['finance', 'summary'],
+      })
+      // An older client or metadata update must preserve the selection.
+      await dbScheduledJobStore.upsert({ ...input, lastRunAt: 200 })
+      expect((await dbScheduledJobStore.get(input.id))?.skillIds).toEqual([
+        'finance',
+        'summary',
+      ])
+      await dbScheduledJobStore.upsert({ ...input, skillIds: [] })
+      expect((await dbScheduledJobStore.get(input.id))?.skillIds).toEqual([])
+      closeDb()
+      initializeDb({ dbPath })
+      expect((await dbScheduledJobStore.get(input.id))?.skillIds).toEqual([])
     },
   )
 

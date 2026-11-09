@@ -9,6 +9,7 @@ export interface ScheduledJobRow {
   id: string
   name: string
   query: string
+  skillIds?: string[]
   scheduleType: ScheduledJob['scheduleType']
   scheduleTime: string | null
   scheduleInterval: number | null
@@ -52,6 +53,7 @@ export function toScheduledJob(row: ScheduledJobRow): ScheduledJob {
     id: row.id,
     name: row.name,
     query: row.query,
+    skillIds: row.skillIds ?? [],
     scheduleType: row.scheduleType,
     scheduleTime: orUndefined(row.scheduleTime),
     scheduleInterval: orUndefined(row.scheduleInterval),
@@ -69,6 +71,7 @@ export function toScheduledJobPayload(job: ScheduledJob) {
   return {
     name: job.name,
     query: job.query,
+    skillIds: job.skillIds ?? [],
     scheduleType: job.scheduleType,
     scheduleTime: job.scheduleTime,
     scheduleInterval: job.scheduleInterval,

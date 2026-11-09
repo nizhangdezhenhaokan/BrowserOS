@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { TIMEOUTS } from '@browseros/shared/constants/timeouts'
-import { requestSkills, type SkillCatalog } from './skills-api'
+import { requestSkills, type SkillCatalog } from './skills.api'
 
 const originalFetch = globalThis.fetch
 afterEach(() => {

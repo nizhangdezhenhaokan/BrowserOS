@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test'
+import { buildScheduledTaskMessage } from './buildScheduledTaskMessage'
 
 const context = {
   value: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' as string | undefined,
@@ -23,6 +24,23 @@ afterEach(() => {
 })
 
 describe('scheduled chat credentials', () => {
+  it('sends the same selected-skill instruction in both chat message fields', async () => {
+    let body: Record<string, unknown> = {}
+    globalThis.fetch = mock(async (_url: unknown, init: RequestInit) => {
+      body = JSON.parse(String(init.body))
+      return new Response('data: {"type":"finish","finishReason":"stop"}\n\n')
+    }) as never
+    const message = buildScheduledTaskMessage(
+      '执行任务',
+      ['finance'],
+      [{ id: 'finance', name: '财务取数', enabled: true }],
+    )
+    await getChatServerResponse({ message })
+    expect(body.message).toBe(message)
+    expect(body.messages).toEqual([{ role: 'user', content: message }])
+    expect(body.isScheduledTask).toBe(true)
+  })
+
   it('reads the current browser context on each run and sends no secret', async () => {
     const bodies: Record<string, unknown>[] = []
     globalThis.fetch = mock(async (_url: unknown, init: RequestInit) => {

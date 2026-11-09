@@ -15,6 +15,7 @@ function memoryStore(): ScheduledJobStore {
     get: async (id) => rows.get(id) ?? null,
     upsert: async (input) => {
       const job: ScheduledJobRow = {
+        skillIds: [],
         profileId: null,
         scheduleTime: null,
         scheduleInterval: null,

@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { createElement, type FC, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { UseAgentServerUrlResult } from '@/modules/browseros/agent-server-url.hooks'
-import type { SkillCatalog } from './skills-api'
+import type { SkillCatalog } from '@/modules/skills/skills.api'
 
 let server: UseAgentServerUrlResult = {
   baseUrl: 'http://127.0.0.1:9105',

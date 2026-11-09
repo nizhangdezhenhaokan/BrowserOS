@@ -29,6 +29,10 @@ export const scheduledJobs = sqliteTable(
     profileId: text('profile_id'),
     name: text('name').notNull(),
     query: text('query').notNull(),
+    skillIds: text('skill_ids', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default([]),
     scheduleType: text('schedule_type', {
       enum: ['daily', 'hourly', 'minutes'],
     }).notNull(),

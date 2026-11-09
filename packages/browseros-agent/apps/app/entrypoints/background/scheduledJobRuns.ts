@@ -1,4 +1,6 @@
+import { getAgentServerUrl } from '@/lib/browseros/helpers'
 import { onScheduleMessage } from '@/lib/messaging/schedules/scheduleMessages'
+import { buildScheduledTaskMessage } from '@/lib/schedules/buildScheduledTaskMessage'
 import { createAlarmFromJob } from '@/lib/schedules/createAlarmFromJob'
 import { getChatServerResponse } from '@/lib/schedules/getChatServerResponse'
 import type { ScheduledJobRun } from '@/lib/schedules/scheduleTypes'
@@ -9,6 +11,7 @@ import {
   putScheduledJobRun,
 } from '@/modules/schedules/schedules.api'
 import { applyLastRunAt } from '@/modules/schedules/schedules.helpers'
+import { requestSkills, type SkillCatalog } from '@/modules/skills/skills.api'
 
 const STALE_TIMEOUT_MS = 10 * 60 * 1000 // 10 minutes
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000
@@ -111,8 +114,30 @@ export const scheduledJobRuns = async () => {
     runAbortControllers.set(jobRun.id, abortController)
 
     try {
+      let message = job.query
+      if (job.skillIds?.length) {
+        let catalog: SkillCatalog
+        try {
+          catalog = await requestSkills<SkillCatalog>(
+            await getAgentServerUrl(),
+            '',
+            'GET',
+            undefined,
+            abortController.signal,
+          )
+        } catch (error) {
+          throw new Error(
+            `无法读取任务指定的技能：${error instanceof Error ? error.message : String(error)}`,
+          )
+        }
+        message = buildScheduledTaskMessage(
+          job.query,
+          job.skillIds,
+          catalog.skills,
+        )
+      }
       const response = await getChatServerResponse({
-        message: job.query,
+        message,
         signal: abortController.signal,
         providerId: job.providerId,
       })
