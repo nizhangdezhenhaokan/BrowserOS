@@ -1,15 +1,17 @@
 diff --git a/chrome/browser/ui/webui/help/winsparkle_version_updater_win.h b/chrome/browser/ui/webui/help/winsparkle_version_updater_win.h
 new file mode 100644
-index 0000000000000..66058657abe14
+index 0000000000000000000000000000000000000000..3cda10ecfa3fc6d0b528cac6f9a2d7ed4ab179e3
 --- /dev/null
 +++ b/chrome/browser/ui/webui/help/winsparkle_version_updater_win.h
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,46 @@
 +// Copyright 2024 BrowserOS Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
 +
 +#ifndef CHROME_BROWSER_UI_WEBUI_HELP_WINSPARKLE_VERSION_UPDATER_WIN_H_
 +#define CHROME_BROWSER_UI_WEBUI_HELP_WINSPARKLE_VERSION_UPDATER_WIN_H_
++
++#include <string>
 +
 +#include "base/memory/weak_ptr.h"
 +#include "chrome/browser/ui/webui/help/version_updater.h"
@@ -40,7 +42,8 @@ index 0000000000000..66058657abe14
 +
 + private:
 +  void OnPendingRestartCheck(bool is_update_pending_restart);
-+  void RunCallback(Status status);
++  void RunCallback(Status status,
++                   const std::u16string& message = std::u16string());
 +
 +  StatusCallback status_callback_;
 +  base::WeakPtrFactory<WinSparkleVersionUpdater> weak_factory_{this};

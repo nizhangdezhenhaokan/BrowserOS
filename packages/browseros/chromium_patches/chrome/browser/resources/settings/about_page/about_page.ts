@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/about_page/about_page.ts b/chrome/browser/resources/settings/about_page/about_page.ts
-index dd9d93e518b3665fa3745bf03cbc126804f55e65..ce1eaf6a19cd086f8537905b764d9682f8dabe43 100644
+index dd9d93e518b3665fa3745bf03cbc126804f55e65..d0a6e38275f242e5fcda8b8e260f60fb03ac6133 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.ts
 @@ -162,10 +162,15 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
@@ -55,3 +55,17 @@ index dd9d93e518b3665fa3745bf03cbc126804f55e65..ce1eaf6a19cd086f8537905b764d9682
 
    protected onRelaunchClick_() {
      this.performRestart(RestartType.RELAUNCH);
+@@ -251,7 +280,13 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
+       case UpdateStatus.NEARLY_UPDATED:
+         return this.i18nAdvanced('aboutUpgradeRelaunch');
+       case UpdateStatus.UPDATED:
++        if (this.currentUpdateStatusEvent_!.message) {
++          return sanitizeInnerHtml(this.currentUpdateStatusEvent_!.message);
++        }
+         return this.i18nAdvanced('aboutUpgradeUpToDate');
+       case UpdateStatus.UPDATING:
++        if (this.currentUpdateStatusEvent_!.message) {
++          return sanitizeInnerHtml(this.currentUpdateStatusEvent_!.message);
++        }
+         assert(typeof this.currentUpdateStatusEvent_!.progress === 'number');
+         const progressPercent = this.currentUpdateStatusEvent_!.progress + '%';

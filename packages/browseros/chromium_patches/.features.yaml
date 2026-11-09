@@ -89,6 +89,12 @@ features:
       # Custom vector icons
       - components/vector_icons/BUILD.gn
 
+  gensideai-default-bookmarks:
+    description: "feat: seed digital workbench bookmark on first install and upgrade"
+    files:
+      - chrome/browser/bookmarks/BUILD.gn
+      - chrome/browser/bookmarks/bookmark_model_factory.cc
+
   gensideai-new-tab:
     description: "feat: GensideAI native new tab branding with Chromium customization"
     files:
