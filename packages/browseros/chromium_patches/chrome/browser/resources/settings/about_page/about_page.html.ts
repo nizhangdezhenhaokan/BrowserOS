@@ -23,15 +23,15 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..2fac79f47e79e50535402f916ca86734
        </div>
        <span id="deprecationWarning"
            ?hidden="${!this.obsoleteSystemInfo_.obsolete}">
-@@ -55,6 +50,7 @@ export function getHtml(this: SettingsAboutPageElement) {
+@@ -55,6 +50,6 @@ export function getHtml(this: SettingsAboutPageElement) {
          </a>
        </span>
  </if>
+-      <div class="secondary">$i18n{aboutBrowserVersion}</div>
 +      <div class="secondary">GensideAI - $i18n{aboutBrowserOSVersion}</div>
-       <div class="secondary">$i18n{aboutBrowserVersion}</div>
      </div>
  <if expr="not is_chromeos">
-@@ -75,12 +71,6 @@ export function getHtml(this: SettingsAboutPageElement) {
+@@ -75,12 +70,6 @@ export function getHtml(this: SettingsAboutPageElement) {
          @click="${this.onPromoteUpdaterClick_}">
        <div class="flex">
          ${this.promoteUpdaterStatus_.text}
@@ -44,7 +44,7 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..2fac79f47e79e50535402f916ca86734
        </div>
        <cr-icon-button class="subpage-arrow"
            ?hidden="${!this.promoteUpdaterStatus_.actionable}"
-@@ -89,8 +79,6 @@ export function getHtml(this: SettingsAboutPageElement) {
+@@ -89,8 +78,6 @@ export function getHtml(this: SettingsAboutPageElement) {
      </div>
    ` : ''}
  </if>
@@ -53,7 +53,7 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..2fac79f47e79e50535402f916ca86734
  <if expr="_google_chrome">
    <cr-link-row class="hr" id="reportIssue" @click="${this.onReportIssueClick_}"
        ?hidden="${!this.feedbackAllowedPref_?.value}"
-@@ -105,29 +93,12 @@ export function getHtml(this: SettingsAboutPageElement) {
+@@ -105,29 +92,12 @@ export function getHtml(this: SettingsAboutPageElement) {
        ?hidden="${!this.isManaged_}"></cr-link-row>
  </settings-section>
  

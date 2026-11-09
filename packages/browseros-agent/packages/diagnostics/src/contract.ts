@@ -128,9 +128,7 @@ export function productName(product: DiagnosticsSnapshot['product']): string {
 }
 
 export function formatMemory(bytes: number | null): string {
-  return bytes === null
-    ? '不可用'
-    : `${(bytes / 1024 ** 3).toFixed(1)} GiB`
+  return bytes === null ? '不可用' : `${(bytes / 1024 ** 3).toFixed(1)} GiB`
 }
 
 export function diagnosticSections(snapshot: DiagnosticsSnapshot) {
@@ -139,7 +137,7 @@ export function diagnosticSections(snapshot: DiagnosticsSnapshot) {
     {
       title: '版本信息',
       rows: [
-        ['BrowserOS', versions.browseros],
+        ['GensideAI', versions.browseros],
         ['Chromium', versions.chromium],
         [
           snapshot.product === 'browseros-neo' ? 'MCP 服务器' : '智能体服务',
@@ -179,9 +177,7 @@ export function formatDiagnostics(snapshot: DiagnosticsSnapshot): string {
     ...diagnosticSections(snapshot).flatMap((section) => [
       '',
       section.title,
-      ...section.rows.map(
-        ([label, value]) => `${label}：${value ?? '不可用'}`,
-      ),
+      ...section.rows.map(([label, value]) => `${label}：${value ?? '不可用'}`),
     ]),
     '',
     '内存数据为采集时的系统范围采样值。',
