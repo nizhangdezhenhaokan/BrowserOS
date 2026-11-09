@@ -49,7 +49,7 @@ index 0000000000000000000000000000000000000000..08612fa1795d97550c56f02254ea8916
 +// chrome/app/app-Info.plist); the BrowserOS release pipeline signs all
 +// platforms' artifacts with the one key.
 +constexpr char kEdDSAPublicKey[] =
-+    "LzQmcNuTsdB3/dsivo0eeN+jPfDoriRHAkkEJcfFs2A=";
++    "+Aqca4M/2C6u7UnNtU1dOwJjeoRUWyAaYE/BpWKVEms=";
 +
 +// Windows builds are single-arch, so the arch half of the feed is chosen at
 +// compile time (macOS picks at runtime because of universal binaries); the
