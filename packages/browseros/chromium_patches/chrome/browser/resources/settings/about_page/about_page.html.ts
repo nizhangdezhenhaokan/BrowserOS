@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..2fac79f47e79e50535402f916ca867340daf143d 100644
+index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..0e7f6e7b7b402bf6d0f8d62c543901cf69dd371a 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
 @@ -13,7 +13,7 @@ export function getHtml(this: SettingsAboutPageElement) {
@@ -23,7 +23,7 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..2fac79f47e79e50535402f916ca86734
        </div>
        <span id="deprecationWarning"
            ?hidden="${!this.obsoleteSystemInfo_.obsolete}">
-@@ -55,6 +50,6 @@ export function getHtml(this: SettingsAboutPageElement) {
+@@ -55,7 +50,7 @@ export function getHtml(this: SettingsAboutPageElement) {
          </a>
        </span>
  </if>
@@ -31,6 +31,7 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..2fac79f47e79e50535402f916ca86734
 +      <div class="secondary">GensideAI - $i18n{aboutBrowserOSVersion}</div>
      </div>
  <if expr="not is_chromeos">
+     <div class="separator" ?hidden="${!this.showButtonContainer_}"></div>
 @@ -75,12 +70,6 @@ export function getHtml(this: SettingsAboutPageElement) {
          @click="${this.onPromoteUpdaterClick_}">
        <div class="flex">
