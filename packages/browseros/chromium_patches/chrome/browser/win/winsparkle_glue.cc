@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/win/winsparkle_glue.cc b/chrome/browser/win/winsparkle_glue.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..08612fa1795d97550c56f02254ea89168fc5b9e6
+index 0000000000000000000000000000000000000000..7c34ddb0c548719a248e80c799be1e4895afccdc
 --- /dev/null
 +++ b/chrome/browser/win/winsparkle_glue.cc
-@@ -0,0 +1,377 @@
+@@ -0,0 +1,376 @@
 +// Copyright 2024 BrowserOS Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -41,22 +41,16 @@ index 0000000000000000000000000000000000000000..08612fa1795d97550c56f02254ea8916
 +
 +namespace {
 +
-+// Browser updates are disabled for the intranet build. The integration stays
-+// in place for a future intranet feed, but no public endpoint is embedded.
-+constexpr bool kBrowserUpdatesEnabled = false;
++// Enable browser updates against the locally hosted test feed.
++constexpr bool kBrowserUpdatesEnabled = true;
 +
-+// Same Ed25519 public key as the macOS Sparkle build (SUPublicEDKey in
-+// chrome/app/app-Info.plist); the BrowserOS release pipeline signs all
-+// platforms' artifacts with the one key.
++// GensideAI Ed25519 public key for verifying Windows update installers.
 +constexpr char kEdDSAPublicKey[] =
 +    "+Aqca4M/2C6u7UnNtU1dOwJjeoRUWyAaYE/BpWKVEms=";
 +
-+// Windows builds are single-arch, so the arch half of the feed is chosen at
-+// compile time (macOS picks at runtime because of universal binaries); the
-+// product half follows browseros::GetProduct(). Feed keys are owned by
-+// release/feeds/spec.py (_BROWSER_FEED_SLUGS) in the BrowserOS repo; keep
-+// the two in lockstep.
-+constexpr char kAppcastURL[] = "";
++// The Windows host accesses the WSL test server through localhost.
++// BrowserClaw updates remain unconfigured.
++constexpr char kAppcastURL[] = "http://localhost:8000/appcast.xml";
 +constexpr char kClawAppcastURL[] = "";
 +
 +const char* GetAppcastURL() {
@@ -273,6 +267,12 @@ index 0000000000000000000000000000000000000000..08612fa1795d97550c56f02254ea8916
 +    return false;
 +  }
 +
++  const char* appcast_url = GetAppcastURL();
++  if (!appcast_url[0]) {
++    VLOG(1) << "WinSparkle: no update feed configured; updater disabled";
++    return false;
++  }
++
 +  base::FilePath module_dir;
 +  if (!base::PathService::Get(base::DIR_MODULE, &module_dir)) {
 +    return false;
@@ -296,7 +296,6 @@ index 0000000000000000000000000000000000000000..08612fa1795d97550c56f02254ea8916
 +
 +  ui_task_runner_ = content::GetUIThreadTaskRunner({});
 +
-+  const char* appcast_url = GetAppcastURL();
 +  win_sparkle_set_appcast_url(appcast_url);
 +  if (!win_sparkle_set_eddsa_public_key(kEdDSAPublicKey)) {
 +    LOG(ERROR) << "WinSparkle: invalid EdDSA public key; updater disabled";
