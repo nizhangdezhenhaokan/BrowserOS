@@ -92,6 +92,25 @@ async function nextEvent(reader: ReadableStreamDefaultReader<Uint8Array>) {
 }
 
 describe('schedule creation from chat', () => {
+  it('preserves the database error cause for execution logs', async () => {
+    const store = memoryStore()
+    const databaseError = Object.assign(
+      new Error('FOREIGN KEY constraint failed'),
+      {
+        code: 'SQLITE_CONSTRAINT_FOREIGNKEY',
+      },
+    )
+    store.insertIfAbsent = async () => {
+      throw databaseError
+    }
+    const tools = buildNudgeToolSet({ conversationId: 'chat', store })
+    const failure = await execute(tools.create_schedule).catch(
+      (error: Error) => error,
+    )
+    expect(failure).toBeInstanceOf(Error)
+    expect((failure as Error).cause).toBe(databaseError)
+  })
+
   it('refuses to save or register an untested task', async () => {
     const store = memoryStore()
     let synced = false

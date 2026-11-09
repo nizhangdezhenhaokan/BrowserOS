@@ -37,8 +37,16 @@ describe('dbScheduledJobRunStore', () => {
 
   afterEach(async () => {
     closeDb()
+    if (process.platform === 'win32') Bun.gc(true)
     await Promise.all(
-      tempDirs.map((dir) => rm(dir, { recursive: true, force: true })),
+      tempDirs.map((dir) =>
+        rm(dir, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 50,
+        }),
+      ),
     )
     tempDirs.length = 0
   })

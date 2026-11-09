@@ -138,20 +138,25 @@ export function ScheduledTaskSkillsSelector({
             <span className="text-muted-foreground text-xs">
               仅可选择已启用技能
             </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={isResolvingServer || catalog.isFetching}
-              onClick={() => void catalog.refetch()}
-            >
-              {catalog.isFetching ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3 w-3" />
-              )}
-              刷新
-            </Button>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={isResolvingServer || catalog.isFetching}
+                onClick={() => void catalog.refetch()}
+              >
+                {catalog.isFetching ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3 w-3" />
+                )}
+                刷新
+              </Button>
+              <Button type="button" size="sm" onClick={() => setOpen(false)}>
+                确定
+              </Button>
+            </div>
           </div>
         </PopoverContent>
       </Popover>

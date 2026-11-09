@@ -117,6 +117,7 @@ export function buildNudgeToolSet(options: {
           }
           throw new Error(
             `定时任务创建未完成，不能告知用户已创建：${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
           )
         }
       },

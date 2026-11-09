@@ -6,18 +6,16 @@
 
 import type { InferInsertModel, InferSelectModel } from 'drizzle-orm'
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import { providers } from './providers'
 
 /**
  * Scheduled jobs, mirroring the shape the extension holds today.
  *
- * `providerId` points at the unified providers table, so a job can target an
- * ACP agent as readily as an LLM provider. While the two were separate tables
- * this reference could only ever name an LLM provider.
+ * `providerId` is a runtime target ID: it can name a configured LLM, an ACP
+ * agent, or the built-in model, which has no row in the providers table.
  *
- * The reference is deliberately not a foreign key with a cascade: a job whose
- * provider was deleted should surface as a job needing attention, not vanish
- * silently on a delete the user made elsewhere.
+ * Do not constrain it to providers: virtual IDs must remain selectable, and a
+ * deleted provider must surface as unavailable rather than silently changing
+ * the model the task runs on.
  *
  * Timestamps are epoch integers here while the extension holds ISO strings.
  * The database is internally consistent this way, and the route layer converts.
@@ -39,9 +37,7 @@ export const scheduledJobs = sqliteTable(
     scheduleTime: text('schedule_time'),
     scheduleInterval: integer('schedule_interval'),
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
-    providerId: text('provider_id').references(() => providers.id, {
-      onDelete: 'set null',
-    }),
+    providerId: text('provider_id'),
     lastRunAt: integer('last_run_at'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),

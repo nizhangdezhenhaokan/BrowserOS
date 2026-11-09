@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
@@ -7,7 +8,10 @@ import {
   type AgentExecutionLogEvent,
   serializeExecutionLog,
 } from '../../src/lib/agent-execution-log'
-import { readExecutionLogHtml } from '../../src/lib/agent-execution-log-html'
+import {
+  buildExecutionLogHtmlHeader,
+  readExecutionLogHtml,
+} from '../../src/lib/agent-execution-log-html'
 
 let directory: string
 beforeEach(async () => {
@@ -18,6 +22,28 @@ afterEach(async () => {
 })
 
 describe('production agent execution logs', () => {
+  it.each(['\n', '\r\n', '\r'])(
+    'uses the browser-normalized script bytes for CSP with %j line endings',
+    (newline) => {
+      const html = buildExecutionLogHtmlHeader(
+        [
+          'document.addEventListener("DOMContentLoaded", () => {',
+          '  console.log("日志");',
+          '});',
+          '',
+        ].join(newline),
+      )
+      const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1]
+      expect(script).toBeDefined()
+      if (script === undefined) throw new Error('Missing inline viewer script')
+      const browserScript = script.replace(/\r\n?/g, '\n')
+      const hash = createHash('sha256').update(browserScript).digest('base64')
+      expect(html).toContain(`script-src 'sha256-${hash}'`)
+      expect(script).not.toContain('\r')
+      expect(html).not.toContain("script-src 'unsafe-inline'")
+    },
+  )
+
   it('writes ordered, complete UTF-8 events separately for each turn', async () => {
     const first = new AgentExecutionLog(
       'conversation',

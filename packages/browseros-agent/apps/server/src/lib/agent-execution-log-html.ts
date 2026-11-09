@@ -5,12 +5,17 @@ import template from './agent-execution-log-viewer.html.txt' with {
 }
 import viewer from './agent-execution-log-viewer.js.txt' with { type: 'text' }
 
-const viewerHash = createHash('sha256').update(viewer).digest('base64')
+export function buildExecutionLogHtmlHeader(viewerScript: string): string {
+  // HTML parsing normalizes CRLF and CR to LF before CSP hashes are checked.
+  const script = viewerScript.replace(/\r\n?/g, '\n')
+  const hash = createHash('sha256').update(script).digest('base64')
+  return template
+    .replace('__VIEWER_HASH__', () => hash)
+    .replace('__VIEWER_SCRIPT__', () => script)
+}
 
 /** Static, offline viewer. Optional body/html end tags stay open for appended events. */
-export const EXECUTION_LOG_HTML_HEADER = template
-  .replace('__VIEWER_HASH__', () => viewerHash)
-  .replace('__VIEWER_SCRIPT__', () => viewer)
+export const EXECUTION_LOG_HTML_HEADER = buildExecutionLogHtmlHeader(viewer)
 
 /** JSON stays inert even when prompts, tool output or error text contain HTML. */
 export function executionLogEventHtml(serializedEvent: string): string {

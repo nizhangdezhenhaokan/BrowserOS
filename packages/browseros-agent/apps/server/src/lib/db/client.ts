@@ -50,16 +50,21 @@ export function openBrowserOsDatabase(options: OpenDbOptions): DbHandle {
   const db = drizzle(sqlite, { schema })
   if (options.runMigrations !== false) {
     restoreReservedProfileColumns(sqlite)
-    if (migrationsDir) {
-      migrate(db, { migrationsFolder: migrationsDir })
-    } else {
-      logger.warn(
-        'Drizzle migrations unavailable; bootstrapping current schema',
-        {
-          dbPath: options.dbPath,
-        },
-      )
-      bootstrapCurrentSchema(sqlite)
+    // Table-rebuilding migrations must not cascade-delete run history.
+    // SQLite ignores this pragma inside Drizzle's migration transaction.
+    sqlite.exec('PRAGMA foreign_keys = OFF')
+    try {
+      if (migrationsDir) {
+        migrate(db, { migrationsFolder: migrationsDir })
+      } else {
+        logger.warn(
+          'Drizzle migrations unavailable; bootstrapping current schema',
+          { dbPath: options.dbPath },
+        )
+        bootstrapCurrentSchema(sqlite)
+      }
+    } finally {
+      sqlite.exec('PRAGMA foreign_keys = ON')
     }
   }
 
@@ -226,6 +231,7 @@ function bootstrapCurrentSchema(sqlite: BunDatabase): void {
         "ALTER TABLE scheduled_jobs ADD COLUMN skill_ids text DEFAULT '[]' NOT NULL",
       )
     }
+    removeScheduledProviderForeignKey(sqlite)
     const insertMigration = sqlite.prepare(`
       INSERT INTO __drizzle_migrations ("hash", "created_at")
       SELECT ?, ?
@@ -246,6 +252,35 @@ function bootstrapCurrentSchema(sqlite: BunDatabase): void {
     sqlite.exec('ROLLBACK')
     throw error
   }
+}
+
+/** Upgrade packaged databases even when migration files are unavailable. */
+function removeScheduledProviderForeignKey(sqlite: BunDatabase): void {
+  const references = sqlite
+    .query<{ from: string }, []>('PRAGMA foreign_key_list(scheduled_jobs)')
+    .all()
+  if (!references.some((reference) => reference.from === 'provider_id')) return
+
+  const tableSql = currentSchemaStatements.find((statement) =>
+    statement.includes('CREATE TABLE IF NOT EXISTS scheduled_jobs ('),
+  )
+  if (!tableSql) throw new Error('Missing scheduled jobs bootstrap schema')
+  const columns =
+    'id, profile_id, name, query, skill_ids, schedule_type, schedule_time, schedule_interval, enabled, provider_id, last_run_at, created_at, updated_at'
+  sqlite.exec(
+    tableSql.replace('IF NOT EXISTS scheduled_jobs', '__new_scheduled_jobs'),
+  )
+  sqlite.exec(
+    `INSERT INTO __new_scheduled_jobs (${columns}) SELECT ${columns} FROM scheduled_jobs`,
+  )
+  sqlite.exec('DROP TABLE scheduled_jobs')
+  sqlite.exec('ALTER TABLE __new_scheduled_jobs RENAME TO scheduled_jobs')
+  sqlite.exec(
+    'CREATE INDEX scheduled_jobs_profile_id_idx ON scheduled_jobs (profile_id)',
+  )
+  sqlite.exec(
+    'CREATE INDEX scheduled_jobs_enabled_idx ON scheduled_jobs (enabled)',
+  )
 }
 
 const currentMigrationHistory = [
@@ -329,6 +364,11 @@ const currentMigrationHistory = [
     hash: '06cab44f215f99ab99dd44889c17f42c22a3bbc723274680f27884d59566cec1',
     createdAt: 1794192124193,
   },
+  {
+    tag: '0016_allow_runtime_schedule_providers',
+    hash: 'd647a6617f1937bd0022225277aa01c1fea831123ee045205334800c79433c98',
+    createdAt: 1794214619053,
+  },
 ]
 
 // TODO(nikhil): Remove this fallback once Windows/Linux packaging always includes Drizzle migrations.
@@ -389,8 +429,7 @@ const currentSchemaStatements = [
       provider_id text,
       last_run_at integer,
       created_at integer NOT NULL,
-      updated_at integer NOT NULL,
-      FOREIGN KEY (provider_id) REFERENCES providers(id) ON UPDATE no action ON DELETE set null
+      updated_at integer NOT NULL
     )
   `,
   `
