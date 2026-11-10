@@ -1,7 +1,7 @@
 {
   "name": "@browseros/harness-core",
   "version": "0.1.0",
-  "description": "GensideAI 执行内核；当前实现 Turn 纯状态规则",
+  "description": "GensideAI 执行内核；当前实现 Turn 纯状态规则与事件投影",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,6 +12,7 @@
     "@browseros/harness-protocol": "workspace:*"
   },
   "exports": {
-    "./state/turn-state": "./src/state/turn-state.ts"
+    "./state/turn-state": "./src/state/turn-state.ts",
+    "./events/projectors/turn-projector": "./src/events/projectors/turn-projector.ts"
   }
 }
