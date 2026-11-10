@@ -1,12 +1,19 @@
 diff --git a/chrome/app/resources/chromium_strings_zh-CN.xtb b/chrome/app/resources/chromium_strings_zh-CN.xtb
-index 5c949b734078b252017a35fae56e9eaab72b101c..cf218476ac794665d4dc8f3717c977f096be50f4 100644
+index 5c949b734078b252017a35fae56e9eaab72b101c..69778e139102d39450b1aa779211ecc0cc2673ac 100644
 --- a/chrome/app/resources/chromium_strings_zh-CN.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-CN.xtb
-@@ -1,6 +1,53 @@
+@@ -1,6 +1,60 @@
  <?xml version="1.0" ?>
  <!DOCTYPE translationbundle>
  <translationbundle lang="zh-CN">
 +<!-- Translations for the GensideAI branded message IDs. -->
++<translation id="8240455744262925669">自定义您的 GensideAI(&amp;U)</translation>
++<translation id="3890836933304092960">自定义您的 GensideAI(&amp;U)</translation>
++<translation id="3446823971337060805">其他 GensideAI 个人资料</translation>
++<translation id="369961651849036899">其他 GensideAI 个人资料</translation>
++<translation id="3479499670312139475">管理 GensideAI 个人资料(&amp;M)</translation>
++<translation id="4278674138924606257">管理 GensideAI 个人资料(&amp;M)</translation>
++<translation id="8061037668608654502">您的 GensideAI</translation>
 +<translation id="1146418094888714464">自定义及控制 GensideAI</translation>
 +<translation id="2448999379107304048">自定义及控制 GensideAI。有可用更新。</translation>
 +<translation id="5191221363426704058">自定义及控制 GensideAI。有需要您注意的事项，点击查看详情。</translation>
