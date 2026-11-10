@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/win/winsparkle_glue.cc b/chrome/browser/win/winsparkle_glue.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..7c34ddb0c548719a248e80c799be1e4895afccdc
+index 0000000000000000000000000000000000000000..ca4b3f30408f77f247409c6b813030b52b3d80ea
 --- /dev/null
 +++ b/chrome/browser/win/winsparkle_glue.cc
-@@ -0,0 +1,376 @@
+@@ -0,0 +1,379 @@
 +// Copyright 2024 BrowserOS Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -296,6 +296,9 @@ index 0000000000000000000000000000000000000000..7c34ddb0c548719a248e80c799be1e48
 +
 +  ui_task_runner_ = content::GetUIThreadTaskRunner({});
 +
++  // Use the Simplified Chinese translations bundled in WinSparkle.dll.
++  win_sparkle_set_lang("zh_CN");
++
 +  win_sparkle_set_appcast_url(appcast_url);
 +  if (!win_sparkle_set_eddsa_public_key(kEdDSAPublicKey)) {
 +    LOG(ERROR) << "WinSparkle: invalid EdDSA public key; updater disabled";
@@ -304,13 +307,13 @@ index 0000000000000000000000000000000000000000..7c34ddb0c548719a248e80c799be1e48
 +
 +  const bool is_claw = browseros::IsBrowserClawProduct();
 +
-+  // WinSparkle UI / User-Agent shows the BrowserOS release version;
++  // WinSparkle UI / User-Agent shows the product release version;
 +  // comparisons use the epoch-prefixed feed version below.
 +  const std::wstring display_version =
 +      base::UTF8ToWide(version_info::GetBrowserOSVersionNumber());
-+  win_sparkle_set_app_details(L"BrowserOS",
-+                              is_claw ? L"BrowserOS neo" : L"BrowserOS",
-+                              display_version.c_str());
++  win_sparkle_set_app_details(is_claw ? L"BrowserOS" : L"GensideAI",
++                             is_claw ? L"BrowserOS neo" : L"GensideAI",
++                             display_version.c_str());
 +
 +  const std::wstring build_version = base::UTF8ToWide(GetUpdateFeedVersion());
 +  win_sparkle_set_app_build_version(build_version.c_str());

@@ -1,10 +1,11 @@
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..ca3a90fd9ddc9b0fd84eadff616df01558051d26 100644
+index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..1f3c28e96c4dcb26a0f4a9561619c14947c03956 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
 @@ -13,7 +13,7 @@ export function getHtml(this: SettingsAboutPageElement) {
    return html`<!--_html_template_start_-->
- <settings-section page-title="$i18n{aboutPageTitle}">
+-<settings-section page-title="$i18n{aboutPageTitle}">
++<settings-section page-title="关于GensideAI">
    <div class="cr-row two-line first">
 -    <img id="productLogo" @click="${this.onProductLogoClick_}"
 +    <img id="productLogo"
