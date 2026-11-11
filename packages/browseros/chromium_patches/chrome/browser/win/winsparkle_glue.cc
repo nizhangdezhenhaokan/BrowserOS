@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/win/winsparkle_glue.cc b/chrome/browser/win/winsparkle_glue.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..ca4b3f30408f77f247409c6b813030b52b3d80ea
+index 0000000000000000000000000000000000000000..6780dc24230bd8c75cb6582ca54c8339523fdf81
 --- /dev/null
 +++ b/chrome/browser/win/winsparkle_glue.cc
-@@ -0,0 +1,379 @@
+@@ -0,0 +1,380 @@
 +// Copyright 2024 BrowserOS Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -296,8 +296,9 @@ index 0000000000000000000000000000000000000000..ca4b3f30408f77f247409c6b813030b5
 +
 +  ui_task_runner_ = content::GetUIThreadTaskRunner({});
 +
-+  // Use the Simplified Chinese translations bundled in WinSparkle.dll.
-+  win_sparkle_set_lang("zh_CN");
++  // WinSparkle 0.9.3 matches its lowercased resource locales case-sensitively.
++  // Use zh_cn; zh_CN does not match and falls back to English.
++  win_sparkle_set_lang("zh_cn");
 +
 +  win_sparkle_set_appcast_url(appcast_url);
 +  if (!win_sparkle_set_eddsa_public_key(kEdDSAPublicKey)) {
