@@ -18,11 +18,9 @@ GensideAI 在 Chromium 原生 `chrome://newtab` / `chrome://new-tab-page` 上应
 
 ## 资源和补丁
 
-源图为 `packages/browseros/resources/browseros/new_tab/gensideai_logo.png`，保留提供的 977×977 PNG 透明通道作为品牌素材；新标签页当前只显示字标，不显示该图片。
+新标签页品牌区仅使用 HTML/CSS 字标和标语，不依赖独立的品牌 PNG 素材。
 
-`bos_build/config/copy_resources.yaml` 将图片复制到 Chromium 的 `chrome/browser/resources/new_tab_page/icons/gensideai_logo.png`。该资源随新标签页打包；复制同时适用于两种产品，以支持开发环境的产品切换，品牌展示仍由产品开关控制。
-
-原生代码保存在 `packages/browseros/chromium_patches/`，页面及自定义面板改动由 `.features.yaml` 的 `gensideai-new-tab` 分组管理，共用 `chrome/browser/ui/BUILD.gn` 依赖补丁仍由原分组管理。图片目标路径属于 `build-resources`。维护时同时更新仓库补丁和实际 Chromium checkout。
+原生代码保存在 `packages/browseros/chromium_patches/`，页面及自定义面板改动由 `.features.yaml` 的 `gensideai-new-tab` 分组管理，共用 `chrome/browser/ui/BUILD.gn` 依赖补丁仍由原分组管理。维护时同时更新仓库补丁和实际 Chromium checkout。
 
 ## 构建和验证
 

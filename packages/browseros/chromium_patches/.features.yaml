@@ -19,7 +19,6 @@ features:
       - chrome/app/theme/default_200_percent/common/browseros_agent_toolbar.png
       - chrome/app/theme/default_300_percent/common/browseros_agent_toolbar.png
       - chrome/browser/browseros/onboarding/resources/
-      - chrome/browser/resources/new_tab_page/icons/gensideai_logo.png
       - chrome/installer/python_runtime/resources/
       - chrome/installer/collection_service/resources/
       - chrome/enterprise_companion/branding.gni
@@ -95,7 +94,6 @@ features:
   gensideai-new-tab:
     description: "feat: GensideAI native new tab branding with Chromium customization"
     files:
-      - chrome/browser/resources/new_tab_page/BUILD.gn
       - chrome/browser/resources/new_tab_page/app.css
       - chrome/browser/resources/new_tab_page/app.html
       - chrome/browser/resources/new_tab_page/app.ts
