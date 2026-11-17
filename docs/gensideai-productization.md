@@ -155,6 +155,8 @@ uv run browseros build `
 - WinSparkle 已在 checkout 配置好，才可跳过 `winsparkle_setup`。设置压缩包路径本身不会执行安装步骤。
 - 上述命令保留 `patches` 步骤，用于同步仓库中的原生功能补丁（包括技能安装目录配置）。应用器会记录补丁内容、Chromium 基线及应用前后的文件校验值；补丁变化且本机文件仍与上次结果一致时自动升级，未变化的文件不重写。首次接管没有记录的 checkout 时，会从本地 Git 历史重建旧补丁结果，完整匹配后才升级；只有补丁上下文匹配、但文件还有额外修改时会停止并提示文件路径。`series_patches` 仍要求此前已完成对应基线补丁同步。
 - source 模式可能复用已验证的 prepared resources；确认资源对应最新提交。更新提交后重新获取 `$sourceSha`，不要沿用旧值。
+- Windows 技能录制器单独缓存到 `packages/browseros-agent/.cache/skill-recorder/`。首次构建显示 `Skill recorder cache miss`；源码、锁文件、构建脚本、Node/npm 版本及宿主/目标架构不变时显示 `Skill recorder cache hit`，跳过 npm 依赖安装、录制器编译和 Electron 解压，只校验并复制运行资源。其他模块的源码提交不影响这层缓存。
+- 录制器缓存会检查完整文件清单及 SHA-256，并继续验证 Electron 运行环境；缓存缺失或损坏时自动重建。失败的构建不会发布缓存。需要强制重建时，可删除该目录后重新运行构建命令。
 - `--no-clean` 保留增量产物；此命令会准备源码资源和编译打包，并不是只压缩旧文件。先关闭正在使用构建产物的浏览器进程。
 
 补丁状态存放在 Chromium checkout 旁的 `.browseros-patch-state/<checkout标识>/`，不写入 `out` 或 Git 索引。应用器先验证整批文件再写入；任一文件无法确认时整批保持不变。写入失败会恢复原文件及时间戳；进程中断后下次执行会通过 `pending.json` 恢复，若中断后文件又被修改则保留文件和恢复记录并停止。已记录的补丁从仓库移除时，也会在确认文件未被额外修改后撤销。不要通过删除状态目录来绕过冲突，应先检查报错文件；本地历史不足时无法自动识别未记录的旧版本。
