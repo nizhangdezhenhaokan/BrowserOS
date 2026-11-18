@@ -1,0 +1,13 @@
+diff --git a/chrome/app/chrome_version.rc.version b/chrome/app/chrome_version.rc.version
+--- a/chrome/app/chrome_version.rc.version
++++ b/chrome/app/chrome_version.rc.version
+@@ -3,6 +3,9 @@
+ // found in the LICENSE file.
+ 
+ #include <verrsrc.h>
++
++// Branding values are substituted from UTF-8 files.
++#pragma code_page(65001)
+ 
+ /////////////////////////////////////////////////////////////////////////////
+ //

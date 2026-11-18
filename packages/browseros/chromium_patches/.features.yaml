@@ -62,6 +62,14 @@ features:
       - base/version_info/BUILD.gn
       - base/version_info/version_info.h
       - base/version_info/version_info_values.h.version
+      # Windows version resources contain UTF-8 branding values.
+      - chrome/app/chrome_version.rc.version
+      - chrome/installer/mini_installer/mini_installer_exe_version.rc.version
+      - chrome/installer/setup/setup_exe_version.rc.version
+      - chrome/installer/gcapi/gcapi_dll_version.rc.version
+      - chrome/credential_provider/extension/extension.rc.version
+      - chrome/credential_provider/setup/gcp_setup.rc.version
+      - chrome/credential_provider/gaiacp/gaia_credential_provider.rc.version
       # Simplified Chinese branding and settings text
       - chrome/app/resources/chromium_strings_zh-CN.xtb
       - chrome/app/resources/generated_resources_zh-CN.xtb
