@@ -1,468 +1,243 @@
-# BrowserOS Agent Extension
+# BrowserOS Agent App 目录说明
 
-BrowserOS Agent Extension 是 BrowserOS 内置的浏览器扩展，负责提供 AI 交互界面，包括新标签页、侧边栏聊天、首次使用引导和设置管理等功能。
+`packages/browseros-agent/apps/app/` 是 BrowserOS 的浏览器扩展前端，包名为 `@browseros/app`，基于 WXT、React、TypeScript 和 Tailwind CSS 构建。当前扩展在 Manifest 中的名称是「智慧小财神」。
 
-项目基于 [WXT](https://wxt.dev) 和 React 构建，通过与本地 BrowserOS Server 通信，实现 AI 对话、浏览器自动化、MCP 工具调用及多模型提供商管理。
+这里提供应用主页、侧边栏聊天、模型与智能体配置、MCP 连接、定时任务和技能录制入口。本地 [BrowserOS Server](../server/) 提供 Agent 执行和工具服务；扩展负责界面、浏览器事件、页面注入和与服务通信。
 
-用户文档：[BrowserOS Documentation](https://docs.browseros.com)
+本文按当前源码说明各个子文件夹的用途，路径均相对于 `apps/app/`。
 
----
-
-## 1. 系统架构
-
-### 1.1 架构定位
-
-BrowserOS Agent Extension 主要负责用户交互与界面展示，AI Agent 的实际执行逻辑由本地 [BrowserOS Server](../../apps/server/) 提供。
-
-| 组件 | 主要职责 |
-|---|---|
-| BrowserOS Agent Extension | 新标签页、侧边栏聊天、设置管理、用户交互 |
-| BrowserOS Server | Agent Loop、MCP 工具、CDP 浏览器控制 |
-| LLM Provider | 提供大模型推理能力 |
-| MCP Server | 提供外部工具与服务能力 |
-
-### 1.2 交互流程
+## 1. 整体结构
 
 ```text
-用户
- │
- ▼
-BrowserOS Agent Extension
- │
- ├── New Tab（新标签页）
- ├── Side Panel（聊天界面）
- ├── Onboarding（首次使用引导）
- └── Options（设置页面）
- │
- ▼
-BrowserOS Server
- │
- ├── Agent Loop
- ├── MCP Tools
- └── CDP Connections
- │
- ▼
-LLM / Browser / External Tools
+app/
+├── entrypoints/    # 扩展入口：应用页、侧边栏、后台和内容脚本
+├── screens/        # 按功能组织的完整页面
+├── modules/        # 业务数据请求、状态管理和 React Hooks
+├── components/     # 页面之间复用的界面组件
+├── lib/            # 浏览器适配、通信、存储和公共工具
+├── hooks/          # 通用 React Hooks
+├── assets/         # 通过代码导入、参与打包的图片与图标
+├── public/         # 按原路径复制到扩展产物的静态资源
+├── styles/         # 全局样式、主题和字体声明
+├── schema/         # GraphQL Schema 源文件
+├── generated/      # GraphQL 自动生成代码
+├── .wxt/           # WXT 自动生成的类型与配置
+├── dist/           # 扩展构建产物及 Source Map 归档
+└── node_modules/   # 当前工作区依赖
 ```
 
-扩展负责接收用户请求、展示 AI 响应及执行状态；Server 负责模型调用、工具执行和浏览器操作。
+阅读代码可以从 `entrypoints/` 开始，沿着页面引用找到 `screens/`，再查看 `modules/` 的业务逻辑以及 `lib/` 的通信、存储实现。页面复用的界面放在 `components/`。
 
----
+## 2. entrypoints：扩展从哪里启动
 
-## 2. 核心功能模块
+WXT 根据这里的目录和文件识别扩展入口。页面入口通常由 `index.html`、`main.tsx` 和 `App.tsx` 组成，分别负责 HTML 容器、React 初始化和路由。
 
-### 2.1 功能总览
+| 子目录 / 文件 | 用途 | 主要阅读位置 |
+| --- | --- | --- |
+| `entrypoints/app/` | 完整应用页，构建为 `app.html`。主页、设置、定时任务、引导等功能通过同一页面的 Hash 路由访问。 | `App.tsx` 查看路由；`main.tsx` 查看主题、查询缓存、分析等初始化。 |
+| `entrypoints/sidepanel/` | 浏览器原生侧边栏页面，构建为 `sidepanel.html`，承载聊天界面。 | `App.tsx` 引入聊天页面；`sidepanel.css` 管理侧边栏专用样式。 |
+| `entrypoints/background/` | 扩展后台 Service Worker。监听浏览器事件与消息，管理侧边栏、会话订阅、定时任务同步、旧数据迁移和诊断注册。 | `index.ts`；`scheduledJobRuns.ts` 处理定时任务运行。 |
+| `entrypoints/glow.content/` | 注入网页的 Agent 执行反馈脚本，显示边缘发光效果、停止按钮及完成反馈。 | `index.ts`；`GlowMessage.ts` 定义消息类型。 |
+| `entrypoints/content.ts` | 普通网页内容脚本，挂载「智慧小财神」悬浮入口和专业智能体证据浮层。 | 具体实现位于 `lib/browseros/`。 |
+| `entrypoints/selection.content.ts` | 监听网页选中文字，按标签页保存文本、页面标题和 URL，供聊天上下文使用。 | 数据存储位于 `lib/selected-text/`。 |
 
-| 模块 | 入口目录 | 主要功能 |
-|---|---|---|
-| Background | `entrypoints/background.ts` | 扩展后台事件与服务管理 |
-| New Tab | `entrypoints/newtab/` | 统一搜索、AI 提问、标签页上下文 |
-| Side Panel | `entrypoints/sidepanel/` | AI 聊天、Agent 任务、工具调用展示 |
-| Onboarding | `entrypoints/onboarding/` | 首次使用引导、模型配置 |
-| Options | `entrypoints/options/` | LLM Provider、MCP、应用设置 |
-| Glow Content | `entrypoints/glow.content/` | AI 操作网页时的可视化反馈 |
+当前没有独立的 `entrypoints/newtab/`、`entrypoints/options/` 或 `entrypoints/onboarding/`；相关页面集中在 `entrypoints/app/` 的路由中。
 
-### 2.2 Background：扩展后台服务
+## 3. screens：每个功能页面在哪里
 
-`background.ts` 是浏览器扩展的 Service Worker，负责处理扩展级后台事件与服务通信。
+这里按用户看到的功能组织代码，包含页面及其专用子组件、辅助函数和 Hooks。下表中的应用路由均为 `app.html#` 后的路径。
 
-主要职责：
+| 子目录 | 用途 | 路由 / 使用位置 |
+| --- | --- | --- |
+| `screens/agent-command/` | 应用首页的任务输入和会话发起界面。 | `/home` |
+| `screens/newtab/` | 主页与新标签页相关界面，包括聊天、最近访问、任务结果及个性化。 | `/home` 的布局与子页面 |
+| `screens/sidepanel/` | 侧边栏聊天、消息展示、工具执行过程和会话历史。 | `sidepanel.html`，部分组件也被其他页面复用 |
+| `screens/ai-settings/` | 模型提供商和聊天目标配置，包括 API Key、模型选择、OAuth、ACP 编程智能体及默认目标。 | `/settings/ai` |
+| `screens/mcp-settings/` | MCP 服务与工具、集成、技能、A2A 专业智能体及采集服务配置。 | `/settings/mcp` |
+| `screens/connect-mcp/` | 连接应用与 MCP 服务，包含自定义 MCP 添加对话框。 | `/connect-apps` |
+| `screens/customization/` | 外观和工具栏设置。 | `/settings/customization` |
+| `screens/scheduled-tasks/` | 定时任务列表、创建、技能选择和运行结果展示。 | `/scheduled` |
+| `screens/skill-recorder/` | 技能录制入口页，请求本地服务启动独立记录器。 | `/skill-recorder` |
+| `screens/onboarding-ai/` | 首次配置 AI 的引导页。 | `/onboarding/ai` |
+| `screens/features/` | 产品功能介绍与视频展示。 | `/features` |
 
-- 控制 Side Panel 的打开与关闭。
-- 检查 BrowserOS Core 健康状态。
-- 获取 MCP Tools。
-- 备份 LLM Provider 配置。
-- 处理扩展首次安装事件，自动打开 Onboarding 页面。
+进一步细分的目录：
 
-### 2.3 New Tab：AI 新标签页
+| 子目录 | 用途 |
+| --- | --- |
+| `screens/newtab/index/` | 主页内容组件，如聊天、品牌展示、最近访问、导入提示和任务结果。 |
+| `screens/newtab/layout/` | 主页布局、焦点区域及路由辅助逻辑。 |
+| `screens/newtab/personalize/` | 个性化配置页面和模板，对应 `/home/personalize`。 |
+| `screens/sidepanel/index/` | 聊天主界面及专用组件，如输入区、消息操作、工具批次、选中文字和历史浮层。 |
+| `screens/sidepanel/history/` | 会话历史界面。 |
+| `screens/sidepanel/history/components/` | 历史会话的分组、列表、条目及格式化工具。 |
+| `screens/sidepanel/history/local/` | 本地会话历史视图。 |
+| `screens/ai-settings/graphql/` | AI 设置相关 GraphQL 文档定义，供代码生成扫描。 |
 
-替换浏览器默认的新标签页，提供统一搜索入口和快捷操作能力。
+诊断页路由为 `/settings/diagnostics`，组件来自共享包 `@browseros/diagnostics/view`，因此本目录没有对应的 `screens/diagnostics/`。
 
-| 功能 | 说明 |
-|---|---|
-| Unified Search | 支持 Google 搜索或直接向 AI 提问 |
-| Tab Context | 将已打开的标签页作为 AI 上下文 |
-| Search Suggestions | 实时获取 Google 搜索建议 |
-| AI Suggestions | 根据上下文推荐可执行的 AI 操作 |
-| Top Sites | 快速访问常用网站 |
-| Theme Toggle | 支持 Light / Dark Mode |
+## 4. modules：业务数据和状态如何组织
 
-标签页上下文处理流程：
+这里封装功能领域的数据请求、状态协调和 React Hooks。常见命名中，`*.api.ts` 负责请求，`*.hooks.ts` 负责 React 集成，`*.helpers.ts` 负责辅助逻辑。
 
-```text
-当前打开的标签页
-       ↓
-提取标签页内容
-       ↓
-构建 AI Context
-       ↓
-发送给 AI
-```
+| 子目录 | 用途 |
+| --- | --- |
+| `modules/agents/` | ACP 智能体的查询、创建、更新和探测，以及 A2A 智能体请求与响应处理。 |
+| `modules/browseros/` | 在 React 中获取本地 Agent Server 地址和浏览器能力信息。 |
+| `modules/chat/` | 聊天核心逻辑：会话上下文、请求构造、消息流、恢复与持久化、聊天目标选择和执行历史跟踪。 |
+| `modules/chat-actions/` | 输入框交互，包括模式切换、附加标签页、提交消息和停止执行。 |
+| `modules/conversations/` | 会话列表查询、历史列表组织和当前会话上下文。 |
+| `modules/llm-providers/` | 模型提供商的服务端读写、查询刷新、OAuth 流程和授权状态。 |
+| `modules/local-first-migration/` | 将旧扩展存储中的模型配置、默认提供商、定时任务和运行记录迁移到本地服务，包含等待服务就绪及迁移标记管理。 |
+| `modules/schedules/` | 定时任务及运行记录的 API 请求、React Hooks、辅助逻辑和变更通知。 |
+| `modules/skill-recorder/` | 调用本地服务的 `/skill-recorder/launch`，校验启动结果并处理错误。 |
+| `modules/skills/` | 技能相关 API 请求。 |
+| `modules/workspace/` | 工作目录选择、最近目录和当前选中目录的状态管理。 |
 
-### 2.4 Side Panel：AI 聊天与 Agent 交互
+## 5. components：哪些界面可以复用
 
-Side Panel 是 BrowserOS 的主要 AI 交互界面。
+| 子目录 | 用途 |
+| --- | --- |
+| `components/agents/` | 智能体品牌标识、适配器图标和页面提示。 |
+| `components/ai-elements/` | AI 交互组件，如消息、Markdown、代码块、推理过程、工具调用、引用、输入框和工作流画布。 |
+| `components/chat/` | 业务聊天组件，如模型/智能体选择、专业证据引用和临时凭据提示。 |
+| `components/chat/__fixtures__/` | 聊天组件测试或预览所用的示例数据。 |
+| `components/cloud-sync/` | 云同步功能退役后的提示组件。 |
+| `components/elements/` | 应用级小组件，如标签页选择、工作目录选择、主题切换和应用选择。 |
+| `components/layout/` | 应用侧栏、设置侧栏和聊天页面的整体布局。 |
+| `components/mcp/` | MCP 服务图标、API Key 对话框等共享组件。 |
+| `components/promo/` | Product Hunt 等推广展示组件及展示状态存储。 |
+| `components/sidebar/` | 应用与设置导航侧栏，包含品牌、历史和用户区域。 |
+| `components/ui/` | 基础 UI 控件，如按钮、输入框、对话框、菜单、标签页、滚动区和 Markdown 编辑器。 |
+| `components/ui/svgs/` | 以 React 组件形式维护的品牌 SVG 图标。 |
 
-**对话模式**
+根目录下的 `components/theme-provider.tsx` 提供主题上下文。
 
-- Chat Mode：普通 AI 对话。
-- Agent Mode：执行浏览器自动化任务。
+## 6. lib：浏览器、通信、存储和工具
 
-**主要功能**
+这里提供接口与基础能力，`modules/` 则围绕具体业务组织数据和状态。`lib/` 也包含 Provider 和少量 Hooks，并非所有文件都是纯工具函数。
 
-| 功能 | 说明 |
-|---|---|
-| Provider Selector | 选择已配置的 LLM Provider |
-| Tab Attachment | 添加浏览器标签页作为上下文 |
-| Tool Calls | 可视化展示 MCP Tool 调用过程 |
-| Message Actions | Like、Dislike、Copy |
-| Conversation Management | 创建对话、查看历史会话 |
+| 子目录 | 用途 |
+| --- | --- |
+| `lib/analytics/` | PostHog 初始化、分析上下文和身份处理。 |
+| `lib/auth/` | 会话存储和兼容用的认证上下文；当前 `AuthProvider` 在挂载时清理旧云端身份。 |
+| `lib/browseros/` | BrowserOS 原生 API 适配与类型、服务地址发现、能力检测、浏览器偏好、侧边栏开关、标签页与会话绑定、网页悬浮入口、证据浮层和临时凭据处理。 |
+| `lib/build/` | 构建辅助逻辑，负责将 Source Map 从扩展产物移出并归档。 |
+| `lib/chat-actions/` | 聊天操作的数据类型及浏览器操作上下文构造。 |
+| `lib/cloud-sync/` | 云同步退役提示的关闭状态存储。 |
+| `lib/constants/` | 产品地址、媒体地址、快捷键、埋点事件名和旧扩展 ID 等常量。 |
+| `lib/conversations/` | 会话历史格式化和活动会话缓冲辅助逻辑。 |
+| `lib/diagnostics/` | 诊断消息交互的测试；诊断实现主要由共享 diagnostics 包提供。 |
+| `lib/execution-history/` | 执行历史的数据类型、规范化、变更标识和本地存储。 |
+| `lib/graphql/` | 提供 React Query 上下文，并通过 IndexedDB 持久化查询缓存。 |
+| `lib/llm-providers/` | 提供商类型、模板、图标、模型元数据、配置存储与备份、连接测试及 OAuth 辅助逻辑。 |
+| `lib/mcp/` | MCP 客户端、工具查询和服务配置存储。 |
+| `lib/messaging/` | 扩展各运行环境之间的消息协议与请求封装，具体分类见下表。 |
+| `lib/metrics/` | 通过 BrowserOS 适配器上报事件，并附加扩展和浏览器版本。 |
+| `lib/onboarding/` | 引导相关存储，如认证完成后的跳转路径。 |
+| `lib/personalization/` | 主页个性化设置存储。 |
+| `lib/rpc/` | 本地服务的类型化 Hono 客户端，以及 React 客户端上下文。 |
+| `lib/schedules/` | 定时任务的闹钟、消息构造、运行响应、模型解析、存储和后台同步机制。 |
+| `lib/search-actions/` | 保存从搜索入口交给侧边栏处理的请求。 |
+| `lib/selected-text/` | 按标签页保存网页选中文字。 |
+| `lib/sentry/` | 错误监控初始化、敏感信息清理和 React 根错误处理。 |
+| `lib/shortcuts/` | 页面快捷键注册与处理。 |
+| `lib/stop-agent/` | 停止 Agent 的跨上下文信号存储。 |
+| `lib/theme/` | 主题偏好存储。 |
+| `lib/workspace/` | 工作目录列表与当前目录存储。 |
 
-MCP 工具调用示例：
+消息目录进一步分为：
 
-```text
-用户输入任务
-    ↓
-AI Agent
-    ↓
-调用 MCP Tool
-    ├── read_page
-    ├── click
-    └── navigate
-    ↓
-返回执行结果
-    ↓
-Side Panel 展示
-```
+| 子目录 | 用途 |
+| --- | --- |
+| `lib/messaging/runtime/` | 扩展运行时消息类型、发送与监听，如获取标签页 ID、切换侧边栏和停止 Agent。 |
+| `lib/messaging/server/` | 与后台服务请求相关的消息封装，以及聊天请求体构造。 |
+| `lib/messaging/sidepanel/` | 携带搜索内容打开侧边栏的消息。 |
+| `lib/messaging/schedules/` | 定时任务相关消息。 |
 
-### 2.5 Onboarding：首次使用引导
+`lib/` 根目录还包含附件处理（`attachments.ts`）、环境变量读取（`env.ts`）、样式工具（`utils.ts`）、平台判断（`useIsMac.ts`）和年份工具（`getCurrentYear.ts`）。
 
-为首次使用 BrowserOS 的用户提供多步骤配置流程，包括：
+## 7. 资源、样式和自动生成目录
 
-- 欢迎页面与产品功能介绍。
-- 动画功能展示卡片。
-- 分步骤 Setup Wizard。
-- LLM Provider 配置指南。
+| 目录 | 用途 | 修改方式 |
+| --- | --- | --- |
+| `hooks/` | 通用 React Hooks，目前包含判断移动端视口的 `use-mobile.ts`。 | 手动维护。 |
+| `assets/` | 代码通过 import 引用的品牌图片、头像、背景和图标，由构建工具处理。 | 修改源资源及其引用。 |
+| `assets/mcp-icons/` | MCP 服务与第三方集成图标。 | 按对应服务维护图标。 |
+| `public/` | 静态文件直接复制到扩展产物，包含 favicon 等。 | 修改源文件，注意资源路径。 |
+| `public/icon/` | Manifest 使用的不同尺寸扩展图标。 | 替换对应尺寸图片。 |
+| `public/geist/` | Geist 字体。 | 与 `styles/global.css` 的字体声明配套维护。 |
+| `public/geist-mono/` | Geist Mono 等宽字体。 | 与字体声明配套维护。 |
+| `styles/` | 全局样式、Tailwind 声明、主题变量和字体定义，主要文件是 `global.css`。 | 手动维护；侧边栏专用样式另见 `entrypoints/sidepanel/sidepanel.css`。 |
+| `schema/` | GraphQL Schema 源文件，默认使用 `schema.graphql`。 | Schema 变化后重新运行代码生成。 |
+| `generated/`、`generated/graphql/` | GraphQL 类型、文档封装、fragment 辅助代码及 Schema 副本。 | 由 `bun run codegen` 生成，不直接编辑。 |
+| `.wxt/` | WXT 生成的 TypeScript 配置、声明和自动导入信息，`types/` 是生成的类型目录。 | 由 WXT 生成，不直接编辑。 |
+| `dist/` | 扩展构建输出。开发版通常在 `chrome-mv3-dev/`，生产版通常在 `chrome-mv3/`；`sourcemaps/` 保存构建归档的 Source Map。 | 从源码重新构建；其他本地验证产物可能随工作环境出现。 |
+| `node_modules/` | 安装的依赖。 | 使用 Bun 管理。 |
 
-### 2.6 Options：应用设置
+`generated/`、`.wxt/`、`dist/` 和 `node_modules/` 均由工具生成，并被当前 `.gitignore` 排除。
 
-负责管理扩展配置及外部服务连接。
+## 8. 要改某项功能，先找哪里
 
-| 设置模块 | 功能 |
-|---|---|
-| AI Settings | 配置 API Key、Model、Base URL |
-| LLM Hub | 管理 Chat 场景使用的模型提供商 |
-| MCP Settings | 查看、管理已连接的 MCP Server |
-| Connect MCP | 添加 Managed MCP Server 或 Custom MCP Server |
+| 要修改的内容 | 优先查看 |
+| --- | --- |
+| 应用路由或新增页面 | `entrypoints/app/App.tsx`、对应 `screens/` 目录。 |
+| 主页任务输入 | `screens/agent-command/`。 |
+| 侧边栏聊天布局、消息样式 | `screens/sidepanel/index/`、`components/chat/`、`components/ai-elements/`。 |
+| 侧边栏宽度、滚动或定位 | `entrypoints/sidepanel/sidepanel.css`、`components/layout/ChatLayout.tsx`。 |
+| 聊天请求、恢复或消息流 | `modules/chat/`，并结合 `modules/conversations/`、`lib/rpc/` 查看。 |
+| 模型或智能体配置 | `screens/ai-settings/`、`modules/llm-providers/`、`modules/agents/`。 |
+| MCP、技能或专业智能体管理 | `screens/mcp-settings/`、`screens/connect-mcp/`、`modules/skills/`、`lib/mcp/`。 |
+| 定时任务 | `screens/scheduled-tasks/`、`modules/schedules/`、`lib/schedules/`、`entrypoints/background/scheduledJobRuns.ts`。 |
+| 网页悬浮入口或证据浮层 | `entrypoints/content.ts` 和 `lib/browseros/` 中对应实现。 |
+| 主题、配色和产品图片 | `styles/global.css`、`components/theme-provider.tsx`、`assets/`、`public/`。 |
+| 扩展名称、权限或构建行为 | `wxt.config.ts`。 |
 
-支持的模型提供商包括 OpenAI、Anthropic、Azure、Bedrock 等。
+测试主要与被测代码放在一起，使用 `*.test.ts` / `*.test.tsx` 命名；当前没有统一的顶层 `tests/` 目录。
 
-### 2.7 Glow Content：Agent 操作反馈
+## 9. 根目录配置与常用命令
 
-`glow.content/` 是一个 Content Script。
+| 文件 | 用途 |
+| --- | --- |
+| `package.json` | 工作区依赖和开发、构建、检查脚本。 |
+| `wxt.config.ts` | WXT、Manifest、Vite、Tailwind、Sentry 和 Source Map 归档配置。 |
+| `web-ext.config.ts` | 开发浏览器路径、独立用户目录、启动参数和端口配置。 |
+| `web-ext.config.test.ts` | 开发浏览器配置测试。 |
+| `tsconfig.json` | TypeScript 配置。 |
+| `biome.json` | 代码格式化和静态检查配置。 |
+| `codegen.ts` | GraphQL Schema 来源、文档扫描和生成输出配置。 |
+| `components.json` | UI 组件工具配置。 |
+| `.gitignore` | 构建产物、依赖、环境变量和生成代码的忽略规则。 |
+| `CHANGELOG.md` | 版本变更记录。 |
+| `CLAUDE.md` | 面向代码助手的项目说明。 |
 
-当 AI Agent 正在操作某个浏览器标签页时，页面视口周围会显示橙色脉冲发光效果，用于提示用户当前页面正在被 AI Agent 操作。
+开发环境使用 Bun；版本要求见 [工作区根 package.json](../../package.json)。从 `packages/browseros-agent/` 安装工作区依赖，再进入本目录：
 
----
-
-## 3. 项目目录结构
-
-项目路径：`apps/app/`
-
-| 目录或文件 | 作用 |
-|---|---|
-| `entrypoints/` | 浏览器扩展各运行入口 |
-| `entrypoints/app/` | 完整应用页面入口，对应 `app.html` |
-| `entrypoints/sidepanel/` | 侧边栏入口与专用样式；之前修复偏移的 `sidepanel.css` 在这里 |
-| `entrypoints/background/` | 扩展后台逻辑，负责事件监听、消息通信、侧边栏操作等 |
-| `entrypoints/content.ts` | 注入网页的内容脚本 |
-| `entrypoints/selection.content.ts` | 网页选中文本相关功能 |
-| `screens/` | 按页面组织的界面，例如侧边栏、设置、新标签页、定时任务 |
-| `screens/mcp-settings/` | MCP、技能、专业智能体管理界面 |
-| `screens/sidepanel/` | 侧边栏聊天界面及组件 |
-| `modules/` | 按业务领域组织的数据请求、状态和 Hooks，例如聊天、模型、会话、工作区 |
-| `components/` | 可复用组件，包括布局、基础 UI、聊天组件 |
-| `lib/` | 浏览器接口、消息通信、存储及辅助函数 |
-| `hooks/` | 通用 React Hooks |
-| `assets/` | 参与构建的图片、字体等资源 |
-| `public/` | 构建时直接复制的静态资源 |
-| `styles/` | 全局样式和主题 |
-| `schema/` | GraphQL Schema 等声明 |
-| `generated/` | 自动生成的代码 |
-| `wxt.config.ts` | 扩展构建配置、Manifest、Vite 配置等 |
-| `web-ext.config.ts` | 开发时浏览器启动配置 |
-| `codegen.ts` | GraphQL 代码生成配置 |
-| `components.json` | UI 组件生成工具配置 |
-| `.wxt/`、`dist/` | WXT 生成内容和扩展构建产物 |
-
-各目录职责：
-
-- `entrypoints/`：定义浏览器扩展的运行入口。
-- `screens/`：组织完整的页面。
-- `modules/`：封装业务功能与状态逻辑。
-- `components/`：提供通用 UI 组件。
-- `hooks/`：封装可复用 React Hooks。
-- `lib/`：存放公共工具和基础逻辑。
-- `schema/`、`generated/`：管理 GraphQL Schema 及生成代码。
-
----
-
-## 4. 本地开发
-
-### 4.1 环境要求
-
-- [Bun](https://bun.sh)：JavaScript Runtime 与 Package Manager。
-- Chrome 或 Chromium 系浏览器。
-- 本地 BrowserOS Server：完整 Agent 功能所需。
-
-### 4.2 初始化与启动
-
-在 `apps/app/` 目录下执行：
-
-```bash
-# 创建 Monorepo 共享开发环境变量文件
-(cd ../.. && cp .env.development.example .env.development)
-
-# 安装依赖
+```powershell
+# 在 packages/browseros-agent/ 下执行
 bun install
 
-# 启动开发环境
-bun run dev
+# 首次配置时，从示例创建共享开发环境文件；已有文件则保留
+if (!(Test-Path .env.development)) {
+  Copy-Item .env.development.example .env.development
+}
 
-# 生产构建
-bun run build
-
-# 创建可分发 ZIP
-bun run zip
-```
-
-### 4.3 加载浏览器扩展
-
-**第一步：启动开发环境**
-
-```bash
+Set-Location apps/app
 bun run dev
 ```
 
-**第二步：打开浏览器扩展管理页面**
-
-```text
-chrome://extensions
-```
-
-**第三步：加载扩展**
-
-1. 开启 Developer Mode（开发者模式）。
-2. 点击 Load unpacked（加载已解压的扩展程序）。
-3. 选择 WXT 生成的扩展构建目录，通常位于 `dist/` 下。
-4. 确认 BrowserOS Agent Extension 加载成功。
-
-### 4.4 环境变量
-
-扩展开发配置统一存放在 Monorepo 根目录：
-
-```text
-.env.development
-```
-
-示例：
-
-```env
-SENTRY_ORG=your-org
-SENTRY_PROJECT=your-project
-SENTRY_AUTH_TOKEN=your-token
-```
-
-上述变量主要用于 Sentry 相关功能。
-
-### 4.5 GraphQL Schema
-
-默认使用项目内置 Schema：
-
-```text
-schema/schema.graphql
-```
-
-通常不需要额外配置。
-
-如果需要使用其他 API 项目的 GraphQL Schema，可设置：
-
-```env
-GRAPHQL_SCHEMA_PATH=/path/to/api-repo/.../schema.graphql
-```
-
-随后执行：
-
-```bash
-bun run codegen
-```
-
-生成对应的 GraphQL 类型代码。
-
----
-
-## 5. 工程规范与开发工具
-
-### 5.1 Bun
-
-项目统一使用 Bun 作为 Runtime 和 Package Manager。
-
-安装依赖：
-
-```bash
-bun install
-```
-
-执行项目脚本：
-
-```bash
-bun run <script>
-```
-
-Bun 版本限制通过 `package.json` 中的 `engines` 字段管理。
-
-### 5.2 Biome
-
-项目使用 `biome.json` 统一管理代码检查和格式化。
-
-主要规范：
-
-| 类型 | 规范 |
-|---|---|
-| 缩进 | 2 个空格 |
-| 字符串 | 单引号 |
-| 分号 | 不使用 |
-| Lint | Biome 推荐规则及自定义检查 |
-| 未使用代码 | 检测 Unused Imports / Variables |
-| CSS | 支持 Tailwind CSS Directive 解析 |
-| Import | 通过 Assist Action 自动整理导入顺序 |
-
-### 5.3 常用开发命令
-
-| 命令 | 功能 |
-|---|---|
-| `bun run dev` | 启动开发环境，支持 Hot Reload |
-| `bun run build` | 构建生产环境扩展 |
-| `bun run zip` | 创建可分发 ZIP |
-| `bun run lint` | 执行 Biome Lint |
-| `bun run lint:fix` | 自动修复可修复的 Lint 问题 |
-| `bun run typecheck` | TypeScript 类型检查 |
-| `bun run codegen` | 生成 GraphQL 类型代码 |
-| `bun run clean:cache` | 清理构建缓存 |
-
----
-
-## 6. 发布与更新流程
-
-### 6.1 发布机制
-
-BrowserOS Agent Extension 正式发布时会被构建为签名后的 CRX 文件。
-
-主要 GitHub Actions Workflow：
-
-| Workflow | 职责 |
-|---|---|
-| `release-browseros.yml` | BrowserOS 产品整体发布 |
-| `release-extensions.yml` | 构建和发布扩展 CRX |
-| `release-extension-feeds.yml` | 生成和发布扩展更新 Feed |
-
-当产品发布配置满足以下条件时，会触发扩展发布：
-
-```text
-extensions = alpha
-或
-extensions = prod
-```
-
-同时需要设置：
-
-```text
-extensions_version
-```
-
-### 6.2 独立发布 Agent Extension
-
-如果仅发布 Agent Extension，可以通过 GitHub CLI 手动触发 Workflow：
-
-```bash
-gh workflow run release-extensions.yml \
-  -f version=0.0.119 \
-  -f extension=agent
-```
-
-参数说明：
-
-- `version`：指定扩展版本，例如 `0.0.119`。
-- `extension`：指定扩展类型，此处为 `agent`。
-
-### 6.3 发布更新 Feed
-
-更新 Feed 使用独立 Workflow，默认以 `dry-run` 模式执行，不会直接正式发布。
-
-**第一步：生成并检查 Feed**
-
-```bash
-gh workflow run release-extension-feeds.yml \
-  -f channel=alpha \
-  -f pins=agent=0.0.119
-```
-
-**第二步：确认 CRX 与 Diff**
-
-检查扩展版本、CRX 文件和生成的更新 Feed 差异。
-
-**第三步：正式发布 Feed**
-
-```bash
-gh workflow run release-extension-feeds.yml \
-  -f channel=alpha \
-  -f pins=agent=0.0.119 \
-  -f publish=true
-```
-
-### 6.4 完整发布流程
-
-```text
-Agent Extension 代码更新
-            ↓
-运行测试与生产构建
-            ↓
-release-extensions.yml
-            ↓
-生成签名 CRX
-            ↓
-release-extension-feeds.yml
-            ↓
-Feed Dry-run
-            ↓
-检查 CRX / Diff
-            ↓
-publish=true
-            ↓
-正式发布更新 Feed
-```
-
-### 6.5 历史发布方式
-
-以下方式属于历史方案，不再是当前正常发布路径：
-
-- GitHub Release ZIP 分发。
-- Extension Component Tag Trigger。
-
-当前发布流程以 **签名 CRX + Extension Feed** 为主。
-
----
-
-## 7. 总结
-
-BrowserOS Agent Extension 是 BrowserOS 的 AI 用户交互层，其主要特点包括：
-
-- **功能模块化**：新标签页、侧边栏、首次引导和设置页面职责清晰。
-- **前后端分离**：扩展主要负责 UI，BrowserOS Server 负责 Agent Loop、MCP 和 CDP。
-- **多模型支持**：通过统一配置管理不同的 LLM Provider。
-- **浏览器上下文集成**：支持将标签页信息提供给 AI Agent。
-- **可视化执行反馈**：展示工具调用过程和 Agent 页面操作状态。
-- **统一开发工具链**：基于 WXT、React、Bun 和 Biome。
-- **自动化发布**：通过 GitHub Actions 管理 CRX 构建及更新 Feed 发布。
-
-整体上，该扩展为 BrowserOS 提供 AI 交互界面，并通过本地 Server 连接模型推理、浏览器控制和外部工具能力。
+`dev` 等脚本显式加载的共享环境文件是 `packages/browseros-agent/.env.development`。GraphQL 默认读取本目录的 `schema/schema.graphql`；需要替换时可通过 `GRAPHQL_SCHEMA_PATH` 指定。
+
+当前 Windows 配置关闭了 WXT 自动启动浏览器。运行 `bun run dev` 后，在 BrowserOS 的 `chrome://extensions` 中开启开发者模式，加载 `dist/chrome-mv3-dev/`。完整功能还需要启动本地 Server，并使用具备 `browserOS` 原生 API 的浏览器。
+
+| 命令（在 `apps/app/` 下执行） | 用途 |
+| --- | --- |
+| `bun run dev` | 先生成 GraphQL 代码，再启动 WXT 开发模式。 |
+| `bun run build` | 先生成 GraphQL 代码，再构建生产扩展。 |
+| `bun run build:dev` | 使用共享开发环境变量进行开发模式构建。 |
+| `bun run zip` | 通过 WXT 打包扩展 ZIP。 |
+| `bun run typecheck` | 准备 WXT 类型后执行 TypeScript 检查。 |
+| `bun run lint` | 运行 Biome 检查。 |
+| `bun run test` | 准备 WXT 后，通过工作区测试脚本运行本应用测试。 |
+| `bun run codegen` | 重新生成 GraphQL 代码。 |
+| `bun run dev:web` | 在 5175 端口静态预览开发产物；浏览器原生 API 相关功能仍依赖扩展运行环境。 |
