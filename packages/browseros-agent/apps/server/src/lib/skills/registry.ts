@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   lstat,
   mkdir,
@@ -17,6 +17,7 @@ const MAX_BYTES = 256 * 1024
 export const MAX_SKILL_PACKAGE_BYTES = 20 * 1024 * 1024
 export const MAX_SKILL_PACKAGE_FILES = 500
 let skillsDirectory = resolve('.skills')
+const manifestWrites = new Map<string, Promise<Skill>>()
 
 export function configureSkillsDirectory(installationDir: string): string {
   skillsDirectory = resolve(installationDir, '.skills')
@@ -39,6 +40,10 @@ export interface Skill {
   enabled: boolean
   path: string
   content: string
+}
+
+export function skillRevision(content: string): string {
+  return createHash('sha256').update(content).digest('hex')
 }
 
 function validateId(id: string): void {
@@ -300,6 +305,7 @@ export async function saveSkill(
   id: string,
   content: string,
   create = false,
+  expectedRevision?: string,
 ): Promise<Skill> {
   validateId(id)
   parseSkill(content)
@@ -314,17 +320,39 @@ export async function saveSkill(
       throw error
     }
     await writeFile(join(directory, 'SKILL.md'), content, { flag: 'wx' })
-  } else {
+    return readSkill(id)
+  }
+
+  // Serialize edits to the same skill on case-insensitive filesystems.
+  const key = directory.toLowerCase()
+  const previous = manifestWrites.get(key)
+  const write = (async () => {
+    await previous?.catch(() => {})
     const path = await skillFile(await skillDirectory(id))
     const temporary = join(directory, `.skill-${randomUUID()}.tmp`)
     try {
       await writeFile(temporary, content, { flag: 'wx' })
+      if (
+        expectedRevision !== undefined &&
+        skillRevision(await readFile(path, 'utf8')) !== expectedRevision
+      ) {
+        throw new SkillError(
+          '技能文件已在别处修改。当前草稿已保留，请复制草稿，再取消并打开最新版本。',
+          409,
+        )
+      }
       await rename(temporary, path)
+      return await readSkill(id)
     } finally {
       await unlink(temporary).catch(() => {})
     }
+  })()
+  manifestWrites.set(key, write)
+  try {
+    return await write
+  } finally {
+    if (manifestWrites.get(key) === write) manifestWrites.delete(key)
   }
-  return readSkill(id)
 }
 
 /** 录制器保存新技能时只创建新目录；用独占创建处理同名和并发，保留已有技能。 */

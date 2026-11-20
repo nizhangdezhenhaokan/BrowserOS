@@ -55,6 +55,7 @@ export function SkillsSection({
   const [editor, setEditor] = useState<{
     id: string
     content: string
+    revision?: string
   } | null>(null)
   const [deleting, setDeleting] = useState<Skill | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -85,10 +86,15 @@ export function SkillsSection({
       const path = action.skill ? `/${encodeURIComponent(action.skill.id)}` : ''
       if (action.kind === 'edit') {
         const skill = await request<Skill>(path)
-        setEditor({ id: skill.id, content: skill.content ?? '' })
+        setEditor({
+          id: skill.id,
+          content: skill.content ?? '',
+          revision: skill.revision,
+        })
       } else if (action.kind === 'save' && editor) {
         await request(`/${encodeURIComponent(editor.id)}`, 'PUT', {
           content: editor.content,
+          expectedRevision: editor.revision,
         })
         setEditor(null)
         setIsOpen(true)

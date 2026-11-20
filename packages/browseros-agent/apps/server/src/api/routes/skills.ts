@@ -13,11 +13,18 @@ import {
   saveSkill,
   scanSkills,
   setSkillEnabled,
+  skillRevision,
 } from '../../lib/skills/registry'
 import { readSkillUsage } from '../../lib/skills/usage'
 import { requireTrustedAppOrigin } from '../utils/request-auth'
 
 const ContentSchema = z.object({ content: z.string().max(256 * 1024) })
+const UpdateSchema = ContentSchema.extend({
+  expectedRevision: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/u)
+    .optional(),
+})
 
 export function createSkillsRoutes() {
   return new Hono()
@@ -33,6 +40,7 @@ export function createSkillsRoutes() {
       const includeFiles = c.req.query('files') === '1'
       return c.json({
         ...result,
+        ...(includeFiles && { supportsSkillCenter: true }),
         skills: await Promise.all(
           result.skills.map(async ({ content: _content, ...skill }) => {
             if (!includeFiles) return skill
@@ -74,7 +82,10 @@ export function createSkillsRoutes() {
         await readSkillDocument(c.req.param('id'), c.req.query('path') ?? ''),
       ),
     )
-    .get('/:id', async (c) => c.json(await readSkill(c.req.param('id'))))
+    .get('/:id', async (c) => {
+      const skill = await readSkill(c.req.param('id'))
+      return c.json({ ...skill, revision: skillRevision(skill.content) })
+    })
     .post('/', async (c) => {
       const body = ContentSchema.extend({ id: z.string() }).safeParse(
         await c.req.json().catch(() => null),
@@ -84,9 +95,15 @@ export function createSkillsRoutes() {
       return c.json(await saveSkill(body.data.id, body.data.content, true), 201)
     })
     .put('/:id', async (c) => {
-      const body = ContentSchema.safeParse(await c.req.json().catch(() => null))
+      const body = UpdateSchema.safeParse(await c.req.json().catch(() => null))
       if (!body.success) return c.json({ message: '技能文件内容无效' }, 400)
-      return c.json(await saveSkill(c.req.param('id'), body.data.content))
+      const skill = await saveSkill(
+        c.req.param('id'),
+        body.data.content,
+        false,
+        body.data.expectedRevision,
+      )
+      return c.json({ ...skill, revision: skillRevision(skill.content) })
     })
     .patch('/:id', async (c) => {
       const body = z

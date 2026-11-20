@@ -1,36 +1,25 @@
-import { Loader2, Plus, RefreshCw, Search } from 'lucide-react'
+import { Loader2, Search } from 'lucide-react'
 import { useRef } from 'react'
-import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 
-const toolbarButton = 'h-[30px] shrink-0 gap-1 rounded-lg px-3 text-xs'
+const toolbarButton =
+  'inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border px-3 py-[5px] text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50'
 
 export function SkillCenterToolbar({
   search,
-  connected,
-  refreshing,
+  canImport,
   importing,
   onSearch,
-  onRefresh,
   onNewFolder,
   onImport,
 }: {
   search: string
-  connected: boolean
-  refreshing: boolean
+  canImport: boolean
   importing: boolean
   onSearch: (value: string) => void
-  onRefresh: () => void
-  onNewFolder: () => void
+  onNewFolder: (trigger: HTMLButtonElement) => void
   onImport: (files: File[]) => void
 }) {
   const folderPicker = useRef<HTMLInputElement>(null)
-  const manifestPicker = useRef<HTMLInputElement>(null)
 
   function chooseFiles(input: HTMLInputElement) {
     const files = Array.from(input.files ?? [])
@@ -40,83 +29,54 @@ export function SkillCenterToolbar({
 
   return (
     <div className="flex flex-wrap items-center gap-2 pb-2.5 pl-1">
-      <label className="relative flex w-full items-center sm:w-[220px]">
+      <div className="flex h-[30px] w-[220px] max-w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-[5px] text-slate-400 focus-within:border-blue-500 max-[470px]:w-full dark:border-slate-700 dark:bg-slate-900 dark:focus-within:border-blue-500">
         <Search
-          className="pointer-events-none absolute left-2.5 size-4 text-slate-400"
           aria-hidden="true"
+          className="size-3.5 shrink-0 -scale-x-100"
+          strokeWidth={1.75}
         />
         <input
-          type="search"
+          id="skill-search"
           aria-label="搜索技能或文件"
           placeholder="搜索技能或文件"
           value={search}
           onChange={(event) => onSearch(event.target.value)}
-          className="h-[30px] w-full rounded-lg border border-slate-200 bg-white pr-2 pl-8 text-slate-700 text-xs outline-none placeholder:text-slate-500 focus:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400"
-        />
-      </label>
-      <div className="ml-auto flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="size-[30px] rounded-lg p-0"
-          title="刷新技能"
-          aria-label="刷新技能"
-          disabled={!connected || refreshing}
-          onClick={onRefresh}
-        >
-          {refreshing ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className={toolbarButton}
-          onClick={onNewFolder}
-        >
-          <Plus /> 新建文件夹
-        </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              size="sm"
-              className={`${toolbarButton} bg-[#17191d] text-white hover:bg-slate-700`}
-              disabled={!connected || importing}
-            >
-              {importing ? <Loader2 className="animate-spin" /> : <Plus />}{' '}
-              导入技能
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              onSelect={() => {
-                folderPicker.current?.setAttribute('webkitdirectory', '')
-                folderPicker.current?.click()
-              }}
-            >
-              导入技能文件夹
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => manifestPicker.current?.click()}>
-              导入 SKILL.md
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <input
-          ref={folderPicker}
-          type="file"
-          multiple
-          hidden
-          onChange={(event) => chooseFiles(event.currentTarget)}
-        />
-        <input
-          ref={manifestPicker}
-          type="file"
-          accept=".md"
-          hidden
-          onChange={(event) => chooseFiles(event.currentTarget)}
+          className="w-full min-w-0 bg-transparent text-slate-700 text-xs outline-none placeholder:text-slate-400 dark:text-slate-100"
         />
       </div>
+      <button
+        id="sc-new-folder"
+        type="button"
+        className={`${toolbarButton} ml-auto border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800`}
+        onClick={(event) => onNewFolder(event.currentTarget)}
+      >
+        <span aria-hidden="true">＋</span> 新建文件夹
+      </button>
+      <button
+        id="sc-import-button"
+        type="button"
+        className={`${toolbarButton} border-[#2563eb] bg-[#2563eb] font-semibold text-white shadow-[0_2px_5px_rgba(37,99,235,.2)] hover:bg-[#1d4ed8]`}
+        disabled={!canImport || importing}
+        onClick={() => {
+          const picker = folderPicker.current
+          picker?.setAttribute('webkitdirectory', '')
+          picker?.click()
+        }}
+      >
+        {importing ? (
+          <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+        ) : (
+          <span aria-hidden="true">＋</span>
+        )}{' '}
+        导入技能
+      </button>
+      <input
+        ref={folderPicker}
+        type="file"
+        multiple
+        hidden
+        onChange={(event) => chooseFiles(event.currentTarget)}
+      />
     </div>
   )
 }

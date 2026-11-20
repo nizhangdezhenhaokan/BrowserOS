@@ -24,13 +24,18 @@ const titles = {
   'delete-skill': '删除技能',
 }
 
+const folderFieldFocus =
+  'outline-none focus:border-[#2563eb] focus-visible:border-[#2563eb] focus-visible:ring-0 dark:focus:border-[#2563eb]'
+
 export function SkillCenterDialog({
   action,
+  trigger,
   folders,
   onClose,
   onSubmit,
 }: {
   action: SkillCenterAction
+  trigger: HTMLButtonElement | null
   folders: string[]
   onClose: () => void
   onSubmit: (value: string) => Promise<void>
@@ -59,6 +64,14 @@ export function SkillCenterDialog({
       <DialogContent
         className="gap-4 rounded-xl sm:max-w-[420px]"
         showCloseButton={false}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          const target =
+            trigger?.isConnected && !trigger.disabled
+              ? trigger
+              : document.getElementById('sc-new-folder')
+          target?.focus({ preventScroll: true })
+        }}
       >
         <DialogHeader>
           <DialogTitle className="text-base">{titles[action.kind]}</DialogTitle>
@@ -84,6 +97,7 @@ export function SkillCenterDialog({
               文件夹名称
               <Input
                 id="skill-folder-name"
+                className={`${folderFieldFocus} h-[42px] rounded-lg border-slate-300 bg-white px-3 py-2.5 text-[13px] shadow-none selection:bg-[#2563eb] selection:text-white placeholder:text-slate-400 md:text-[13px] dark:border-slate-700 dark:bg-slate-900`}
                 placeholder="请输入文件夹名称"
                 maxLength={80}
                 required
@@ -96,7 +110,7 @@ export function SkillCenterDialog({
             <label className="grid gap-2 text-sm">
               选择目标文件夹
               <select
-                className="h-9 rounded-md border bg-background px-3 text-sm"
+                className={`${folderFieldFocus} h-9 rounded-md border bg-background px-3 text-sm`}
                 value={value}
                 onChange={(event) => setValue(event.target.value)}
               >

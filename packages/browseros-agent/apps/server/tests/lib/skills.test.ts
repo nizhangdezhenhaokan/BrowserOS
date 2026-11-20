@@ -257,6 +257,7 @@ describe('skill management API', () => {
     const catalog = await (await localRequest('http://localhost/')).json()
     expect(catalog.directory).toBe(join(directory, '.skills'))
     expect(catalog.skills[0].content).toBeUndefined()
+    expect(catalog.supportsSkillCenter).toBeUndefined()
     expect(
       (
         await localRequest('http://localhost/review', {
@@ -284,6 +285,44 @@ describe('skill management API', () => {
       ).status,
     ).toBe(200)
     expect((await localRequest('http://localhost/review')).status).toBe(404)
+  })
+
+  it('rejects stale revisions after concurrent saves or a manual file edit', async () => {
+    const request = localSkillRequest()
+    const catalog = await (await request('http://localhost/?files=1')).json()
+    expect(catalog).toMatchObject({ skills: [], supportsSkillCenter: true })
+
+    const skill = await saveSkill('review', content, true)
+    const url = 'http://localhost/review'
+    const update = (content: string, expectedRevision: string) =>
+      request(url, {
+        method: 'PUT',
+        headers: {
+          Origin: 'chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ content, expectedRevision }),
+      })
+    const { revision } = await (await request(url)).json()
+    expect(revision).toMatch(/^[a-f0-9]{64}$/u)
+
+    const edits = [`${content}\nFirst edit`, `${content}\nSecond edit`]
+    const responses = await Promise.all(
+      edits.map((edit) => update(edit, revision)),
+    )
+    expect(responses.map(({ status }) => status).sort()).toEqual([200, 409])
+    const accepted = responses.findIndex(({ status }) => status === 200)
+    const saved = await responses[accepted].json()
+    expect(saved.revision).not.toBe(revision)
+    expect((await readSkill('review')).content).toBe(edits[accepted])
+
+    const manual = `${content}\nManual edit`
+    await writeFile(skill.path, manual)
+    expect((await update(edits[0], saved.revision)).status).toBe(409)
+    expect((await readSkill('review')).content).toBe(manual)
+
+    const latest = await (await request(url)).json()
+    expect((await update(edits[0], latest.revision)).status).toBe(200)
   })
 
   it('imports an entire package, exposes searchable paths and tracks actual calls', async () => {

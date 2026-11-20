@@ -1,13 +1,19 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, FolderOpen, Loader2, Video } from 'lucide-react'
+import {
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import { FolderOpen, Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { useAgentServerUrl } from '@/modules/browseros/agent-server-url.hooks'
 import {
   importLocalSkill,
   requestSkills,
   SKILLS_QUERY_KEY,
+  SKILLS_REFRESH_INTERVAL_MS,
   type Skill,
   type SkillCatalog,
 } from '@/modules/skills/skills.api'
@@ -17,29 +23,38 @@ import { type SkillCenterAction, SkillCenterDialog } from './SkillCenterDialog'
 import { SkillCenterToolbar } from './SkillCenterToolbar'
 import { useSkillFolders } from './skill-center-folders'
 
+interface SkillMutationInput {
+  skill: Skill
+  method: 'PATCH' | 'DELETE'
+}
+
 export function SkillCenterPage() {
   const {
     baseUrl,
     isLoading: resolving,
     error: serverError,
-  } = useAgentServerUrl()
+  } = useAgentServerUrl(SKILLS_REFRESH_INTERVAL_MS)
   const client = useQueryClient()
+  const location = useLocation()
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const selectedId = params.get('skill')
   const { folders, updateFolders } = useSkillFolders()
   const [folder, setFolder] = useState('')
   const [search, setSearch] = useState('')
-  const [action, setAction] = useState<SkillCenterAction | null>(null)
-  const [status, setStatus] = useState<{
-    message: string
-    error: boolean
+  const [dialog, setDialog] = useState<{
+    action: SkillCenterAction
+    trigger: HTMLButtonElement | null
   } | null>(null)
+  const [operationError, setOperationError] = useState<string | null>(null)
+  const skillsQueryKey = [SKILLS_QUERY_KEY, baseUrl]
+  const centerQueryKey = [...skillsQueryKey, 'center']
+  const mutationKey = [...skillsQueryKey, 'update-skill']
   const catalog = useQuery<SkillCatalog>({
-    queryKey: [SKILLS_QUERY_KEY, baseUrl, 'center'],
+    queryKey: centerQueryKey,
     enabled: !!baseUrl,
     retry: false,
-    refetchInterval: (query) =>
-      query.state.status === 'error' ? false : 10_000,
+    refetchInterval: SKILLS_REFRESH_INTERVAL_MS,
     queryFn: ({ signal }) =>
       requestSkills<SkillCatalog>(
         baseUrl,
@@ -51,26 +66,61 @@ export function SkillCenterPage() {
   })
 
   const refreshSkills = () =>
-    client.invalidateQueries({ queryKey: [SKILLS_QUERY_KEY, baseUrl] })
+    client.invalidateQueries({ queryKey: skillsQueryKey })
   const importer = useMutation({
     mutationFn: (files: File[]) => importLocalSkill(baseUrl, files),
     onSuccess: refreshSkills,
   })
   const mutation = useMutation({
-    mutationFn: ({
-      skill,
-      method,
-    }: {
-      skill: Skill
-      method: 'PATCH' | 'DELETE'
-    }) =>
-      requestSkills(
+    mutationKey,
+    mutationFn: async ({ skill, method }: SkillMutationInput) => {
+      const path = `/${encodeURIComponent(skill.id)}`
+      if (method === 'DELETE') {
+        await requestSkills(baseUrl, path, method)
+        return null
+      }
+      return requestSkills<Pick<Skill, 'id' | 'enabled'>>(
         baseUrl,
-        `/${encodeURIComponent(skill.id)}`,
+        path,
         method,
-        method === 'PATCH' ? { enabled: !skill.enabled } : undefined,
-      ),
-    onSuccess: refreshSkills,
+        {
+          enabled: !skill.enabled,
+        },
+      )
+    },
+    onSuccess: async (updated) => {
+      if (!updated) {
+        await refreshSkills()
+        return
+      }
+
+      const catalogKeys = [skillsQueryKey, centerQueryKey]
+      // Discard in-flight catalog reads that may have captured the previous status.
+      await Promise.all(
+        catalogKeys.map((queryKey) =>
+          client.cancelQueries({ queryKey, exact: true }),
+        ),
+      )
+      for (const queryKey of catalogKeys) {
+        client.setQueryData<SkillCatalog>(
+          queryKey,
+          (current) =>
+            current && {
+              ...current,
+              skills: current.skills.map((skill) =>
+                skill.id === updated.id
+                  ? { ...skill, enabled: updated.enabled }
+                  : skill,
+              ),
+            },
+        )
+      }
+    },
+  })
+  const pendingSkillIds = useMutationState({
+    filters: { mutationKey, exact: true, status: 'pending' },
+    select: ({ state }) =>
+      (state.variables as SkillMutationInput | undefined)?.skill.id,
   })
 
   useEffect(() => {
@@ -86,6 +136,18 @@ export function SkillCenterPage() {
 
   const activeFolder = folders.names.includes(folder) ? folder : ''
   const skills = catalog.data?.skills ?? []
+  const supportsSkillCenter = catalog.data?.supportsSkillCenter === true
+  const canImport = supportsSkillCenter || skills.some((skill) => !!skill.files)
+  const upgradeNotice = catalog.data && !supportsSkillCenter && (
+    <p
+      role="status"
+      className="mb-4 rounded-lg bg-blue-50 px-3 py-2 text-blue-800 text-sm dark:bg-blue-950 dark:text-blue-200"
+    >
+      {canImport
+        ? '请更新智能体服务以使用带版本检查的技能编辑。'
+        : '请更新智能体服务以导入目录、查看子文件和调用次数，以及修改技能。'}
+    </p>
+  )
   const selected = skills.find((skill) => skill.id === selectedId)
   const searchTerm = search.trim().toLocaleLowerCase()
   const visible = skills.filter(
@@ -104,16 +166,43 @@ export function SkillCenterPage() {
     setSearch('')
   }
 
-  function selectSkill(id?: string) {
+  function openSkill(id: string) {
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
-        if (id) next.set('skill', id)
-        else next.delete('skill')
+        next.set('skill', id)
         return next
       },
-      { replace: !id },
+      {
+        replace: !!selectedId,
+        state: {
+          openedFromSkillList:
+            !selectedId || location.state?.openedFromSkillList === true,
+        },
+      },
     )
+  }
+
+  function closeSkill() {
+    if (location.state?.openedFromSkillList === true) {
+      void navigate(-1)
+      return
+    }
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.delete('skill')
+        return next
+      },
+      { replace: true },
+    )
+  }
+
+  function openDialog(
+    action: SkillCenterAction,
+    trigger: HTMLButtonElement | null,
+  ) {
+    setDialog({ action, trigger })
   }
 
   function moveSkill(id: string, destination: string) {
@@ -129,7 +218,7 @@ export function SkillCenterPage() {
   }
 
   async function importFiles(files: File[]) {
-    setStatus(null)
+    setOperationError(null)
     try {
       const skill = await importer.mutateAsync(files)
       setSearch('')
@@ -137,35 +226,29 @@ export function SkillCenterPage() {
         try {
           moveSkill(skill.id, activeFolder)
         } catch {
-          setStatus({
-            message: `已导入“${skill.name}”，但无法保存文件夹位置。`,
-            error: true,
-          })
-          return
+          setOperationError(`技能“${skill.name}”已保存，但无法加入所选文件夹。`)
         }
       }
-      setStatus({ message: `已导入“${skill.name}”。`, error: false })
     } catch (error) {
-      setStatus({
-        message: error instanceof Error ? error.message : '导入失败，请重试。',
-        error: true,
-      })
+      setOperationError(
+        error instanceof Error ? error.message : '导入失败，请重试。',
+      )
     }
   }
 
   async function toggleSkill(skill: Skill) {
-    setStatus(null)
+    setOperationError(null)
     try {
       await mutation.mutateAsync({ skill, method: 'PATCH' })
     } catch (error) {
-      setStatus({
-        message: error instanceof Error ? error.message : '操作失败，请重试。',
-        error: true,
-      })
+      setOperationError(
+        error instanceof Error ? error.message : '操作失败，请重试。',
+      )
     }
   }
 
   async function submitAction(value: string) {
+    const action = dialog?.action
     if (!action) return
     switch (action.kind) {
       case 'new-folder':
@@ -194,7 +277,7 @@ export function SkillCenterPage() {
       case 'delete-skill':
         await mutation.mutateAsync({ skill: action.skill, method: 'DELETE' })
         if (folders.assignments[action.skill.id]) moveSkill(action.skill.id, '')
-        setStatus(null)
+        setOperationError(null)
         break
     }
   }
@@ -202,11 +285,12 @@ export function SkillCenterPage() {
   if (selected) {
     return (
       <main className="min-h-screen bg-slate-100 p-4 dark:bg-slate-950">
+        {upgradeNotice}
         <SkillCenterDetails
           key={selected.id}
           skill={selected}
           baseUrl={baseUrl}
-          onBack={() => selectSkill()}
+          onBack={closeSkill}
         />
       </main>
     )
@@ -216,41 +300,22 @@ export function SkillCenterPage() {
     !catalog.data && (resolving || (!!baseUrl && catalog.isPending))
   const connectionError = serverError || (!resolving && !baseUrl)
   const error = connectionError
-    ? '无法连接智能体服务，请启动服务后刷新页面。'
+    ? '无法连接智能体服务，页面将自动重试。'
     : catalog.error?.message
 
   return (
     <main className="flex min-h-screen flex-col bg-slate-100 p-4 dark:bg-slate-950">
-      <header className="mb-2 flex flex-wrap items-center justify-between gap-1 px-1">
+      <header className="mb-2 px-1">
         <h1 className="font-bold text-slate-800 text-sm dark:text-slate-100">
           技能中心
         </h1>
-        <nav
-          className="flex flex-wrap items-center gap-3 text-slate-600 text-xs dark:text-slate-300"
-          aria-label="技能中心导航"
-        >
-          <Link
-            to="/skill-recorder"
-            className="inline-flex items-center gap-1.5 hover:text-blue-700 dark:hover:text-blue-300"
-          >
-            <Video className="size-3.5" aria-hidden="true" /> 录制新技能
-          </Link>
-          <Link
-            to="/home"
-            className="inline-flex items-center gap-1.5 hover:text-blue-700 dark:hover:text-blue-300"
-          >
-            <ArrowLeft className="size-3.5" aria-hidden="true" /> 返回首页
-          </Link>
-        </nav>
       </header>
       <SkillCenterToolbar
         search={search}
-        connected={!!baseUrl}
-        refreshing={catalog.isFetching}
+        canImport={canImport && !catalog.isError}
         importing={importer.isPending}
         onSearch={setSearch}
-        onRefresh={() => void catalog.refetch()}
-        onNewFolder={() => setAction({ kind: 'new-folder' })}
+        onNewFolder={(trigger) => openDialog({ kind: 'new-folder' }, trigger)}
         onImport={(files) => void importFiles(files)}
       />
       <section
@@ -261,26 +326,23 @@ export function SkillCenterPage() {
           folders={folders.names}
           active={activeFolder}
           onSelect={selectFolder}
-          onDelete={(name) =>
-            setAction({
-              kind: 'delete-folder',
-              folder: name,
-              count: skills.filter(
-                (skill) => folders.assignments[skill.id] === name,
-              ).length,
-            })
+          onDelete={(name, trigger) =>
+            openDialog(
+              {
+                kind: 'delete-folder',
+                folder: name,
+                count: skills.filter(
+                  (skill) => folders.assignments[skill.id] === name,
+                ).length,
+              },
+              trigger,
+            )
           }
         />
-        {status && (
-          <p
-            role={status.error ? 'alert' : 'status'}
-            className={
-              status.error
-                ? 'mb-4 break-words text-destructive text-sm'
-                : 'mb-4 break-words text-emerald-700 text-sm dark:text-emerald-300'
-            }
-          >
-            {status.message}
+        {upgradeNotice}
+        {operationError && (
+          <p role="alert" className="mb-4 break-words text-destructive text-sm">
+            {operationError}
           </p>
         )}
         {error && (
@@ -303,7 +365,7 @@ export function SkillCenterPage() {
             <button
               type="button"
               className="ml-2 cursor-pointer text-blue-700 underline dark:text-blue-300"
-              onClick={() => selectSkill()}
+              onClick={closeSkill}
             >
               返回列表
             </button>
@@ -326,7 +388,9 @@ export function SkillCenterPage() {
                 ? '没有找到匹配的技能或文件'
                 : activeFolder
                   ? '此文件夹还没有技能'
-                  : '还没有技能，导入技能文件夹或录制新技能即可开始。'}
+                  : canImport
+                    ? '还没有技能，导入包含 SKILL.md 的文件夹即可开始。'
+                    : '还没有技能'}
             </p>
             {(searchTerm || activeFolder) && (
               <Button
@@ -339,7 +403,7 @@ export function SkillCenterPage() {
             )}
           </div>
         )}
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,230px),1fr))] items-stretch gap-3.5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] items-stretch gap-4">
           {visible.map((skill) => (
             <SkillCard
               key={skill.id}
@@ -347,26 +411,32 @@ export function SkillCenterPage() {
               folder={folders.names.find(
                 (name) => name === folders.assignments[skill.id],
               )}
-              busy={mutation.isPending}
-              onOpen={() => selectSkill(skill.id)}
-              onMove={() =>
-                setAction({
-                  kind: 'move',
-                  skill,
-                  folder: folders.assignments[skill.id] ?? '',
-                })
+              busy={pendingSkillIds.includes(skill.id)}
+              onOpen={() => openSkill(skill.id)}
+              onMove={(trigger) =>
+                openDialog(
+                  {
+                    kind: 'move',
+                    skill,
+                    folder: folders.assignments[skill.id] ?? '',
+                  },
+                  trigger,
+                )
               }
               onToggle={() => void toggleSkill(skill)}
-              onDelete={() => setAction({ kind: 'delete-skill', skill })}
+              onDelete={(trigger) =>
+                openDialog({ kind: 'delete-skill', skill }, trigger)
+              }
             />
           ))}
         </div>
       </section>
-      {action && (
+      {dialog && (
         <SkillCenterDialog
-          action={action}
+          action={dialog.action}
+          trigger={dialog.trigger}
           folders={folders.names}
-          onClose={() => setAction(null)}
+          onClose={() => setDialog(null)}
           onSubmit={submitAction}
         />
       )}

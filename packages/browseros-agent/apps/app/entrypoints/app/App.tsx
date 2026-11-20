@@ -1,6 +1,13 @@
 import { DiagnosticsPage } from '@browseros/diagnostics/view'
 import type { FC } from 'react'
-import { HashRouter, Navigate, Route, Routes, useParams } from 'react-router'
+import {
+  createHashRouter,
+  createRoutesFromElements,
+  Navigate,
+  Route,
+  useParams,
+} from 'react-router'
+import { RouterProvider } from 'react-router/dom'
 import { SettingsSidebarLayout } from '@/components/layout/SettingsSidebarLayout'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { StandalonePageLayout } from '@/components/layout/StandalonePageLayout'
@@ -35,81 +42,75 @@ const OptionsRedirect: FC = () => {
   return <Navigate to={newPath} replace />
 }
 
-export const App: FC = () => {
-  return (
-    <HashRouter>
-      <Routes>
-        <Route path="login" element={<Navigate to="/home" replace />} />
-        <Route path="logout" element={<Navigate to="/home" replace />} />
-        <Route path="profile" element={<Navigate to="/home" replace />} />
+const router = createHashRouter(
+  createRoutesFromElements(
+    <>
+      <Route path="login" element={<Navigate to="/home" replace />} />
+      <Route path="logout" element={<Navigate to="/home" replace />} />
+      <Route path="profile" element={<Navigate to="/home" replace />} />
 
-        <Route element={<SidebarLayout />}>
-          <Route path="home" element={<NewTabLayout />}>
-            <Route index element={<AgentCommandHome />} />
-            <Route path="chat" element={<NewTabChat />} />
-            <Route path="personalize" element={<Personalize />} />
-          </Route>
+      <Route element={<SidebarLayout />}>
+        <Route path="home" element={<NewTabLayout />}>
+          <Route index element={<AgentCommandHome />} />
+          <Route path="chat" element={<NewTabChat />} />
+          <Route path="personalize" element={<Personalize />} />
         </Route>
+      </Route>
 
-        <Route path="skills" element={<SkillCenterPage />} />
+      <Route path="skills" element={<SkillCenterPage />} />
 
-        <Route element={<StandalonePageLayout />}>
-          <Route path="connect-apps" element={<ConnectMCP />} />
-          <Route path="scheduled" element={<ScheduledTasksPage />} />
-          <Route path="skill-recorder" element={<SkillRecorderPage />} />
+      <Route element={<StandalonePageLayout />}>
+        <Route path="connect-apps" element={<ConnectMCP />} />
+        <Route path="scheduled" element={<ScheduledTasksPage />} />
+        <Route path="skill-recorder" element={<SkillRecorderPage />} />
+      </Route>
+
+      <Route element={<SettingsSidebarLayout />}>
+        <Route path="settings">
+          <Route index element={<Navigate to="/settings/ai" replace />} />
+          <Route path="ai" element={<AISettingsPage key="ai" />} />
+          <Route path="mcp" element={<MCPSettingsPage />} />
+          <Route path="customization" element={<CustomizationPage />} />
+          <Route path="diagnostics" element={<DiagnosticsPage />} />
+          <Route
+            path="search"
+            element={<Navigate to="/settings/ai" replace />}
+          />
+          <Route path="*" element={<Navigate to="/settings/ai" replace />} />
         </Route>
+      </Route>
 
-        <Route element={<SettingsSidebarLayout />}>
-          <Route path="settings">
-            <Route index element={<Navigate to="/settings/ai" replace />} />
-            <Route path="ai" element={<AISettingsPage key="ai" />} />
-            <Route path="mcp" element={<MCPSettingsPage />} />
-            <Route path="customization" element={<CustomizationPage />} />
-            <Route path="diagnostics" element={<DiagnosticsPage />} />
-            <Route
-              path="search"
-              element={<Navigate to="/settings/ai" replace />}
-            />
-            <Route path="*" element={<Navigate to="/settings/ai" replace />} />
-          </Route>
-        </Route>
+      <Route path="features" element={<FeaturesPage />} />
 
-        <Route path="features" element={<FeaturesPage />} />
-
-        {/* First-run setup, opened by the native onboarding on completion.
+      {/* First-run setup, opened by the native onboarding on completion.
             Outside every layout route on purpose: no sidebar, no chrome. */}
-        <Route path="onboarding">
-          <Route path="ai" element={<OnboardingAiPage />} />
-          <Route index element={<Navigate to="/onboarding/ai" replace />} />
-        </Route>
+      <Route path="onboarding">
+        <Route path="ai" element={<OnboardingAiPage />} />
+        <Route index element={<Navigate to="/onboarding/ai" replace />} />
+      </Route>
 
-        <Route path="/" element={<Navigate to="/home" replace />} />
-        <Route
-          path="/personalize"
-          element={<Navigate to="/home/personalize" replace />}
-        />
-        <Route
-          path="/settings/connect-mcp"
-          element={<Navigate to="/connect-apps" replace />}
-        />
-        <Route path="/audit" element={<Navigate to="/home" replace />} />
-        <Route
-          path="/observability"
-          element={<Navigate to="/home" replace />}
-        />
-        <Route path="/executions" element={<Navigate to="/home" replace />} />
-        <Route
-          path="/agents"
-          element={<Navigate to="/settings/ai" replace />}
-        />
-        <Route
-          path="/agents/:agentId"
-          element={<Navigate to="/settings/ai" replace />}
-        />
-        <Route path="/options/*" element={<OptionsRedirect />} />
+      <Route path="/" element={<Navigate to="/home" replace />} />
+      <Route
+        path="/personalize"
+        element={<Navigate to="/home/personalize" replace />}
+      />
+      <Route
+        path="/settings/connect-mcp"
+        element={<Navigate to="/connect-apps" replace />}
+      />
+      <Route path="/audit" element={<Navigate to="/home" replace />} />
+      <Route path="/observability" element={<Navigate to="/home" replace />} />
+      <Route path="/executions" element={<Navigate to="/home" replace />} />
+      <Route path="/agents" element={<Navigate to="/settings/ai" replace />} />
+      <Route
+        path="/agents/:agentId"
+        element={<Navigate to="/settings/ai" replace />}
+      />
+      <Route path="/options/*" element={<OptionsRedirect />} />
 
-        <Route path="*" element={<Navigate to="/home" replace />} />
-      </Routes>
-    </HashRouter>
-  )
-}
+      <Route path="*" element={<Navigate to="/home" replace />} />
+    </>,
+  ),
+)
+
+export const App: FC = () => <RouterProvider router={router} />

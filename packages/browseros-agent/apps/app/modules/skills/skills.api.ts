@@ -1,6 +1,7 @@
 import { TIMEOUTS } from '@browseros/shared/constants/timeouts'
 
 export const SKILLS_QUERY_KEY = 'local-skills'
+export const SKILLS_REFRESH_INTERVAL_MS = 10_000
 
 export interface Skill {
   id: string
@@ -9,6 +10,7 @@ export interface Skill {
   enabled: boolean
   path: string
   content?: string
+  revision?: string
   files?: string[]
   usage?: { chat: number; scheduled: number }
 }
@@ -17,6 +19,16 @@ export interface SkillCatalog {
   directory: string
   skills: Skill[]
   errors: { id: string; message: string }[]
+  supportsSkillCenter?: boolean
+}
+
+export class SkillRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+  ) {
+    super(message)
+  }
 }
 
 export async function requestSkills<T>(
@@ -46,7 +58,9 @@ export async function requestSkills<T>(
       return null
     })
     if (!response.ok) {
-      if (typeof data?.message === 'string') throw new Error(data.message)
+      if (typeof data?.message === 'string') {
+        throw new SkillRequestError(data.message, response.status)
+      }
       if (response.status === 404) {
         throw new Error(
           '当前智能体服务未提供技能管理接口，请更新服务端并重启浏览器。',
@@ -61,14 +75,10 @@ export async function requestSkills<T>(
   } catch (error) {
     if (signal?.aborted) throw error
     if (timeout.aborted) {
-      throw new Error(
-        '技能服务请求超时，请确认智能体服务已启动，然后点击刷新重试。',
-      )
+      throw new Error('技能服务请求超时，请确认智能体服务已启动后重试。')
     }
     if (error instanceof TypeError) {
-      throw new Error(
-        '无法连接技能服务，请确认智能体服务已启动，然后点击刷新重试。',
-      )
+      throw new Error('无法连接技能服务，请确认智能体服务已启动后重试。')
     }
     throw error
   }
@@ -88,8 +98,7 @@ export async function importLocalSkill(
     }))
     .filter(({ path }) => !path.split('/').some((part) => part.startsWith('.')))
   const manifest = entries.find(({ path }) => /^skill\.md$/iu.test(path))
-  if (!manifest)
-    throw new Error('请选择包含 SKILL.md 的技能文件夹或 SKILL.md 文件。')
+  if (!manifest) throw new Error('请选择包含 SKILL.md 的技能文件夹。')
   if (
     entries.length > 500 ||
     entries.reduce((sum, { file }) => sum + file.size, 0) > 20 * 1024 * 1024

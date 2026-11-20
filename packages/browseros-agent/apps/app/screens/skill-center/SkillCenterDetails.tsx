@@ -1,19 +1,42 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ChevronRight, FileText, Folder } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { useBeforeUnload, useBlocker } from 'react-router'
 import { Streamdown } from 'streamdown'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import {
   requestSkills,
   SKILLS_QUERY_KEY,
+  SKILLS_REFRESH_INTERVAL_MS,
   type Skill,
+  SkillRequestError,
 } from '@/modules/skills/skills.api'
 
 interface FileTree {
   files: string[]
   folders: Map<string, FileTree>
+}
+
+interface SkillDocument {
+  content: string
+  revision?: string
+}
+
+interface SkillDraft {
+  content: string
+  originalContent: string
+  expectedRevision: string
 }
 
 function makeFileTree(paths: string[]): FileTree {
@@ -37,10 +60,12 @@ function makeFileTree(paths: string[]): FileTree {
 function SkillFiles({
   tree,
   selected,
+  disabled,
   onSelect,
 }: {
   tree: FileTree
   selected: string
+  disabled: boolean
   onSelect: (path: string) => void
 }) {
   return (
@@ -50,8 +75,9 @@ function SkillFiles({
           <button
             type="button"
             aria-current={path === selected ? 'true' : undefined}
+            disabled={disabled}
             className={cn(
-              'flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800',
+              'flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-slate-100 disabled:cursor-not-allowed dark:hover:bg-slate-800',
               path === selected &&
                 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300',
             )}
@@ -77,6 +103,7 @@ function SkillFiles({
               <SkillFiles
                 tree={child}
                 selected={selected}
+                disabled={disabled}
                 onSelect={onSelect}
               />
             </div>
@@ -84,6 +111,58 @@ function SkillFiles({
         </li>
       ))}
     </ul>
+  )
+}
+
+function SkillDraftConfirmation({
+  open,
+  dirty,
+  saving,
+  onCancel,
+  onConfirm,
+  onCloseAutoFocus,
+}: {
+  open: boolean
+  dirty: boolean
+  saving: boolean
+  onCancel: () => void
+  onConfirm: () => void
+  onCloseAutoFocus: (event: Event) => void
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={(open) => !open && onCancel()}>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {saving
+              ? '正在保存技能'
+              : dirty
+                ? '放弃未保存的修改？'
+                : '技能已保存'}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {saving
+              ? '请等待保存完成。'
+              : dirty
+                ? '离开编辑会丢弃本次修改。选择继续编辑可以保留草稿。'
+                : '可以继续离开此页。'}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>
+            {dirty ? '继续编辑' : '留在当前页'}
+          </AlertDialogCancel>
+          <Button
+            type="button"
+            variant={dirty ? 'destructive' : 'default'}
+            disabled={saving}
+            onClick={onConfirm}
+          >
+            {dirty ? '放弃修改' : '继续离开'}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
@@ -99,19 +178,23 @@ export function SkillCenterDetails({
   const manifest =
     skill.files?.find((path) => /^skill\.md$/iu.test(path)) ?? 'SKILL.md'
   const [selected, setSelected] = useState<string | null>(null)
-  const [draft, setDraft] = useState<string | null>(null)
+  const [draft, setDraft] = useState<SkillDraft | null>(null)
+  const [nextFile, setNextFile] = useState<string | null>(null)
+  const editorInput = useRef<HTMLTextAreaElement>(null)
   const path = selected ?? manifest
   const isManifest = path === manifest
   const isMarkdown = /\.md$/iu.test(path)
   const skillUrl = `/${encodeURIComponent(skill.id)}`
   const client = useQueryClient()
   const queryKey = [SKILLS_QUERY_KEY, baseUrl, 'document', skill.id, path]
-  const document = useQuery({
+  const file = useQuery<SkillDocument>({
     queryKey,
     enabled: !!baseUrl && isMarkdown,
     retry: false,
+    refetchInterval: (query) =>
+      query.state.status === 'error' ? SKILLS_REFRESH_INTERVAL_MS : false,
     queryFn: ({ signal }) =>
-      requestSkills<{ content: string }>(
+      requestSkills<SkillDocument>(
         baseUrl,
         isManifest
           ? skillUrl
@@ -122,15 +205,41 @@ export function SkillCenterDetails({
       ),
   })
   const save = useMutation({
-    mutationFn: (content: string) =>
-      requestSkills<Skill>(baseUrl, skillUrl, 'PUT', { content }),
+    mutationFn: ({ content, expectedRevision }: SkillDraft) =>
+      requestSkills<SkillDocument>(baseUrl, skillUrl, 'PUT', {
+        content,
+        expectedRevision,
+      }),
     onSuccess: async (updated) => {
       client.setQueryData(queryKey, updated)
       setDraft(null)
       await client.invalidateQueries({ queryKey: [SKILLS_QUERY_KEY, baseUrl] })
     },
+    onError: (error) => {
+      if (error instanceof SkillRequestError && error.status === 409) {
+        void client.invalidateQueries({ queryKey, exact: true })
+      }
+    },
   })
-  const source = document.data?.content ?? ''
+  const dirty = draft !== null && draft.content !== draft.originalContent
+  const blocker = useBlocker(dirty)
+  useBeforeUnload(
+    useCallback(
+      (event) => {
+        if (!dirty) return
+        event.preventDefault()
+        event.returnValue = true
+      },
+      [dirty],
+    ),
+  )
+  const source = file.data?.content ?? ''
+  const revision = file.data?.revision
+  const canEdit =
+    isManifest &&
+    file.isSuccess &&
+    file.isFetchedAfterMount &&
+    revision !== undefined
   const frontMatter = isManifest
     ? source.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u)
     : null
@@ -140,10 +249,16 @@ export function SkillCenterDetails({
     ...(skill.files?.filter((file) => file !== manifest) ?? []),
   ]
 
-  function selectFile(next: string) {
-    if (draft !== null) return
-    setSelected(next)
+  function openFile(next: string) {
+    setSelected(next === manifest ? null : next)
+    setNextFile(null)
+    setDraft(null)
     save.reset()
+  }
+
+  function leaveEditor(next: string) {
+    if (dirty) setNextFile(next)
+    else openFile(next)
   }
 
   return (
@@ -160,8 +275,18 @@ export function SkillCenterDetails({
         <h1 className="min-w-0 flex-1 break-all font-bold text-[15px] text-slate-800 dark:text-slate-100">
           {skill.name}
         </h1>
-        {isManifest && document.isSuccess && draft === null && (
-          <Button variant="outline" size="sm" onClick={() => setDraft(source)}>
+        {canEdit && draft === null && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              setDraft({
+                content: source,
+                originalContent: source,
+                expectedRevision: revision,
+              })
+            }
+          >
             修改技能
           </Button>
         )}
@@ -180,7 +305,8 @@ export function SkillCenterDetails({
           <SkillFiles
             tree={makeFileTree(files)}
             selected={path}
-            onSelect={selectFile}
+            disabled={save.isPending}
+            onSelect={(next) => next !== path && leaveEditor(next)}
           />
         </aside>
         <div className="min-w-0 flex-1 px-5 py-6 sm:px-[30px]">
@@ -189,17 +315,20 @@ export function SkillCenterDetails({
           </p>
           {draft !== null ? (
             <form
-              className="grid gap-3"
+              className="grid gap-3 [--ring:#2563eb]"
               onSubmit={(event) => {
                 event.preventDefault()
-                if (draft.trim() && !save.isPending) save.mutate(draft)
+                if (draft.content.trim() && !save.isPending) save.mutate(draft)
               }}
             >
               <Textarea
+                ref={editorInput}
                 aria-label="SKILL.md 内容"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                className="min-h-72 font-mono"
+                value={draft.content}
+                onChange={(event) =>
+                  setDraft({ ...draft, content: event.target.value })
+                }
+                className="min-h-72 font-mono selection:bg-[#2563eb] selection:text-white focus:border-[#2563eb] focus-visible:ring-0"
                 disabled={save.isPending}
               />
               {save.error && (
@@ -213,17 +342,15 @@ export function SkillCenterDetails({
                   size="sm"
                   variant="outline"
                   disabled={save.isPending}
-                  onClick={() => {
-                    setDraft(null)
-                    save.reset()
-                  }}
+                  onClick={() => leaveEditor(path)}
                 >
                   取消
                 </Button>
                 <Button
                   type="submit"
                   size="sm"
-                  disabled={save.isPending || !draft.trim()}
+                  className="bg-[#2563eb] text-white hover:bg-[#1d4ed8]"
+                  disabled={save.isPending || !draft.content.trim()}
                 >
                   {save.isPending ? '保存中…' : '保存技能'}
                 </Button>
@@ -251,20 +378,42 @@ export function SkillCenterDetails({
                 </Streamdown>
               ) : (
                 <p
-                  role={document.isError ? 'alert' : 'status'}
+                  role={file.isError ? 'alert' : 'status'}
                   className="grid min-h-60 place-items-center text-slate-500 text-sm dark:text-slate-400"
                 >
                   {!isMarkdown
                     ? '暂不支持预览此类型文件'
-                    : document.isPending
+                    : file.isPending
                       ? '正在读取文件…'
-                      : (document.error?.message ?? '该文件暂无内容')}
+                      : (file.error?.message ?? '该文件暂无内容')}
                 </p>
               )}
             </>
           )}
         </div>
       </div>
+      <SkillDraftConfirmation
+        open={blocker.state === 'blocked' || nextFile !== null}
+        dirty={dirty}
+        saving={save.isPending}
+        onCancel={() => {
+          setNextFile(null)
+          if (blocker.state === 'blocked') blocker.reset()
+        }}
+        onConfirm={() => {
+          if (blocker.state === 'blocked') {
+            openFile(path)
+            blocker.proceed()
+          } else if (nextFile !== null) {
+            openFile(nextFile)
+          }
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!editorInput.current) return
+          event.preventDefault()
+          editorInput.current.focus({ preventScroll: true })
+        }}
+      />
     </section>
   )
 }

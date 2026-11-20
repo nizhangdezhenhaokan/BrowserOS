@@ -7,7 +7,9 @@ export type UseAgentServerUrlResult =
   | { baseUrl?: never; isLoading: false; error: Error }
 
 /** Resolves the local BrowserOS server URL used by React surfaces. */
-export function useAgentServerUrl(): UseAgentServerUrlResult {
+export function useAgentServerUrl(
+  retryIntervalMs = 0,
+): UseAgentServerUrlResult {
   const [state, setState] = useState<UseAgentServerUrlResult>({
     isLoading: true,
     error: null,
@@ -15,6 +17,7 @@ export function useAgentServerUrl(): UseAgentServerUrlResult {
 
   useEffect(() => {
     let cancelled = false
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
 
     async function loadUrl() {
       try {
@@ -28,6 +31,9 @@ export function useAgentServerUrl(): UseAgentServerUrlResult {
             isLoading: false,
             error: e instanceof Error ? e : new Error(String(e)),
           })
+          if (retryIntervalMs > 0) {
+            retryTimer = setTimeout(() => void loadUrl(), retryIntervalMs)
+          }
         }
       }
     }
@@ -36,8 +42,9 @@ export function useAgentServerUrl(): UseAgentServerUrlResult {
 
     return () => {
       cancelled = true
+      clearTimeout(retryTimer)
     }
-  }, [])
+  }, [retryIntervalMs])
 
   return state
 }
