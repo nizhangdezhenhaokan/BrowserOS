@@ -9,6 +9,8 @@ export interface Skill {
   enabled: boolean
   path: string
   content?: string
+  files?: string[]
+  usage?: { chat: number; scheduled: number }
 }
 
 export interface SkillCatalog {
@@ -30,12 +32,14 @@ export async function requestSkills<T>(
     const response = await fetch(`${baseUrl}/skills${path}`, {
       method,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      ...(body !== undefined
-        ? {
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          }
-        : {}),
+      ...(body instanceof FormData
+        ? { body }
+        : body !== undefined
+          ? {
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            }
+          : {}),
     })
     const data = await response.json().catch((error: unknown) => {
       if (timeout.aborted || signal?.aborted) throw error
@@ -68,4 +72,44 @@ export async function requestSkills<T>(
     }
     throw error
   }
+}
+
+export async function importLocalSkill(
+  baseUrl: string | undefined,
+  files: File[],
+): Promise<Skill> {
+  const folder = files[0]?.webkitRelativePath.split('/')[0]
+  const entries = files
+    .map((file) => ({
+      file,
+      path: folder
+        ? file.webkitRelativePath.slice(folder.length + 1)
+        : file.name,
+    }))
+    .filter(({ path }) => !path.split('/').some((part) => part.startsWith('.')))
+  const manifest = entries.find(({ path }) => /^skill\.md$/iu.test(path))
+  if (!manifest)
+    throw new Error('请选择包含 SKILL.md 的技能文件夹或 SKILL.md 文件。')
+  if (
+    entries.length > 500 ||
+    entries.reduce((sum, { file }) => sum + file.size, 0) > 20 * 1024 * 1024
+  ) {
+    throw new Error('技能包不能超过 20 MB 或 500 个文件。')
+  }
+
+  const name =
+    folder ||
+    (await manifest.file.text()).match(/^name:[ \t]*["']?([\w-]+)/mu)?.[1]
+  const id =
+    name
+      ?.replace(/[^\w-]+/gu, '-')
+      .replace(/^[^a-z0-9]+/iu, '')
+      .slice(0, 100) || 'skill'
+  const body = new FormData()
+  body.set('id', id)
+  for (const { file, path } of entries) {
+    body.append('path', path)
+    body.append('file', file)
+  }
+  return requestSkills<Skill>(baseUrl, '/import', 'POST', body)
 }

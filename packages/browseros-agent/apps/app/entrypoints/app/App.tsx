@@ -51,8 +51,9 @@ export const App: FC = () => {
           </Route>
         </Route>
 
+        <Route path="skills" element={<SkillCenterPage />} />
+
         <Route element={<StandalonePageLayout />}>
-          <Route path="skills" element={<SkillCenterPage />} />
           <Route path="connect-apps" element={<ConnectMCP />} />
           <Route path="scheduled" element={<ScheduledTasksPage />} />
           <Route path="skill-recorder" element={<SkillRecorderPage />} />

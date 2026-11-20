@@ -1,13 +1,20 @@
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import {
   deleteSkill,
+  importSkillPackage,
+  listSkillFiles,
+  MAX_SKILL_PACKAGE_BYTES,
+  MAX_SKILL_PACKAGE_FILES,
   readSkill,
+  readSkillDocument,
   SkillError,
   saveSkill,
   scanSkills,
   setSkillEnabled,
 } from '../../lib/skills/registry'
+import { readSkillUsage } from '../../lib/skills/usage'
 import { requireTrustedAppOrigin } from '../utils/request-auth'
 
 const ContentSchema = z.object({ content: z.string().max(256 * 1024) })
@@ -23,11 +30,50 @@ export function createSkillsRoutes() {
     )
     .get('/', async (c) => {
       const result = await scanSkills()
+      const includeFiles = c.req.query('files') === '1'
       return c.json({
         ...result,
-        skills: result.skills.map(({ content: _content, ...skill }) => skill),
+        skills: await Promise.all(
+          result.skills.map(async ({ content: _content, ...skill }) => {
+            if (!includeFiles) return skill
+            const [files, usage] = await Promise.all([
+              listSkillFiles(skill.id).catch(() => []),
+              readSkillUsage(skill.path),
+            ])
+            return { ...skill, files, usage }
+          }),
+        ),
       })
     })
+    .post(
+      '/import',
+      bodyLimit({
+        maxSize: MAX_SKILL_PACKAGE_BYTES + MAX_SKILL_PACKAGE_FILES * 1024,
+        onError: (c) => c.json({ message: '技能包不能超过 20 MB' }, 413),
+      }),
+      async (c) => {
+        const body = await c.req.formData().catch(() => null)
+        const id = body?.get('id')
+        const paths = body?.getAll('path') ?? []
+        const files = body?.getAll('file') ?? []
+        if (typeof id !== 'string' || paths.length !== files.length) {
+          throw new SkillError('请选择有效的技能文件夹')
+        }
+        const entries = files.map((file, index) => {
+          const path = paths[index]
+          if (!(file instanceof File) || typeof path !== 'string') {
+            throw new SkillError('请选择有效的技能文件夹')
+          }
+          return { path, file }
+        })
+        return c.json(await importSkillPackage(id, entries), 201)
+      },
+    )
+    .get('/:id/document', async (c) =>
+      c.json(
+        await readSkillDocument(c.req.param('id'), c.req.query('path') ?? ''),
+      ),
+    )
     .get('/:id', async (c) => c.json(await readSkill(c.req.param('id'))))
     .post('/', async (c) => {
       const body = ContentSchema.extend({ id: z.string() }).safeParse(

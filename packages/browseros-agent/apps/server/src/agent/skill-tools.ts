@@ -1,7 +1,9 @@
 import { dirname } from 'node:path'
 import { type ToolSet, tool } from 'ai'
 import { z } from 'zod/v4'
+import { logger } from '../lib/logger'
 import { readSkill } from '../lib/skills/registry'
+import { recordSkillUsage } from '../lib/skills/usage'
 import {
   createRequestCredentialsTool,
   type SkillCredentialContext,
@@ -30,6 +32,9 @@ export function buildSkillToolSet(
         const skill = await readSkill(id)
         if (!skill.enabled) throw new Error('Skill is disabled')
         loadedSkillIds.add(id)
+        await recordSkillUsage(skill.path, !!options.isScheduledTask).catch(
+          () => logger.warn('Could not record skill usage', { id }),
+        )
         return {
           id,
           path: skill.path,

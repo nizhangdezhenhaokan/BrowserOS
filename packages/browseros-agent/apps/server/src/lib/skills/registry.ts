@@ -10,10 +10,12 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { BUNDLED_SKILLS } from './bundled'
 
 const MAX_BYTES = 256 * 1024
+export const MAX_SKILL_PACKAGE_BYTES = 20 * 1024 * 1024
+export const MAX_SKILL_PACKAGE_FILES = 500
 let skillsDirectory = resolve('.skills')
 
 export function configureSkillsDirectory(installationDir: string): string {
@@ -174,6 +176,124 @@ export async function scanSkills() {
   }
   skills.sort((a, b) => a.id.localeCompare(b.id))
   return { directory: skillsDirectory, skills, errors }
+}
+
+function skillPathParts(path: string): string[] {
+  const parts = path.split('/')
+  if (
+    path.length > 512 ||
+    parts.length > 32 ||
+    parts.some(
+      (part) =>
+        !part ||
+        part.startsWith('.') ||
+        /[. ]$/u.test(part) ||
+        /[<>:"\\|?*]/u.test(part) ||
+        Array.from(part).some((char) => char.charCodeAt(0) < 32) ||
+        /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/iu.test(part),
+    )
+  ) {
+    throw new SkillError('技能内的文件路径无效')
+  }
+  return parts
+}
+
+export async function listSkillFiles(id: string): Promise<string[]> {
+  const root = await skillDirectory(id)
+  const manifest = await skillFile(root)
+  const files = [relative(root, manifest)]
+  async function visit(directory: string, prefix: string, depth: number) {
+    for (const item of await readdir(directory, { withFileTypes: true })) {
+      if (files.length >= MAX_SKILL_PACKAGE_FILES) return
+      if (item.name.startsWith('.') || item.isSymbolicLink()) continue
+      const path = prefix + item.name
+      if (item.isDirectory() && depth < 31) {
+        await visit(join(directory, item.name), `${path}/`, depth + 1)
+      } else if (item.isFile() && path !== files[0]) {
+        files.push(path)
+      }
+    }
+  }
+  await visit(root, '', 0)
+  return files.sort((a, b) => a.localeCompare(b))
+}
+
+export async function readSkillDocument(id: string, path: string) {
+  const parts = skillPathParts(path)
+  if (!/\.md$/iu.test(path)) throw new SkillError('仅支持预览 Markdown 文件')
+  let location = await skillDirectory(id)
+  for (const [index, part] of parts.entries()) {
+    location = join(location, part)
+    const info = await lstat(location).catch(() => null)
+    if (!info) throw new SkillError('技能文件不存在', 404)
+    if (
+      info.isSymbolicLink() ||
+      (index === parts.length - 1
+        ? !info.isFile() || info.size > MAX_BYTES
+        : !info.isDirectory())
+    ) {
+      throw new SkillError('技能文件无效、过大或为符号链接')
+    }
+  }
+  return { content: await readFile(location, 'utf8') }
+}
+
+export async function importSkillPackage(
+  name: string,
+  files: { path: string; file: File }[],
+): Promise<Skill> {
+  validateId(name)
+  if (
+    files.length > MAX_SKILL_PACKAGE_FILES ||
+    files.reduce((bytes, entry) => bytes + entry.file.size, 0) >
+      MAX_SKILL_PACKAGE_BYTES
+  ) {
+    throw new SkillError('技能包不能超过 20 MB 或 500 个文件')
+  }
+
+  const paths = new Map<string, { parts: string[]; file: File }>()
+  for (const { path, file } of files) {
+    const parts = skillPathParts(path)
+    const key = path.toLowerCase()
+    if (paths.has(key)) throw new SkillError('技能包中存在重名文件')
+    paths.set(key, { parts, file })
+  }
+  const manifest = paths.get('skill.md')
+  if (!manifest) throw new SkillError('请在技能包根目录放置 SKILL.md')
+  if (manifest.file.size > MAX_BYTES)
+    throw new SkillError('技能文件不能超过 256 KB')
+  const content = await manifest.file.text()
+  parseSkill(content)
+  paths.delete('skill.md')
+
+  await ensureSkillsDirectory()
+  for (let index = 1; index <= 1000; index++) {
+    const suffix = index === 1 ? '' : `-${index}`
+    const id = `${name.slice(0, 100 - suffix.length)}${suffix}`
+    const directory = join(skillsDirectory, id)
+    try {
+      await mkdir(directory)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue
+      throw error
+    }
+    try {
+      for (const { parts, file } of paths.values()) {
+        const location = join(directory, ...parts)
+        await mkdir(dirname(location), { recursive: true })
+        await writeFile(location, new Uint8Array(await file.arrayBuffer()), {
+          flag: 'wx',
+        })
+      }
+      // Publish the manifest after its referenced files are in place.
+      await writeFile(join(directory, 'SKILL.md'), content, { flag: 'wx' })
+      return await readSkill(id)
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true })
+      throw error
+    }
+  }
+  throw new SkillError('同名技能数量过多，请修改技能名称后重试', 409)
 }
 
 export async function saveSkill(
