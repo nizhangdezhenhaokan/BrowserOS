@@ -7,7 +7,6 @@
   "workspaces": [
     "apps/*",
     "packages/*",
-    "packages/harness/*",
     "crates/*"
   ],
   "scripts": {
