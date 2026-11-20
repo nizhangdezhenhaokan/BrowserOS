@@ -1,6 +1,5 @@
 import { readExpertEvidence } from '@browseros/shared/finance-rag/evidence'
 import type { UIMessage } from 'ai'
-import { Bot } from 'lucide-react'
 import type { FC } from 'react'
 import SmartFinanceAvatar from '@/assets/smart-finance-avatar.png'
 import {
@@ -80,7 +79,16 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
 
             return (
               <div key={message.id} className="flex flex-col gap-1">
-                <Message from={message.role}>
+                <Message
+                  from={message.role}
+                  className={
+                    message.role === 'assistant'
+                      ? 'max-w-full flex-row items-start gap-3'
+                      : message.role === 'user'
+                        ? 'flex-row items-start gap-3'
+                        : undefined
+                  }
+                >
                   {message.role === 'assistant' && (
                     <img
                       src={assistantAvatar}
@@ -88,11 +96,30 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
                       className={
                         financeStyle
                           ? 'finance-sidebar-message-avatar'
-                          : 'mt-1 h-7 w-7 shrink-0 rounded-md object-contain'
+                          : 'h-7 w-7 shrink-0 rounded-md object-contain'
                       }
                     />
                   )}
-                  <MessageContent>
+                  <MessageContent
+                    className={
+                      message.role === 'assistant'
+                        ? 'min-w-0 flex-1'
+                        : message.role === 'user'
+                          ? 'min-w-0 max-w-lg text-[13px] leading-relaxed group-[.is-user]:rounded-2xl group-[.is-user]:py-2.5'
+                          : 'min-w-0'
+                    }
+                    style={
+                      message.role === 'user'
+                        ? {
+                            background:
+                              'linear-gradient(135deg, #009D8F 0%, #00B4A0 100%)',
+                            color: '#FFFFFF',
+                            borderBottomRightRadius: '2px',
+                            boxShadow: '0 3px 10px rgba(0, 157, 143, 0.25)',
+                          }
+                        : undefined
+                    }
+                  >
                     {action ? (
                       <UserActionMessage action={action} />
                     ) : (
@@ -147,6 +174,14 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
                         />
                       )}
                   </MessageContent>
+                  {message.role === 'user' && (
+                    <span
+                      aria-hidden="true"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#00877B] font-bold text-[11px] text-white shadow-2xs"
+                    >
+                      我
+                    </span>
+                  )}
                 </Message>
                 {message.role === 'assistant' &&
                 (!isLastMessage || !isStreaming) ? (
@@ -167,18 +202,6 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
         <ConversationScrollButton />
       </Conversation>
 
-      {isStreaming && (
-        <div className="flex animate-fadeInUp gap-2 px-3">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-orange)] text-white">
-            <Bot className="h-3.5 w-3.5" />
-          </div>
-          <div className="flex items-center gap-1 rounded-xl rounded-tl-none border border-border/50 bg-card px-3 py-2.5 shadow-sm">
-            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--accent-orange)] [animation-delay:-0.3s]" />
-            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--accent-orange)] [animation-delay:-0.15s]" />
-            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[var(--accent-orange)]" />
-          </div>
-        </div>
-      )}
       <div />
     </>
   )

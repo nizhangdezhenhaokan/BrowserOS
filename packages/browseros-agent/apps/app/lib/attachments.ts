@@ -9,20 +9,19 @@
  * them as a fenced `<attachment>` block on the user message.
  */
 
-const MAX_ATTACHMENTS_PER_MESSAGE = 10
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // 5 MB after compression
-const MAX_FILE_TEXT_BYTES = 1 * 1024 * 1024 // 1 MB extracted text
-const IMAGE_LONG_EDGE_CAP = 2048
+import {
+  ALLOWED_FILE_MEDIA_TYPE_PREFIXES,
+  ALLOWED_IMAGE_MEDIA_TYPES,
+  IMAGE_LONG_EDGE_CAP,
+  isOfficeMediaType,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_FILE_TEXT_BYTES,
+  MAX_IMAGE_BYTES,
+  MAX_OFFICE_DOCUMENT_BYTES,
+  resolveAttachmentMediaType,
+} from '@browseros/shared/constants/attachments'
 
-const ALLOWED_IMAGE_MEDIA_TYPES = [
-  'image/png',
-  'image/jpeg',
-  'image/jpg',
-  'image/webp',
-  'image/gif',
-] as const
-
-const ALLOWED_FILE_MEDIA_TYPE_PREFIXES = ['text/', 'application/json'] as const
+export { MAX_ATTACHMENTS_PER_MESSAGE } from '@browseros/shared/constants/attachments'
 
 export type ServerImageAttachment = {
   kind: 'image'
@@ -49,7 +48,8 @@ export interface StagedAttachment {
   mediaType: string
   name: string
   // Set for images so the chip thumbnail can render directly. For files
-  // we don't need a preview yet, but the field exists for v2 PDF previews.
+  // Files do not need a preview yet, but keeping this optional field leaves
+  // room for future document previews.
   dataUrl?: string
   // Pre-computed payload for the server. Built once at staging time so
   // re-renders don't re-encode large blobs.
@@ -59,12 +59,17 @@ export interface StagedAttachment {
 export type AttachmentValidationError =
   | { code: 'too_many'; message: string }
   | { code: 'unsupported_type'; message: string; mediaType: string }
+  | { code: 'unsupported_files'; message: string; count: number }
   | { code: 'too_large'; message: string }
   | { code: 'read_failed'; message: string }
 
 export type StageAttachmentResult =
   | { ok: true; attachment: StagedAttachment }
   | { ok: false; error: AttachmentValidationError }
+
+interface StageAttachmentOptions {
+  extractDocument?: (file: File) => Promise<string>
+}
 
 function isImageMediaType(mediaType: string): boolean {
   return (ALLOWED_IMAGE_MEDIA_TYPES as readonly string[]).includes(mediaType)
@@ -90,81 +95,49 @@ function makeId(): string {
  */
 export async function stageAttachment(
   file: File,
+  options: StageAttachmentOptions = {},
 ): Promise<StageAttachmentResult> {
-  const mediaType = file.type || 'application/octet-stream'
+  const mediaType = resolveAttachmentMediaType(file.name, file.type)
+  const name = file.webkitRelativePath || file.name
+  if (isOfficeMediaType(mediaType)) {
+    return stageOfficeAttachment(file, mediaType, name, options)
+  }
+  if (isImageMediaType(mediaType))
+    return stageImageAttachment(file, mediaType, name)
+  if (isAllowedFileMediaType(mediaType))
+    return stageTextAttachment(file, mediaType, name)
+  return {
+    ok: false,
+    error: {
+      code: 'unsupported_type',
+      message: `Unsupported attachment type: ${mediaType || 'unknown'}`,
+      mediaType,
+    },
+  }
+}
 
-  if (isImageMediaType(mediaType)) {
-    try {
-      const compressed = await compressImageIfNeeded(file)
-      const dataUrl = await readAsDataUrl(compressed)
-      const encodedMediaType = compressed.type || mediaType
-      // Rough byte ceiling — `data:image/png;base64,...` doubles size with
-      // base64. Reject early so we never POST something the route will 400.
-      if (dataUrl.length > MAX_IMAGE_BYTES * 2) {
-        return {
-          ok: false,
-          error: {
-            code: 'too_large',
-            message: `Image "${file.name}" is too large (max ${humanBytes(
-              MAX_IMAGE_BYTES,
-            )}).`,
-          },
-        }
-      }
-      return {
-        ok: true,
-        attachment: {
-          id: makeId(),
-          kind: 'image',
-          mediaType: encodedMediaType,
-          name: file.name || 'image',
-          dataUrl,
-          payload: {
-            kind: 'image',
-            mediaType: encodedMediaType,
-            dataUrl,
-            name: file.name || undefined,
-          },
-        },
-      }
-    } catch (err) {
-      return {
-        ok: false,
-        error: {
-          code: 'read_failed',
-          message:
-            err instanceof Error
-              ? err.message
-              : `Failed to read image "${file.name}".`,
-        },
-      }
+async function stageOfficeAttachment(
+  file: File,
+  _mediaType: string,
+  name: string,
+  options: StageAttachmentOptions,
+): Promise<StageAttachmentResult> {
+  if (file.size > MAX_OFFICE_DOCUMENT_BYTES) {
+    return {
+      ok: false,
+      error: { code: 'too_large', message: `文件“${name}”超过 20 MB。` },
     }
   }
-
-  if (isAllowedFileMediaType(mediaType)) {
-    let text: string
-    try {
-      text = await file.text()
-    } catch (err) {
-      return {
-        ok: false,
-        error: {
-          code: 'read_failed',
-          message:
-            err instanceof Error
-              ? err.message
-              : `Failed to read file "${file.name}".`,
-        },
-      }
-    }
-    if (text.length > MAX_FILE_TEXT_BYTES) {
+  try {
+    if (!options.extractDocument)
+      throw new Error('请通过本地文档服务解析 Word、Excel 文件。')
+    const text = await options.extractDocument(file)
+    if (new TextEncoder().encode(text).byteLength > MAX_FILE_TEXT_BYTES) {
       return {
         ok: false,
         error: {
           code: 'too_large',
-          message: `File "${file.name}" is too large (max ${humanBytes(
-            MAX_FILE_TEXT_BYTES,
-          )}).`,
+          message: `文件“${name}”提取的内容超过 1 MB。`,
         },
       }
     }
@@ -173,25 +146,105 @@ export async function stageAttachment(
       attachment: {
         id: makeId(),
         kind: 'file',
-        mediaType,
-        name: file.name || 'attachment',
-        payload: {
-          kind: 'file',
-          mediaType,
-          name: file.name || 'attachment',
-          text,
-        },
+        mediaType: 'text/plain',
+        name,
+        payload: { kind: 'file', mediaType: 'text/plain', name, text },
+      },
+    }
+  } catch (cause) {
+    return {
+      ok: false,
+      error: {
+        code: 'read_failed',
+        message: `${name}：${cause instanceof Error ? cause.message : '文档解析失败。'}`,
       },
     }
   }
+}
 
-  return {
-    ok: false,
-    error: {
-      code: 'unsupported_type',
-      message: `Unsupported attachment type: ${mediaType || 'unknown'}`,
-      mediaType,
-    },
+async function stageImageAttachment(
+  file: File,
+  mediaType: string,
+  name: string,
+): Promise<StageAttachmentResult> {
+  try {
+    const compressed = await compressImageIfNeeded(file)
+    const dataUrl = await readAsDataUrl(compressed)
+    const encodedMediaType = compressed.type || mediaType
+    if (dataUrl.length > MAX_IMAGE_BYTES * 2) {
+      return {
+        ok: false,
+        error: {
+          code: 'too_large',
+          message: `Image "${name}" is too large (max ${humanBytes(MAX_IMAGE_BYTES)}).`,
+        },
+      }
+    }
+    return {
+      ok: true,
+      attachment: {
+        id: makeId(),
+        kind: 'image',
+        mediaType: encodedMediaType,
+        name: name || 'image',
+        dataUrl,
+        payload: {
+          kind: 'image',
+          mediaType: encodedMediaType,
+          dataUrl,
+          name: name || undefined,
+        },
+      },
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: {
+        code: 'read_failed',
+        message:
+          err instanceof Error
+            ? err.message
+            : `Failed to read image "${name}".`,
+      },
+    }
+  }
+}
+
+async function stageTextAttachment(
+  file: File,
+  mediaType: string,
+  name: string,
+): Promise<StageAttachmentResult> {
+  if (file.size > MAX_FILE_TEXT_BYTES) {
+    return {
+      ok: false,
+      error: {
+        code: 'too_large',
+        message: `File "${name}" is too large (max ${humanBytes(MAX_FILE_TEXT_BYTES)}).`,
+      },
+    }
+  }
+  try {
+    const text = await file.text()
+    return {
+      ok: true,
+      attachment: {
+        id: makeId(),
+        kind: 'file',
+        mediaType,
+        name: name || 'attachment',
+        payload: { kind: 'file', mediaType, name: name || 'attachment', text },
+      },
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: {
+        code: 'read_failed',
+        message:
+          err instanceof Error ? err.message : `Failed to read file "${name}".`,
+      },
+    }
   }
 }
 
@@ -203,6 +256,7 @@ export async function stageAttachment(
 export async function stageAttachments(
   files: File[],
   alreadyStaged: number,
+  options: StageAttachmentOptions = {},
 ): Promise<{
   staged: StagedAttachment[]
   errors: AttachmentValidationError[]
@@ -222,21 +276,43 @@ export async function stageAttachments(
     return { staged, errors }
   }
 
-  const overflow = files.length - remainingSlots
-  if (overflow > 0) {
-    errors.push({
-      code: 'too_many',
-      message: `Only the first ${remainingSlots} of ${files.length} files were attached (max ${MAX_ATTACHMENTS_PER_MESSAGE}).`,
-    })
-  }
-
-  for (const file of files.slice(0, remainingSlots)) {
-    const result = await stageAttachment(file)
+  let unsupportedCount = 0
+  let overflowCount = 0
+  for (const file of files) {
+    const mediaType = resolveAttachmentMediaType(file.name, file.type)
+    // 文件夹选择器会返回所有文件；不支持的文件不应占用附件名额。
+    if (
+      !isImageMediaType(mediaType) &&
+      !isAllowedFileMediaType(mediaType) &&
+      !isOfficeMediaType(mediaType)
+    ) {
+      unsupportedCount += 1
+      continue
+    }
+    if (staged.length >= remainingSlots) {
+      overflowCount += 1
+      continue
+    }
+    const result = await stageAttachment(file, options)
     if (result.ok) {
       staged.push(result.attachment)
     } else {
       errors.push(result.error)
     }
+  }
+
+  if (unsupportedCount > 0) {
+    errors.push({
+      code: 'unsupported_files',
+      count: unsupportedCount,
+      message: `已跳过 ${unsupportedCount} 个不支持的文件，支持图片、文本、JSON、Word 和 Excel。`,
+    })
+  }
+  if (overflowCount > 0) {
+    errors.push({
+      code: 'too_many',
+      message: `每条消息最多添加 ${MAX_ATTACHMENTS_PER_MESSAGE} 个附件，另有 ${overflowCount} 个文件因数量限制未添加。`,
+    })
   }
 
   return { staged, errors }

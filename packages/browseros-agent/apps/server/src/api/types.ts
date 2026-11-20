@@ -77,6 +77,7 @@ const ChatInputSchema = z.object({
       z.object({
         mediaType: z.string().min(1),
         data: z.string().min(1),
+        filename: z.string().max(32768).optional(),
       }),
     )
     .optional(),

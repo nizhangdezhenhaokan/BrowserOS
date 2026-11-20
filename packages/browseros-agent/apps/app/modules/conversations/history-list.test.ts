@@ -42,24 +42,24 @@ describe('local history navigation', () => {
     })
     const result = historyList(conversations, ' WEEKEND ', 2, now)
     expect(result.groups[0]).toEqual({
-      label: '更早',
+      label: '2026-09',
       conversations: [conversations[0]],
     })
     expect(result.hasMore).toBe(false)
     expect(conversations[0]?.id).toBe('old')
   })
 
-  it('groups a message before midnight as yesterday, even a minute later', () => {
+  it('groups messages by local calendar days across midnight', () => {
     const midnight = new Date(2026, 8, 8, 0, 0)
     expect(
       historyDateGroup(new Date(2026, 8, 7, 23, 59).getTime(), midnight),
     ).toBe('昨天')
     expect(
       historyDateGroup(new Date(2026, 8, 6, 23, 59).getTime(), midnight),
-    ).toBe('更早')
+    ).toBe('近七天')
   })
 
-  it('uses the previous calendar day across DST and year boundaries', () => {
+  it('uses local calendar days across DST and year boundaries', () => {
     const january = new Date(2027, 0, 1, 1)
     expect(historyDateGroup(new Date(2026, 11, 31, 2).getTime(), january)).toBe(
       '昨天',
@@ -68,6 +68,69 @@ describe('local history navigation', () => {
     expect(
       historyDateGroup(new Date(2026, 2, 8, 0, 1).getTime(), afterSpringChange),
     ).toBe('昨天')
+  })
+
+  it('includes the preceding six calendar days in the week and groups older records by month', () => {
+    expect(historyDateGroup(new Date(2026, 8, 2, 0, 0).getTime(), now)).toBe(
+      '近七天',
+    )
+    expect(historyDateGroup(new Date(2026, 8, 1, 23, 59).getTime(), now)).toBe(
+      '2026-09',
+    )
+    expect(historyDateGroup(new Date(2026, 7, 31).getTime(), now)).toBe(
+      '2026-08',
+    )
+    expect(
+      historyDateGroup(new Date(2026, 7, 30).getTime(), new Date(2026, 8, 3)),
+    ).toBe('近七天')
+  })
+
+  it('groups all older days by year and month, preserving descending order and pagination', () => {
+    const conversations = [
+      row('last-year', new Date(2025, 8, 8)),
+      row('august', new Date(2026, 7, 25)),
+      row('last-week', new Date(2026, 8, 1)),
+      row('recent', new Date(2026, 8, 4)),
+      row('yesterday', new Date(2026, 8, 7, 23, 59)),
+      row('today', now),
+    ]
+    const result = historyList(conversations, '', 5, now)
+    expect(
+      result.groups.map((group) => ({
+        label: group.label,
+        ids: group.conversations.map((item) => item.id),
+      })),
+    ).toEqual([
+      { label: '今天', ids: ['today'] },
+      { label: '昨天', ids: ['yesterday'] },
+      { label: '近七天', ids: ['recent'] },
+      { label: '2026-09', ids: ['last-week'] },
+      { label: '2026-08', ids: ['august'] },
+    ])
+    expect(result.hasMore).toBe(true)
+    expect(historyList(conversations, '', 6, now).groups.at(-1)?.label).toBe(
+      '2025-09',
+    )
+  })
+
+  it('moves a conversation from today through recent groups and then into its month', () => {
+    const conversation = row('end-of-month', new Date(2026, 8, 30, 23, 59))
+    expect(
+      historyList([conversation], '', 30, new Date(2026, 8, 30, 23, 59))
+        .groups[0]?.label,
+    ).toBe('今天')
+    expect(
+      historyList([conversation], '', 30, new Date(2026, 9, 1, 0, 0)).groups[0]
+        ?.label,
+    ).toBe('昨天')
+    expect(
+      historyList([conversation], '', 30, new Date(2026, 9, 2)).groups[0]
+        ?.label,
+    ).toBe('近七天')
+    expect(
+      historyList([conversation], '', 30, new Date(2026, 9, 7)).groups[0]
+        ?.label,
+    ).toBe('2026-09')
   })
 
   it('moves a continued conversation into Today without duplicating its id', () => {

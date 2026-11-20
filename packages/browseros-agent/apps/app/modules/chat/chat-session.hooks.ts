@@ -1,5 +1,5 @@
 import { useChat } from '@ai-sdk/react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from 'ai'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -208,6 +208,18 @@ export const useChatSession = (options?: ChatSessionOptions) => {
   const conversationIdParam = searchParams.get('conversationId')
   const [restoreError, setRestoreError] = useState<string | null>(null)
   const [restoreAttempt, setRestoreAttempt] = useState(0)
+  // 历史请求与服务地址、模型配置初始化并行，不再等配置完成才开始读取。
+  // 离开页面后取消请求，不保留可能过期或属于无痕会话的详情缓存。
+  const conversationQuery = useQuery({
+    queryKey: ['server-conversation', conversationIdParam, restoreAttempt],
+    queryFn: ({ signal }) =>
+      fetchServerConversation(conversationIdParam as string, signal),
+    enabled: !!conversationIdParam,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
   const [restoredConversationId, setRestoredConversationId] = useState<
     string | null
   >(null)
@@ -444,6 +456,7 @@ export const useChatSession = (options?: ChatSessionOptions) => {
           attachments: getLastUserMessageFiles(messages).map((file) => ({
             mediaType: file.mediaType,
             data: file.url,
+            filename: file.filename,
           })),
         }
 
@@ -653,14 +666,16 @@ export const useChatSession = (options?: ChatSessionOptions) => {
     if (!conversationIdParam) return
     if (restoredConversationId === conversationIdParam) return
 
-    if (isLoadingProviders || isLoadingAgentUrl) return
+    if (isLoadingProviders || isLoadingAgentUrl || conversationQuery.isPending)
+      return
     let cancelled = false
     setRestoreError(null)
     void restoreServerConversation({
       conversationId: conversationIdParam,
-      fetchConversation: async (id) => {
+      fetchConversation: async () => {
         await detachView()
-        return fetchServerConversation(id)
+        if (conversationQuery.isError) throw conversationQuery.error
+        return conversationQuery.data ?? null
       },
       isCancelled: () => cancelled,
       onRestore: async (conversation) => {
@@ -682,9 +697,13 @@ export const useChatSession = (options?: ChatSessionOptions) => {
         if (cancelled) return
         const id = conversation.id as ReturnType<typeof crypto.randomUUID>
         conversationIdRef.current = id
-        messagesRef.current = conversation.messages
+        // 在安装历史消息前移除旧截图，避免先渲染整份大数据再触发第二次更新。
+        const restoredMessages = stripImageToolOutputs(conversation.messages, {
+          keepLastMessage: true,
+        })
+        messagesRef.current = restoredMessages
         setConversationId(id)
-        setMessages(conversation.messages)
+        setMessages(restoredMessages)
         if (options?.origin === 'newtab' && !target)
           setRestoreError(
             'The agent used for this conversation is no longer available. Restore it in Settings to continue.',
@@ -716,6 +735,9 @@ export const useChatSession = (options?: ChatSessionOptions) => {
     isLoadingProviders,
     isLoadingAgentUrl,
     restoreAttempt,
+    conversationQuery.isPending,
+    conversationQuery.data,
+    conversationQuery.error,
   ])
 
   // Keep messagesRef in sync on every change (cheap ref assignment)

@@ -11,6 +11,140 @@ import type {
 const CONVERSATION_ID = '00000000-0000-4000-8000-000000000001'
 
 describe('conversation routes', () => {
+  it('generates a topic title for legacy history and keeps it on reopening', async () => {
+    const store = new MemoryConversationStore([
+      detail(CONVERSATION_ID, '金沙江有场战役叫什么'),
+    ])
+    let count = 0
+    const routes = createConversationRoutes({
+      store,
+      generateTitle: async () => {
+        count++
+        return '金沙江战役介绍'
+      },
+    })
+    for (let index = 0; index < 2; index++) {
+      const response = await routes.request(`/${CONVERSATION_ID}/title`, {
+        method: 'POST',
+      })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({
+        conversation: { title: '金沙江战役介绍' },
+      })
+    }
+    expect(count).toBe(1)
+  })
+
+  it('preserves a manual title changed while generation is running', async () => {
+    const store = new MemoryConversationStore([
+      detail(CONVERSATION_ID, '原问题'),
+    ])
+    const routes = createConversationRoutes({
+      store,
+      generateTitle: async () => {
+        await store.rename(CONVERSATION_ID, '用户自定义标题')
+        return '自动生成的主题'
+      },
+    })
+    const response = await routes.request(`/${CONVERSATION_ID}/title`, {
+      method: 'POST',
+    })
+    expect(await response.json()).toMatchObject({
+      conversation: { title: '用户自定义标题' },
+    })
+  })
+
+  it('coalesces concurrent title requests and reports model failures without changing history', async () => {
+    const store = new MemoryConversationStore([
+      detail(CONVERSATION_ID, '原问题'),
+    ])
+    const started = Promise.withResolvers<void>()
+    const result = Promise.withResolvers<string>()
+    let count = 0
+    const routes = createConversationRoutes({
+      store,
+      generateTitle: async () => {
+        count++
+        started.resolve()
+        return result.promise
+      },
+    })
+    const one = routes.request(`/${CONVERSATION_ID}/title`, { method: 'POST' })
+    await started.promise
+    const two = routes.request(`/${CONVERSATION_ID}/title`, { method: 'POST' })
+    // 等两个请求完成异步参数校验并进入处理器，再结束共用的模型请求。
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    result.reject(new Error('model unavailable'))
+    expect((await one).status).toBe(502)
+    expect((await two).status).toBe(502)
+    expect(count).toBe(1)
+    expect((await store.get(CONVERSATION_ID))?.messages[0].id).toBe('u1')
+  })
+
+  it('rejects a copied first message and handles unknown or deleted conversations', async () => {
+    const conversation = detail(CONVERSATION_ID, '原问题')
+    conversation.title = '原问题'
+    const store = new MemoryConversationStore([conversation])
+    const copiedTitleRoutes = createConversationRoutes({
+      store,
+      generateTitle: async () => '原问题',
+    })
+    expect(
+      (
+        await copiedTitleRoutes.request(`/${CONVERSATION_ID}/title`, {
+          method: 'POST',
+        })
+      ).status,
+    ).toBe(502)
+    const deletedRoutes = createConversationRoutes({
+      store,
+      generateTitle: async () => {
+        await store.delete(CONVERSATION_ID)
+        return '概括后的主题'
+      },
+    })
+    for (let index = 0; index < 2; index++) {
+      expect(
+        (
+          await deletedRoutes.request(`/${CONVERSATION_ID}/title`, {
+            method: 'POST',
+          })
+        ).status,
+      ).toBe(404)
+    }
+    expect(await store.get(CONVERSATION_ID)).toBeNull()
+  })
+
+  it('reports timeout details and allows retry without changing the old title', async () => {
+    const conversation = detail(CONVERSATION_ID, '原问题')
+    conversation.title = '原问题'
+    const store = new MemoryConversationStore([conversation])
+    let calls = 0
+    const routes = createConversationRoutes({
+      store,
+      generateTitle: async () => {
+        if (++calls === 1) throw new DOMException('secret URL', 'TimeoutError')
+        return '问题主题概述'
+      },
+    })
+    const failed = await routes.request(`/${CONVERSATION_ID}/title`, {
+      method: 'POST',
+    })
+    expect(failed.status).toBe(504)
+    expect(await failed.json()).toEqual({
+      code: 'TITLE_TIMEOUT',
+      error: '生成标题超时，请检查模型服务连接后重试。',
+    })
+    expect((await store.get(CONVERSATION_ID))?.title).toBe('原问题')
+    const retried = await routes.request(`/${CONVERSATION_ID}/title`, {
+      method: 'POST',
+    })
+    expect(retried.status).toBe(200)
+    expect(await retried.json()).toMatchObject({
+      conversation: { title: '问题主题概述' },
+    })
+  })
+
   it('lists conversation summaries', async () => {
     const store = new MemoryConversationStore([
       detail(CONVERSATION_ID, 'latest question'),
@@ -207,7 +341,8 @@ class MemoryConversationStore
   }
 
   async get(id: string): Promise<ConversationDetail | null> {
-    return this.byId.get(id) ?? null
+    const row = this.byId.get(id)
+    return row ? { ...row } : null
   }
 
   async save(input: SaveConversationInput): Promise<ConversationSummary> {
@@ -243,5 +378,20 @@ class MemoryConversationStore
     if (!conversation) return null
     conversation.title = title
     return conversation
+  }
+
+  async setGeneratedTitle(
+    id: string,
+    title: string,
+    expected: Pick<ConversationDetail, 'title' | 'updatedAt'>,
+  ): Promise<ConversationSummary | null> {
+    const current = this.byId.get(id)
+    if (
+      !current ||
+      current.title !== expected.title ||
+      current.updatedAt !== expected.updatedAt
+    )
+      return null
+    return this.rename(id, title)
   }
 }

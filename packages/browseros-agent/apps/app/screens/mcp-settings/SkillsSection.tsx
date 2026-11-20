@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Loader2, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import {
   Collapsible,
@@ -25,8 +26,14 @@ import {
   type SkillCatalog,
 } from '@/modules/skills/skills.api'
 
-export function SkillsSection() {
-  const [isOpen, setIsOpen] = useState(false)
+export function SkillsSection({
+  defaultOpen = false,
+  showCenterLink = true,
+}: {
+  defaultOpen?: boolean
+  showCenterLink?: boolean
+}) {
+  const [isOpen, setIsOpen] = useState(defaultOpen)
   const {
     baseUrl,
     isLoading: isResolvingServer,
@@ -148,13 +155,11 @@ export function SkillsSection() {
                 <RefreshCw className="h-4 w-4" />
               )}
             </Button>
-            <Button
-              disabled
-              title="技能中心即将上线"
-              aria-label="技能中心（即将上线）"
-            >
-              技能中心
-            </Button>
+            {showCenterLink && (
+              <Button asChild>
+                <Link to="/skills">技能中心</Link>
+              </Button>
+            )}
           </div>
         </div>
         {!editor && !deleting && errorView}

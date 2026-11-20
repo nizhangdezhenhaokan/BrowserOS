@@ -12,7 +12,6 @@ import { App } from './App'
 
 const $root = document.getElementById('root')
 
-// BrowserOS 新标签页属于扩展自身页面，不能依赖普通网页内容脚本注入悬浮入口。
 mountFinanceSidebarTrigger()
 
 if ($root) {

@@ -1,5 +1,5 @@
 import { ChevronDown, Folder, Layers, PlugZap } from 'lucide-react'
-import type { FC, FormEvent } from 'react'
+import type { FC, FormEvent, ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { TemporaryCredentialsPrompt } from '@/components/chat/TemporaryCredentialsPrompt'
 import { AppSelector } from '@/components/elements/AppSelector'
@@ -22,6 +22,8 @@ import { ChatSelectedText } from './ChatSelectedText'
 const SHOW_CONTEXT_CONTROLS = false
 
 export interface ChatFooterProps {
+  /** 页面传入共用输入框时，保留页脚的上下文提示和凭据表单。 */
+  composer?: ReactNode
   conversationId: string
   className?: string
   brandName?: string
@@ -39,6 +41,7 @@ export interface ChatFooterProps {
 }
 
 export const ChatFooter: FC<ChatFooterProps> = ({
+  composer,
   conversationId,
   className,
   brandName,
@@ -131,114 +134,117 @@ export const ChatFooter: FC<ChatFooterProps> = ({
         />
       )}
 
-      <div className="p-3">
-        <div className="flex items-center gap-2">
-          {onModeChange ? (
-            <>
-              <ChatModeToggle mode={mode} onModeChange={onModeChange} />
-              <div className="h-4 w-px bg-border/50" />
-            </>
-          ) : null}
+      <div className={composer ? 'pt-3' : 'p-3'}>
+        {!composer ? (
+          <div className="flex items-center gap-2">
+            {onModeChange ? (
+              <>
+                <ChatModeToggle mode={mode} onModeChange={onModeChange} />
+                <div className="h-4 w-px bg-border/50" />
+              </>
+            ) : null}
 
-          {SHOW_CONTEXT_CONTROLS ? (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => chatInputRef.current?.toggleTabMention()}
-                data-tab-mention-trigger
-                data-state={isTabMentionOpen ? 'open' : 'closed'}
-                aria-expanded={isTabMentionOpen}
-                aria-haspopup="dialog"
-                className="flex cursor-pointer items-center gap-1 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground data-[state=open]:bg-accent"
-                title="Attach tabs (@)"
-              >
-                <Layers className="h-4 w-4" />
-                {attachedTabs.length > 0 && (
-                  <span className="font-medium text-[var(--accent-orange)] text-xs">
-                    {attachedTabs.length}
-                  </span>
-                )}
-                <ChevronDown className="h-3 w-3" />
-              </button>
-
-              <WorkspaceSelector side="top">
+            {SHOW_CONTEXT_CONTROLS ? (
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  className={cn(
-                    'flex cursor-pointer items-center gap-1 rounded-lg p-1.5 transition-colors hover:bg-muted/50 data-[state=open]:bg-accent',
-                    selectedFolder
-                      ? 'text-foreground'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                  title={
-                    selectedFolder
-                      ? selectedFolder.name
-                      : 'Select workspace folder'
-                  }
-                >
-                  <div className="relative">
-                    <Folder className="h-4 w-4" />
-                    {selectedFolder && (
-                      <div className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[var(--accent-orange)]" />
-                    )}
-                  </div>
-                  <ChevronDown className="h-3 w-3" />
-                </button>
-              </WorkspaceSelector>
-
-              <AppSelector side="top">
-                <button
-                  type="button"
+                  onClick={() => chatInputRef.current?.toggleTabMention()}
+                  data-tab-mention-trigger
+                  data-state={isTabMentionOpen ? 'open' : 'closed'}
+                  aria-expanded={isTabMentionOpen}
+                  aria-haspopup="dialog"
                   className="flex cursor-pointer items-center gap-1 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground data-[state=open]:bg-accent"
-                  title="Connect apps"
+                  title="Attach tabs (@)"
                 >
-                  {customServers.length > 0 ? (
-                    <>
-                      <div className="flex items-center -space-x-1">
-                        {customServers.slice(0, 3).map((s) => (
-                          <div
-                            key={s.id}
-                            className="rounded-full ring-2 ring-background"
-                          >
-                            <PlugZap className="h-3.5 w-3.5" />
-                          </div>
-                        ))}
-                      </div>
-                      {customServers.length > 3 && (
-                        <span className="font-medium text-xs">
-                          +{customServers.length - 3}
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <PlugZap className="h-4 w-4" />
+                  <Layers className="h-4 w-4" />
+                  {attachedTabs.length > 0 && (
+                    <span className="font-medium text-[var(--accent-orange)] text-xs">
+                      {attachedTabs.length}
+                    </span>
                   )}
                   <ChevronDown className="h-3 w-3" />
                 </button>
-              </AppSelector>
-            </div>
-          ) : null}
-        </div>
 
-        <div className="@container mt-2">
+                <WorkspaceSelector side="top">
+                  <button
+                    type="button"
+                    className={cn(
+                      'flex cursor-pointer items-center gap-1 rounded-lg p-1.5 transition-colors hover:bg-muted/50 data-[state=open]:bg-accent',
+                      selectedFolder
+                        ? 'text-foreground'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                    title={
+                      selectedFolder
+                        ? selectedFolder.name
+                        : 'Select workspace folder'
+                    }
+                  >
+                    <div className="relative">
+                      <Folder className="h-4 w-4" />
+                      {selectedFolder && (
+                        <div className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-[var(--accent-orange)]" />
+                      )}
+                    </div>
+                    <ChevronDown className="h-3 w-3" />
+                  </button>
+                </WorkspaceSelector>
+
+                <AppSelector side="top">
+                  <button
+                    type="button"
+                    className="flex cursor-pointer items-center gap-1 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground data-[state=open]:bg-accent"
+                    title="Connect apps"
+                  >
+                    {customServers.length > 0 ? (
+                      <>
+                        <div className="flex items-center -space-x-1">
+                          {customServers.slice(0, 3).map((s) => (
+                            <div
+                              key={s.id}
+                              className="rounded-full ring-2 ring-background"
+                            >
+                              <PlugZap className="h-3.5 w-3.5" />
+                            </div>
+                          ))}
+                        </div>
+                        {customServers.length > 3 && (
+                          <span className="font-medium text-xs">
+                            +{customServers.length - 3}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <PlugZap className="h-4 w-4" />
+                    )}
+                    <ChevronDown className="h-3 w-3" />
+                  </button>
+                </AppSelector>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        <div className={cn('@container', !composer && 'mt-2')}>
           <TemporaryCredentialsPrompt
             conversationId={conversationId}
             active={status === 'streaming' || status === 'submitted'}
           />
-          <ChatInput
-            brandName={brandName}
-            input={input}
-            status={status}
-            mode={mode}
-            sendDisabled={sendDisabled}
-            onInputChange={onInputChange}
-            onSubmit={onSubmit}
-            onStop={onStop}
-            selectedTabs={attachedTabs}
-            onToggleTab={onToggleTab}
-            onTabMentionOpenChange={setIsTabMentionOpen}
-            ref={chatInputRef}
-          />
+          {composer ?? (
+            <ChatInput
+              brandName={brandName}
+              input={input}
+              status={status}
+              mode={mode}
+              sendDisabled={sendDisabled}
+              onInputChange={onInputChange}
+              onSubmit={onSubmit}
+              onStop={onStop}
+              selectedTabs={attachedTabs}
+              onToggleTab={onToggleTab}
+              onTabMentionOpenChange={setIsTabMentionOpen}
+              ref={chatInputRef}
+            />
+          )}
         </div>
       </div>
     </footer>

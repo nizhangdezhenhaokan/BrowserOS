@@ -97,4 +97,27 @@ describe('buildChatRequestBody', () => {
     expect(body).not.toHaveProperty('account')
     expect(body).not.toHaveProperty('password')
   })
+
+  it('includes staged document attachments with their filenames', () => {
+    const body = buildChatRequestBody({
+      conversationId: '6ff46e3b-e45a-40a4-9157-ca520e800f43',
+      provider,
+      message: '请检查这份预算',
+      attachments: [
+        {
+          mediaType: 'text/plain',
+          data: 'data:text/plain;base64,SGVsbG8=',
+          filename: '预算.xlsx',
+        },
+      ],
+    })
+
+    expect(body.attachments).toEqual([
+      {
+        mediaType: 'text/plain',
+        data: 'data:text/plain;base64,SGVsbG8=',
+        filename: '预算.xlsx',
+      },
+    ])
+  })
 })

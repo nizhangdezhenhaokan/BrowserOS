@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { createElement, type FC, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
 import type { UseAgentServerUrlResult } from '@/modules/browseros/agent-server-url.hooks'
 import type { SkillCatalog } from '@/modules/skills/skills.api'
 
@@ -50,7 +51,10 @@ beforeEach(() => {
   catalog.isError = false
   catalog.isFetching = false
 })
-const render = () => renderToStaticMarkup(createElement(SkillsSection))
+const render = () =>
+  renderToStaticMarkup(
+    createElement(MemoryRouter, null, createElement(SkillsSection)),
+  )
 
 describe('skills loading feedback', () => {
   it('distinguishes server discovery from a skill scan', () => {

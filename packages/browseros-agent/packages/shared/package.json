@@ -10,6 +10,10 @@
     "zod": "^4.5.2"
   },
   "exports": {
+    "./constants/attachments": {
+      "types": "./src/constants/attachments.ts",
+      "default": "./src/constants/attachments.ts"
+    },
     "./finance-rag/evidence": {
       "types": "./src/finance-rag/evidence.ts",
       "default": "./src/finance-rag/evidence.ts"

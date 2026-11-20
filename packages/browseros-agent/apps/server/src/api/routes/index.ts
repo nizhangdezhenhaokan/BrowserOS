@@ -21,6 +21,7 @@ import { createA2ARoutes } from './a2a'
 import { createA2AExpertRoutes } from './a2a-experts'
 import { createAcpxProbeRoutes } from './acpx-probe'
 import { createAgentRoutes } from './agents'
+import { createAttachmentPickerRoutes } from './attachment-picker'
 import { createChatRoutes } from './chat'
 import { createConversationRoutes } from './conversations'
 import { createHealthRoute } from './health'
@@ -86,6 +87,7 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
       .route('/health', createHealthRoute({ browser }))
       .route('/shutdown', createShutdownRoute({ onShutdown }))
       .route('/status', createStatusRoute({ browser, activity }))
+      .route('/attachment-picker', createAttachmentPickerRoutes())
       .route('/skills', createSkillsRoutes())
       .route(
         '/skill-recorder',
@@ -146,6 +148,7 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
       .route(
         '/conversations',
         createConversationRoutes({
+          browserosId,
           // Stop any live run before removing its row so its final save cannot
           // recreate the deleted conversation. Route types live in rpc.ts.
           beforeDelete: async (id) => {

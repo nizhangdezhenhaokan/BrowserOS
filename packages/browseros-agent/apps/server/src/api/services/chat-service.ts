@@ -9,6 +9,7 @@ import {
   type BrowserOutputFileAccess,
   createBrowserOutputFileAccess,
 } from '@browseros/browser-mcp/output-file'
+import { ALLOWED_FILE_MEDIA_TYPE_PREFIXES } from '@browseros/shared/constants/attachments'
 import {
   createAgentUIStream,
   createUIMessageStream,
@@ -447,6 +448,14 @@ export class ChatService {
     // does.
     const messagesBeforeTurn = [...session.agent.messages]
     session.agent.appendUserMessage(request.message)
+    const attachmentParts = (request.attachments ?? []).map((attachment) => ({
+      type: 'file' as const,
+      mediaType: attachment.mediaType,
+      url: attachment.data.startsWith('data:')
+        ? attachment.data
+        : `data:${attachment.mediaType};base64,${attachment.data}`,
+      filename: attachment.filename,
+    }))
     const promptUserText = contextPrefix + userContent
     const wrappedUserMessageId =
       session.agent.messages[session.agent.messages.length - 1]?.id
@@ -455,16 +464,17 @@ export class ChatService {
     // reasoning so it still persists to SQLite and renders in the client history;
     // the model must not see replayed reasoning (see stripReasoningParts).
     const promptUiMessages: UIMessage[] = stripReasoningParts(
-      filterValidMessages(
-        stripExpertSourcesFromMessages(session.agent.messages),
-      ),
-    ).map((message) =>
-      message.id === wrappedUserMessageId && message.role === 'user'
-        ? {
-            ...message,
-            parts: [{ type: 'text' as const, text: promptUserText }],
-          }
-        : message,
+      stripExpertSourcesFromMessages(session.agent.messages).map((message) => {
+        if (message.role !== 'user') return message
+        const parts =
+          message.id === wrappedUserMessageId
+            ? [
+                { type: 'text' as const, text: promptUserText },
+                ...attachmentParts,
+              ]
+            : message.parts
+        return { ...message, parts: parts.map(inlineTextAttachment) }
+      }),
     )
 
     // Publish canonical display history before model work can call loopback MCP
@@ -502,7 +512,10 @@ export class ChatService {
             message.id === wrappedUserMessageId && message.role === 'user'
               ? {
                   ...message,
-                  parts: [{ type: 'text' as const, text: request.message }],
+                  parts: [
+                    { type: 'text' as const, text: request.message },
+                    ...attachmentParts,
+                  ],
                 }
               : message,
           )
@@ -908,6 +921,43 @@ class ChatRequestError extends Error {
     super(`Chat request failed with status ${response.status}`)
     this.name = 'ChatRequestError'
   }
+}
+
+/** Inline text attachments for the model on both the upload turn and later turns. */
+function inlineTextAttachment(
+  part: UIMessage['parts'][number],
+): UIMessage['parts'][number] {
+  if (
+    part.type !== 'file' ||
+    !part.url.startsWith('data:') ||
+    !ALLOWED_FILE_MEDIA_TYPE_PREFIXES.some((prefix) =>
+      part.mediaType.startsWith(prefix),
+    )
+  ) {
+    return part
+  }
+  const separator = part.url.indexOf(',')
+  if (separator < 0 || !part.url.slice(0, separator).endsWith(';base64')) {
+    return part
+  }
+  const text = Buffer.from(part.url.slice(separator + 1), 'base64').toString(
+    'utf8',
+  )
+  const name = escapeAttachmentText(part.filename ?? 'document').replaceAll(
+    '"',
+    '&quot;',
+  )
+  return {
+    type: 'text',
+    text: `<attachment name="${name}">\n${escapeAttachmentText(text)}\n</attachment>`,
+  }
+}
+
+function escapeAttachmentText(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
 }
 
 function browserContextTabIds(browserContext?: BrowserContext): number[] {

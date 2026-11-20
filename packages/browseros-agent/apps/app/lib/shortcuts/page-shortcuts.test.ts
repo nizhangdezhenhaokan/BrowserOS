@@ -35,7 +35,7 @@ describe('page shortcuts', () => {
           shiftKey: true,
         }),
       ),
-    ).toBe('toggle-sidebar')
+    ).toBeUndefined()
     expect(
       getPageShortcut(
         keyEvent({
@@ -46,11 +46,11 @@ describe('page shortcuts', () => {
           shiftKey: true,
         }),
       ),
-    ).toBe('toggle-sidebar')
+    ).toBeUndefined()
     expect(
       getPageShortcut(keyEvent({ key: 'a', code: 'KeyA' })),
     ).toBeUndefined()
-    expect(SHORTCUTS_LIST.map((item) => item.key)).toEqual(['A', 'N', 'H', 'S'])
+    expect(SHORTCUTS_LIST.map((item) => item.key)).toEqual(['A', 'N', 'H'])
   })
 
   it('does not take over typing, browser shortcuts, AltGr, or extra modifiers', () => {

@@ -14,13 +14,19 @@ import {
   NEWTAB_TAB_TOGGLED_EVENT,
 } from '@/lib/constants/analyticsEvents'
 import { track } from '@/lib/metrics/track'
+import { toAttachmentFilePart } from '@/modules/chat/attachment-file-parts'
 import { consumePendingHomeMessage } from '@/modules/chat/pending-home-message'
 import { useChatActions } from '@/modules/chat-actions/chat-actions.hooks'
 import { useActiveConversation } from '@/modules/conversations/active-conversation-context'
+import {
+  ConversationInput,
+  type ConversationInputSendInput,
+} from '@/screens/agent-command/ConversationInput'
 import { ChatEmptyState } from '@/screens/sidepanel/index/ChatEmptyState'
 import { ChatError } from '@/screens/sidepanel/index/ChatError'
 import { ChatFooter } from '@/screens/sidepanel/index/ChatFooter'
 import { ChatMessages } from '@/screens/sidepanel/index/ChatMessages'
+import { ConversationTitle } from './ConversationTitle'
 
 export const NewTabChat: FC = () => {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -128,9 +134,37 @@ export const NewTabChat: FC = () => {
     resetConversation()
   }
 
+  const handleConversationSend = (draft: ConversationInputSendInput) => {
+    if (!canSend || status === 'streaming' || status === 'submitted') return
+    if (messages.length === 0) {
+      track(NEWTAB_AI_TRIGGERED_EVENT, {
+        mode,
+        tabs_count: attachedTabs.length,
+      })
+    }
+    const action = attachedTabs.length
+      ? createBrowserOSAction({ mode, message: draft.text, tabs: attachedTabs })
+      : undefined
+    void sendMessage({
+      text: draft.text,
+      action,
+      files: draft.attachments.map(toAttachmentFilePart),
+    })
+  }
+
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden">
-      {/* Keep transcript and composer widths in sync. */}
+      <ConversationTitle
+        key={conversationId}
+        conversationId={conversationId}
+        messages={messages}
+        ready={
+          !isRestoringConversation &&
+          status !== 'streaming' &&
+          status !== 'submitted'
+        }
+      />
+      {/* 聊天正文保留独立的阅读宽度。 */}
       <main className="styled-scrollbar [&_[data-streamdown='code-block']]:!max-w-full [&_[data-streamdown='code-block']]:!w-auto [&_[data-streamdown='table-wrapper']]:!max-w-full [&_[data-streamdown='table-wrapper']]:!w-auto mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col space-y-4 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:w-[calc(100%-4rem)] [&_[data-streamdown='code-block']]:overflow-x-auto [&_[data-streamdown='table-wrapper']]:overflow-x-auto">
         {isRestoringConversation ? (
           <div className="flex flex-1 items-center justify-center">
@@ -190,10 +224,26 @@ export const NewTabChat: FC = () => {
         )}
       </main>
 
-      <div className="mx-auto w-full max-w-5xl flex-shrink-0 px-4 pb-2 sm:w-[calc(100%-4rem)]">
+      {/* 输入框在原宽度基础上增加 32px，与首页同步，底部仍留 24px。 */}
+      <div className="w-full shrink-0 px-4 pb-6">
         <ChatFooter
+          className="mx-auto w-full max-w-[800px]"
+          composer={
+            <ConversationInput
+              key={conversationId}
+              variant="home"
+              selectedProvider={selectedProvider}
+              onSend={handleConversationSend}
+              onStop={handleStop}
+              allowSendWhileStreaming={false}
+              streaming={status === 'streaming' || status === 'submitted'}
+              disabled={!canSend}
+              attachmentsEnabled={!!selectedProvider}
+              placeholder="向智慧小财神发送指令或问答"
+            />
+          }
           conversationId={conversationId}
-          brandName="GensideAI"
+          brandName="智慧小财神"
           mode={mode}
           onModeChange={handleModeChange}
           input={input}

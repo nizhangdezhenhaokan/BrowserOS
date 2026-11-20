@@ -124,12 +124,12 @@ describe('workspace gating (P11)', () => {
       workspaceDir: undefined,
       generatedOutputReadAvailable: true,
     })
-    expect(withRead).toContain('GensideAI 生成的输出文件')
+    expect(withRead).toContain('智慧小财神生成的输出文件')
     expect(withRead).toContain('filesystem_read')
 
     const withoutRead = buildRegular({ workspaceDir: undefined })
     expect(withoutRead).not.toContain('filesystem_read')
-    expect(withoutRead).not.toContain('GensideAI 生成的输出文件')
+    expect(withoutRead).not.toContain('智慧小财神生成的输出文件')
   })
 })
 
@@ -138,6 +138,26 @@ describe('workspace gating (P11)', () => {
 // ---------------------------------------------------------------------------
 
 describe('mode-aware framing', () => {
+  it('describes the four core capabilities once across session modes', () => {
+    for (const prompt of [
+      buildRegular(),
+      buildRegular({ workspaceDir: undefined }),
+      buildChatMode(),
+      buildScheduled(),
+    ]) {
+      expect(prompt).toContain('你是智慧小财神')
+      for (const capability of [
+        '财务制度知识问答',
+        '财务智能审核',
+        '浏览器界面智能问答',
+        '浏览器自动化操作',
+      ]) {
+        expect(prompt.split(capability)).toHaveLength(2)
+      }
+      expect(prompt).toContain('具体能力以本次会话可用工具和权限为准')
+    }
+  })
+
   it('regular mode has no mode-specific framing', () => {
     const prompt = buildRegular()
     expect(prompt).not.toContain('定时后台任务')

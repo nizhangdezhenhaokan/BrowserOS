@@ -18,6 +18,7 @@ export interface ServerConversationSummary {
 
 export interface ServerConversation {
   id: string
+  title?: string
   messages: UIMessage[]
   targetType: 'browseros' | 'claude' | 'codex' | 'custom'
   agentId?: string
@@ -51,11 +52,15 @@ export async function fetchServerConversations(
 
 export async function fetchServerConversation(
   conversationId: string,
+  signal?: AbortSignal,
 ): Promise<ServerConversation | null> {
+  signal?.throwIfAborted()
   const client = await conversationsClient()
-  const response = await client[':conversationId'].$get({
-    param: { conversationId },
-  })
+  signal?.throwIfAborted()
+  const response = await client[':conversationId'].$get(
+    { param: { conversationId } },
+    { init: { signal } },
+  )
   if (response.status === 404) return null
   if (!response.ok) {
     throw new Error(`Failed to load conversation (${response.status})`)
@@ -71,6 +76,7 @@ export async function fetchServerConversation(
   const messages = data.conversation.messages as UIMessage[]
   return {
     id: data.conversation.id,
+    title: data.conversation.title,
     messages,
     targetType: data.conversation.targetType,
     agentId: data.conversation.agentId,
@@ -108,6 +114,26 @@ export async function renameServerConversation(input: {
     json: { title: input.title },
   })
   if (!response.ok) throw new Error(`重命名失败（${response.status}）`)
+}
+
+export async function generateServerConversationTitle(
+  conversationId: string,
+): Promise<void> {
+  const client = await conversationsClient()
+  const response = await client[':conversationId'].title.$post({
+    param: { conversationId },
+  })
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null)
+    const message =
+      body &&
+      typeof body === 'object' &&
+      'error' in body &&
+      typeof body.error === 'string'
+        ? body.error
+        : `生成标题失败（${response.status}），请重试。`
+    throw new Error(message)
+  }
 }
 
 export function useRenameServerConversation() {

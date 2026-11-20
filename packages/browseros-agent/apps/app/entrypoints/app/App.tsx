@@ -3,6 +3,7 @@ import type { FC } from 'react'
 import { HashRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { SettingsSidebarLayout } from '@/components/layout/SettingsSidebarLayout'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
+import { StandalonePageLayout } from '@/components/layout/StandalonePageLayout'
 import { AgentCommandHome } from '@/screens/agent-command/AgentCommandHome'
 import { AISettingsPage } from '@/screens/ai-settings/AISettingsPage'
 import { ConnectMCP } from '@/screens/connect-mcp/ConnectMCP'
@@ -14,6 +15,7 @@ import { NewTabLayout } from '@/screens/newtab/layout/NewTabLayout'
 import { Personalize } from '@/screens/newtab/personalize/Personalize'
 import { OnboardingAiPage } from '@/screens/onboarding-ai/OnboardingAiPage'
 import { ScheduledTasksPage } from '@/screens/scheduled-tasks/ScheduledTasksPage'
+import { SkillCenterPage } from '@/screens/skill-center/SkillCenterPage'
 import { SkillRecorderPage } from '@/screens/skill-recorder/SkillRecorderPage'
 
 const OptionsRedirect: FC = () => {
@@ -47,7 +49,10 @@ export const App: FC = () => {
             <Route path="chat" element={<NewTabChat />} />
             <Route path="personalize" element={<Personalize />} />
           </Route>
+        </Route>
 
+        <Route element={<StandalonePageLayout />}>
+          <Route path="skills" element={<SkillCenterPage />} />
           <Route path="connect-apps" element={<ConnectMCP />} />
           <Route path="scheduled" element={<ScheduledTasksPage />} />
           <Route path="skill-recorder" element={<SkillRecorderPage />} />

@@ -17,15 +17,6 @@ export const PAGE_SHORTCUTS = [
     shift: false,
     modifier: { windows: 'Alt', mac: '⌥', linux: 'Alt' },
   },
-  {
-    action: 'toggle-sidebar',
-    key: 'S',
-    description: '显示或隐藏左侧导航栏',
-    alt: false,
-    primary: true,
-    shift: true,
-    modifier: { windows: 'Ctrl+Shift', mac: '⌘+Shift', linux: 'Ctrl+Shift' },
-  },
 ] as const
 
 /** @public */

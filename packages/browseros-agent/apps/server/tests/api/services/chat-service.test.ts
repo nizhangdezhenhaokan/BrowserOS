@@ -30,6 +30,7 @@ const BROWSEROS_TARGET = { type: 'browseros', providerId: 'browseros' } as const
 
 interface StreamResponseOptions {
   uiMessages?: MockMessage[]
+  originalMessages?: MockMessage[]
   abortSignal?: AbortSignal
   onFinish(args: { messages: MockMessage[] }): Promise<void>
 }
@@ -1055,6 +1056,71 @@ describe('ChatService history persistence', () => {
       },
     } as never
   }
+
+  it('inlines text attachments for an attachment-only turn and its follow-up', async () => {
+    const agent = createFakeAgent()
+    agentToReturn = agent
+    const prompts: MockMessage[][] = []
+    streamResponseHandler = async ({
+      onFinish,
+      originalMessages,
+      uiMessages,
+    }) => {
+      prompts.push(uiMessages ?? [])
+      await onFinish({
+        messages: [
+          ...(originalMessages ?? []),
+          {
+            id: crypto.randomUUID(),
+            role: 'assistant',
+            parts: [{ type: 'text', text: '已读取附件' }],
+          },
+        ],
+      })
+      return new Response('ok')
+    }
+    const service = new ChatService({
+      sessionStore: createSessionStore() as never,
+      browser: persistenceBrowser() as never,
+    })
+    const request = {
+      target: BROWSEROS_TARGET,
+      conversationId: crypto.randomUUID(),
+      isScheduledTask: false,
+      mode: 'agent',
+      origin: 'sidepanel',
+      historyMode: 'cloud',
+    } as const
+    const attachment = {
+      mediaType: 'text/plain',
+      filename: '资料/报销.docx',
+      data: Buffer.from('报销金额：100 元').toString('base64'),
+    }
+    const first = await service.processMessage(
+      { ...request, message: '', attachments: [attachment] },
+      new AbortController().signal,
+    )
+    await first.text()
+    const followUp = await service.processMessage(
+      { ...request, message: '金额是多少？' },
+      new AbortController().signal,
+    )
+    await followUp.text()
+
+    expect(prompts).toHaveLength(2)
+    const inlined = {
+      type: 'text',
+      text: '<attachment name="资料/报销.docx">\n报销金额：100 元\n</attachment>',
+    }
+    expect(prompts[0]?.[0]?.parts).toContainEqual(inlined)
+    expect(prompts[1]?.[0]?.parts.at(-1)).toEqual(inlined)
+    expect(agent.messages[0]?.parts).toContainEqual({
+      type: 'file',
+      mediaType: attachment.mediaType,
+      filename: attachment.filename,
+      url: `data:${attachment.mediaType};base64,${attachment.data}`,
+    })
+  })
 
   it('binds a separate backend log to every local turn without adding it to the response', async () => {
     const agent = createFakeAgent()
