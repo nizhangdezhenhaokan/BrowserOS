@@ -1219,10 +1219,10 @@ describe('统一 ToolExecutor', () => {
     })
     const write = f.ledger.settle.getMockImplementation()
     if (!write) throw new Error('缺少测试账本')
-    f.ledger.settle.mockImplementation(async (previous, next) =>
+    f.ledger.settle.mockImplementation(async (previous, next, context) =>
       next.status === 'succeeded'
         ? { status: 'indeterminate', cause: null }
-        : write(previous, next),
+        : write(previous, next, context),
     )
     const executor = f.create()
     const run = executor.execute(f.request)

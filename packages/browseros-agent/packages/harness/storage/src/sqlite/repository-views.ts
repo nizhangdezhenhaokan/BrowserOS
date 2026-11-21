@@ -10,6 +10,10 @@ import {
   createSqliteAdmissionRepository,
 } from './repositories/admission-repository'
 import {
+  createSqliteApprovalReader,
+  createSqliteApprovalRepository,
+} from './repositories/approval-repository'
+import {
   createSqliteCheckpointReader,
   createSqliteCheckpointRepository,
 } from './repositories/checkpoint-repository'
@@ -21,6 +25,10 @@ import {
   createSqliteThreadReader,
   createSqliteThreadRepository,
 } from './repositories/thread-repository'
+import {
+  createSqliteToolInvocationReader,
+  createSqliteToolInvocationRepository,
+} from './repositories/tool-invocation-repository'
 import {
   createSqliteTurnReader,
   createSqliteTurnRepository,
@@ -66,6 +74,9 @@ export function createSqliteRepositoryViews(
         history: createSqliteHistoryQuery(db, scope, context, historyOptions),
       },
       admissions: createSqliteAdmissionReader(db, scope, context),
+      // 私有账本与现有仓储共用快照和已解析的访问范围。
+      toolInvocations: createSqliteToolInvocationReader(db, scope, context),
+      toolApprovals: createSqliteApprovalReader(db, scope, context),
       checkpoints: createSqliteCheckpointReader(db, scope, context),
     }),
     createWriteView: (db, scope, context) => {
@@ -107,6 +118,17 @@ export function createSqliteRepositoryViews(
             ),
           },
           admissions: createSqliteAdmissionRepository(
+            db,
+            scope,
+            writeContext,
+            appendedEvents,
+          ),
+          toolInvocations: createSqliteToolInvocationRepository(
+            db,
+            scope,
+            writeContext,
+          ),
+          toolApprovals: createSqliteApprovalRepository(
             db,
             scope,
             writeContext,

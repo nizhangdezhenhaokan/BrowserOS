@@ -9,7 +9,7 @@ GensideAI Native Harness 的进程内契约包，定义执行内核、App Server
 - [configuration.ts](src/configuration.ts) 已声明 Agent/模型/ACP 版本引用、Driver 配置联合和 Turn 配置快照，共 5 个类型或接口，均附简短中文注释。
 - [execution-driver.ts](src/execution-driver.ts) 已声明驱动输入、顶层可判别请求、精确目标、进展、明确结果、单轮退出屏障及执行/中断/释放接口，共 11 个类型或接口，均附简短中文注释。
 - [runtime-facade.ts](src/runtime-facade.ts) 已声明业务失败/结果、独立读取取消选项、持久事实投递、事件流句柄和 Core 门面，共 6 个类型或接口，均附简短中文注释。
-- [ports/persistence.ts](src/ports/persistence.ts) 已声明持久化访问范围、接纳记录、公共投影检查点、只读/写事务视图与明确提交结果，共 10 个类型或接口，均附简短中文注释。
+- [ports/persistence.ts](src/ports/persistence.ts) 已声明持久化访问范围、Turn 接纳记录、工具调用和审批账本、公共投影检查点、只读/写事务视图与明确提交结果，共 13 个类型或接口，均附简短中文注释。
 - [ports/model.ts](src/ports/model.ts) 已声明单次模型请求的消息、配置、attempt、准备句柄、完整快照、用量、结果与退出屏障，共 20 个类型或接口，均附简短中文注释。
 - [ports/context.ts](src/ports/context.ts) 已声明固定模型历史、内容来源、指令/数据/工具贡献、完整请求与容量计量、压缩需求及组装端口，共 17 个类型或接口，均附简短中文注释。
 - [ports/tool-executor.ts](src/ports/tool-executor.ts) 已声明工具描述/固定注册、三类真实来源、执行请求/规范 intent、审批消费/派发授权、操作观察/持久快照/提交确认、单次事件/退出及只读核对端口，共 19 个类型或接口，均附简短中文注释。
@@ -267,8 +267,11 @@ Core 须保证队列有界、等待期间可取消、当前权限变更会停止
 | `PersistenceOperationOptions` | 单次数据库操作的可选取消信号，不进入持久记录 |
 | `PersistenceEventPosition` | 存储在事务内分配的事件格式、身份、范围、序号和时间 |
 | `PersistedTurnAdmission` | 公共 turn/start 的完整原请求、原凭据、配置及无运行句柄的执行快照 |
+| `InitialToolInvocation` | 已有 Turn 内可首次接纳的 `prepared` 工具快照 |
+| `PersistedToolApproval` | 原请求、事件位置、第一份决定及一次性消费 |
+| `PersistedToolObservation` | 规范输出缺失时保留的原派发状态、错误和效果 |
 | `ThreadProjectionCheckpoint` | 有版本的完整公共 Thread/Turn/Item 投影检查点 |
-| `PersistenceReadView` | 同一读取快照中的六组受控只读仓储 |
+| `PersistenceReadView` | 同一读取快照中的八组受控只读仓储 |
 | `PersistenceTransaction` | 同一写事务中的事件追加及类型化仓储写入 |
 | `PersistenceDecision` | 回调显式选择 commit 或 rollback，并返回已物化的业务值 |
 | `PersistenceWriteResult` | 已提交、主动回滚、确认失败或提交结果未知的明确结果 |
@@ -295,6 +298,8 @@ PersistenceOperationOptions.signal 只控制当前数据库操作；尚未开始
 | `turns` | 精确 Thread/Turn 的一致 TurnSnapshot | 新建 created Turn、按预期当前状态更新 |
 | `items` | 单 Item 和固定历史窗口 | 新建 Item、按旧 lastSeq 更新公共投影 |
 | `admissions` | 按 Profile/Thread/clientRequestId 查原接纳 | 仅首次插入不可变接纳记录 |
+| `toolInvocations` | 按当前授权点查快照、占用及指定版本的效果证据 | 首次接纳、比较推进、排他占用和效果留存 |
+| `toolApprovals` | 按真实调用点查原请求、决定和消费 | 保存请求、决定或撤回，授权推进时消费 |
 | `checkpoints` | 选择指定版本且不晚于目标边界的最近检查点 | 仅插入完整公共投影检查点 |
 
 事件元数据由存储事务分配后传给纯同步工厂，方便 Core 将当前 seq 写入 acceptedSeq、createdSeq、lastSeq 等业务关联。工厂每次 append 最多调用一次，不允许异步等待；Storage 必须检查 expectedThroughSeq 与事务内当前日志头一致，安全分配下一序号/身份/时间，并核对工厂返回元数据没有被替换。时间戳仍不承担全局排序。
@@ -308,6 +313,8 @@ Core 计算状态与投影，Storage 在提交前保证事实、Thread/Turn/Item
 ### 接纳、历史与检查点
 
 PersistedTurnAdmission 保存完整已解析 TurnStartParams，包括原请求预算，以及原 created 凭据、固定配置和实际执行身份/父子关联、有效预算、期限、历史授权关联。Core 比较完整请求，不能只比较文本，也不能用最新默认配置重新解释原请求；相同请求返回原凭据，冲突不得覆盖记录。记录与 created Turn、输入所需公共事实及接纳事件同事务存在，在约定重试窗口内不得因清理内存或 Turn 结束而丢失。
+
+`InitialToolInvocation` 从统一工具快照收窄到已有 Turn 下的首次准备记录，`intent` 和 `authorization` 为 `null`。`admit` 返回 `true` 表示在写事务中已暂存，重复 ID 返回 `false` 并由调用方决定回滚。点查按当前授权读取，可返回原 Host 的历史快照及占用证据。`advance` 比较当前快照，授权推进与必要的审批消费在同一事务提交。
 
 持久记录不包含 AbortSignal、活动资源句柄、Provider 凭据或原生 grants。历史 scope、policyRevision 和预算关联不恢复当前授权；重启核对/中断与重新授权由 Core/Storage 启动恢复负责，不由普通 read、thread/resume 或检查点读取触发。首期接纳记录只针对公共 turn/start，内部确定性工具任务和子委派的专用接纳记录尚未定义。
 
@@ -799,3 +806,11 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 ### 2026-11-21 明确重复接纳的拒绝方式
 
 - 补充已返回 ToolRun 后确认重复时的事件流错误、finished 本地收尾和独立 read 核对语义。此次调整限于契约说明。
+
+### 2026-11-21 声明工具接纳和点查仓储
+
+- 读写事务视图新增 `toolInvocations`，复用统一工具调用快照和现有范围、提交结果。已有事务替身补齐未消费的仓储方法。编译用例核对只读视图和点查入参边界。
+
+### 2026-11-21 补充工具审批、状态推进和证据契约
+
+- 新增 `toolApprovals` 及私有审批、效果观察类型。统一事务可比较推进快照、记录排他占用和留存原版本证据。审批决定复用公共凭据，消费由私有调用的授权推进原子完成。

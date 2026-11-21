@@ -134,6 +134,7 @@ export interface ToolExecutionLedger {
   readonly settle: (
     previous: Prepared | BoundarySnapshot,
     next: Terminal,
+    context: ToolExecutionRequest['context'],
   ) => Promise<PersistenceWriteResult<Terminal>>
   /** 按原快照及占用保存有界证据，回执须确认同一份快照与证据。 */
   readonly retainObservation: (
@@ -517,7 +518,10 @@ async function runInvocation(
       updatedAt: observedAt(),
     } as Terminal)
     return commit.confirm(
-      await attempt(() => ledger.settle(previous, commit.snapshot)),
+      // 参数校验前的失败也按原主体结算，写入独立于调用取消。
+      await attempt(() =>
+        ledger.settle(previous, commit.snapshot, liveContext),
+      ),
     )
   }
   const fail = (code: keyof typeof messages) =>

@@ -66,7 +66,11 @@ export async function openThreadEventStorage({
       validateCommits
         ? createSqliteCommitValidator
         : (_db, _scope, context) => ({
-            context: { run: context.run, recordWrite: () => {} },
+            context: {
+              run: context.run,
+              recordWrite: () => {},
+              recordToolInvocation: () => {},
+            },
             validateCommit: (batch) => batch,
           }),
       cursorClock,

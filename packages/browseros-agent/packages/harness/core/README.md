@@ -490,7 +490,7 @@ const selection = registry.resolve(fixedDriver.kind, fixedDriver.capabilities)
 
 输出无法规范化时，`retainObservation` 的回执须核对原快照和有界证据。未确认结果携带冻结的 `partialObservation`，保留原观察状态、已通过校验的效果与输出错误。证据写入未确认时由 `finished` 拒绝携带 `ToolObservationHandoffError.result`，调用 owner 即使提前退出事件流也能取得证据。超时事件关闭后，晚到结果的核对写入若未确认也通过这条退出路径交付。结果观察回调只收到一次冻结的流尾结果，失败与工具写入和派发分离。 [结果捕获](src/tools/tool-result.ts)
 
-真实 SQLite 私有调用与审批仓储、一次消费的权威事务、产品 Policy/Approval 接线及重启核对仍属于 PR-04 的后续接入。接线需在当前 owner、scope、预算和原账本版本下提交相关事实及公共投影。公共 Item 只供展示与历史读取。 [组合测试](tests/tools/tool-executor.test.ts) · [Storage](../storage/README.md)
+`createToolExecutionLedger()` 将 Executor 账本口接到统一持久化。审批请求、决定及结束与公共事实和投影一同提交，实际批准在授权事务内消费。占用事务核对原 Turn 和版本，并调用注入的 owner 与预算核验。参数校验前的失败和派发后的结算使用原主体，允许独立于调用信号保存证据。账本适配对审批服务提供授权点查和答复入口，产品 Policy、审批等待与通知由 boot 装配。 [账本适配](src/persistence/tool-execution-ledger.ts) · [Storage](../storage/README.md)
 
 ### Executor 源码复用
 
@@ -995,15 +995,15 @@ node node_modules/@biomejs/biome/bin/biome check packages/harness/core
 git -c core.whitespace=cr-at-eol diff --check
 ```
 
-Core 共通过 1315 项测试，含 43 项统一 Executor 组合测试、32 项工具派发、27 项工具结果、19 项 intent、24 项工具 Schema 和 8 项 ToolRegistry 测试。Storage 共通过 113 项测试，含真实 SQLite 重开和独立进程崩溃恢复。Core 与 core-api 的 TypeScript 和 Biome 检查通过。`*.types.ts` 只参与 TypeScript 编译。
+Core 共通过 1315 项测试，含 43 项统一 Executor 组合测试、32 项工具派发、27 项工具结果、19 项 intent、24 项工具 Schema 和 8 项 ToolRegistry 测试。Storage 共通过 130 项测试，含真实 SQLite 重开和独立进程崩溃恢复。Core 与 core-api 的 TypeScript 和 Biome 检查通过。`*.types.ts` 只参与 TypeScript 编译。
 
-统一执行组合测试覆盖变换后重判和审批绑定、权限拒绝和撤销零调用、重复接纳、取消收尾、提交未确认与观察者失败隔离。真实工具私有账本、审批消费、资源点授权和资源退出随 PR-04 接线验证。
+统一执行组合测试覆盖变换后重判和审批绑定、权限拒绝和撤销零调用、重复接纳、取消收尾、提交未确认与观察者失败隔离。真实 Executor 和 SQLite 组合另验证审批事务、占用、结算、效果留存及两个跨进程退出窗口。资源点授权和资源退出随产品领域服务验证。
 
 ## 后续顺序与边界
 
-在已接通真实 SQLite 的 Core/Storage 基线上，PR-04 已有统一 Executor 和可控工具组合验证。下一步接入私有工具账本、实际审批和策略服务，并验证工具派发与结算窗口的跨进程核对。Thread 创建未知的可信交接、全局恢复目标和完整 Host 退出顺序继续随对应入口接线。
+PR-04 已将统一 Executor 接到 SQLite 私有调用和审批账本。后续由生产 boot 提供 Policy、审批等待和通知、预算核验及旧工具调用的可信恢复工作集。独立 MCP 的无 Thread 授权范围、Thread 创建未知的可信交接及完整 Host 退出顺序随对应入口接线。
 
-工具接入前扩展同事务私有调用、审批与预算记录。模型接入前补完整内部历史、attempt、完整请求输出及 usage。可信访问、配置、预算和资源后端、实际资源 owner、真实期限调度后端、资源退出证明和 ModelRun 监督仍须落实。
+工具接入前补齐权威预算记录及资源拥有者。模型接入前补完整内部历史、attempt、完整请求输出及 usage。可信访问、配置、预算和资源后端、真实期限调度后端、资源退出证明和 ModelRun 监督仍须落实。
 
 Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟/调度后端、完整 Host 关闭接口和后续注册句柄继续随消费者落实；不为早期 FakeDriver 强制构造 Model/Context/Executor 或默认放行 Policy。取消信号、DriverResult 与提交确认各有独立含义，恢复只核对/中断，不复活旧 owner 或重做副作用。详见 [core-api 组合审查](../core-api/AUDIT_2026-11-06.md)。
 
@@ -1298,3 +1298,11 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 - `read` 和派发入口共用阶段快照校验，历史输出使用固定描述。确认重复接纳时交付独立错误，原派发由原身份只读核对。查阅 Codex 的调用预留冲突、持久历史读取及固定输出 Schema，沿用 Core 的身份捕获、Schema 校验和权限委托。 [调用预留](../../../../../../codex/codex-rs/core/src/agent/host/invocation.rs) · [历史读取](../../../../../../codex/codex-rs/rollout/src/recorder.rs) · [固定输出 Schema](../../../../../../codex/codex-rs/tools/src/output_schema.rs)
 - 在策略和审批之前检查固定输出 Schema。工具调用与审批计时器借用 TurnController 的绝对期限复核和旧句柄释放顺序。查阅 DeepSeek 的参数快照、限额遍历及计时器重排，沿用迭代遍历和同一定时 owner，把 UTF-8 上限移入工具 JSON 捕获并按原共享节点记账。 [DeepSeek JSON 快照](../../../../../../deepseek-harness/packages/core/session/src/json.ts) · [DeepSeek 字节计量](../../../../../../deepseek-harness/packages/code-runtime/code-runtime-worker-thread/src/output-json.ts) · [DeepSeek 定时](../../../../../../deepseek-harness/packages/util/timeout/src/index.ts) · [TurnController](src/runtime/turn-controller.ts)
 - 新增 7 项回归并更新重复请求的断言。Core 共 1315 项、Storage 113 项，Core 与 core-api TypeScript 和 Biome 检查通过。
+
+### 2026-11-21 SQLite 工具账本首批接纳和点查
+
+- Core 测试替身适配统一事务的工具仓储视图。Storage 通过真实 SQLite 验证首次接纳和授权点查，Executor 接线随账本后续状态迁移推进。 [Storage 仓储](../storage/README.md#私有工具调用仓储)
+
+### 2026-11-21 Core 工具执行账本与审批事务
+
+- 新增 `createToolExecutionLedger()`，复用事件追加、公共投影和固定快照校验。真实 SQLite 集成覆盖原决定、一次消费、授权回滚、占用边界和结算证据。两处独立进程退出用例核对原调用占用后，由现有启动恢复中断原 Turn。 [组合测试](../storage/tests/integration/tool-ledger-sqlite.test.ts)

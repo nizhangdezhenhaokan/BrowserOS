@@ -242,6 +242,8 @@ const createReadView: Dependencies['createReadView'] = (
   turns: { read: unused },
   items: { read: unused, history: unused },
   admissions: { find: unused },
+  toolInvocations: { read: unused, evidence: unused },
+  toolApprovals: { read: unused },
   checkpoints: { latest: unused },
 })
 
@@ -301,6 +303,20 @@ async function openUnit(
             turns: { ...view.turns, insert: unused, save: unused },
             items: { ...view.items, insert: unused, save: unused },
             admissions: { ...view.admissions, insert: unused },
+            toolInvocations: {
+              read: unused,
+              evidence: unused,
+              admit: unused,
+              advance: unused,
+              claim: unused,
+              retain: unused,
+            },
+            toolApprovals: {
+              read: unused,
+              insert: unused,
+              decide: unused,
+              close: unused,
+            },
             checkpoints: { ...view.checkpoints, insert: unused },
           },
         }

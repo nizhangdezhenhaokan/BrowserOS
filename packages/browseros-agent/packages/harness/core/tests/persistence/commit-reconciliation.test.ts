@@ -355,6 +355,8 @@ function harness(status: TurnStatus = 'created') {
         },
       },
       items: { read: unused, history: unused },
+      toolInvocations: { read: unused, evidence: unused },
+      toolApprovals: { read: unused },
       checkpoints: { latest: unused },
     }
     if (control.skipWork) throw control.fault
@@ -870,6 +872,8 @@ describe('严格捕获、当前权限与独立查询取消', () => {
         turns: { read: unused },
         items: { read: unused, history: unused },
         events: { read: unused },
+        toolInvocations: { read: unused, evidence: unused },
+        toolApprovals: { read: unused },
         checkpoints: { latest: unused },
       })
     const service = createCommitReconciliation({

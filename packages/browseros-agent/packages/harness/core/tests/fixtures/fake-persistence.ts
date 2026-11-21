@@ -116,6 +116,8 @@ export function createFakePersistence() {
               a.request.clientRequestId === requestId,
           ) ?? null,
       },
+      toolInvocations: { read: unused, evidence: unused },
+      toolApprovals: { read: unused },
       checkpoints: { latest: async (id) => data.checkpoints[id] ?? null },
       events: {
         read: async (request) => {
@@ -215,6 +217,20 @@ export function createFakePersistence() {
             throw new Error('接纳唯一键冲突')
           data.admissions.push(structuredClone(admission))
         },
+      },
+      toolInvocations: {
+        read: unused,
+        evidence: unused,
+        admit: unused,
+        advance: unused,
+        claim: unused,
+        retain: unused,
+      },
+      toolApprovals: {
+        read: unused,
+        insert: unused,
+        decide: unused,
+        close: unused,
       },
       checkpoints: {
         ...base.checkpoints,

@@ -164,6 +164,8 @@ function storage() {
       turns: { read: unused },
       items: { read: unused, history: unused },
       admissions: { find: unused },
+      toolInvocations: { read: unused, evidence: unused },
+      toolApprovals: { read: unused },
       checkpoints: { latest: unused },
     }
   }
@@ -231,6 +233,20 @@ function storage() {
         turns: { ...base.turns, insert: unused, save: unused },
         items: { ...base.items, insert: unused, save: unused },
         admissions: { ...base.admissions, insert: unused },
+        toolInvocations: {
+          read: unused,
+          evidence: unused,
+          admit: unused,
+          advance: unused,
+          claim: unused,
+          retain: unused,
+        },
+        toolApprovals: {
+          read: unused,
+          insert: unused,
+          decide: unused,
+          close: unused,
+        },
         checkpoints: {
           ...base.checkpoints,
           insert: async (value) => {

@@ -176,6 +176,8 @@ function harness() {
     events: { read: unused },
     turns: { read: unused },
     admissions: { find: unused },
+    toolInvocations: { read: unused, evidence: unused },
+    toolApprovals: { read: unused },
     checkpoints: { latest: unused },
   }
   const persistence: HistoryServiceDependencies['persistence'] = {

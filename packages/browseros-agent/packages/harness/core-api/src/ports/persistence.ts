@@ -4,6 +4,10 @@
  */
 
 import type {
+  ApprovalRespondResult,
+  PendingApproval,
+} from '@browseros/harness-protocol/app/approval'
+import type {
   EventsReadParams,
   EventsReadResult,
 } from '@browseros/harness-protocol/app/event-stream'
@@ -11,7 +15,10 @@ import type {
   HistoryReadParams,
   HistoryReadResult,
 } from '@browseros/harness-protocol/app/history'
-import type { ThreadItem } from '@browseros/harness-protocol/app/item'
+import type {
+  ItemError,
+  ThreadItem,
+} from '@browseros/harness-protocol/app/item'
 import type {
   Thread,
   ThreadListParams,
@@ -34,6 +41,13 @@ import type {
   ExecutionContext,
   TurnExecutionContext,
 } from '../execution-context'
+import type {
+  ToolApprovalConsumption,
+  ToolEffects,
+  ToolInvocationOrigin,
+  ToolInvocationOutcome,
+  ToolInvocationSnapshot,
+} from './tool-executor'
 
 /** 只转换协议和持久数据，不将事务函数、signal 或仓储句柄转成 JSON。 */
 type ReadonlyData<TData> = TData extends readonly (infer TItem)[]
@@ -109,6 +123,35 @@ export interface PersistedTurnAdmission {
   >
 }
 
+/** 首次接纳只保存已有 Turn 内的准备快照，后续才写入完整 intent 和授权。 */
+export type InitialToolInvocation = Extract<
+  ToolInvocationSnapshot,
+  { status: 'prepared' }
+> & {
+  readonly origin: Exclude<ToolInvocationOrigin, { source: 'external-mcp' }>
+  readonly intent: null
+}
+
+/** 私有审批保留原请求、事件定位及独立的一次性消费。 */
+export interface PersistedToolApproval {
+  readonly request: Readonly<PendingApproval>
+  readonly itemId: ThreadItem['itemId']
+  readonly requestedSeq: ThreadEventCursor
+  readonly intentRevision: string
+  readonly decision: Readonly<ApprovalRespondResult> | null
+  readonly closed: 'expired' | 'cancelled' | null
+  readonly consumption: ToolApprovalConsumption | null
+}
+
+/** 完整输出不合规时，保留已经观察到的有限派发和效果证据。 */
+export interface PersistedToolObservation {
+  readonly ok: false
+  readonly observedStatus: ToolInvocationOutcome['status']
+  readonly dispatch: ToolInvocationOutcome['dispatch']
+  readonly error: Readonly<ItemError>
+  readonly effects: ToolEffects | null
+}
+
 /** 公共 Thread/Turn/Item 投影检查点，不冒充完整执行状态或模型上下文检查点。 */
 export interface ThreadProjectionCheckpoint {
   /** Core 投影算法的正安全整数版本，独立于事件格式及数据库迁移版本。 */
@@ -174,6 +217,27 @@ export interface PersistenceReadView {
       threadId: Thread['threadId'],
       clientRequestId: TurnStartParams['clientRequestId'],
     ) => Promise<PersistedTurnAdmission | null>
+  }
+  /** 私有调用按当前 Profile、主体和原调用所属 Thread 的授权范围点查。 */
+  readonly toolInvocations: {
+    /** 原 Host 的历史记录可读，未找到当前范围内的记录时返回 null。 */
+    readonly read: (
+      invocationId: ToolInvocationSnapshot['invocationId'],
+    ) => Promise<ToolInvocationSnapshot | null>
+    /** 恢复查询保留排他占用和指定快照版本上的作用证据。 */
+    readonly evidence: (
+      invocationId: ToolInvocationSnapshot['invocationId'],
+      revision: string,
+    ) => Promise<{
+      readonly claimed: boolean
+      readonly observation: PersistedToolObservation | null
+    } | null>
+  }
+  /** 当前主体可按真实调用身份读取唯一审批。 */
+  readonly toolApprovals: {
+    readonly read: (
+      invocationId: string,
+    ) => Promise<PersistedToolApproval | null>
   }
   /** 只读取公共投影检查点，恢复/回放仍由 Core 选择并校验事件后缀。 */
   readonly checkpoints: {
@@ -242,6 +306,34 @@ export interface PersistenceTransaction extends PersistenceReadView {
   readonly admissions: PersistenceReadView['admissions'] & {
     /** 核对所有身份、配置、预算与序号关联，并与 created Turn/事实一起提交。 */
     readonly insert: (admission: PersistedTurnAdmission) => Promise<void>
+  }
+  /** 首次接纳由全库唯一 invocationId 保护，记录归属从可信写范围取得。 */
+  readonly toolInvocations: PersistenceReadView['toolInvocations'] & {
+    /** true 仅表示已暂存。重复时返回 false，调用方应回滚本次接纳事务。 */
+    readonly admit: (initial: InitialToolInvocation) => Promise<boolean>
+    /** 原版本和内容匹配才推进，必要审批在授权写入时原子消费。 */
+    readonly advance: (
+      previous: ToolInvocationSnapshot,
+      next: ToolInvocationSnapshot,
+    ) => Promise<boolean>
+    /** 同一已授权版本只能占用一次，仍须在实际边界复核资源权限。 */
+    readonly claim: (
+      snapshot: Extract<ToolInvocationSnapshot, { status: 'authorized' }>,
+    ) => Promise<boolean>
+    /** 在原快照和占用上保存证据，重复的同一证据可核对。 */
+    readonly retain: (
+      snapshot: ToolInvocationSnapshot,
+      observation: PersistedToolObservation,
+    ) => Promise<boolean>
+  }
+  readonly toolApprovals: PersistenceReadView['toolApprovals'] & {
+    /** 请求、决定和撤回必须引用本事务追加的相同审批事实。 */
+    readonly insert: (approval: PersistedToolApproval) => Promise<void>
+    readonly decide: (result: Readonly<ApprovalRespondResult>) => Promise<void>
+    readonly close: (
+      invocationId: string,
+      closed: NonNullable<PersistedToolApproval['closed']>,
+    ) => Promise<void>
   }
   /** 检查点与所属事实在同一事务范围，不存通用 JSON blob 或执行句柄。 */
   readonly checkpoints: PersistenceReadView['checkpoints'] & {

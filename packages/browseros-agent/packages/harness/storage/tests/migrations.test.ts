@@ -6,6 +6,12 @@ import { join } from 'node:path'
 import initialSchema from '../src/migrations/0001-harness.sql' with {
   type: 'text',
 }
+import hostOwnership from '../src/migrations/0002-host-ownership.sql' with {
+  type: 'text',
+}
+import toolInvocations from '../src/migrations/0003-tool-invocations.sql' with {
+  type: 'text',
+}
 import {
   openSqliteConnection,
   type SqliteConnection,
@@ -39,7 +45,7 @@ test('首次建库后重开，业务数据和版本均保留', async () => {
       migrateSqliteStorage(first)
       expect(readHeader(first)).toEqual({
         application_id: 0x47485354n,
-        user_version: 2n,
+        user_version: 4n,
       })
       expect(
         first.db
@@ -54,6 +60,9 @@ test('首次建库后重开，业务数据和版本均保留', async () => {
         ['harness_host_ownership'],
         ['harness_items'],
         ['harness_threads'],
+        ['harness_tool_approvals'],
+        ['harness_tool_invocations'],
+        ['harness_tool_observations'],
         ['harness_turns'],
       ])
       first.db.exec(
@@ -68,7 +77,7 @@ test('首次建库后重开，业务数据和版本均保留', async () => {
       migrateSqliteStorage(reopened)
       expect(readHeader(reopened)).toEqual({
         application_id: 0x47485354n,
-        user_version: 2n,
+        user_version: 4n,
       })
       expect(
         reopened.db.query('SELECT thread_id FROM harness_threads').get(),
@@ -82,7 +91,7 @@ test('首次建库后重开，业务数据和版本均保留', async () => {
   }
 })
 
-test('版本 1 升级到 2，保留业务数据并建立空闲的 Host 资格', async () => {
+test('版本 1 升级到 4，保留业务数据并建立空闲的 Host 资格', async () => {
   const connection = await openSqliteConnection(memory)
   try {
     const { db } = connection
@@ -99,7 +108,7 @@ test('版本 1 升级到 2，保留业务数据并建立空闲的 Host 资格', 
     migrateSqliteStorage(connection)
     expect(readHeader(connection)).toEqual({
       application_id: 0x47485354n,
-      user_version: 2n,
+      user_version: 4n,
     })
     expect(db.query('SELECT thread_id FROM harness_threads').get()).toEqual({
       thread_id: 'legacy',
@@ -112,6 +121,84 @@ test('版本 1 升级到 2，保留业务数据并建立空闲的 Host 资格', 
       generation: 0n,
       host_epoch: null,
     })
+  } finally {
+    connection.close()
+  }
+})
+
+test('版本 2 升级到 4，保留旧 Turn 和已授予的 Host 资格', async () => {
+  const connection = await openSqliteConnection(memory)
+  try {
+    const { db } = connection
+    // 从真实旧迁移建立基线，升级只追加工具调用表。
+    for (const migration of [initialSchema, hostOwnership]) {
+      for (const sql of migration.split('--> statement-breakpoint')) {
+        db.query(sql).run()
+      }
+    }
+    db.exec(`
+      PRAGMA main.application_id = ${0x47485354};
+      PRAGMA main.user_version = 2;
+      INSERT INTO harness_threads VALUES ('p', 't', 0, 'root', 0, 2, NULL, '{}');
+      INSERT INTO harness_events VALUES ('p', 't', 2, 'event', 1, '{}');
+      INSERT INTO harness_turns VALUES ('p', 't', 'turn', 'request', 2, 'completed', '{}');
+      UPDATE harness_host_ownership SET generation = 7, host_epoch = 'old-host';
+    `)
+
+    migrateSqliteStorage(connection)
+    expect(readHeader(connection)).toEqual({
+      application_id: 0x47485354n,
+      user_version: 4n,
+    })
+    expect(db.query('SELECT turn_id, status FROM harness_turns').get()).toEqual(
+      {
+        turn_id: 'turn',
+        status: 'completed',
+      },
+    )
+    expect(
+      db
+        .query('SELECT generation, host_epoch FROM harness_host_ownership')
+        .get(),
+    ).toEqual({ generation: 7n, host_epoch: 'old-host' })
+    expect(db.query('SELECT * FROM harness_tool_invocations').all()).toEqual([])
+    expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+  } finally {
+    connection.close()
+  }
+})
+
+test('版本 3 已接纳的调用升级后仍保留准备快照和未占用状态', async () => {
+  const connection = await openSqliteConnection(memory)
+  try {
+    const { db } = connection
+    for (const migration of [initialSchema, hostOwnership, toolInvocations]) {
+      for (const sql of migration.split('--> statement-breakpoint'))
+        db.query(sql).run()
+    }
+    db.exec(`
+      PRAGMA main.application_id = ${0x47485354};
+      PRAGMA main.user_version = 3;
+      INSERT INTO harness_threads VALUES ('p','t',0,'root',0,2,NULL,'{}');
+      INSERT INTO harness_events VALUES ('p','t',2,'event',1,'{}');
+      INSERT INTO harness_turns VALUES ('p','t','turn','request',2,'created','{}');
+      INSERT INTO harness_tool_invocations VALUES ('call','p','t','turn','s','host','{"status":"prepared"}');
+    `)
+    migrateSqliteStorage(connection)
+    expect(readHeader(connection).user_version).toBe(4n)
+    expect(
+      db
+        .query(
+          'SELECT invocation_id, snapshot_json, dispatch_claimed FROM harness_tool_invocations',
+        )
+        .get(),
+    ).toEqual({
+      invocation_id: 'call',
+      snapshot_json: '{"status":"prepared"}',
+      dispatch_claimed: 0n,
+    })
+    expect(db.query('SELECT * FROM harness_tool_approvals').all()).toEqual([])
+    expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
   } finally {
     connection.close()
   }
@@ -144,10 +231,10 @@ test.each([
   ['标记非零且版本为零', 'PRAGMA main.application_id = 42', '未登记', 42n, 0n],
   [
     '相同版本的其他应用',
-    'PRAGMA main.application_id = 42; PRAGMA main.user_version = 2',
+    'PRAGMA main.application_id = 42; PRAGMA main.user_version = 4',
     '不属于 GensideAI Harness',
     42n,
-    2n,
+    4n,
   ],
 ] as const)('拒绝其他数据库：%s', async (_name, sql, expected, id, version) => {
   const connection = await openSqliteConnection(memory)
@@ -190,7 +277,7 @@ test('DDL 超出页数限制时撤销建表和版本，解除限制后可迁移'
 
     db.query('PRAGMA main.max_page_count = 1000').get()
     migrateSqliteStorage(connection)
-    expect(readHeader(connection).user_version).toBe(2n)
+    expect(readHeader(connection).user_version).toBe(4n)
   } finally {
     connection.close()
   }
@@ -235,7 +322,7 @@ test('提交遇到另一连接的读锁时，一并回滚 DDL 和文件标记', 
         ).toEqual([])
         reader.db.query('ROLLBACK').run()
         migrateSqliteStorage(writer)
-        expect(readHeader(writer).user_version).toBe(2n)
+        expect(readHeader(writer).user_version).toBe(4n)
       } finally {
         writer.close()
       }

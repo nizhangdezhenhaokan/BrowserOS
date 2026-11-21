@@ -221,6 +221,8 @@ function storage() {
               a.request.clientRequestId === requestId,
           ) ?? null,
       },
+      toolInvocations: { read: unused, evidence: unused },
+      toolApprovals: { read: unused },
       checkpoints: { latest: async () => data.checkpoint },
       events: {
         read: async (request) => {
@@ -337,6 +339,20 @@ function storage() {
                 throw new Error('接纳唯一键冲突')
               staged.admissions.push(structuredClone(admission))
             },
+          },
+          toolInvocations: {
+            read: unused,
+            evidence: unused,
+            admit: unused,
+            advance: unused,
+            claim: unused,
+            retain: unused,
+          },
+          toolApprovals: {
+            read: unused,
+            insert: unused,
+            decide: unused,
+            close: unused,
           },
           checkpoints: {
             ...base.checkpoints,
@@ -723,6 +739,8 @@ describe('原幂等键先于最新状态和配置', () => {
                 turns: { read: unused },
                 items: { read: unused, history: unused },
                 events: { read: unused },
+                toolInvocations: { read: unused, evidence: unused },
+                toolApprovals: { read: unused },
                 checkpoints: { latest: unused },
               }),
           },

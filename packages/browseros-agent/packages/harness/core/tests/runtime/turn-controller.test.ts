@@ -298,6 +298,8 @@ function storage(driver: 'native-loop' | 'acp' = 'native-loop') {
               a.request.clientRequestId === requestId,
           ) ?? null,
       },
+      toolInvocations: { read: unused, evidence: unused },
+      toolApprovals: { read: unused },
       checkpoints: { latest: async () => data.checkpoint },
       events: {
         read: async (request) => {
@@ -431,6 +433,20 @@ function storage(driver: 'native-loop' | 'acp' = 'native-loop') {
                 throw new Error('接纳唯一键冲突')
               staged.admissions.push(structuredClone(admission))
             },
+          },
+          toolInvocations: {
+            read: unused,
+            evidence: unused,
+            admit: unused,
+            advance: unused,
+            claim: unused,
+            retain: unused,
+          },
+          toolApprovals: {
+            read: unused,
+            insert: unused,
+            decide: unused,
+            close: unused,
           },
           checkpoints: {
             ...base.checkpoints,

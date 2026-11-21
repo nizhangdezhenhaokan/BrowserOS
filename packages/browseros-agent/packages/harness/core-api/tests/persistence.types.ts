@@ -254,6 +254,8 @@ export function rejectReadWrites(
   view.items.insert({})
   // @ts-expect-error 接纳查询不能覆盖原记录。
   view.admissions.insert({})
+  // @ts-expect-error 私有调用只在写事务中接纳。
+  view.toolInvocations.admit({})
   // @ts-expect-error 读视图不持久写入检查点。
   view.checkpoints.insert({})
   // @ts-expect-error 不暴露底层 SQL 连接。
@@ -305,6 +307,8 @@ export function rejectInvalidReads(view: PersistenceReadView): void {
   view.admissions.find('request-1')
   // @ts-expect-error 列表参数不能自行切换 scope 的 Profile。
   view.threads.list({ profileId: 'other-profile' })
+  // @ts-expect-error 工具点查只接收 invocationId，归属来自 scope。
+  view.toolInvocations.read('invocation-1', 'other-profile')
   // @ts-expect-error 事件页不使用不透明列表 cursor。
   view.events.read({ threadId: 'thread-1', afterSeq: 0, cursor: 'opaque' })
   // @ts-expect-error 历史 cursor 不能使用数字事件序号。

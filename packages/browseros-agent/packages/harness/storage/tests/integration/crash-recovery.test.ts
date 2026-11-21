@@ -16,6 +16,7 @@ import {
   sqliteOptions,
   withSqliteFile,
 } from '../fixtures/core-sqlite-harness'
+import { killSqliteHostAt } from '../fixtures/sqlite-crash-process'
 
 const childScript = fileURLToPath(
   new URL('../fixtures/sqlite-crash-child.ts', import.meta.url),
@@ -26,52 +27,10 @@ const threadId = `${oldHost}-thread-1`
 const clientRequestId = 'crash-request'
 const boundaries = ['before-commit', 'after-commit'] as const
 
-/** 收到完整的事务边界标记才终止；无标记或提前退出都判为测试失败。 */
-async function killAt(path: string, boundary: (typeof boundaries)[number]) {
-  const child = Bun.spawn([process.execPath, childScript, boundary, path], {
-    stdin: 'ignore',
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
-  const stderr = new Response(child.stderr).text()
-  const stdout = child.stdout.pipeThrough(new TextDecoderStream()).getReader()
-  let timedOut = false
-  const timer = setTimeout(() => {
-    timedOut = true
-    child.kill('SIGKILL')
-  }, 12_000)
-  try {
-    let marker = ''
-    while (!marker.includes('\n')) {
-      const chunk = await stdout.read()
-      if (chunk.done) throw new Error('旧 Host 提前退出')
-      marker += chunk.value
-    }
-    if (
-      timedOut ||
-      marker !== `${boundary}\n` ||
-      child.exitCode !== null ||
-      child.signalCode !== null
-    )
-      throw new Error(`旧 Host 未在指定事务边界等待：${JSON.stringify(marker)}`)
-    child.kill('SIGKILL')
-    const signal = await child.exited.then(() => child.signalCode)
-    expect(signal).toBe('SIGKILL')
-  } catch (cause) {
-    child.kill('SIGKILL')
-    await child.exited
-    throw new Error(`旧 Host 未完成崩溃测试握手：${await stderr}`, { cause })
-  } finally {
-    clearTimeout(timer)
-    await stdout.cancel()
-    await stderr
-  }
-}
-
 for (const boundary of boundaries) {
   test(`独立进程在 ${boundary} 被终止后恢复原 Turn、不重复接纳或派发`, async () => {
     await withSqliteFile(async (path) => {
-      await killAt(path, boundary)
+      await killSqliteHostAt(childScript, boundary, path)
       const config = sqliteOptions(path, newHost)
       // 进程已退出，但必须核验持久授予方可接管。
       await expect(createSqliteStorage(config)).rejects.toThrow('已有 Host')
