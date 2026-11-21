@@ -417,6 +417,12 @@ export type ToolExecutionResult =
       readonly tool: ToolRegistrationReference
       /** 有界脱敏诊断，不能携带原始数据库/Provider 异常。 */
       readonly error: Readonly<ItemError>
+      /** 无法形成完整输出时，交付原边界观察及已通过容量校验的效果。 */
+      readonly partialObservation?: Readonly<{
+        readonly observedStatus: ToolInvocationOutcome['status']
+        readonly effects: ToolEffects | null
+        readonly error: Readonly<ItemError>
+      }>
     } & UnconfirmedObservation)
 
 /** 本 invocation 的封闭进展，持久事件、订阅广播与观察者执行由 Core 另行负责。 */
@@ -450,6 +456,7 @@ export interface ToolRun {
   /**
    * 本次不再派发、拥有的本地活动/租约已收尾后 fulfill；清理不明时 reject。
    * Core 须同时消费流并监督此 Promise，避免背压死锁；结果提交与本地退出分别确认。
+   * 本地已观察的证据无法完成移交时 reject，原 owner 须保留拒绝携带的证据。
    * 它不证明远端停止、副作用回滚、结果落库或其他 invocation 已退出。
    */
   readonly finished: Promise<void>
@@ -471,6 +478,7 @@ export interface ToolExecutor {
    * 接纳后返回本次句柄，不代表 intent/授权已经提交；提交确认前绝不越过执行边界。
    * 稳定参数、重判策略、消费审批、持久 intent/授权后才派发；边界处仍须最终授权。
    * 同 invocationId 不重复接纳/派发，重复 execute 明确拒绝，调用者使用 read 核对。
+   * 返回句柄后才确认重复时，由事件流交付接纳错误，finished 继续确认本地收尾。
    * 返回前抛错须回收本次资源且不影响已存在调用；返回后异常也须收尾并结算 finished。
    */
   readonly execute: (request: ToolExecutionRequest) => ToolRun

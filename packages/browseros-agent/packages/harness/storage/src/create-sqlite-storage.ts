@@ -1,0 +1,127 @@
+import { PaginationLimitSchema } from '@browseros/harness-protocol/app/common'
+import type { SqliteStorage, SqliteStorageOptions } from './api'
+import { sqliteIdentity } from './sqlite/access-scope'
+import {
+  openSqliteConnection,
+  type SqliteConnection,
+} from './sqlite/connection'
+import {
+  checkPendingCapacity,
+  createConnectionLease,
+} from './sqlite/connection-lease'
+import {
+  acquireSqliteHostOwnership,
+  type SqliteHostOwnership,
+} from './sqlite/host-ownership'
+import { migrateSqliteStorage } from './sqlite/migrate'
+import { captureSqliteCheckpointProjector } from './sqlite/repositories/checkpoint-repository'
+import { createSqliteRepositoryViews } from './sqlite/repository-views'
+import { createSqliteUnitOfWork } from './sqlite/unit-of-work'
+import { createSqliteCommitValidator } from './sqlite/validate-commit'
+
+/** 启动时固定可信方法和原接收者，逐次调用时仍重新解析授权。 */
+function bindMethod<A extends unknown[], R>(
+  method: (...args: A) => R,
+  receiver: object,
+  name: string,
+): (...args: A) => R {
+  if (typeof method !== 'function')
+    throw new TypeError(`SQLite 配置 ${name} 必须为函数`)
+  return method.bind(receiver)
+}
+
+/** 仅在尚未发布或租约已排空时调用。释放资格失败也要尝试关闭连接。 */
+function releaseConnection(
+  connection: SqliteConnection,
+  host?: SqliteHostOwnership,
+): void {
+  const errors: unknown[] = []
+  try {
+    if (connection.db.inTransaction) connection.db.query('ROLLBACK').run()
+    host?.release()
+  } catch (error) {
+    errors.push(error)
+  }
+  try {
+    connection.close()
+  } catch (error) {
+    errors.push(error)
+  }
+  if (errors.length === 1) throw errors[0]
+  if (errors.length > 1) throw new AggregateError(errors, 'SQLite 资源收尾失败')
+}
+
+/** boot 完成迁移和 Host 授予后取得 owner，只将 persistence 交给 Core。 */
+export async function createSqliteStorage(
+  options: SqliteStorageOptions,
+): Promise<SqliteStorage> {
+  const { projector: source, limits: capacity, verifyPreviousHost } = options
+  const hostEpoch = sqliteIdentity(options.hostEpoch)
+  const verify =
+    verifyPreviousHost === undefined
+      ? undefined
+      : bindMethod(verifyPreviousHost, options, 'verifyPreviousHost')
+  const resolveAccess = bindMethod(
+    options.resolveAccess,
+    options,
+    'resolveAccess',
+  )
+  const projector = {
+    ...captureSqliteCheckpointProjector(source),
+    projectItemEvent: bindMethod(
+      source.projectItemEvent,
+      source,
+      'projectItemEvent',
+    ),
+  }
+  const limits = {
+    maxPendingOperations: checkPendingCapacity(capacity.maxPendingOperations),
+    maxEventsPerWrite: PaginationLimitSchema.parse(capacity.maxEventsPerWrite),
+    maxPageSize: PaginationLimitSchema.parse(capacity.maxPageSize),
+  }
+  const views = createSqliteRepositoryViews(
+    {
+      projector,
+      limits,
+      now: bindMethod(options.now, options, 'now'),
+      nextEventId: bindMethod(options.nextEventId, options, 'nextEventId'),
+    },
+    createSqliteCommitValidator,
+  )
+
+  const connection = await openSqliteConnection(options, 'after-ownership')
+  let host: SqliteHostOwnership | undefined
+  try {
+    migrateSqliteStorage(connection)
+    host = await acquireSqliteHostOwnership(connection, hostEpoch, verify)
+    connection.applyJournalMode()
+    const lease = createConnectionLease(connection, limits.maxPendingOperations)
+    const persistence = createSqliteUnitOfWork({
+      lease,
+      hostOwnership: host,
+      resolveAccess,
+      ...views,
+    })
+    let closing: Promise<void> | undefined
+    const owner = Object.freeze({
+      close() {
+        // 同步停止接纳；并发调用共享排空、释放和关闭的同一结果。
+        closing ??= lease
+          .stopAndDrain()
+          .then(() => releaseConnection(connection, host))
+        return closing
+      },
+    })
+    return Object.freeze({ persistence, owner })
+  } catch (error) {
+    try {
+      releaseConnection(connection, host)
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [error, cleanupError],
+        'SQLite 工厂启动失败且资源收尾失败',
+      )
+    }
+    throw error
+  }
+}

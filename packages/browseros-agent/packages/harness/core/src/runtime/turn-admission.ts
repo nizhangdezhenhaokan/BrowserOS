@@ -1,0 +1,733 @@
+/** 公共 root Turn 的持久接纳；只确认事实，不启动 Driver 或恢复旧 owner。 */
+import type {
+  CallerContext,
+  ExecutionPrincipal,
+  TurnExecutionContext,
+  TurnExecutionIdentity,
+} from '@browseros/harness-core-api/execution-context'
+import type {
+  PersistedTurnAdmission,
+  PersistenceDecision,
+  PersistenceScope,
+  PersistenceWriteResult,
+} from '@browseros/harness-core-api/ports/persistence'
+import type {
+  RuntimeFailure,
+  RuntimeResult,
+} from '@browseros/harness-core-api/runtime-facade'
+import { InitializeSessionSchema } from '@browseros/harness-protocol/app/initialize'
+import {
+  type ThreadSnapshot,
+  ThreadSnapshotSchema,
+} from '@browseros/harness-protocol/app/thread'
+import {
+  type TurnStartParams,
+  TurnStartParamsSchema,
+  type TurnStartResult,
+  TurnStartResultSchema,
+} from '@browseros/harness-protocol/app/turn'
+import {
+  ItemCreatedEventSchema,
+  TurnCreatedEventSchema,
+} from '@browseros/harness-protocol/events/lifecycle'
+import {
+  HARNESS_ERROR_CODES,
+  type HarnessErrorCode,
+} from '@browseros/harness-protocol/rpc/errors'
+import {
+  HarnessErrorDataSchema,
+  JsonValueSchema,
+} from '@browseros/harness-protocol/rpc/schema'
+import type { ResolvedAdmission } from '../access/admission-resolver'
+import type { CoreDependencies } from '../core-dependencies'
+import type { DriverRegistry } from '../drivers/driver-registry'
+import { CORE_PROJECTOR_VERSION, projectEvent } from '../events/project-event'
+import {
+  appendLifecycleFact,
+  captureWriteConfirmation,
+  loadProjection,
+} from '../persistence/projection-transaction'
+
+/** 仅映射有限 DTO；原生 signal 不参与复制或冻结。 */
+type ReadonlyData<T> = T extends readonly (infer I)[]
+  ? readonly ReadonlyData<I>[]
+  : T extends object
+    ? { readonly [K in keyof T]: ReadonlyData<T[K]> }
+    : T
+
+/** 提交未知的核对定位，不是可执行上下文；须按原幂等键核对实际胜出的记录。 */
+export interface TurnAdmissionPending {
+  readonly hostEpoch: CallerContext['hostEpoch']
+  readonly principal: ExecutionPrincipal
+  readonly request: ReadonlyData<TurnStartParams>
+  /** 仅为本次拟分配身份，不证明该 Turn 已提交或获得执行权。 */
+  readonly proposedExecution: TurnExecutionIdentity
+}
+
+/** 只有新接纳且确认提交才能移交当前上下文；重放永不复活历史执行。 */
+export type TurnAdmissionOutcome =
+  | {
+      readonly status: 'accepted'
+      readonly admission: PersistedTurnAdmission
+      readonly context: TurnExecutionContext
+    }
+  | { readonly status: 'replayed'; readonly receipt: Readonly<TurnStartResult> }
+  | { readonly status: 'rejected'; readonly error: RuntimeFailure }
+  | {
+      readonly status: 'unconfirmed'
+      readonly error: RuntimeFailure
+      readonly pending: TurnAdmissionPending
+    }
+
+/** Controller 的内部接纳面；signal 必须来自执行 owner，不能传连接/查询取消。 */
+export interface TurnAdmission {
+  readonly admit: (
+    caller: CallerContext,
+    params: ReadonlyData<TurnStartParams>,
+    signal: AbortSignal,
+    /** Controller 无新 owner 名额时，只授权并查原凭据，不分配 ID、准备或写入。 */
+    mode?: 'replay-only',
+  ) => Promise<TurnAdmissionOutcome>
+}
+
+/** 本文件实际消费的窄依赖；不要求尚未使用的模型、工具、Policy 或观察服务。 */
+export type TurnAdmissionDependencies = Pick<
+  CoreDependencies,
+  'hostEpoch' | 'callerAccess' | 'admissionResolver' | 'persistence' | 'clock'
+> & {
+  readonly ids: Pick<
+    CoreDependencies['ids'],
+    'nextTurnId' | 'nextAgentInstanceId' | 'nextItemId'
+  >
+  readonly driverRegistry: DriverRegistry
+}
+
+/** 事务只返回有限数据；活 signal/资源关联留在外层，确认提交后才移交。 */
+type StoredOutcome =
+  | { readonly status: 'accepted'; readonly admission: PersistedTurnAdmission }
+  | Extract<TurnAdmissionOutcome, { status: 'replayed' | 'rejected' }>
+
+/** 先按描述符取字段，不执行 getter，也不遍历尚未剥离的原生句柄。 */
+function fields(input: unknown, expected: readonly string[]) {
+  if (
+    input === null ||
+    typeof input !== 'object' ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(input))
+  )
+    throw new Error('Turn 接纳边界要求普通对象')
+  const names = Reflect.ownKeys(input)
+  if (
+    names.length !== expected.length ||
+    !expected.every((name) => names.includes(name))
+  )
+    throw new Error('Turn 接纳字段不匹配')
+  const result: Record<string, unknown> = {}
+  for (const name of expected) {
+    const descriptor = Object.getOwnPropertyDescriptor(input, name)
+    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, 'value'))
+      throw new Error('Turn 接纳字段必须为可枚举数据')
+    result[name] = descriptor.value
+  }
+  return result
+}
+
+/** 非空身份不 trim，不转换其他类型。 */
+function identity(input: unknown): string {
+  if (typeof input !== 'string' || input.length === 0)
+    throw new Error('Turn 接纳身份必须为非空字符串')
+  return input
+}
+
+/** 所有时间读数都校验，墙钟不替代 Thread 序号。 */
+function timestamp(input: unknown): number {
+  if (typeof input !== 'number' || !Number.isSafeInteger(input) || input < 0)
+    throw new Error('Turn 接纳时间必须为非负安全整数')
+  return input
+}
+
+/** 仅冻结自有 JSON 副本，不冻结调用者或执行取消句柄。 */
+function freeze<T>(input: T): T {
+  if (input !== null && typeof input === 'object') {
+    for (const value of Object.values(input)) freeze(value)
+    Object.freeze(input)
+  }
+  return input
+}
+
+/** 可信端口的类型仍须满足有限 JSON；不重新解释其配置/预算业务规则。 */
+function copy<T>(input: T): T {
+  JsonValueSchema.parse(input)
+  return freeze(structuredClone(input))
+}
+
+/** 公共窄 Schema 输出字段顺序固定；完整比较输入与可选预算，保留省略语义。 */
+function same(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
+/** 捕获 Caller 以后才能跨 await；结构校验不替代可信认证。 */
+function captureCaller(input: CallerContext): CallerContext {
+  JsonValueSchema.parse(input)
+  if (input.type === 'connection') {
+    fields(input, ['type', 'hostEpoch', 'session'])
+    return freeze({
+      type: 'connection',
+      hostEpoch: identity(input.hostEpoch),
+      session: InitializeSessionSchema.parse(input.session),
+    })
+  }
+  fields(input, ['type', 'hostEpoch', 'principal'])
+  if (input.type !== 'internal') throw new Error('未知 Turn Caller')
+  fields(input.principal, ['profileId', 'subjectId'])
+  identity(input.hostEpoch)
+  identity(input.principal.profileId)
+  identity(input.principal.subjectId)
+  return copy(input)
+}
+
+/** 明确错误独立捕获，原始后端 cause 不进入业务载荷。 */
+function captureResult<T>(input: RuntimeResult<T>, capture: (v: T) => T) {
+  const flag =
+    input !== null && typeof input === 'object'
+      ? Object.getOwnPropertyDescriptor(input, 'ok')
+      : undefined
+  const data = fields(
+    input,
+    flag?.value === true ? ['ok', 'value'] : ['ok', 'error'],
+  )
+  // T 来自可信窄端口；具体捕获器继续检查数据图与实际消费绑定。
+  if (data.ok === true)
+    return { ok: true as const, value: capture(data.value as T) }
+  if (data.ok !== false) throw new Error('接纳委托结果不明确')
+  const error = fields(data.error, ['message', 'data'])
+  return freeze({
+    ok: false as const,
+    error: {
+      message: identity(error.message),
+      data: HarnessErrorDataSchema.parse(error.data),
+    },
+  })
+}
+
+/** 资源授权不决定持久写权限；只接受当前 Host/主体的显式写范围。 */
+function captureScope(
+  input: PersistenceScope,
+  hostEpoch: string,
+  principal: ExecutionPrincipal,
+): Extract<PersistenceScope, { access: 'write' }> {
+  const scope = copy(input)
+  fields(scope, ['hostEpoch', 'principal', 'authorization', 'access'])
+  fields(scope.principal, ['profileId', 'subjectId'])
+  fields(scope.authorization, ['scopeId', 'policyRevision'])
+  identity(scope.authorization.scopeId)
+  identity(scope.authorization.policyRevision)
+  if (
+    scope.hostEpoch !== hostEpoch ||
+    scope.principal.profileId !== principal.profileId ||
+    scope.principal.subjectId !== principal.subjectId ||
+    scope.access !== 'write'
+  )
+    throw new Error('Turn 接纳持久范围与当前 Host/主体不一致')
+  return scope
+}
+
+/** 持久查询不能给出零水位暂存行或跨 Profile/Thread 的投影。 */
+function captureThread(
+  input: unknown,
+  principal: ExecutionPrincipal,
+  threadId: string,
+) {
+  const value = ThreadSnapshotSchema.parse(input)
+  if (
+    value.thread.profileId !== principal.profileId ||
+    value.thread.threadId !== threadId ||
+    value.throughSeq < 1
+  )
+    throw new Error('Turn 接纳 Thread 范围或持久水位不一致')
+  return freeze(value)
+}
+
+/** 业务拒绝在事务里显式 rollback；此返回值本身没有事务效力。 */
+function reject(
+  code: Exclude<HarnessErrorCode, 'CURSOR_EXPIRED'>,
+  message: string,
+  threadId: string,
+): Extract<TurnAdmissionOutcome, { status: 'rejected' }> {
+  return freeze({
+    status: 'rejected',
+    error: { message, data: { code, retryable: false, threadId } },
+  })
+}
+
+/** 幂等键不含 subject/Host；只返回原凭据，不把历史权限或 signal 恢复成当前执行。 */
+function replay(
+  input: PersistedTurnAdmission | null,
+  request: ReadonlyData<TurnStartParams>,
+  principal: ExecutionPrincipal,
+): Extract<StoredOutcome, { status: 'replayed' | 'rejected' }> | null {
+  if (input === null) return null
+  const stored = copy(input)
+  fields(stored, ['request', 'receipt', 'configuration', 'context'])
+  const original = TurnStartParamsSchema.parse(stored.request)
+  const receipt = TurnStartResultSchema.parse(stored.receipt)
+  fields(stored.context, [
+    'hostEpoch',
+    'principal',
+    'execution',
+    'lineage',
+    'authorization',
+    'budget',
+    'deadlineAt',
+  ])
+  fields(stored.context.principal, ['profileId', 'subjectId'])
+  fields(stored.context.execution, ['threadId', 'turnId', 'agentInstanceId'])
+  identity(stored.context.hostEpoch)
+  identity(stored.context.principal.subjectId)
+  identity(stored.context.execution.agentInstanceId)
+  if (
+    original.threadId !== request.threadId ||
+    original.clientRequestId !== request.clientRequestId ||
+    receipt.threadId !== request.threadId ||
+    receipt.acceptedSeq < 2 ||
+    stored.context.principal.profileId !== principal.profileId ||
+    stored.configuration.profileId !== principal.profileId ||
+    stored.context.execution.threadId !== request.threadId ||
+    stored.context.execution.turnId !== receipt.turnId
+  )
+    throw new Error('原接纳记录的幂等键、主体或凭据关联损坏')
+  return same(original, request)
+    ? freeze({ status: 'replayed', receipt })
+    : reject(
+        HARNESS_ERROR_CODES.REQUEST_ID_CONFLICT,
+        '同一请求标识的完整输入不同',
+        request.threadId,
+      )
+}
+
+/** 元数据准备之后再次核对实际消费绑定；配置/预算语义仍由 AdmissionResolver 负责。 */
+function capturePrepared(
+  input: ResolvedAdmission,
+  thread: ReadonlyData<ThreadSnapshot>,
+  request: ReadonlyData<TurnStartParams>,
+  execution: TurnExecutionIdentity,
+  principal: ExecutionPrincipal,
+  signal: AbortSignal,
+  hostEpoch: string,
+): ResolvedAdmission {
+  fields(input, [
+    'thread',
+    'request',
+    'createdAt',
+    'configuration',
+    'context',
+    'persistenceScope',
+  ])
+  const parts = fields(input.context, [
+    'hostEpoch',
+    'principal',
+    'execution',
+    'lineage',
+    'authorization',
+    'budget',
+    'signal',
+    'deadlineAt',
+    'resources',
+  ])
+  if (parts.signal !== signal)
+    throw new Error('接纳解析不能替换执行 owner signal')
+  const { signal: _signal, ...json } = parts
+  JsonValueSchema.parse(json)
+  const context = copy(json) as unknown as Omit<TurnExecutionContext, 'signal'>
+  fields(context.principal, ['profileId', 'subjectId'])
+  fields(context.execution, ['threadId', 'turnId', 'agentInstanceId'])
+  fields(context.lineage, ['type'])
+  const configuration = copy(input.configuration)
+  const capturedThread = captureThread(
+    input.thread,
+    principal,
+    request.threadId,
+  )
+  const capturedRequest = freeze(TurnStartParamsSchema.parse(input.request))
+  if (
+    !same(capturedThread, thread) ||
+    !same(capturedRequest, request) ||
+    context.hostEpoch !== hostEpoch ||
+    context.principal.profileId !== principal.profileId ||
+    context.principal.subjectId !== principal.subjectId ||
+    context.execution.threadId !== execution.threadId ||
+    context.execution.turnId !== execution.turnId ||
+    context.execution.agentInstanceId !== execution.agentInstanceId ||
+    context.lineage.type !== 'root' ||
+    configuration.profileId !== principal.profileId ||
+    configuration.agent.agentDefinitionId !== thread.thread.agentDefinitionId ||
+    configuration.driver.kind !== thread.thread.driver
+  )
+    throw new Error('接纳准备不能替换原请求、Thread、配置归属或执行身份')
+  if (context.deadlineAt !== null) timestamp(context.deadlineAt)
+  return Object.freeze({
+    thread: capturedThread,
+    request: capturedRequest,
+    createdAt: timestamp(input.createdAt),
+    configuration,
+    context: Object.freeze({ ...context, signal }),
+    persistenceScope: captureScope(
+      input.persistenceScope,
+      hostEpoch,
+      principal,
+    ),
+  })
+}
+
+/** 当前只有 root 公共接纳；内部委派/工具任务须等同事务私有记录真实消费时扩展。 */
+function available(
+  thread: ReadonlyData<ThreadSnapshot>,
+): Extract<StoredOutcome, { status: 'rejected' }> | null {
+  if (thread.activeTurnId !== null)
+    return reject(
+      HARNESS_ERROR_CODES.TURN_ALREADY_ACTIVE,
+      'Thread 已有活跃 Turn',
+      thread.thread.threadId,
+    )
+  if (
+    thread.thread.origin.type !== 'root' ||
+    thread.thread.driver === 'tool-task'
+  )
+    return reject(
+      HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED,
+      '此接纳入口仅支持 root 文本 Turn',
+      thread.thread.threadId,
+    )
+  return null
+}
+
+/** 两次查询之间可以有并发请求；唯一键、活跃槽位与两个 CAS 最终由同一事务落实。 */
+export function createTurnAdmission(
+  dependencies: TurnAdmissionDependencies,
+): TurnAdmission {
+  const hostEpoch = identity(dependencies.hostEpoch)
+  if (
+    dependencies.callerAccess.hostEpoch !== hostEpoch ||
+    dependencies.admissionResolver.hostEpoch !== hostEpoch
+  )
+    throw new Error('TurnAdmission 与访问/接纳解析器必须绑定同一 Host')
+  const authorize = dependencies.callerAccess.resolve.bind(
+    dependencies.callerAccess,
+  )
+  const prepare = dependencies.admissionResolver.resolve.bind(
+    dependencies.admissionResolver,
+  )
+  const read = dependencies.persistence.read.bind(dependencies.persistence)
+  const write = dependencies.persistence.write.bind(dependencies.persistence)
+  const now = dependencies.clock.now.bind(dependencies.clock)
+  const nextTurnId = dependencies.ids.nextTurnId.bind(dependencies.ids)
+  const nextInstanceId = dependencies.ids.nextAgentInstanceId.bind(
+    dependencies.ids,
+  )
+  const nextItemId = dependencies.ids.nextItemId.bind(dependencies.ids)
+  const resolveDriver = dependencies.driverRegistry.resolve.bind(
+    dependencies.driverRegistry,
+  )
+
+  return Object.freeze<TurnAdmission>({
+    admit: async (inputCaller, inputParams, signal, mode) => {
+      const caller = captureCaller(inputCaller)
+      const params = freeze(TurnStartParamsSchema.parse(inputParams))
+      if (!(signal instanceof AbortSignal))
+        throw new Error('接纳要求 owner 原生 signal')
+      signal.throwIfAborted()
+      if (mode !== undefined && mode !== 'replay-only')
+        throw new Error('未知接纳模式')
+      const principal =
+        caller.type === 'connection' ? caller.session : caller.principal
+      const request = freeze({ method: 'turn/start' as const, params })
+      const access = captureResult(
+        await authorize(caller, request, { signal }),
+        (value) => {
+          JsonValueSchema.parse(value)
+          fields(value, ['caller', 'request', 'scope'])
+          fields(value.request, ['method', 'params'])
+          if (
+            !same(captureCaller(value.caller), caller) ||
+            value.request.method !== 'turn/start' ||
+            !same(TurnStartParamsSchema.parse(value.request.params), params)
+          )
+            throw new Error('访问解析不能替换 Turn Caller 或完整请求')
+          return {
+            ...value,
+            scope: captureScope(value.scope, hostEpoch, principal),
+          }
+        },
+      )
+      signal.throwIfAborted()
+      if (!access.ok)
+        return Object.freeze({ status: 'rejected', error: access.error })
+      if (caller.hostEpoch !== hostEpoch)
+        throw new Error('旧 Host 不能接纳新 Turn')
+      const scope = captureScope(access.value.scope, hostEpoch, principal)
+      const initial = await read(
+        scope,
+        async (view) => {
+          const existing = replay(
+            await view.admissions.find(params.threadId, params.clientRequestId),
+            params,
+            principal,
+          )
+          if (existing !== null) return { outcome: existing }
+          // 去重先于新执行容量；只读重放查询不进入后续 Thread/配置准备或写事务。
+          if (mode === 'replay-only')
+            return {
+              outcome: reject(
+                HARNESS_ERROR_CODES.HOST_UNAVAILABLE,
+                'Controller 新接纳容量已满',
+                params.threadId,
+              ),
+            }
+          if (view.projectorVersion !== CORE_PROJECTOR_VERSION)
+            throw new Error('不支持当前接纳投影版本')
+          const found = await view.threads.read(params.threadId)
+          if (found === null)
+            return {
+              outcome: reject(
+                HARNESS_ERROR_CODES.STALE_RESOURCE,
+                'Thread 不存在或已失效',
+                params.threadId,
+              ),
+            }
+          const thread = captureThread(found, principal, params.threadId)
+          const outcome = available(thread)
+          return outcome === null ? { thread } : { outcome }
+        },
+        { signal },
+      )
+      signal.throwIfAborted()
+      if (initial.outcome !== undefined) return initial.outcome
+      const thread = initial.thread
+      const execution = freeze({
+        threadId: params.threadId,
+        turnId: identity(nextTurnId()),
+        agentInstanceId: identity(nextInstanceId()),
+      })
+      const itemId = identity(nextItemId())
+      const resolved = captureResult(
+        await prepare({ caller, thread, params, execution }, signal),
+        (value) =>
+          capturePrepared(
+            value,
+            thread,
+            params,
+            execution,
+            principal,
+            signal,
+            hostEpoch,
+          ),
+      )
+      signal.throwIfAborted()
+      if (!resolved.ok)
+        return Object.freeze({ status: 'rejected', error: resolved.error })
+      const prepared = resolved.value
+      const selected = resolveDriver(
+        prepared.configuration.driver.kind,
+        prepared.configuration.driver.capabilities,
+      )
+      if (!selected.ok)
+        return Object.freeze({ status: 'rejected', error: selected.error })
+      const {
+        signal: _signal,
+        resources: _resources,
+        ...persistedContext
+      } = prepared.context
+      const pending: TurnAdmissionPending = copy({
+        hostEpoch,
+        principal: {
+          profileId: principal.profileId,
+          subjectId: principal.subjectId,
+        },
+        request: params,
+        proposedExecution: execution,
+      })
+      let decision: PersistenceDecision<StoredOutcome> | undefined
+      /** 任何无法信任的确认都保留原定位，不把异常解释成已回滚。 */
+      const unconfirmed = (): TurnAdmissionOutcome =>
+        Object.freeze({
+          status: 'unconfirmed',
+          pending,
+          error: reject(
+            HARNESS_ERROR_CODES.RESULT_INDETERMINATE,
+            'Turn 接纳提交尚未确认，须核对原请求',
+            params.threadId,
+          ).error,
+        })
+      let callbacks = 0
+      let result: PersistenceWriteResult<StoredOutcome>
+      try {
+        result = await write(
+          prepared.persistenceScope,
+          async (transaction) => {
+            if (++callbacks !== 1) throw new Error('Turn 接纳事务回调不能重跑')
+            /** 每次显式选择都保存稳定副本，不信任端口替换返回值。 */
+            function decide(
+              action: 'commit' | 'rollback',
+              value: StoredOutcome,
+            ) {
+              decision = copy({ action, value })
+              return decision
+            }
+            const existing = replay(
+              await transaction.admissions.find(
+                params.threadId,
+                params.clientRequestId,
+              ),
+              params,
+              principal,
+            )
+            if (existing !== null) return decide('rollback', existing)
+            if (transaction.projectorVersion !== CORE_PROJECTOR_VERSION)
+              throw new Error('不支持当前接纳投影版本')
+            const found = await transaction.threads.read(params.threadId)
+            if (found === null)
+              return decide(
+                'rollback',
+                reject(
+                  HARNESS_ERROR_CODES.STALE_RESOURCE,
+                  'Thread 已失效',
+                  params.threadId,
+                ),
+              )
+            const current = captureThread(found, principal, params.threadId)
+            const unavailable = available(current)
+            if (unavailable !== null) return decide('rollback', unavailable)
+            if (!same(current, thread))
+              return decide(
+                'rollback',
+                reject(
+                  HARNESS_ERROR_CODES.STALE_RESOURCE,
+                  '元数据准备期间 Thread 已改变，请重新发起新接纳',
+                  params.threadId,
+                ),
+              )
+            /** 只取消尚未接纳的本次事务，不把取消当作退出或提交确认。 */
+            function checkOwner() {
+              signal.throwIfAborted()
+              if (
+                prepared.context.deadlineAt !== null &&
+                timestamp(now()) >= prepared.context.deadlineAt
+              )
+                throw new Error('Turn 接纳期限已过')
+            }
+            checkOwner()
+            if (current.throughSeq > Number.MAX_SAFE_INTEGER - 2)
+              throw new Error('接纳事件序号溢出')
+            let checkpoint = await loadProjection(
+              transaction,
+              current,
+              checkOwner,
+            )
+            checkOwner()
+            const created = TurnCreatedEventSchema.parse(
+              await appendLifecycleFact(
+                transaction,
+                current,
+                current.throughSeq,
+                (position) =>
+                  TurnCreatedEventSchema.parse({
+                    ...position,
+                    turnId: execution.turnId,
+                    type: 'turn/created',
+                    payload: {
+                      turn: {
+                        threadId: params.threadId,
+                        turnId: execution.turnId,
+                        clientRequestId: params.clientRequestId,
+                        driver: current.thread.driver,
+                        status: 'created',
+                        acceptedSeq: position.seq,
+                        createdAt: prepared.createdAt,
+                        startedAt: null,
+                        completedAt: null,
+                        error: null,
+                      },
+                    },
+                  }),
+              ),
+            )
+            checkpoint = projectEvent(checkpoint, created)
+            const input = ItemCreatedEventSchema.parse(
+              await appendLifecycleFact(
+                transaction,
+                current,
+                created.seq,
+                (position) =>
+                  ItemCreatedEventSchema.parse({
+                    ...position,
+                    turnId: execution.turnId,
+                    itemId,
+                    type: 'item/created',
+                    payload: {
+                      item: {
+                        profileId: principal.profileId,
+                        threadId: params.threadId,
+                        turnId: execution.turnId,
+                        itemId,
+                        createdAt: prepared.createdAt,
+                        updatedAt: prepared.createdAt,
+                        createdSeq: position.seq,
+                        lastSeq: position.seq,
+                        payload: {
+                          type: 'user_message',
+                          content: params.input,
+                        },
+                      },
+                    },
+                  }),
+              ),
+            )
+            checkpoint = projectEvent(checkpoint, input)
+            const admission: PersistedTurnAdmission = copy({
+              request: params,
+              receipt: TurnStartResultSchema.parse({
+                threadId: params.threadId,
+                turnId: execution.turnId,
+                status: 'created',
+                acceptedSeq: created.seq,
+              }),
+              configuration: prepared.configuration,
+              context: persistedContext,
+            })
+            // 所有记录与事实同事务，不以公共 Item 代替完整接纳请求或私有账本。
+            await transaction.turns.insert({
+              ...created.payload.turn,
+              status: 'created',
+            })
+            await transaction.items.insert(input.payload.item)
+            await transaction.admissions.insert(admission)
+            await transaction.threads.save(
+              checkpoint.snapshot,
+              current.throughSeq,
+            )
+            await transaction.checkpoints.insert(checkpoint)
+            checkOwner()
+            return decide('commit', { status: 'accepted', admission })
+          },
+          { signal },
+        )
+      } catch {
+        // 意外 reject 也不能证明回滚；保留原定位，禁止自动重跑或移交执行上下文。
+        return unconfirmed()
+      }
+      // 延续启动恢复的描述符捕获：不执行 status/cause/value getter，不遍历不透明异常。
+      const confirmation = captureWriteConfirmation(result)
+      if (confirmation === null) return unconfirmed()
+      if (confirmation.status === 'failed') throw confirmation.cause
+      if (confirmation.status === 'indeterminate') return unconfirmed()
+      if (
+        callbacks !== 1 ||
+        decision === undefined ||
+        (confirmation.status === 'committed') !== (decision.action === 'commit')
+      )
+        return unconfirmed()
+      if (decision.value.status !== 'accepted') return decision.value
+      // 已确认提交不被晚到取消抹去；Controller 必须监督退出/结算，不能盲目派发。
+      return Object.freeze({ ...decision.value, context: prepared.context })
+    },
+  })
+}

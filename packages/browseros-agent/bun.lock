@@ -405,6 +405,7 @@
       "name": "@browseros/harness-core",
       "version": "0.1.0",
       "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
       },
     },
@@ -420,6 +421,14 @@
       "version": "0.1.0",
       "dependencies": {
         "zod": "4.5.2",
+      },
+    },
+    "packages/harness/storage": {
+      "name": "@browseros/harness-storage",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
       },
     },
     "packages/onboarding-video": {
@@ -728,6 +737,8 @@
     "@browseros/harness-integrations-rust": ["@browseros/harness-integrations-rust@workspace:crates/harness-integrations"],
 
     "@browseros/harness-protocol": ["@browseros/harness-protocol@workspace:packages/harness/protocol"],
+
+    "@browseros/harness-storage": ["@browseros/harness-storage@workspace:packages/harness/storage"],
 
     "@browseros/onboarding-video": ["@browseros/onboarding-video@workspace:packages/onboarding-video"],
 

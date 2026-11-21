@@ -1,0 +1,126 @@
+import type { SqliteStorageOptions } from '../api'
+import { createSqliteEventReader, createSqliteEventStore } from './event-store'
+import {
+  createSqliteHistoryCursor,
+  createSqliteThreadListCursor,
+} from './pagination-cursor'
+import { createSqliteHistoryQuery } from './queries/history-query'
+import {
+  createSqliteAdmissionReader,
+  createSqliteAdmissionRepository,
+} from './repositories/admission-repository'
+import {
+  createSqliteCheckpointReader,
+  createSqliteCheckpointRepository,
+} from './repositories/checkpoint-repository'
+import {
+  createSqliteItemReader,
+  createSqliteItemRepository,
+} from './repositories/item-repository'
+import {
+  createSqliteThreadReader,
+  createSqliteThreadRepository,
+} from './repositories/thread-repository'
+import {
+  createSqliteTurnReader,
+  createSqliteTurnRepository,
+} from './repositories/turn-repository'
+import type { createSqliteUnitOfWork } from './unit-of-work'
+import type { createSqliteCommitValidator } from './validate-commit'
+
+type Views = Pick<
+  Parameters<typeof createSqliteUnitOfWork>[0],
+  'createReadView' | 'createWriteView'
+>
+
+/** 同一实例共用游标签名器，每次借用在实际事务上下文内创建仓储。 */
+export function createSqliteRepositoryViews(
+  {
+    projector,
+    now,
+    nextEventId,
+    limits,
+  }: Pick<SqliteStorageOptions, 'projector' | 'now' | 'nextEventId' | 'limits'>,
+  createValidator: typeof createSqliteCommitValidator,
+  cursorClock?: () => number,
+): Views {
+  const { maxPageSize } = limits
+  const eventOptions = { now, nextEventId, limits }
+  const threadOptions = {
+    maxPageSize,
+    listCursor: createSqliteThreadListCursor(cursorClock),
+  }
+  const historyOptions = {
+    projector,
+    cursor: createSqliteHistoryCursor(cursorClock),
+    maxPageSize,
+  }
+  return {
+    createReadView: (db, scope, context) => ({
+      projectorVersion: projector.version,
+      events: createSqliteEventReader(db, scope, context, maxPageSize),
+      threads: createSqliteThreadReader(db, scope, context, threadOptions),
+      turns: createSqliteTurnReader(db, scope, context),
+      items: {
+        ...createSqliteItemReader(db, scope, context),
+        history: createSqliteHistoryQuery(db, scope, context, historyOptions),
+      },
+      admissions: createSqliteAdmissionReader(db, scope, context),
+      checkpoints: createSqliteCheckpointReader(db, scope, context),
+    }),
+    createWriteView: (db, scope, context) => {
+      const validator = createValidator(
+        db,
+        scope,
+        context,
+        projector,
+        maxPageSize,
+      )
+      const writeContext = validator.context
+      const { events, appendedEvents } = createSqliteEventStore(
+        db,
+        scope,
+        writeContext,
+        eventOptions,
+      )
+      return {
+        transaction: {
+          projectorVersion: projector.version,
+          events,
+          threads: createSqliteThreadRepository(
+            db,
+            scope,
+            writeContext,
+            threadOptions,
+          ),
+          turns: createSqliteTurnRepository(db, scope, writeContext),
+          items: {
+            ...createSqliteItemRepository(db, scope, writeContext, {
+              appendedEvents,
+              projectItemEvent: projector.projectItemEvent,
+            }),
+            history: createSqliteHistoryQuery(
+              db,
+              scope,
+              writeContext,
+              historyOptions,
+            ),
+          },
+          admissions: createSqliteAdmissionRepository(
+            db,
+            scope,
+            writeContext,
+            appendedEvents,
+          ),
+          checkpoints: createSqliteCheckpointRepository(
+            db,
+            scope,
+            writeContext,
+            projector.version,
+          ),
+        },
+        validateCommit: () => validator.validateCommit(appendedEvents()),
+      }
+    },
+  }
+}

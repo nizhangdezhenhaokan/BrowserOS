@@ -1,0 +1,19 @@
+{
+  "name": "@browseros/harness-storage",
+  "version": "0.1.0",
+  "description": "GensideAI Harness SQLite 持久化工厂、事务仓储与历史查询",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "dependencies": {
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-protocol": "workspace:*"
+  },
+  "exports": {
+    "./api": "./src/api.ts",
+    "./create-sqlite-storage": "./src/create-sqlite-storage.ts"
+  }
+}

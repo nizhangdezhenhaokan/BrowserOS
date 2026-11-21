@@ -584,6 +584,15 @@ export const results: readonly ToolExecutionResult[] = [
   { ...unconfirmedSuccess, outcome: dispatchedCancellation },
   { ...unconfirmedSuccess, outcome: dispatchedUnknownObservation },
   { ...unconfirmedSuccess, outcome: null },
+  {
+    ...unconfirmedSuccess,
+    outcome: null,
+    partialObservation: {
+      observedStatus: 'succeeded',
+      effects,
+      error: { code: 'INVALID_OUTPUT', message: '完整输出无法通过校验' },
+    },
+  },
   { ...unconfirmedUnknown, outcome: unknownObservation },
 ]
 
@@ -739,6 +748,11 @@ export function inspectResult(result: ToolExecutionResult): string {
   if (result.status === 'unconfirmed') {
     // 顶层派发位置可直接收窄证据，即使规范观察为空也不需类型断言。
     if (result.dispatch === 'not-dispatched') return result.error.code
+    if (result.partialObservation)
+      return (
+        result.partialObservation.effects?.coverage ??
+        result.partialObservation.error.code
+      )
     return result.intent.argumentsDigest + result.authorization.authorizationId
   }
   const snapshot = result.snapshot

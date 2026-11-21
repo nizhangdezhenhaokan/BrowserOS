@@ -1,7 +1,7 @@
 {
   "name": "@browseros/harness-core",
   "version": "0.1.0",
-  "description": "GensideAI 执行内核；当前实现 Turn 纯状态规则与事件投影",
+  "description": "GensideAI 执行内核；已实现 Thread/Turn 控制、接纳与提交核对、Driver 监督及公共投影",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,10 +9,30 @@
     "test": "bun test ./tests"
   },
   "dependencies": {
+    "@browseros/harness-core-api": "workspace:*",
     "@browseros/harness-protocol": "workspace:*"
   },
   "exports": {
     "./state/turn-state": "./src/state/turn-state.ts",
-    "./events/projectors/turn-projector": "./src/events/projectors/turn-projector.ts"
+    "./events/projectors/turn-projector": "./src/events/projectors/turn-projector.ts",
+    "./events/projectors/thread-projector": "./src/events/projectors/thread-projector.ts",
+    "./events/projectors/item-projector": "./src/events/projectors/item-projector.ts",
+    "./events/project-event": "./src/events/project-event.ts",
+    "./core-dependencies": "./src/core-dependencies.ts",
+    "./access/caller-access": "./src/access/caller-access.ts",
+    "./access/admission-resolver": "./src/access/admission-resolver.ts",
+    "./drivers/driver-registry": "./src/drivers/driver-registry.ts",
+    "./runtime/thread-service": "./src/runtime/thread-service.ts",
+    "./runtime/turn-admission": "./src/runtime/turn-admission.ts",
+    "./persistence/commit-reconciliation": "./src/persistence/commit-reconciliation.ts",
+    "./runtime/driver-run-supervisor": "./src/runtime/driver-run-supervisor.ts",
+    "./runtime/turn-controller": "./src/runtime/turn-controller.ts",
+    "./runtime/turn-settlement": "./src/runtime/turn-settlement.ts",
+    "./core-owner": "./src/core-owner.ts",
+    "./create-harness-core": "./src/create-harness-core.ts",
+    "./recovery/startup-recovery": "./src/recovery/startup-recovery.ts",
+    "./history/history-service": "./src/history/history-service.ts",
+    "./runtime/runtime-facade": "./src/runtime/runtime-facade.ts",
+    "./runtime/control-mailbox": "./src/runtime/control-mailbox.ts"
   }
 }

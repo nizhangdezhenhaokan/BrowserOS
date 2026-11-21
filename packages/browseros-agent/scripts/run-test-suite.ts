@@ -18,6 +18,15 @@ const testSuites = {
       argv: [bun, 'run', 'test'],
     },
     {
+      label: 'harness storage tests',
+      argv: [
+        bun,
+        'run',
+        './scripts/run-bun-test.ts',
+        './packages/harness/storage/tests',
+      ],
+    },
+    {
       label: 'server tests',
       cwd: resolve(projectRoot, 'apps/server'),
       argv: [bun, 'run', 'test'],

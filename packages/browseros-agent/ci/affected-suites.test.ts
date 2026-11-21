@@ -49,6 +49,16 @@ describe('computeAffectedSuites', () => {
     expect(suiteNames([pkg('@browseros/app', 'apps/app')])).toEqual(['agent'])
   })
 
+  it('runs the Storage integration suite for Storage and Core changes', () => {
+    for (const name of ['storage', 'core']) {
+      expect(
+        suiteNames([
+          pkg(`@browseros/harness-${name}`, `packages/harness/${name}`),
+        ]),
+      ).toEqual(['harness-storage'])
+    }
+  })
+
   it('maps any affected Rust crate to all three Rust suites', () => {
     expect(
       suiteNames([
@@ -154,6 +164,7 @@ describe('computeAffectedSuites', () => {
       pkg('@browseros/claw-app', 'apps/claw-app'),
       pkg('@browseros/claw-onboard', 'apps/claw-onboard'),
       pkg('@browseros/app-onboard', 'apps/app-onboard'),
+      pkg('@browseros/harness-storage', 'packages/harness/storage'),
       pkg('@browseros/build-server-tools', 'packages/build-server-tools'),
       pkg('@browseros/claw-server-rust', 'apps/claw-server-rust'),
     ]

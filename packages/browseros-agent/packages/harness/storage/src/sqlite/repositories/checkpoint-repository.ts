@@ -1,0 +1,269 @@
+import type {
+  PersistenceReadView,
+  PersistenceTransaction,
+  ThreadProjectionCheckpoint,
+} from '@browseros/harness-core-api/ports/persistence'
+import { ThreadItemSchema } from '@browseros/harness-protocol/app/item'
+import { ThreadSnapshotSchema } from '@browseros/harness-protocol/app/thread'
+import {
+  isTerminalTurnStatus,
+  TurnSnapshotSchema,
+} from '@browseros/harness-protocol/app/turn'
+import {
+  ThreadEventCursorSchema,
+  ThreadEventSeqSchema,
+} from '@browseros/harness-protocol/events/envelope'
+import { JsonValueSchema } from '@browseros/harness-protocol/rpc/schema'
+import type { StorageProjector } from '../../api'
+import { type SqliteAccessScope, sqliteIdentity } from '../access-scope'
+import type { LeasedDatabase } from '../connection-lease'
+import {
+  requireSqliteSync,
+  type SqliteTransactionContext,
+  type SqliteWriteTransactionContext,
+} from '../transaction-context'
+
+export type SqliteCheckpointProjector = Pick<
+  StorageProjector,
+  'version' | 'projectEvent'
+>
+
+function captureVersion(input: unknown): number {
+  if (typeof input !== 'number' || !Number.isSafeInteger(input) || input < 1)
+    throw new Error('SQLite 检查点投影版本必须为正安全整数')
+  return input
+}
+
+/** 固定本次装配使用的投影版本和方法，同时保留方法的接收者。 */
+export function captureSqliteCheckpointProjector(
+  projector: SqliteCheckpointProjector,
+): SqliteCheckpointProjector {
+  const projectEvent = projector.projectEvent
+  if (typeof projectEvent !== 'function')
+    throw new TypeError('SQLite 配置 projectEvent 必须为函数')
+  return Object.freeze({
+    version: captureVersion(projector.version),
+    projectEvent: projectEvent.bind(projector),
+  })
+}
+
+/** 核对同一边界内的公开引用、创建位置和活跃槽位。 */
+function assertRelations({
+  snapshot,
+  turns,
+  items,
+}: ThreadProjectionCheckpoint): void {
+  const { thread, throughSeq } = snapshot
+  const acceptedByTurn = new Map<string, number>()
+  const requestIds = new Set<string>()
+  // 序号 1 归 Thread 创建事实。
+  const creationSeqs = new Set([1])
+  let activeTurnId: string | null = null
+  for (const turn of turns) {
+    const turnId = sqliteIdentity(turn.turnId)
+    const requestId = sqliteIdentity(turn.clientRequestId)
+    if (
+      turn.threadId !== thread.threadId ||
+      turn.driver !== thread.driver ||
+      acceptedByTurn.has(turnId) ||
+      requestIds.has(requestId) ||
+      creationSeqs.has(turn.acceptedSeq)
+    )
+      throw new Error('SQLite 检查点 Turn 归属、接纳序号或标识冲突')
+    acceptedByTurn.set(turnId, turn.acceptedSeq)
+    requestIds.add(requestId)
+    creationSeqs.add(turn.acceptedSeq)
+    if (!isTerminalTurnStatus(turn.status)) {
+      if (activeTurnId !== null)
+        throw new Error('SQLite 检查点包含多个活跃 Turn')
+      activeTurnId = turnId
+    }
+  }
+  if (activeTurnId !== snapshot.activeTurnId)
+    throw new Error('SQLite 检查点活跃槽位与 Turn 不一致')
+
+  const itemIds = new Set<string>()
+  let previousCreatedSeq = 1
+  for (const item of items) {
+    const itemId = sqliteIdentity(item.itemId)
+    if (
+      item.profileId !== thread.profileId ||
+      item.threadId !== thread.threadId ||
+      item.createdSeq <= previousCreatedSeq ||
+      item.lastSeq > throughSeq ||
+      itemIds.has(itemId) ||
+      creationSeqs.has(item.createdSeq)
+    )
+      throw new Error('SQLite 检查点 Item 归属、创建顺序或事件边界冲突')
+    if (item.turnId !== null) {
+      const acceptedSeq = acceptedByTurn.get(item.turnId)
+      if (acceptedSeq === undefined || acceptedSeq >= item.createdSeq)
+        throw new Error('SQLite 检查点 Item 缺少此前已接纳的所属 Turn')
+    }
+    itemIds.add(itemId)
+    previousCreatedSeq = item.createdSeq
+  }
+}
+
+/** 读写采用同一份协议校验，物化为只包含公共数据的新快照。 */
+export function captureSqliteCheckpoint(
+  input: unknown,
+): ThreadProjectionCheckpoint {
+  const value = JsonValueSchema.parse(input)
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Object.keys(value).length !== 4 ||
+    !['projectorVersion', 'snapshot', 'turns', 'items'].every((key) =>
+      Object.hasOwn(value, key),
+    ) ||
+    !Array.isArray(value.turns) ||
+    !Array.isArray(value.items)
+  )
+    throw new Error(
+      'SQLite 检查点必须包含版本、Thread 快照及完整 Turn/Item 数组',
+    )
+  const projectorVersion = captureVersion(value.projectorVersion)
+  const snapshot = ThreadSnapshotSchema.parse(value.snapshot)
+  const throughSeq = ThreadEventSeqSchema.parse(snapshot.throughSeq)
+  const checkpoint = {
+    projectorVersion,
+    snapshot,
+    turns: value.turns.map(
+      (turn) => TurnSnapshotSchema.parse({ turn, throughSeq }).turn,
+    ),
+    items: value.items.map((item) => ThreadItemSchema.parse(item)),
+  }
+  assertRelations(checkpoint)
+  return checkpoint
+}
+
+/** 提交检查和历史回放使用同一个纯同步投影器及输出核对。 */
+export function projectSqliteCheckpoint(
+  projector: SqliteCheckpointProjector,
+  state: ThreadProjectionCheckpoint | null,
+  fact: Parameters<SqliteCheckpointProjector['projectEvent']>[1],
+): ThreadProjectionCheckpoint {
+  const result = requireSqliteSync(
+    projector.projectEvent(state, fact),
+    'SQLite 回放要求投影器同步返回',
+  )
+  const next = captureSqliteCheckpoint(result)
+  if (
+    next.projectorVersion !== projector.version ||
+    next.snapshot.thread.profileId !== fact.profileId ||
+    next.snapshot.thread.threadId !== fact.threadId ||
+    next.snapshot.throughSeq !== fact.seq
+  )
+    throw new Error('SQLite 投影器返回了错误的版本、归属或事件边界')
+  return next
+}
+
+/** 先在复合索引定位唯一候选，再核对所指事实和持久 JSON。 */
+export function findLatestSqliteCheckpoint(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  threadId: string,
+  throughSeq: number,
+  projectorVersion: number,
+): ThreadProjectionCheckpoint | null {
+  const filter = scope.whereThread(threadId, 'c')
+  const row = db
+    .query<
+      {
+        checkpoint_json: string
+        through_seq: bigint
+        boundary_seq: bigint | null
+      },
+      (string | number)[]
+    >(
+      `SELECT c.checkpoint_json, c.through_seq, e.seq AS boundary_seq
+       FROM harness_checkpoints AS c
+       LEFT JOIN harness_events AS e ON e.profile_id = c.profile_id
+         AND e.thread_id = c.thread_id AND e.seq = c.through_seq
+       WHERE ${filter.sql} AND c.projector_version = ? AND c.through_seq <= ?
+       ORDER BY c.through_seq DESC LIMIT 1`,
+    )
+    .get(...filter.bindings, projectorVersion, throughSeq)
+  if (row === null) return null
+  if (row.boundary_seq === null)
+    throw new Error('SQLite 检查点缺少所属边界事实')
+  const checkpoint = captureSqliteCheckpoint(JSON.parse(row.checkpoint_json))
+  const { snapshot } = checkpoint
+  if (
+    snapshot.thread.profileId !== scope.scope.principal.profileId ||
+    snapshot.thread.threadId !== threadId ||
+    BigInt(snapshot.throughSeq) !== row.through_seq ||
+    checkpoint.projectorVersion !== projectorVersion
+  )
+    throw new Error('SQLite 检查点 JSON 与归属、版本或边界索引不一致')
+  return checkpoint
+}
+
+/** 当前授权范围内只选择指定版本及给定边界前的检查点。 */
+export function createSqliteCheckpointReader(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  context: SqliteTransactionContext,
+): PersistenceReadView['checkpoints'] {
+  return Object.freeze<PersistenceReadView['checkpoints']>({
+    latest: (threadId, throughSeq, projectorVersion) =>
+      context.run(() =>
+        findLatestSqliteCheckpoint(
+          db,
+          scope,
+          threadId,
+          ThreadEventCursorSchema.parse(throughSeq),
+          captureVersion(projectorVersion),
+        ),
+      ),
+  })
+}
+
+/** 写入仅接受当前投影版本，事件外键随同一写事务生效。 */
+export function createSqliteCheckpointRepository(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  context: SqliteWriteTransactionContext,
+  version: ThreadProjectionCheckpoint['projectorVersion'],
+): PersistenceTransaction['checkpoints'] {
+  const currentVersion = captureVersion(version)
+  return Object.freeze<PersistenceTransaction['checkpoints']>({
+    ...createSqliteCheckpointReader(db, scope, context),
+    insert: (input) =>
+      context.run(() => {
+        const checkpoint = captureSqliteCheckpoint(input)
+        const { projectorVersion, snapshot } = checkpoint
+        const {
+          thread: { profileId, threadId },
+          throughSeq,
+        } = snapshot
+        scope.assertThreadWrite(profileId, threadId)
+        if (projectorVersion !== currentVersion)
+          throw new Error('SQLite 检查点与当前写入投影版本不一致')
+
+        const json = JSON.stringify(checkpoint)
+        context.recordWrite(threadId, throughSeq)
+        // 适配 Codex 的冲突保留写法，再比较物化内容以区分幂等与冲突。
+        const { changes } = db
+          .query(
+            `INSERT INTO harness_checkpoints
+            (profile_id, thread_id, projector_version, through_seq, checkpoint_json)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(profile_id, thread_id, projector_version, through_seq) DO NOTHING`,
+          )
+          .run(profileId, threadId, projectorVersion, throughSeq, json)
+        if (changes === 1) return
+        const previous = findLatestSqliteCheckpoint(
+          db,
+          scope,
+          threadId,
+          throughSeq,
+          projectorVersion,
+        )
+        if (JSON.stringify(previous) !== json)
+          throw new Error('SQLite 同版本、同边界检查点内容冲突')
+      }),
+  })
+}

@@ -503,6 +503,8 @@ ToolExecutionResult 再单独区分 recorded 和 unconfirmed：只有确认结�
 
 unconfirmed 必须显式提供顶层 dispatch=not-dispatched/dispatched/unknown，便于直接收窄整个结果；非空 outcome.dispatch 必须与它一致。只有确认未派发的准备失败/取消允许 intent 或授权尚不存在；已派发或发送窗口未知必须保留完整 intent 和原 ToolDispatchAuthorization，即使 outcome=null 也不能丢弃。unknown 位置只能携带 indeterminate 或 null，不能配已确认成功/取消等观察；位置和证据均为只读。此收紧影响内部生产者，不改变 recorded、公共 DTO 或 wire 状态，也不能由普通字段代替真实账本/授权核对。
 
+无法形成完整输出时，unconfirmed 可携带只读的 partialObservation。它保存原边界报告的状态、已通过容量和形状校验的 effects，以及输出诊断。结果自己的 error 仍用于说明本次未确认的原因，调用 owner 可以用原 invocationId 继续核对这些独立证据。
+
 ToolOutput.value 保留通过严格 JSON/输出 Schema 的完整值，JSON null 是合法值；modelContent 是按明确策略生成的有界文本投影，两者都不能被公共 resultSummary 代替。artifactIds 和本地委派导航复用现有 DTO 身份，真实 artifact 访问、字节预算、委派父子关系、结果摘要/证据/未决事项仍由领域输出 Schema 和 Core 核对。ToolResourceEffect 只报告已观察变化，ToolEffects.coverage 的 complete 仅指本适配器明确声明的可见范围，空数组不证明没有副作用，ACP/远端不可见活动不得被伪称已覆盖。
 
 maxArgumentsBytes 在参数变换后重新检查；maxResultBytes 计量完整 ToolOutput 的紧凑 JSON UTF-8 字节，含结构化值、模型投影、artifact/委派与变化元数据；maxModelContentBytes 单独限制完整投影数组，另有 artifact 与资源变化数量限制。注册 Schema/元数据、进展队列和原生请求另受 Core/领域可信配置的有界限制。大结果只能按明确领域策略使用受权 artifact 或裁剪模型投影并标明，不得静默裁剪真实参数、伪称完整值或丢弃变化后继续声称完整覆盖；实际 artifact 字节计入共享预算。
@@ -511,13 +513,15 @@ maxArgumentsBytes 在参数变换后重新检查；maxResultBytes 计量完整 T
 
 ### 事件、单次退出与只读核对
 
-execute 同步返回 ToolRun 只表示取得本次监督句柄，不是持久接纳/授权完成凭据。snapshot 事件仅投递已提交活跃快照，approval-required 只投递本调用已提交且真实绑定的待决审批；持久事件、Thread seq 和订阅通知仍由 Core Dispatcher 管理。正常/已识别失败/取消路径必须恰好一条末尾 settled 并读到 EOF，缺失/重复/外来事件视为执行协议异常，不以裸异常或迭代器返回值猜测成功。
+execute 同步返回 ToolRun 表示取得本次监督句柄。已接纳调用的 snapshot 事件只投递已提交活跃快照，approval-required 只投递本调用已提交且真实绑定的待决审批。持久事件、Thread seq 和订阅通知仍由 Core Dispatcher 管理。已接纳调用沿正常、已识别失败或取消路径交付恰好一条末尾 settled 并结束事件流。缺失、重复或外来事件属于协议异常，操作结果由匹配的 settled 交付。
 
 本 invocation 的 signal 与 context.signal 任一取消都停止新派发，不反向取消整个 Turn。deadlineAt 使用安全整数 Unix 毫秒，只能按注册 timeoutMs、上下文/父期限与有效预算收紧，审批/排队等待计入本次期限；到期后能否证明没有派发或确认操作结果，需要由执行点判断，不能统一当作 cancelled。返回句柄前抛错须收回本次资源且不影响已经存在的调用；返回后即使读流失败、取消或消费者提前 return，也须停止本次本地工作并结算 finished。
 
 Core 须并行消费有界事件流并等待 finished，避免背压死锁；finished fulfill 仅证明本次不再派发、其拥有的本地活动/租约收尾，缓冲事件可能尚未读完。清理不明则 reject 并由 owner 限时监督，不能宣称远端停止、副作用回滚、结果已落库或其他 invocation 已退出。归还本次取得的租约不能无条件关闭借用资源、整个 Executor 或其他调用，活跃 Turn/并发槽与持久终态释放仍由 Core 协调。
 
-同 invocationId 不重复接纳/派发，重复 execute 明确拒绝，调用者用独立 caller/signal 的 read 查询授权范围内当前已提交快照；read 不自动联系远端、修复记录或重发工具。null 只表示当前授权范围内未找到记录，不能推导没发生副作用或获准重试。当前 Host 认证可读取获准的旧 hostEpoch 记录，但不会恢复旧 owner 执行资格；真正的执行边界核对/恢复由相应服务另行协调。
+派发后工具仍未返回时，期限到达即可用一次 settled 交付操作未知，finished 继续监督原适配器及本地收尾。原调用的晚到证据可在原账本版本上核对，已提交变化由 read 返回。待核对证据的移交无法确认时，finished 的拒绝携带原证据，调用 owner 须保留这份交付。
+
+同 invocationId 只有一次接纳和派发机会。返回 ToolRun 后才确认重复时，事件流交付接纳错误，finished 继续确认本地收尾。调用者使用独立 caller 和 signal 的 read 查询授权范围内当前已提交且符合对应阶段的快照。null 仅表示当前授权范围内未找到记录。当前 Host 认证可读取获准的旧 hostEpoch 记录。远端查询、记录修复、执行资格或恢复均由对应 owner 在独立路径核对。
 
 本包仅完成类型契约和消费者，没有 ToolExecutor/ToolRegistry、Policy/Approval、预算/租约、私有账本、事务、观察者或 Chromium/MCP 工具实现；真实幂等、一次消费、撤权、意图提交先于派发、结果核对、取消/收尾和观察隔离仍待运行时验证。Policy 与 Observability 的调用契约见后文。
 
@@ -786,3 +790,12 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 - 同步本文正文、当前统计、后续计划和审查报告状态，保留修复前复现为历史证据；四组运行时接线事项仍待实现，未创建 Core/boot。
 - 兼容性：有意收紧内部未确认结果的必填字段和证据配对，生产者需明确 dispatch；recorded、protocol DTO/状态/方法/事件、exports、包版本 0.1.0、依赖/锁文件及用户实施方案不变。
 - 验证：包级 TypeScript（累计 508 处静态拒绝）、全模块 Biome（22 个文件）、跨端口配对及分支回归、十个入口/类型擦除/浏览器构建、126 个公共类型说明、README 71 处/审查报告 12 处链接、类型依赖无环、74 个非目标文件哈希和空白检查通过。仍未验证真实 SQLite/WebSocket/Chromium/模型或工具执行行为。
+
+### 2026-11-20 工具部分证据与超时退出
+
+- unconfirmed 增加可选的 partialObservation，供 Core 交付无法形成完整输出时已观察的有界效果和诊断。补充超时结算与本地退出的独立语义，以及原 owner 对未移交证据的责任。
+- 仅编译的工具消费者覆盖该新增字段，core-api TypeScript 和 Biome 检查通过。公共协议保持原有版本。
+
+### 2026-11-21 明确重复接纳的拒绝方式
+
+- 补充已返回 ToolRun 后确认重复时的事件流错误、finished 本地收尾和独立 read 核对语义。此次调整限于契约说明。
