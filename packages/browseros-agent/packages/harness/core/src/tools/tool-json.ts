@@ -34,7 +34,12 @@ import type {
 type JsonData = ToolOutput['value']
 
 type CapturedJson =
-  | { readonly status: 'captured'; readonly value: JsonValue }
+  | {
+      readonly status: 'captured'
+      readonly value: JsonValue
+      /** 有限上限时返回实际紧凑 JSON 字节数，供模型流累计计量。 */
+      readonly bytes: number | null
+    }
   | { readonly status: 'invalid' | 'too-large' }
 
 type JsonCopy = { value: JsonObject | JsonValue[]; bytes?: number }
@@ -179,7 +184,7 @@ export function captureToolJson(
         enumerable: true,
       })
     }
-    return { status: 'captured', value }
+    return { status: 'captured', value, bytes: bounded ? bytes : null }
   } catch (error) {
     return { status: error === overBudget ? 'too-large' : 'invalid' }
   }

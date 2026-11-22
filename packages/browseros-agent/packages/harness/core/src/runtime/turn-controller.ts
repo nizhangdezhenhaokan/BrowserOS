@@ -28,6 +28,7 @@ import {
   JsonValueSchema,
 } from '@browseros/harness-protocol/rpc/schema'
 import type { CoreDependencies, CoreDriver } from '../core-dependencies'
+import { bindDependencyMethod } from '../dependency-member'
 import type { DriverRegistry } from '../drivers/driver-registry'
 import { CORE_PROJECTOR_VERSION, projectEvent } from '../events/project-event'
 import type { CommitReconciliation } from '../persistence/commit-reconciliation'
@@ -38,6 +39,10 @@ import {
   readLifecycleBatch,
   saveTurnProjection,
 } from '../persistence/projection-transaction'
+import {
+  createScopeRegistry,
+  type ScopeRegistry,
+} from '../scopes/scope-registry'
 import { canTransitionTurnStatus } from '../state/turn-state'
 import { requireSynchronousCompletion } from '../synchronous-completion'
 import { type ControlMailbox, createControlMailbox } from './control-mailbox'
@@ -71,6 +76,8 @@ export type TurnControllerDependencies = Pick<
   readonly admission: TurnAdmission
   readonly reconciliation: CommitReconciliation
   readonly driverRegistry: DriverRegistry
+  /** Host 可共享同一注册表供策略点查。Controller 只持有登记能力。 */
+  readonly scopeRegistry?: Pick<ScopeRegistry, 'register'>
   /** 独立于 Turn signal 和 Client 权限的当前 owner 写范围，Storage 仍执行最终授权。 */
   readonly resolveOwnerScope: (
     target: DriverExecutionTarget,
@@ -168,6 +175,8 @@ interface OwnedTurn {
   /** 整个收尾核对/提交共用一个任务，不能只监督其邮箱内的短事务。 */
   settlement: Promise<void> | null
   readonly unconfirmedTimerReturns: unknown[]
+  readonly unconfirmedScopeReturns: unknown[]
+  disposeScope: (() => void) | null
   readonly mailbox: ControlMailbox
   interrupt: Promise<void> | null
   interruptPending: boolean
@@ -386,6 +395,10 @@ export function createTurnController(
   for (const value of Object.values(limits)) integer(value, 1)
   if (!hostEpoch || callerAccess.hostEpoch !== hostEpoch)
     throw new Error('Controller Host 与访问解析器不一致')
+  const registerScope = bindDependencyMethod(
+    dependencies.scopeRegistry ?? createScopeRegistry(hostEpoch),
+    'register',
+  )
   const owned = new Map<string, OwnedTurn>()
   const preparing = new Set<AbortController>()
   // 满执行容量时仍允许有限原请求查询；此集合不授予新接纳名额。
@@ -535,11 +548,27 @@ export function createTurnController(
     })
   }
 
+  /** 先取走句柄以防同步重入。释放失败保留给结算核对，仍继续取消和监督。 */
+  function revokeScope(entry: OwnedTurn) {
+    const dispose = entry.disposeScope
+    if (!dispose) return
+    entry.disposeScope = null
+    try {
+      requireSynchronousCompletion(dispose(), (value) =>
+        entry.unconfirmedScopeReturns.push(value),
+      )
+    } catch {
+      if (!entry.unconfirmedScopeReturns.length) entry.disposeScope = dispose
+      entry.blocked = true
+    }
+  }
+
   /** 信号只关闭本轮资格；精确 interrupt 单独监督，不把 requested 当作退出。 */
   function halt(entry: OwnedTurn, cancelled: boolean) {
     const first = !entry.abort.signal.aborted
     entry.cancelRequested ||= cancelled
     entry.faulted ||= !cancelled
+    revokeScope(entry)
     entry.abort.abort()
     if (first)
       void cancelFact(entry).catch(() => {
@@ -759,7 +788,10 @@ export function createTurnController(
     )
       return
     await entry.interrupt
+    revokeScope(entry)
     releaseDeadline(entry)
+    if (entry.disposeScope || entry.unconfirmedScopeReturns.length)
+      throw new Error('本轮作用域释放尚未确认')
     const permission = await verifySettlement(
       Object.freeze({
         target: entry.target,
@@ -836,6 +868,17 @@ export function createTurnController(
     return !entry.abort.signal.aborted && accepting
   }
 
+  /** 登记及实际调用各自核对期限，同步 Host 回调也可能耗时或停止 Controller。 */
+  function withinDispatchWindow(entry: OwnedTurn) {
+    if (!eligible(entry)) return false
+    const deadline = entry.context.deadlineAt
+    if (deadline !== null && integer(clock.now()) >= deadline) {
+      halt(entry, true)
+      return false
+    }
+    return eligible(entry)
+  }
+
   /** 启动事实确认与最终授权分别完成，不把数据库提交当作实际派发。 */
   async function dispatch(entry: OwnedTurn) {
     const configuration = entry.admission.configuration
@@ -854,21 +897,41 @@ export function createTurnController(
     if (started.turn.status !== 'running' || !eligible(entry)) return
     if (!allowed(await authorizeDispatch(check)))
       throw new Error('实际派发前授权已撤回')
-    if (!eligible(entry)) return
-    if (
-      entry.context.deadlineAt !== null &&
-      integer(clock.now()) >= entry.context.deadlineAt
-    ) {
-      halt(entry, true)
+    if (!withinDispatchWindow(entry)) return
+    const registration = registerScope({
+      ...entry.target,
+      resourceScopeId: entry.context.resources.scopeId,
+    })
+    try {
+      entry.disposeScope = bindDependencyMethod(registration, 'dispose')
+    } catch (cause) {
+      // 已登记却没有可用的撤销句柄，保留原移交结果供 owner 核对。
+      entry.unconfirmedScopeReturns.push(registration)
+      try {
+        Promise.prototype.then.call(registration, undefined, () => {})
+      } catch {
+        // 非 Promise 的坏句柄同样由本轮保留。
+      }
+      throw cause
+    }
+    if (!withinDispatchWindow(entry)) {
+      revokeScope(entry)
       return
     }
-    const run = execute(entry)
-    entry.supervision = superviseDriverRun(run, (event) =>
-      progress(entry, event),
-    )
+    try {
+      const run = execute(entry)
+      entry.supervision = superviseDriverRun(run, (event) =>
+        progress(entry, event),
+      )
+    } catch (cause) {
+      revokeScope(entry)
+      throw cause
+    }
     void entry.supervision.fault.then((fault) => {
       if (fault) halt(entry, false)
     })
+    // 退出与 EOF 分别监督。Driver 已退出时立即收回其作用域。
+    void entry.supervision.exit.then(() => revokeScope(entry))
     entry.report = await entry.supervision.finished
   }
 
@@ -1028,6 +1091,8 @@ export function createTurnController(
           work: Promise.resolve(),
           settlement: null,
           unconfirmedTimerReturns: [],
+          unconfirmedScopeReturns: [],
+          disposeScope: null,
           interrupt: null,
           interruptPending: false,
           cancellation: null,

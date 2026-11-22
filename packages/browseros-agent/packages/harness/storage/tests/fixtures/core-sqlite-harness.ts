@@ -18,6 +18,7 @@ import {
   createHarnessCore,
   type HarnessCore,
   type HarnessCoreDependencies,
+  type HarnessCoreStartupContext,
 } from '../../../core/src/create-harness-core'
 import {
   CORE_PROJECTOR_VERSION,
@@ -124,35 +125,42 @@ const admissionPlan: AdmissionPlan = {
   parent: null,
 }
 
-export function bootCore(
-  hostEpoch: string,
+type NativeDriver = Extract<
+  HarnessCoreDependencies['drivers'][number],
+  { kind: 'native-loop' }
+>
+
+export function nativeDriver(
+  driver: Pick<NativeDriver, 'execute' | 'interrupt'>,
+): NativeDriver {
+  return { kind: 'native-loop', capabilities, ...driver }
+}
+
+export async function checkSqliteStartup(
+  { hostEpoch, signal }: HarnessCoreStartupContext,
   persistence: HarnessPersistence,
-  driver: Pick<
-    Extract<
-      HarnessCoreDependencies['drivers'][number],
-      { kind: 'native-loop' }
-    >,
-    'execute' | 'interrupt'
-  >,
-  checkStartup: HarnessCoreDependencies['checkStartup'] = async ({
-    signal,
-  }) => {
-    const version = await persistence.read(
-      scope(hostEpoch, 'read'),
-      async (view) => view.projectorVersion,
-      { signal },
-    )
-    if (version !== CORE_PROJECTOR_VERSION)
-      throw new Error('集成测试投影版本不匹配')
-  },
 ) {
+  const version = await persistence.read(
+    scope(hostEpoch, 'read'),
+    async (view) => view.projectorVersion,
+    { signal },
+  )
+  if (version !== CORE_PROJECTOR_VERSION)
+    throw new Error('集成测试投影版本不匹配')
+}
+
+/** 直接装配与 Boot 集成共用同一套可信测试端口。 */
+export function coreOptions(
+  hostEpoch: string,
+): Omit<
+  HarnessCoreDependencies,
+  'hostEpoch' | 'persistence' | 'drivers' | 'checkStartup'
+> {
   let nextThread = 0,
     nextTurn = 0,
     nextItem = 0,
     nextInstance = 0
-  return createHarnessCore({
-    hostEpoch,
-    persistence,
+  return {
     callerAccess: createCallerAccess(hostEpoch, async ({ caller }) =>
       caller.type === 'internal' &&
       caller.hostEpoch === hostEpoch &&
@@ -168,7 +176,6 @@ export function bootCore(
       nextItemId: () => `${hostEpoch}-input-${++nextItem}`,
       nextAgentInstanceId: () => `${hostEpoch}-instance-${++nextInstance}`,
     },
-    drivers: [{ kind: 'native-loop', capabilities, ...driver }],
     resolveBinding: async () => ({
       ok: true,
       value: {
@@ -177,7 +184,6 @@ export function bootCore(
       },
     }),
     resolveAdmissionPlan: async () => ({ ok: true, value: admissionPlan }),
-    checkStartup,
     resolveOwnerScope: async () => scope(hostEpoch, 'write'),
     authorizeDispatch: async () => ({ ok: true, value: null }),
     verifySettlement: async () => ({ ok: true, value: null }),
@@ -194,6 +200,22 @@ export function bootCore(
     historyLimits: { defaultPageSize: 8, maxPageSize: 32 },
     maxFacadeCalls: 4,
     maxShutdownWaiters: 2,
+  }
+}
+
+export function bootCore(
+  hostEpoch: string,
+  persistence: HarnessPersistence,
+  driver: Pick<NativeDriver, 'execute' | 'interrupt'>,
+  checkStartup: HarnessCoreDependencies['checkStartup'] = (context) =>
+    checkSqliteStartup(context, persistence),
+) {
+  return createHarnessCore({
+    ...coreOptions(hostEpoch),
+    hostEpoch,
+    persistence,
+    drivers: [nativeDriver(driver)],
+    checkStartup,
   })
 }
 

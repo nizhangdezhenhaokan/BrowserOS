@@ -116,6 +116,8 @@ export function createFakePersistence() {
               a.request.clientRequestId === requestId,
           ) ?? null,
       },
+      // 本用例不访问私有模型记录。
+      modelAttempts: { read: unused, history: unused },
       toolInvocations: { read: unused, evidence: unused },
       toolApprovals: { read: unused },
       checkpoints: { latest: async (id) => data.checkpoints[id] ?? null },
@@ -218,12 +220,20 @@ export function createFakePersistence() {
           data.admissions.push(structuredClone(admission))
         },
       },
+      // 本用例不访问私有模型记录。
+      modelAttempts: {
+        read: unused,
+        history: unused,
+        admit: unused,
+        settle: unused,
+      },
       toolInvocations: {
         read: unused,
         evidence: unused,
         admit: unused,
         advance: unused,
         claim: unused,
+        withinDispatchBudget: unused,
         retain: unused,
       },
       toolApprovals: {

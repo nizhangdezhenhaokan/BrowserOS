@@ -138,12 +138,12 @@ function captureAuthorized(input: AuthorizedSnapshot) {
 }
 
 /** 原准备评估与已消费授权配对，返回本次能使用的最晚时间。 */
-function capturePreparation(
-  request: ToolPolicyDispatchRequest,
+export function captureToolPreparationBinding(
+  input: unknown,
   snapshot: AuthorizedSnapshot,
 ) {
   const { authorization, intent } = snapshot
-  const evaluation = record(snapshotToolJson(ownMember(request, 'evaluation')))
+  const evaluation = record(snapshotToolJson(input))
   keys(evaluation, [
     'phase',
     'decision',
@@ -465,7 +465,10 @@ function captureDispatchPlan(
 ) {
   const snapshot = captureAuthorized(ownMember(input, 'authorized'))
   const original = ownMember(input, 'request')
-  const { evaluation, expiresAt } = capturePreparation(original, snapshot)
+  const { evaluation, expiresAt } = captureToolPreparationBinding(
+    ownMember(original, 'evaluation'),
+    snapshot,
+  )
   const context = captureDispatchRequest(original, snapshot)
   const deadlineSignal = ownMember(input, 'deadlineSignal')
   const resolve = bindDependencyMethod(

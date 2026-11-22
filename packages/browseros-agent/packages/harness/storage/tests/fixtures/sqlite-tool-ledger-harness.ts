@@ -8,6 +8,7 @@ import type {
 import type { SqliteStorageOptions } from '@browseros/harness-storage/api'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import { createToolExecutionLedger } from '../../../core/src/persistence/tool-execution-ledger'
+import { createPolicyService } from '../../../core/src/policy/policy-service'
 import {
   createToolExecutor,
   type ToolExecutorDependencies,
@@ -48,7 +49,10 @@ interface ToolHarnessOptions {
     ledger: ReturnType<typeof createToolExecutionLedger>,
     ...args: Parameters<Wait>
   ) => ReturnType<Wait>
-  readonly revalidate?: () => Promise<void>
+  readonly revalidate?: () => Promise<'revoked' | 'changed' | undefined>
+  readonly transformArguments?: NonNullable<
+    ToolExecutorDependencies['transformArguments']
+  >
   readonly verifyDispatchClaim?: Parameters<
     typeof createToolExecutionLedger
   >[0]['verifyDispatchClaim']
@@ -134,7 +138,7 @@ export async function openToolHarness(
         description: '计数器',
         inputSchema: { type: 'integer' },
         outputSchema: { type: 'integer' },
-        effects: ['read'],
+        effects: ['read', 'write'],
         requiredCapabilities: [],
         timeoutMs: 12_000,
         concurrencyKey: null,
@@ -147,52 +151,53 @@ export async function openToolHarness(
       registry,
       clock: { now: Date.now },
       resolveScope: () => 'sqlite-tools',
-      resolveAction: () => ({ effects: ['read'], resources: [] }),
+      // 负数请求代表测试中的写入动作，新动作必须用变换后的参数解析。
+      resolveAction: (_, args) => ({
+        effects: [typeof args === 'number' && args < 0 ? 'write' : 'read'],
+        resources: [],
+      }),
+      ...(options.transformArguments
+        ? { transformArguments: options.transformArguments }
+        : {}),
       scheduleDeadline(at, callback) {
         const timer = setTimeout(callback, Math.max(0, at - Date.now()))
         return () => clearTimeout(timer)
       },
-      waitForApproval: (pending, signal) =>
-        options.wait?.(ledger, pending, signal) ?? Promise.resolve(null),
-      policy: {
-        async evaluate({ intent }) {
+      waitForApproval: (...args) =>
+        options.wait?.(ledger, ...args) ?? Promise.resolve(null),
+      policy: createPolicyService({
+        clock: { now: Date.now },
+        registry,
+        persistence: storage.persistence,
+        async resolvePolicy({ phase, binding, intent }) {
+          // 仅规则来源由测试控制，策略判定和审批凭据读取使用真实实现。
+          const outcome =
+            phase === 'dispatch' ? await options.revalidate?.() : undefined
+          if (outcome === 'revoked') return null
           return {
-            phase: 'preparation',
-            evaluationId: 'test-evaluate',
-            invocationId: intent.invocationId,
-            intentRevision: intent.revision,
-            scopeId: intent.context.authorization.scopeId,
-            policyRevision: intent.context.authorization.policyRevision,
-            evaluatedAt: Date.now(),
-            error: null,
-            ...(options.approvalRequired
-              ? ({
-                  decision: 'approval-required',
-                  approval: {
-                    reason: '核对计数',
-                    argumentsSummary: '计数请求',
-                    resourceScopeSummary: '测试计数器',
-                    expiresAt: intent.deadlineAt,
-                  },
-                } as const)
-              : ({ decision: 'allow', approval: null } as const)),
+            binding,
+            policyRevision:
+              outcome === 'changed'
+                ? 'policy-2'
+                : intent.context.authorization.policyRevision,
+            limits: {
+              readOnly: true,
+              effects: ['read'],
+              capabilities: [],
+              resources: [],
+            },
+            ancestors: [],
+            approval: options.approvalRequired
+              ? {
+                  reason: '核对计数',
+                  argumentsSummary: '计数请求',
+                  resourceScopeSummary: '测试计数器',
+                  expiresAt: intent.deadlineAt,
+                }
+              : null,
           }
         },
-        async revalidateDispatch({ authorization }) {
-          await options.revalidate?.()
-          return {
-            phase: 'dispatch',
-            evaluationId: 'test-revalidate',
-            decision: 'allow',
-            invocationId: authorization.invocationId,
-            intentRevision: authorization.intentRevision,
-            policyRevision: authorization.policyRevision,
-            scopeId: authorization.scopeId,
-            evaluatedAt: Date.now(),
-            error: null,
-          }
-        },
-      },
+      }),
     })
     const signal = new AbortController().signal
     const request: ToolExecutionRequest<'model'> = {

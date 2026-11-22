@@ -401,6 +401,16 @@
         "react": "^19.2.8",
       },
     },
+    "packages/harness/boot": {
+      "name": "@browseros/harness-boot",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core": "workspace:*",
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
+        "@browseros/harness-storage": "workspace:*",
+      },
+    },
     "packages/harness/core": {
       "name": "@browseros/harness-core",
       "version": "0.1.0",
@@ -729,6 +739,8 @@
     "@browseros/claw-server-rust": ["@browseros/claw-server-rust@workspace:apps/claw-server-rust"],
 
     "@browseros/diagnostics": ["@browseros/diagnostics@workspace:packages/diagnostics"],
+
+    "@browseros/harness-boot": ["@browseros/harness-boot@workspace:packages/harness/boot"],
 
     "@browseros/harness-core": ["@browseros/harness-core@workspace:packages/harness/core"],
 

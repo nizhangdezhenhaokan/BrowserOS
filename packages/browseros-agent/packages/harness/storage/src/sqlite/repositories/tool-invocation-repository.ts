@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type {
   InitialToolInvocation,
+  PersistedModelHistoryFacts,
   PersistedToolObservation,
   PersistenceReadView,
   PersistenceTransaction,
@@ -263,6 +264,35 @@ export function readSqliteToolInvocation(
   return row === null ? null : decodeRow(row, invocationId)
 }
 
+/** 在内部历史读取的同一事务中借用原工具快照解码和主体隔离。 */
+export function readSqliteModelInvocations(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  threadId: string,
+  limit: bigint,
+): PersistedModelHistoryFacts['tools'] {
+  const filter = scope.whereThread(threadId, 'i')
+  return db
+    .query<InvocationRow & { invocation_id: string }, (string | bigint)[]>(
+      `SELECT i.invocation_id, i.thread_id, i.turn_id, i.host_epoch, i.snapshot_json, i.dispatch_claimed
+       FROM harness_tool_invocations AS i
+       WHERE ${filter.sql} AND i.subject_id COLLATE BINARY = ?
+         AND json_extract(i.snapshot_json, '$.origin.source') = 'model'
+       ORDER BY i.invocation_id LIMIT ?`,
+    )
+    .all(
+      ...filter.bindings,
+      sqliteIdentity(scope.scope.principal.subjectId),
+      limit,
+    )
+    .map((row) => {
+      const snapshot = decodeRow(row, row.invocation_id)
+      if (snapshot.origin.source !== 'model')
+        throw new Error('SQLite 模型历史工具来源不一致')
+      return { ...snapshot, origin: snapshot.origin }
+    })
+}
+
 function requireAdvance(
   original: ToolInvocationSnapshot,
   next: ToolInvocationSnapshot,
@@ -481,6 +511,32 @@ export function createSqliteToolInvocationRepository(
           )
           .run(input.invocationId, hostEpoch, current.row.snapshot_json)
         return changes === 1
+      }),
+    withinDispatchBudget: (input) =>
+      context.run(() => {
+        const current = match(input)
+        if (
+          current?.snapshot.status !== 'authorized' ||
+          current.row.dispatch_claimed !== 1n
+        )
+          return false
+        const { accountId, limits } = current.snapshot.intent.context.budget
+        const maximum = limits.maxToolCalls
+        if (maximum === null) return true
+        if (!Number.isSafeInteger(maximum) || maximum < 0)
+          throw new Error('SQLite 工具预算上限无效')
+        // 本次占用已经暂存。若还能找到第 maximum + 1 条，原事务须回滚。
+        return (
+          db
+            .query<{ exceeded: number }, [string, string, number]>(
+              `SELECT 1 AS exceeded FROM harness_tool_invocations
+             WHERE profile_id = ? AND dispatch_claimed = 1
+               AND json_extract(snapshot_json, '$.intent.context.budget.accountId') = ?
+             LIMIT 1 OFFSET ?`,
+            )
+            .get(principal.profileId, sqliteIdentity(accountId), maximum) ===
+          null
+        )
       }),
     retain: (input, observation) =>
       context.run(() => {

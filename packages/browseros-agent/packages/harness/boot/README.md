@@ -1,0 +1,146 @@
+# Harness Boot
+
+`@browseros/harness-boot` 是 Harness 的 Host 静态装配包。`createCoreBootstrap()` 按依赖顺序装配 SQLite、Core 和可选的工具运行服务。工具接线使用 `createResolveToolPolicy()` 读取产品 Host 提供的权威状态。
+
+| 文件 | 职责 |
+| --- | --- |
+| [core-bootstrap.ts](src/core-bootstrap.ts) | 装配 SQLite、Core、工具策略与账本，提供 Host 启停句柄 |
+| [lifecycle/host-lifecycle.ts](src/lifecycle/host-lifecycle.ts) | 管理产品 Host 就绪、控制面接纳、启动回滚和关闭顺序 |
+| [lifecycle/startup-recovery.ts](src/lifecycle/startup-recovery.ts) | 将可信恢复工作集、原批次核对和排空屏障接入启动检查 |
+| [read-current-tool-policy.ts](src/factories/read-current-tool-policy.ts) | 用活跃 Turn 登记与资源 owner 的当前规则实现 Host 查询 |
+| [thread-tool-policy-owner.ts](src/factories/thread-tool-policy-owner.ts) | 为活跃根 Turn 签发和撤销当前 Thread 的只读授权，提供当前策略读面 |
+| [tool-approval-waiter.ts](src/factories/tool-approval-waiter.ts) | 发布已落盘的待审请求，并在答复后重新读取已提交的决定 |
+| [verify-dispatch-claim.ts](src/factories/verify-dispatch-claim.ts) | 在派发占用事务内核对原执行、接纳授权及工具次数预算 |
+| [resolve-tool-policy.ts](src/factories/resolve-tool-policy.ts) | 按权威读取结果核对主体、执行及祖先链，组装策略快照 |
+| [core-bootstrap.test.ts](tests/core-bootstrap.test.ts) | 用真实 SQLite 验证启停、权威复核、审批消费和重开 |
+| [resolve-tool-policy.test.ts](tests/resolve-tool-policy.test.ts) | 验证范围绑定、祖先约束、撤权、过期和版本更新 |
+
+目录沿用 [实施方案 §15.2](../../../GensideAI_Native_Harness_Implementation_V1.md#152-harness-workspace-包目录)，包与 TypeScript 配置沿用现有 [Core](../core/package.json) 的工作区约定。
+
+## 待填充的文件骨架
+
+空文件对应已有接线点和规划阶段，后续按工作包顺序填充。 [实施方案 §16.4](../../../GensideAI_Native_Harness_Implementation_V1.md#164-按新顺序拆分的可评审工作包)
+
+| 文件 | 计划职责 |
+| --- | --- |
+| [plugin-bootstrap.ts](src/plugin-bootstrap.ts) | Cordis 阶段的插件装配入口 |
+| [plugins/core-plugin.ts](src/plugins/core-plugin.ts) | Cordis 阶段的 Core 服务绑定 |
+
+## Core 启停装配
+
+从 `@browseros/harness-boot/core-bootstrap` 导入 `createCoreBootstrap()`。工厂取得 SQLite 写入资格并使用 Core 的公共投影版本。Core、PolicyService 和工具账本借用同一个持久化实例，准备、派发和事件时间共用 Host 时钟。
+
+基础装配直接提供 Driver 列表。启用工具时，Host 提供 Registry、`readCurrent`、工具资源及动作解析、`notifyApproval`、账本访问范围和占用事务内的 owner 与预算校验。Boot 将统一 Executor 交给 `createDrivers`。Driver 在 `DriverRun.finished` 确认其工具活动退出。Host 可继续使用既有的 `waitForApproval` 注入服务。
+
+工厂返回后，由 Host 调用 `start()`。可信启动检查借用同一 SQLite 端口，验证资格和恢复工作完成后开放 Core 门面。构造失败时工厂关闭已取得的 SQLite。启动检查失败时，Core 停止其入口，Host 通过原句柄调用 `shutdown()` 完成收尾。关闭期限约束 Core 的本次排空等待。未确认排空时保留原 SQLite 实例与写入资格，可再次调用关闭。确认排空后由 Storage 等待自身事务退出并释放写入资格。
+
+产品 Host 提供资源 owner 的规则与授予读面、可信接纳预算、经过鉴权的审批通知路由，以及可信恢复工作集。
+
+Host 可按本次 hostEpoch 创建 ScopeRegistry，将它传给 `core.scopeRegistry`。TurnController 负责登记和撤销，Host 的 `readCurrent` 可在准备与派发阶段共享该表核对 Turn 的资源作用域。 [Core 作用域生命周期](../core/README.md#运行时作用域注册表)
+
+## 产品 Host 启停与就绪
+
+从 `@browseros/harness-boot/lifecycle/host-lifecycle` 导入 `createHostLifecycle({ bootstrap, controlPlane, startupRollbackTimeoutMs })`。工厂取得一套 Core 与 SQLite 句柄。`start()` 先等待 Core 启动检查和恢复，再调用 `controlPlane.start({ signal, getServices })`。传输完成绑定后，`phase()` 才返回 `ready`。这个状态可用于控制面就绪探测，进程存活与浏览器连接各有独立探测。
+
+传输负责鉴权、挂载与跟踪在途请求。每次接纳 RPC、订阅或审批答复时调用 `getServices()`。返回 `null` 时拒绝接纳，返回句柄时可向当前 Core 门面或审批服务转发。挂载完成即可返回，接纳随后由就绪状态开放。
+
+`shutdown({ signal, deadlineAt })` 同步撤销就绪并请求 Core 停止，然后通知挂载取消。它等待原挂载退出，再关闭传输并等在途请求退出。传输的 `close()` 支持回收部分挂载和重试失败的关闭。Host 调用原 Boot 的 `shutdown()` 核对 Core 排空，随后由 Storage 排空事务并释放 SQLite 写入资格。传输和 Core 等待接受每次调用的独立取消与期限。等待未完成时保留原资源，再次调用 `shutdown()` 可以继续核对。
+
+启动失败使用从失败时开始计算的 `startupRollbackTimeoutMs` 执行同一关闭顺序。回滚成功时 `start()` 抛出原错误，回滚未确认时同时保留启动与回滚问题。已停止的 Host 重新启动需要创建新实例。真实产品传输和既有健康路由的接线由 App Server 阶段消费该入口。
+
+## 启动恢复
+
+Host 从 `@browseros/harness-boot/lifecycle/startup-recovery` 导入 `createBootStartupRecovery()`，将返回句柄的 `checkStartup` 传给 `core.checkStartup`，并保留该句柄供核对。Boot 取得 SQLite 写入资格后，`loadTargets(context, persistence)` 从可信来源提供完整获准的根 Turn 工作集，每个目标带当前写范围和旧接纳定位。Host 在 `verifyRecovery` 确认旧写入者已隔离、旧执行资源已退出，以及工具等领域的原证据已保存。
+
+启动检查捕获有界工作集，并用 Core 的单目标恢复顺序核对。成功恢复或已终态的目标允许继续。受阻时启动失败。恢复提交未确认时，门面保持关闭，启动任务持有 Core 的 `wait()` 屏障。Host 用 `pending()` 找到原批次，携带新授权范围及独立信号调用 `reconcile()`。确认原批次后，原启动尝试以失败结束，Host 在新实例中重新核对启动资格。停止会结束后续目标处理，原写入和核对继续由当前 owner 等待完成。原工具占用、私有调用和观察记录继续供授权查询，恢复只写入原 Turn 的中断事实。
+
+## 派发占用核验
+
+Host 将 `createVerifyDispatchClaim(scopes)` 返回的方法传给 `tools.ledger.verifyDispatchClaim`。同一 `scopes` 也传给 `core.scopeRegistry`。核验先查普通根 Turn 的现行执行实例，再借用写事务读取原接纳记录，核对主体、授权范围、预算账户和限额。异步读操作完成后再次确认同一份 ScopeRegistry 登记。
+
+SQLite 按 Profile 与原预算账户统计持久占用，统计包含本次暂存占用。额度耗尽或归属失配时，原事务回滚。已提交的占用继续计入预算，供重启及未知结果核对。当前覆盖根 Turn 的 `maxToolCalls`，最终派发策略仍由 PolicyService 复核。 [SQLite 工具调用仓储](../storage/README.md#私有工具调用仓储)
+
+## 审批通知与等待
+
+配置 `tools.notifyApproval(pending)` 时，Boot 使用同一 SQLite 账本装配等待和答复。Host 在启动后将 `boot.approvals.respondApproval()` 接到经过鉴权的答复入口，并在关闭前停止接纳。通知回调按 Profile 和 Thread 路由脱敏的 `PendingApproval`，同步完成入队并返回 `undefined`。发送和连接管理归通知端。已提交的审批请求也可从持久事件查询。
+
+Executor 确认审批请求提交后，把原意图绑定的内部主体和取消信号交给等待服务。等待服务先登记唤醒句柄，再读 SQLite。若账本已有决定，直接核对并返回。若仍待审，通知一次。答复提交、幂等读到原答复或提交确认丢失时，只唤醒原等待者重新读账本。等待服务在取消或到期时清理登记，等待已经开始的账本读取退出。Executor 继续在事务内消费一次性批准，并在派发前复核策略。
+
+## 权威工具策略读取
+
+普通根 Turn 可使用 `createThreadToolPolicyOwner()` 作为 `readOwnerPolicy` 的实际来源。Host 保留授予与撤销权，在 Turn 登记后，根据可信执行上下文为本 Thread 显式签发 `harness.thread.read`。查询核对同一登记、主体、授权范围、最终效果和资源 ID，并返回授予版本及 Host 配置的脱敏审批规则。每次签发生成独立版本。撤权后后续读取立即拒绝，重新授予也会使先前提交的派发版本失效。授予随本次 Host 和本次登记存活，重启或重注册需要重新签发。
+
+```ts
+import { createThreadToolPolicyOwner } from '@browseros/harness-boot/factories/thread-tool-policy-owner'
+
+const owner = createThreadToolPolicyOwner({ hostEpoch, scopes, now })
+const readCurrent = createReadCurrentToolPolicy({
+  hostEpoch,
+  scopes,
+  now,
+  readOwnerPolicy: owner.readOwnerPolicy,
+})
+```
+
+Host 将 `scopes` 传给 `core.scopeRegistry`，将 `readCurrent` 传给 `tools.readCurrent`。可信执行入口在作用域登记后用 `owner.grant(target, options)` 签发，并持有返回的撤销句柄。`options.scopeId` 取自该执行的授权范围。工具通过统一 Executor 请求读取本 Thread，使用 `harness.thread` 与实际 Thread ID 描述目标。
+
+普通根 Turn 使用 `createReadCurrentToolPolicy()`。Host 把同一 ScopeRegistry 同时传给 Core 和查询工厂。准备和派发各调用一次 `readOwnerPolicy(live, request)`，由资源 owner 按当前登记及最终动作核验授权范围，一次返回匹配调用的绑定、当前策略版本、能力与效果限制、具体资源授予和脱敏审批要求。相关规则变化由资源 owner 更新版本。查询捕获回执，然后按对象身份复核原始登记。读操作在途发生撤销、同名重注册、取消或超期时返回 `null`。委派和独立 MCP 由各自的权威来源核对。
+
+```ts
+import { createReadCurrentToolPolicy } from '@browseros/harness-boot/factories/read-current-tool-policy'
+
+const readCurrent = createReadCurrentToolPolicy({
+  hostEpoch,
+  scopes,
+  now: clock.now.bind(clock),
+  readOwnerPolicy: resourceOwner.readToolPolicy.bind(resourceOwner),
+})
+// 将 scopes 传入 core.scopeRegistry，将 readCurrent 传入 tools.readCurrent。
+```
+
+`createResolveToolPolicy()` 借用当前 Host 的时钟和 `readCurrent`。该查询按同一次读面返回实际调用、当前规则版本、作用域及祖先、资源拥有者给出的授予和针对最终动作的脱敏审批规则。Host 权威负责验证主体和执行仍有效，以及委派来自真实父工具调用。相关规则、归属或授予改变时由权威更新版本。
+
+准备和派发各自调用权威查询。适配器重新捕获 Core 的最终 intent，并核对请求中的 Host、主体、执行、授权范围和资源范围。它按权威父指针遍历到根，任一父记录缺失、循环、跨 Profile 或失效都会阻断。祖先可以属于同 Profile 内另一主体，权限仍参与 Core 的逐层取交。异步读取完成后重新检查取消和时间，只返回同一资源作用域内仍有效的明确资源授予。
+
+返回值复用 `CurrentToolPolicy`。它保留每层限制，按最早期限汇总针对同一动作的审批要求。Core 继续负责工具能力、效果和资源权限的最终策略判定，并在实际派发前核对已提交授权和审批消费。拒绝或无法验证时返回 `null`。
+
+## 源码复用
+
+- Host 启停直接复用 `createCoreBootstrap()`、Core 的 `stop()` / `shutdown()` 和已有启动检查。Codex `67f0994b53` 的 `ShutdownState::on_signal()` 先封闭 Turn 接纳，再等待进入中的工作，连接清理结束后才关闭线程。该路径使用 Rust 锁、Tokio 和连接任务队列，Boot 采用同一停止次序，通过就绪读面关闭传输接纳。DeepSeek Harness `47f943859b` 的 `boot()` 在挂载失败时释放根 Fiber，写入协调器借助 Cordis 逆序撤销接纳、排空并释放后端。Boot 通过显式传输句柄回收部分挂载，复用现有 Bun SQLite owner 保存未确认的关闭。 [Codex 停止接纳](../../../../../../codex/codex-rs/app-server/src/lib.rs#L266) · [Codex 连接清理](../../../../../../codex/codex-rs/app-server/src/lib.rs#L1365) · [DeepSeek Boot 回滚](../../../../../../deepseek-harness/packages/boot/app-boot/src/index.ts#L757) · [DeepSeek 写入关闭](../../../../../../deepseek-harness/packages/session/session-persistence/src/coordinator.ts#L1086)
+- 启动恢复直接复用 Core 的 `recoverTurn()`、`wait()` 和 `reconcile()`，使用既有 Boot 门禁及 SQLite Host 交接。Codex 的 `start_recovery()` 消费旧 daemon 交接名单，再通过内部线程恢复路径逐项处理。它使用 Rust/Tokio 在后台恢复运行时。DeepSeek 的 `prepareCore()` 与 `commitPrepared()` 校验已保存会话和原版本，保留已确认前缀并耐久提交收尾。该实现依赖 Cordis Session 与合成消息契约。Harness 采用同一批次核对和保留原证据的职责，按持久 Turn 中断来决定 Boot 是否可以开放。 [Codex daemon 恢复](../../../../../../codex/codex-rs/app-server/src/daemon_thread_recovery.rs#L32) · [DeepSeek 持久恢复](../../../../../../deepseek-harness/packages/session/session-persistence/src/coordinator.ts#L891) · [Core 恢复](../core/src/recovery/startup-recovery.ts)
+
+- 派发核验直接复用 ScopeRegistry、原接纳点查与工具账本的排他占用。Codex 的 `InvocationReservation.reserve()` 保留原 Turn/调用身份，`with_live_invocation()` 核对原执行仍活跃。DeepSeek 的 `runGroup()` 在补充并发槽位前核对并行上限和取消。两者分别依赖进程内 Session/弱引用和 Cordis/AgentLoop，其预留与并发计数用于对照职责。这里使用持久占用约束同一预算账户的累计次数。 [Codex 活跃调用](../../../../../../codex/codex-rs/core/src/agent/host/invocation.rs#L107) · [DeepSeek 工具调度](../../../../../../deepseek-harness/packages/core/agent-loop/src/tool-calls.ts#L112)
+
+- 审批等待直接复用 SQLite 请求与答复事务、Core 的决定回执校验和 Executor 的绝对期限信号。Codex 在发出请求前登记单次答复句柄，并按活跃 Turn 和审批 ID 取出答复。这里的内存句柄只触发重读，决定由 SQLite 持有。DeepSeek `ApprovalService.decide()` 在取消或收到答复后解除监听，并隔离晚到结果。这里采用相同的监听清理顺序，等待在途账本读取收尾，产品通知通过同步入队回调发布。Codex 对应实现依赖 Rust Tokio，DeepSeek 答复器依赖 Cordis waterfall 和 Session 事件日志。 [Codex 请求登记](../../../../../../codex/codex-rs/core/src/session/mod.rs#L3157) · [Codex 答复路由](../../../../../../codex/codex-rs/core/src/session/mod.rs#L3683) · [DeepSeek 审批服务](../../../../../../deepseek-harness/packages/interaction/user-approval/src/index.ts#L304)
+
+- Thread 授予直接复用 ScopeRegistry 的单次登记对象、Core 的动作绑定与审批捕获。撤销沿用本仓库 `BrowserMcpModule.createLease()` 的精确记录比较。该模块的租约作用于 conversation 和 MCP 传输，Thread 授予使用 Host、Profile、主体、执行及资源作用域。Codex 的 `RequestPermissionsHandler` 将授权请求送往已选定的执行环境，DeepSeek 的 `AclWriteGrant` 将授予和释放交给实际 Windows DACL owner。当前实现采用相同的 owner 职责，使用 Harness 的 Thread 读权限。 [BrowserOS 租约](../../../apps/server/src/api/services/mcp/browser-mcp-module.ts#L106) · [Codex 请求权限](../../../../../../codex/codex-rs/core/src/tools/handlers/request_permissions.rs#L103) · [DeepSeek ACL 授予](../../../../../../deepseek-harness/packages/sandbox/sandbox-windows-acl/src/grant.ts)
+
+- 根 Turn 查询直接复用 ScopeRegistry 的执行身份与登记对象、Core 的 intent、绑定、限制与审批捕获，并与既有装配适配器共享请求校验。对照 Codex `67f0994b53` 的 `with_live_invocation()` 和 `ExecPolicyManager.current()`，保留等待时复核存活、每次读取当前规则的职责。DeepSeek Harness `47f943859b` 的 `ScopedLayers.peek()` 按精确作用域读取而且查询不创建登记。这里用既有 ScopeRegistry 返回的冻结对象标识单次登记，并核对资源 owner 的动作绑定。 [Core ScopeRegistry](../core/src/scopes/scope-registry.ts) · [Codex 活跃调用](../../../../../../codex/codex-rs/core/src/agent/host/invocation.rs#L253) · [Codex 当前规则](../../../../../../codex/codex-rs/core/src/exec_policy.rs#L328) · [DeepSeek 精确作用域读取](../../../../../../deepseek-harness/packages/core/scope/src/store.ts#L180)
+
+- 直接复用本项目 `createSqliteStorage()`、Core 公共投影、`createHarnessCore()`、Core 关闭协调、`createToolExecutionLedger()`、`createPolicyService()` 和 `createToolExecutor()`。Boot 新增的是依赖组合与 SQLite 关闭顺序，权限判定、审批事务和 Driver 监督沿用原实现。集成测试复用 Storage 的 SQLite/Core 夹具。 [Storage 工厂](../storage/src/create-sqlite-storage.ts) · [Core 工厂](../core/src/create-harness-core.ts) · [Core 关闭协调](../core/src/core-owner.ts) · [工具账本](../core/src/persistence/tool-execution-ledger.ts) · [统一 Executor](../core/src/tools/tool-executor.ts)
+- Codex `67f0994b53` 的 `StateRuntime::init_inner()` 在后续初始化失败时回收已打开的 SQL 池，`close()` 先收尾自有 worker。 `shutdown_all_threads_bounded()` 在等待到期后保留待确认线程。Boot 采用其初始化回滚和保留原 owner 的顺序，由 Bun SQLite 与现有 Core 关闭协调器完成，Codex 对应实现依赖 Rust、Tokio 和 sqlx。 [状态运行时](../../../../../../codex/codex-rs/state/src/runtime.rs#L135) · [线程关闭](../../../../../../codex/codex-rs/core/src/thread_manager.rs#L1580)
+- DeepSeek Harness `47f943859b` 的 `boot()` 在挂载失败后释放根 Fiber，Session 写入协调器在撤下接纳监听后排空写入并关闭后端。Boot 对应处理构造回滚、停止 Core 与关闭 SQLite。上游生命周期绑定 Cordis Fiber 和 Session 写入链，当前组合使用 Core 的 `start()`、`shutdown()` 和独立的 Storage owner。 [DeepSeek Boot](../../../../../../deepseek-harness/packages/boot/app-boot/src/index.ts#L757) · [持久化协调器](../../../../../../deepseek-harness/packages/session/session-persistence/src/coordinator.ts#L1086)
+- 直接复用 Core 的 intent、策略绑定、限额和审批规则捕获，以及 protocol 的 JSON 校验。通过新增的窄入口 `@browseros/harness-core/policy/policy-service` 共用这些函数。 [Core 策略](../core/src/policy/policy-service.ts) · [协议 JSON 校验](../protocol/src/rpc/schema.ts)
+- DeepSeek Harness `47f943859b` 的 `scopeChainOf()` 沿权威父链读取祖先，`ScopedLayers.chainLayers()` 从各层组合约束。这里适配逐层查找，由已读出的稳定 Scope ID 定位，并在读取时拒绝缺失、循环及错误归属。DeepSeek 的 WeakMap 对象身份、Cordis Context 和注册覆盖语义属于其进程内作用域。 [祖先链](../../../../../../deepseek-harness/packages/core/scope/src/index.ts) · [Scope 层](../../../../../../deepseek-harness/packages/core/scope/src/store.ts)
+- Codex `67f0994b53` 的 `tool_invocation()` 用当前 Turn 和调用关联检查 live owner，`ExecPolicyManager.current()` 每次取当前规则；文件与网络权限的交集以已物化的执行资源为前提。这里采用当前拥有者、版本和具体资源查验。上游依赖 Rust Session、CancellationToken、ArcSwap 及平台沙箱。 [调用定位](../../../../../../codex/codex-rs/core/src/agent/host/invocation.rs) · [当前策略](../../../../../../codex/codex-rs/core/src/exec_policy.rs) · [权限交集](../../../../../../codex/codex-rs/protocol/src/permission_profile_intersection.rs)
+- 旧 Server 的 `BrowserMcpModule` 按 conversation token 管理传输租约，浏览器只读守卫读工具注解。新装配需要 Harness 的 Profile、实际执行、委派及策略版本。这两个旧入口用于核对行为。 [浏览器租约](../../../apps/server/src/api/services/mcp/browser-mcp-module.ts) · [只读守卫](../../../apps/server/src/api/services/mcp/guards/read-only.ts)
+
+## 验证
+
+运行 `bun run --filter @browseros/harness-boot typecheck` 和 `bun run --filter @browseros/harness-boot test`。权威读面由测试控制。真实 SQLite 装配用例验证启动门禁、失败回收、关闭排空、换 Host 重开、越界资源与撤权和策略换版时工具零调用，以及审批决定的持久读取和一次性消费。
+
+Host 生命周期用例使用测试传输与真实 Core、SQLite，覆盖启动就绪、停止时撤销接纳、挂载失败回滚、挂载期间取消与超时、重试、在途 Driver 工具退出及 SQLite 写入资格释放。
+
+## 变更记录
+
+- 2026-11-21 建立 Boot 包、静态装配入口、权威策略来源和对应测试的文件骨架。
+- 2026-11-21 实现权威策略读取适配器，复用 Core 策略捕获，补齐执行与祖先绑定、撤权、过期和资源授予核验。新增 12 项 Boot 测试。
+- 2026-11-21 实现 Core 静态装配与启停，复用同一 SQLite 工厂、投影和工具账本。新增 9 项真实 SQLite 装配测试。
+- 2026-11-22 在真实 SQLite 的工具停机测试中接入共享 ScopeRegistry，验证工具仍在收尾时作用域已经撤销。
+- 2026-11-22 实现普通根 Turn 的 Host 策略查询。新增 6 项查询测试，SQLite 组合用例在占用阶段改变资源授予或版本，按原调用 ID 重开查询派发前失败的记录。
+- 2026-11-22 实现产品 Host 的 Thread 资源授权服务。真实 SQLite 组合测试使用实际授予、撤销和重新签发，验证撤权及版本变化后的零派发和重开查询。
+- 2026-11-22 装配 SQLite 审批等待与通知。验证批准一次消费，拒绝、取消、超时和批准后撤权均零派发。另核对早到答复、确认丢失与并发重读，以及取消期间原读取的清理。
+- 2026-11-22 先建立派发核验、启动恢复、Host 启停和 Cordis 装配的 5 个空 TS 文件，记录各自计划职责。
+- 2026-11-22 实现根 Turn 的派发占用核验。真实 SQLite 测试覆盖额度耗尽、并发争用、原版本重放、预算账户失配和作用域撤销。
+- 2026-11-22 将可信恢复工作集接到 Boot 启动门禁。复用独立进程崩溃夹具，验证旧工具占用保留、旧 Turn 中断、资源核验拒绝和原恢复提交丢失确认后的排空。
+- 2026-11-22 实现产品 Host 启停与就绪管理。恢复及控制面挂载完成后开放入口，停止时撤销接纳并排空传输与 Core，SQLite 最后释放。验证部分挂载失败回滚及未确认关闭后的重试。

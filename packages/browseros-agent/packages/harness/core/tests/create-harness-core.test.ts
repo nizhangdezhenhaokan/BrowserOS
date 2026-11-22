@@ -67,7 +67,7 @@ const capabilities = {
 }
 
 /** 配置和账户仅为固定测试引用，没有模型、工具或预算账本的实现。 */
-function plan(): AdmissionPlan {
+function plan(resourceScopeId: string): AdmissionPlan {
   return {
     configuration: {
       revision: 'config-v1',
@@ -101,7 +101,7 @@ function plan(): AdmissionPlan {
         maxArtifactBytes: null,
       },
     },
-    resources: { scopeId: 'resource-scope', workspace: null, references: [] },
+    resources: { scopeId: resourceScopeId, workspace: null, references: [] },
     deadlineAt: null,
     parent: null,
   }
@@ -184,7 +184,11 @@ function harness() {
         driver: { kind: 'native-loop', capabilities },
       },
     }),
-    resolveAdmissionPlan: async () => ({ ok: true, value: plan() }),
+    // 并发执行可借用同一 Driver，各自持有独立的资源作用域。
+    resolveAdmissionPlan: async ({ execution }) => ({
+      ok: true,
+      value: plan(`resource-${execution.agentInstanceId}`),
+    }),
     checkStartup: startup,
     resolveOwnerScope: async () => ({
       hostEpoch: 'host-1',

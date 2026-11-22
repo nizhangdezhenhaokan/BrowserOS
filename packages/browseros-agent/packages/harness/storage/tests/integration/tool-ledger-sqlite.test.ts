@@ -323,6 +323,54 @@ test('结算未通过参数验证的调用，持久保留原身份', async () =>
   })
 })
 
+test('Hook 变换后成为写入动作，真实策略按只读约束拒绝派发', async () => {
+  await withSqliteFile(async (path) => {
+    const execute = mock(async () => fakeOutput)
+    const harness = await openToolHarness(path, {
+      execute,
+      transformArguments: () => -3,
+    })
+    try {
+      expect(
+        await collect(harness.executor.execute(harness.request)),
+      ).toMatchObject({
+        status: 'recorded',
+        snapshot: {
+          status: 'failed',
+          dispatch: 'not-dispatched',
+          intent: { arguments: -3, effects: ['write'] },
+        },
+      })
+      expect(execute).not.toHaveBeenCalled()
+    } finally {
+      await harness.close()
+    }
+  })
+})
+
+test.each(['revoked', 'changed'] as const)(
+  '占用后策略 %s 时不进入工具适配器',
+  async (outcome) => {
+    await withSqliteFile(async (path) => {
+      const execute = mock(async () => fakeOutput)
+      const revalidate = mock(async () => outcome)
+      const harness = await openToolHarness(path, { execute, revalidate })
+      try {
+        expect(
+          await collect(harness.executor.execute(harness.request)),
+        ).toMatchObject({
+          status: 'recorded',
+          snapshot: { status: 'failed', dispatch: 'not-dispatched' },
+        })
+        expect(revalidate).toHaveBeenCalledTimes(1)
+        expect(execute).not.toHaveBeenCalled()
+      } finally {
+        await harness.close()
+      }
+    })
+  },
+)
+
 test('占用事务的运行 owner 或预算核验失败时撤销占用', async () => {
   await withSqliteFile(async (path) => {
     const execute = mock(async () => fakeOutput)

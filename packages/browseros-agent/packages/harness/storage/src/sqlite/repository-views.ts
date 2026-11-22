@@ -22,6 +22,10 @@ import {
   createSqliteItemRepository,
 } from './repositories/item-repository'
 import {
+  createSqliteModelAttemptReader,
+  createSqliteModelAttemptRepository,
+} from './repositories/model-attempt-repository'
+import {
   createSqliteThreadReader,
   createSqliteThreadRepository,
 } from './repositories/thread-repository'
@@ -74,6 +78,7 @@ export function createSqliteRepositoryViews(
         history: createSqliteHistoryQuery(db, scope, context, historyOptions),
       },
       admissions: createSqliteAdmissionReader(db, scope, context),
+      modelAttempts: createSqliteModelAttemptReader(db, scope, context),
       // 私有账本与现有仓储共用快照和已解析的访问范围。
       toolInvocations: createSqliteToolInvocationReader(db, scope, context),
       toolApprovals: createSqliteApprovalReader(db, scope, context),
@@ -122,6 +127,12 @@ export function createSqliteRepositoryViews(
             scope,
             writeContext,
             appendedEvents,
+          ),
+          // 模型记录共用原连接和访问范围，保持私有写入独立于公共投影。
+          modelAttempts: createSqliteModelAttemptRepository(
+            db,
+            scope,
+            writeContext,
           ),
           toolInvocations: createSqliteToolInvocationRepository(
             db,

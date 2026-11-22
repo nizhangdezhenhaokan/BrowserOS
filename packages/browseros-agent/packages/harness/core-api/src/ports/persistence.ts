@@ -42,6 +42,12 @@ import type {
   TurnExecutionContext,
 } from '../execution-context'
 import type {
+  ModelCallIdentity,
+  ModelRequestSnapshot,
+  ModelResult,
+  ModelTextPart,
+} from './model'
+import type {
   ToolApprovalConsumption,
   ToolEffects,
   ToolInvocationOrigin,
@@ -152,6 +158,47 @@ export interface PersistedToolObservation {
   readonly effects: ToolEffects | null
 }
 
+/** 模型调用点查关联同一执行实例、逻辑请求与尝试。 */
+export interface ModelAttemptTarget {
+  readonly execution: TurnExecutionContext['execution']
+  readonly call: ModelCallIdentity
+}
+
+/** 保留监督结果和独立的 Provider 观察，取消后仍可有已知用量。 */
+export interface ModelAttemptSettlement {
+  readonly settledAt: number
+  readonly status: ModelResult['status'] | 'faulted'
+  readonly result: ModelResult | null
+}
+
+export interface PersistedModelAttempt {
+  readonly hostEpoch: TurnExecutionContext['hostEpoch']
+  readonly execution: ModelAttemptTarget['execution']
+  readonly recordedAt: number
+  readonly request: ModelRequestSnapshot
+  /** null 表示原结算尚未记录，重启后派发与计费仍可能未知。 */
+  readonly settlement: ModelAttemptSettlement | null
+}
+
+/** 同一次读取事务中的历史事实，Core 从完整输入、结果和工具反馈重建模型消息。 */
+export interface PersistedModelHistoryFacts {
+  readonly throughSeq: ThreadEventCursor
+  readonly activeTurnId: ThreadSnapshot['activeTurnId']
+  readonly inputs: readonly {
+    readonly turnId: Turn['turnId']
+    readonly seq: ThreadEventCursor
+    readonly content: readonly ModelTextPart[]
+  }[]
+  readonly attempts: readonly {
+    readonly turnId: Turn['turnId']
+    readonly call: ModelCallIdentity
+    readonly settlement: ModelAttemptSettlement | null
+  }[]
+  readonly tools: readonly (ToolInvocationSnapshot & {
+    readonly origin: Extract<ToolInvocationOrigin, { source: 'model' }>
+  })[]
+}
+
 /** 公共 Thread/Turn/Item 投影检查点，不冒充完整执行状态或模型上下文检查点。 */
 export interface ThreadProjectionCheckpoint {
   /** Core 投影算法的正安全整数版本，独立于事件格式及数据库迁移版本。 */
@@ -217,6 +264,17 @@ export interface PersistenceReadView {
       threadId: Thread['threadId'],
       clientRequestId: TurnStartParams['clientRequestId'],
     ) => Promise<PersistedTurnAdmission | null>
+  }
+  /** 当前主体获准查看的私有模型记录。调用身份与执行实例均须匹配。 */
+  readonly modelAttempts: {
+    readonly read: (
+      target: ModelAttemptTarget,
+    ) => Promise<PersistedModelAttempt | null>
+    /** 读取同一授权 Thread 的完整事实。超过总记录上限时失败，不返回截断历史。 */
+    readonly history: (
+      threadId: Thread['threadId'],
+      maxRecords: number,
+    ) => Promise<PersistedModelHistoryFacts | null>
   }
   /** 私有调用按当前 Profile、主体和原调用所属 Thread 的授权范围点查。 */
   readonly toolInvocations: {
@@ -307,6 +365,20 @@ export interface PersistenceTransaction extends PersistenceReadView {
     /** 核对所有身份、配置、预算与序号关联，并与 created Turn/事实一起提交。 */
     readonly insert: (admission: PersistedTurnAdmission) => Promise<void>
   }
+  readonly modelAttempts: PersistenceReadView['modelAttempts'] & {
+    /** 暂存原请求。重复或非当前执行返回 false，调用方只有确认首次提交才可派发。 */
+    readonly admit: (
+      attempt: Pick<
+        PersistedModelAttempt,
+        'execution' | 'recordedAt' | 'request'
+      >,
+    ) => Promise<boolean>
+    /** 只结算原未结算尝试。返回 false 时按原身份只读核对，不能重发模型请求。 */
+    readonly settle: (
+      target: ModelAttemptTarget,
+      settlement: ModelAttemptSettlement,
+    ) => Promise<boolean>
+  }
   /** 首次接纳由全库唯一 invocationId 保护，记录归属从可信写范围取得。 */
   readonly toolInvocations: PersistenceReadView['toolInvocations'] & {
     /** true 仅表示已暂存。重复时返回 false，调用方应回滚本次接纳事务。 */
@@ -318,6 +390,10 @@ export interface PersistenceTransaction extends PersistenceReadView {
     ) => Promise<boolean>
     /** 同一已授权版本只能占用一次，仍须在实际边界复核资源权限。 */
     readonly claim: (
+      snapshot: Extract<ToolInvocationSnapshot, { status: 'authorized' }>,
+    ) => Promise<boolean>
+    /** 在占用事务内核对同 Profile 与预算账户的次数，统计包含本次暂存占用。 */
+    readonly withinDispatchBudget: (
       snapshot: Extract<ToolInvocationSnapshot, { status: 'authorized' }>,
     ) => Promise<boolean>
     /** 在原快照和占用上保存证据，重复的同一证据可核对。 */

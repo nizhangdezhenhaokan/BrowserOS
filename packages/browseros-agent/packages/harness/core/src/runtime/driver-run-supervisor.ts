@@ -5,6 +5,7 @@ import type {
   DriverRun,
 } from '@browseros/harness-core-api/execution-driver'
 import { captureDriverEvent } from './driver-event'
+import { awaitRunExit } from './run-exit'
 
 /** 原契约中的普通进展，排除只能由监督器保存的明确结果。 */
 export type DriverProgressEvent = Exclude<DriverEvent, { type: 'settled' }>
@@ -85,10 +86,8 @@ export function superviseDriverRun(
   // 先安装退出观察，再启动任何读流/回调，立即处理早到的 rejected finished。
   const exit = (async (): Promise<DriverExitReport> => {
     try {
-      // 复用原生 Promise 的观察入口：接纳跨 realm 的真实 Promise，不把普通 thenable 当退出证明。
-      await new Promise<void>((resolve, reject) => {
-        Promise.prototype.then.call(run.finished, () => resolve(), reject)
-      })
+      // 与模型监督共用退出观察，普通 thenable 不能提供退出证明。
+      await awaitRunExit(() => run.finished)
       return Object.freeze({ status: 'fulfilled' })
     } catch (cause) {
       fail({ source: 'exit', cause })

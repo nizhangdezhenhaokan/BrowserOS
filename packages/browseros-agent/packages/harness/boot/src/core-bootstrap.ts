@@ -1,0 +1,248 @@
+import type {
+  CoreOwner,
+  CoreShutdownOptions,
+  CoreShutdownResult,
+} from '@browseros/harness-core/core-owner'
+import {
+  createHarnessCore,
+  type HarnessCore,
+  type HarnessCoreDependencies,
+  type HarnessCoreStartupContext,
+} from '@browseros/harness-core/create-harness-core'
+import {
+  CORE_PROJECTOR_VERSION,
+  projectEvent,
+} from '@browseros/harness-core/events/project-event'
+import { projectItemEvent } from '@browseros/harness-core/events/projectors/item-projector'
+import {
+  createToolExecutionLedger,
+  type ToolExecutionLedgerDependencies,
+} from '@browseros/harness-core/persistence/tool-execution-ledger'
+import { createPolicyService } from '@browseros/harness-core/policy/policy-service'
+import {
+  createToolExecutor,
+  type ToolExecutorDependencies,
+} from '@browseros/harness-core/tools/tool-executor'
+import type { HarnessPersistence } from '@browseros/harness-core-api/ports/persistence'
+import type { ToolExecutor } from '@browseros/harness-core-api/ports/tool-executor'
+import type { SqliteStorageOptions } from '@browseros/harness-storage/api'
+import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
+import {
+  createResolveToolPolicy,
+  type ResolveToolPolicyDependencies,
+} from './factories/resolve-tool-policy'
+import {
+  createToolApprovalWaiter,
+  type NotifyToolApproval,
+  type ToolApprovalLedger,
+} from './factories/tool-approval-waiter'
+
+type Drivers = HarnessCoreDependencies['drivers']
+type WaitForApproval = ToolExecutorDependencies['waitForApproval']
+
+export type CoreBootstrapApprovals = ToolApprovalLedger
+
+export type CoreBootstrapTools = {
+  /** 必须由当前 Host 提供权威查询，准备与最终派发共用这一个来源。 */
+  readonly readCurrent: ResolveToolPolicyDependencies['readCurrent']
+  readonly ledger: Omit<ToolExecutionLedgerDependencies, 'persistence' | 'now'>
+  readonly executor: Omit<
+    ToolExecutorDependencies,
+    'clock' | 'scheduleDeadline' | 'policy' | 'ledger' | 'waitForApproval'
+  >
+  /** 只构造 Driver。本轮的工具活动纳入 DriverRun.finished。 */
+  readonly createDrivers: (executor: ToolExecutor) => Drivers
+} & (
+  | {
+      readonly notifyApproval: NotifyToolApproval
+      readonly waitForApproval?: never
+    }
+  | {
+      readonly notifyApproval?: never
+      /** 既有 Host 可继续接入自主管理的等待服务。 */
+      readonly waitForApproval: (
+        approvals: Pick<CoreBootstrapApprovals, 'readApproval'>,
+        ...args: Parameters<WaitForApproval>
+      ) => ReturnType<WaitForApproval>
+    }
+)
+
+export type CoreBootstrapOptions = {
+  readonly hostEpoch: HarnessCoreDependencies['hostEpoch']
+  readonly storage: Omit<
+    SqliteStorageOptions,
+    'hostEpoch' | 'projector' | 'now'
+  >
+  readonly core: Omit<
+    HarnessCoreDependencies,
+    'hostEpoch' | 'persistence' | 'drivers' | 'checkStartup'
+  > & {
+    /** 借用同一持久化端口检查资格、恢复，退出后 Core 才开放门面。 */
+    readonly checkStartup: (
+      context: HarnessCoreStartupContext,
+      persistence: HarnessPersistence,
+    ) => Promise<void>
+  }
+} & (
+  | { readonly drivers: Drivers; readonly tools?: never }
+  | { readonly drivers?: never; readonly tools: CoreBootstrapTools }
+)
+
+export interface CoreBootstrap {
+  readonly facade: HarnessCore['facade']
+  /** 仅给可信 Host 的审批服务。Host 在启动后发布此入口，并在关闭前停止接纳。 */
+  readonly approvals: CoreBootstrapApprovals | null
+  /** Core 保留启动失败和收尾证据，Host 仍持有同一关闭句柄。 */
+  readonly start: HarnessCore['start']
+  /** 同步关闭 Core 接纳并请求中断，供 Host 在排空传输前调用。 */
+  readonly stop: CoreOwner['stop']
+  /** Core 确认排空后才关闭 SQLite。未排空时保留原实例供再次核对。 */
+  readonly shutdown: (
+    options: CoreShutdownOptions,
+  ) => Promise<CoreShutdownResult>
+}
+
+function composeTools(
+  tools: CoreBootstrapTools,
+  hostEpoch: CoreBootstrapOptions['hostEpoch'],
+  persistence: HarnessPersistence,
+  clock: HarnessCoreDependencies['clock'],
+  scheduleDeadline: HarnessCoreDependencies['scheduleDeadline'],
+) {
+  const access = tools.ledger
+  const ledger = createToolExecutionLedger({
+    persistence,
+    now: clock.now,
+    resolveAccess: access.resolveAccess.bind(access),
+    verifyDispatchClaim: access.verifyDispatchClaim.bind(access),
+  })
+  const executor = tools.executor
+  const registry = {
+    resolve: executor.registry.resolve.bind(executor.registry),
+  }
+  const policy = createPolicyService({
+    clock,
+    registry,
+    persistence,
+    resolvePolicy: createResolveToolPolicy({
+      hostEpoch,
+      now: clock.now,
+      readCurrent: tools.readCurrent.bind(tools),
+    }),
+  })
+  const { waitForApproval, approvals } = tools.notifyApproval
+    ? createToolApprovalWaiter(
+        ledger,
+        clock.now,
+        tools.notifyApproval.bind(tools),
+      )
+    : {
+        waitForApproval: tools.waitForApproval.bind(
+          tools,
+          Object.freeze({ readApproval: ledger.readApproval }),
+        ),
+        approvals: Object.freeze({
+          readApproval: ledger.readApproval,
+          respondApproval: ledger.respondApproval,
+        }),
+      }
+  const toolExecutor = createToolExecutor({
+    registry,
+    clock,
+    ledger,
+    policy,
+    scheduleDeadline,
+    resolveScope: executor.resolveScope.bind(executor),
+    resolveAction: executor.resolveAction.bind(executor),
+    waitForApproval,
+    ...(executor.transformArguments === undefined
+      ? {}
+      : { transformArguments: executor.transformArguments.bind(executor) }),
+    ...(executor.onSettled === undefined
+      ? {}
+      : { onSettled: executor.onSettled.bind(executor) }),
+  })
+  return {
+    drivers: tools.createDrivers(toolExecutor),
+    approvals,
+  }
+}
+
+/** 只在 Host 装配处持有 SQLite 的关闭权。运行依赖借用同一持久化实例。 */
+export async function createCoreBootstrap(
+  options: CoreBootstrapOptions,
+): Promise<CoreBootstrap> {
+  const { hostEpoch, core, storage: settings } = options
+  const clock = { now: core.clock.now.bind(core.clock) }
+  const scheduleDeadline = core.scheduleDeadline.bind(core)
+  const storage = await createSqliteStorage({
+    ...settings,
+    hostEpoch,
+    projector: {
+      version: CORE_PROJECTOR_VERSION,
+      projectEvent,
+      projectItemEvent,
+    },
+    now: () => new Date(clock.now()).toISOString(),
+    resolveAccess: settings.resolveAccess.bind(settings),
+    nextEventId: settings.nextEventId.bind(settings),
+    ...(settings.verifyPreviousHost === undefined
+      ? {}
+      : { verifyPreviousHost: settings.verifyPreviousHost.bind(settings) }),
+  })
+  const { persistence } = storage
+  try {
+    const { drivers, approvals } = options.tools
+      ? composeTools(
+          options.tools,
+          hostEpoch,
+          persistence,
+          clock,
+          scheduleDeadline,
+        )
+      : { drivers: options.drivers, approvals: null }
+    const checkStartup = core.checkStartup.bind(core)
+    const runtime = createHarnessCore({
+      ...core,
+      hostEpoch,
+      clock,
+      persistence,
+      drivers,
+      scheduleDeadline,
+      resolveBinding: core.resolveBinding.bind(core),
+      resolveAdmissionPlan: core.resolveAdmissionPlan.bind(core),
+      resolveOwnerScope: core.resolveOwnerScope.bind(core),
+      authorizeDispatch: core.authorizeDispatch.bind(core),
+      verifySettlement: core.verifySettlement.bind(core),
+      ...(core.verifyWait === undefined
+        ? {}
+        : { verifyWait: core.verifyWait.bind(core) }),
+      checkStartup: (context) => checkStartup(context, persistence),
+    })
+    return Object.freeze<CoreBootstrap>({
+      facade: runtime.facade,
+      approvals,
+      start: runtime.start,
+      stop: runtime.owner.stop,
+      async shutdown(shutdownOptions) {
+        const result = await runtime.owner.shutdown(shutdownOptions)
+        if (result.status === 'stopped') await storage.owner.close()
+        return result
+      },
+    })
+  } catch (cause) {
+    // 构造阶段还未启动 Core。已取得的 SQLite 资格在这里回收。
+    try {
+      await storage.owner.close()
+    } catch (cleanup) {
+      throw new AggregateError(
+        [cause, cleanup],
+        'Core 装配和 SQLite 回收均失败',
+        {
+          cause,
+        },
+      )
+    }
+    throw cause
+  }
+}

@@ -16,6 +16,7 @@
     "./runtime-facade": "./src/runtime-facade.ts",
     "./ports/persistence": "./src/ports/persistence.ts",
     "./ports/model": "./src/ports/model.ts",
+    "./ports/model-data": "./src/ports/model-data.ts",
     "./ports/context": "./src/ports/context.ts",
     "./ports/tool-executor": "./src/ports/tool-executor.ts",
     "./ports/policy": "./src/ports/policy.ts",

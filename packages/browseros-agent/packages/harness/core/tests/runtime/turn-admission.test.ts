@@ -221,6 +221,8 @@ function storage() {
               a.request.clientRequestId === requestId,
           ) ?? null,
       },
+      // 本用例不访问私有模型记录。
+      modelAttempts: { read: unused, history: unused },
       toolInvocations: { read: unused, evidence: unused },
       toolApprovals: { read: unused },
       checkpoints: { latest: async () => data.checkpoint },
@@ -340,12 +342,20 @@ function storage() {
               staged.admissions.push(structuredClone(admission))
             },
           },
+          // 本用例不访问私有模型记录。
+          modelAttempts: {
+            read: unused,
+            history: unused,
+            admit: unused,
+            settle: unused,
+          },
           toolInvocations: {
             read: unused,
             evidence: unused,
             admit: unused,
             advance: unused,
             claim: unused,
+            withinDispatchBudget: unused,
             retain: unused,
           },
           toolApprovals: {
@@ -739,6 +749,8 @@ describe('原幂等键先于最新状态和配置', () => {
                 turns: { read: unused },
                 items: { read: unused, history: unused },
                 events: { read: unused },
+                // 本用例不访问私有模型记录。
+                modelAttempts: { read: unused, history: unused },
                 toolInvocations: { read: unused, evidence: unused },
                 toolApprovals: { read: unused },
                 checkpoints: { latest: unused },

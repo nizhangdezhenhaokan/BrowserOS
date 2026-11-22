@@ -164,6 +164,8 @@ function storage() {
       turns: { read: unused },
       items: { read: unused, history: unused },
       admissions: { find: unused },
+      // 本用例不访问私有模型记录。
+      modelAttempts: { read: unused, history: unused },
       toolInvocations: { read: unused, evidence: unused },
       toolApprovals: { read: unused },
       checkpoints: { latest: unused },
@@ -233,12 +235,20 @@ function storage() {
         turns: { ...base.turns, insert: unused, save: unused },
         items: { ...base.items, insert: unused, save: unused },
         admissions: { ...base.admissions, insert: unused },
+        // 本用例不访问私有模型记录。
+        modelAttempts: {
+          read: unused,
+          history: unused,
+          admit: unused,
+          settle: unused,
+        },
         toolInvocations: {
           read: unused,
           evidence: unused,
           admit: unused,
           advance: unused,
           claim: unused,
+          withinDispatchBudget: unused,
           retain: unused,
         },
         toolApprovals: {

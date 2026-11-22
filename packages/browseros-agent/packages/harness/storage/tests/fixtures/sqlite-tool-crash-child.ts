@@ -15,6 +15,7 @@ const harness = await openToolHarness(path, {
       entered.resolve()
       await blockedPolicy.promise
     }
+    return undefined
   },
   async execute() {
     if (boundary === 'after-claim') throw new Error('占用窗口不得进入适配器')

@@ -456,6 +456,17 @@ function assertStoredIntent(value: JsonValue, intent: ToolInvocationIntent) {
   for (const resource of intent.resources) captureResource(resource)
 }
 
+/** 准备评估与持久快照使用同一份 intent 校验，不借用账本状态。 */
+export function captureToolIntent(input: unknown): ToolInvocationIntent {
+  const data = snapshotToolJson(input)
+  if (data === undefined) throw new Error('工具 intent 必须是 JSON 数据')
+  const intent = data as unknown as ToolInvocationIntent
+  assertStoredIntent(data, intent)
+  identity(intent.invocationId)
+  captureToolOrigin(intent.origin)
+  return intent
+}
+
 function assertStoredAuthorization(
   value: JsonValue,
   authorization: ToolDispatchAuthorization,

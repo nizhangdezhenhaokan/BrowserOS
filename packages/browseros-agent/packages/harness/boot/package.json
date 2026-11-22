@@ -1,0 +1,25 @@
+{
+  "name": "@browseros/harness-boot",
+  "version": "0.1.0",
+  "description": "GensideAI Harness 的 Host 静态装配",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "exports": {
+    "./core-bootstrap": "./src/core-bootstrap.ts",
+    "./factories/read-current-tool-policy": "./src/factories/read-current-tool-policy.ts",
+    "./factories/thread-tool-policy-owner": "./src/factories/thread-tool-policy-owner.ts",
+    "./factories/verify-dispatch-claim": "./src/factories/verify-dispatch-claim.ts",
+    "./lifecycle/host-lifecycle": "./src/lifecycle/host-lifecycle.ts",
+    "./lifecycle/startup-recovery": "./src/lifecycle/startup-recovery.ts"
+  },
+  "dependencies": {
+    "@browseros/harness-core": "workspace:*",
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-protocol": "workspace:*",
+    "@browseros/harness-storage": "workspace:*"
+  }
+}

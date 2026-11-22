@@ -39,6 +39,7 @@ import {
   createTurnController,
   type TurnControllerDependencies,
 } from '../../src/runtime/turn-controller'
+import { createScopeRegistry } from '../../src/scopes/scope-registry'
 
 /** 明确结果独立于 EOF/finished；用量或未知调用不从公共卡片补造。 */
 function settled(
@@ -298,6 +299,8 @@ function storage(driver: 'native-loop' | 'acp' = 'native-loop') {
               a.request.clientRequestId === requestId,
           ) ?? null,
       },
+      // 本用例不访问私有模型记录。
+      modelAttempts: { read: unused, history: unused },
       toolInvocations: { read: unused, evidence: unused },
       toolApprovals: { read: unused },
       checkpoints: { latest: async () => data.checkpoint },
@@ -434,12 +437,20 @@ function storage(driver: 'native-loop' | 'acp' = 'native-loop') {
               staged.admissions.push(structuredClone(admission))
             },
           },
+          // 本用例不访问私有模型记录。
+          modelAttempts: {
+            read: unused,
+            history: unused,
+            admit: unused,
+            settle: unused,
+          },
           toolInvocations: {
             read: unused,
             evidence: unused,
             admit: unused,
             advance: unused,
             claim: unused,
+            withinDispatchBudget: unused,
             retain: unused,
           },
           toolApprovals: {
@@ -498,6 +509,7 @@ function harness(
   preparePersistence?: (port: HarnessPersistence) => void,
 ) {
   const db = storage(kind)
+  const scopes = createScopeRegistry('host-1')
   // 在服务捕获方法前注入确认故障，避免测试只替换已经不再消费的端口成员。
   preparePersistence?.(db.port)
   const selected = plan()
@@ -604,6 +616,7 @@ function harness(
       hostEpoch: 'host-1',
       persistence: db.port,
     }),
+    scopeRegistry: scopes,
     driverRegistry,
     resolveOwnerScope,
     authorizeDispatch,
@@ -622,6 +635,7 @@ function harness(
   }
   return {
     ...db,
+    scopes,
     selected,
     denied,
     authorize,
@@ -639,7 +653,98 @@ function harness(
   }
 }
 
-// 实际 Controller 消费 mailbox：短事务过载不能导致重跑，停止后仍须保存终态。
+// 与真实接纳夹具生成的第一个执行及其资源作用域对应。
+const firstScope = {
+  hostEpoch: 'host-1',
+  principal: { profileId: 'profile-1', subjectId: 'subject-1' },
+  execution: {
+    threadId: 'thread-1',
+    turnId: 'turn-1',
+    agentInstanceId: 'instance-1',
+  },
+  resourceScopeId: 'resource-scope',
+}
+
+test.each(['native-loop', 'acp'] as const)(
+  '%s 只在最终授权后登记，Driver 退出先于 EOF 时立即撤销',
+  async (kind) => {
+    const h = harness(kind)
+    const run = channel()
+    h.authorizeDispatch.mockImplementation(async () => {
+      expect(h.scopes.resolve(firstScope)).toBeUndefined()
+      return { ok: true, value: null }
+    })
+    const execute = kind === 'acp' ? h.acpExecute : h.execute
+    execute.mockImplementation(() => {
+      expect(h.scopes.resolve(firstScope)).toEqual(firstScope)
+      return run.run
+    })
+    const c = h.create()
+    await c.facade.startTurn(caller(), params())
+    await until(() => execute.mock.calls.length === 1)
+    expect(h.scopes.resolve(firstScope)).toEqual(firstScope)
+    run.exit.resolve()
+    await until(() => !h.scopes.resolve(firstScope))
+    expect(c.owner.inspect()).toHaveLength(1)
+    run.push(settled())
+    run.close()
+    await c.owner.wait()
+    expect(h.state.turns[0]?.status).toBe('completed')
+  },
+)
+
+test('已有作用域冲突时拒绝派发，并保留原 owner 的撤销权', async () => {
+  const h = harness()
+  const previous = {
+    ...firstScope,
+    execution: { ...firstScope.execution, agentInstanceId: 'previous' },
+  }
+  const original = h.scopes.register(previous)
+  const c = h.create()
+  await c.facade.startTurn(caller(), params())
+  await c.owner.wait()
+  expect(h.execute).not.toHaveBeenCalled()
+  expect(h.scopes.resolve(previous)).toEqual(previous)
+  expect(h.state.turns[0]?.status).toBe('interrupted')
+  original.dispose()
+})
+
+test('登记期间到期时撤销新作用域，Driver 零调用', async () => {
+  const h = harness()
+  h.selected.deadlineAt = 2000
+  const register = mock((scope: typeof firstScope) => {
+    const registration = h.scopes.register(scope)
+    h.now.mockReturnValue(2000)
+    return registration
+  })
+  h.dependencies.scopeRegistry = { register }
+  const c = h.create()
+  await c.facade.startTurn(caller(), params())
+  await c.owner.wait()
+  expect(register).toHaveBeenCalledTimes(1)
+  expect(h.execute).not.toHaveBeenCalled()
+  expect(h.scopes.resolve(firstScope)).toBeUndefined()
+  expect(h.state.turns[0]?.status).toBe('cancelled')
+})
+
+test('作用域释放返回异步结果时保留 owner 和原回执，重试不再释放', async () => {
+  const h = harness()
+  const dispose = mock(async () => {
+    throw new Error('未确认')
+  })
+  h.dependencies.scopeRegistry = { register: () => ({ dispose }) }
+  const c = h.create()
+  await c.facade.startTurn(caller(), params())
+  const { executions } = await c.owner.wait()
+  const pending = executions[0]
+  if (!pending) throw new Error('应保留待核对 owner')
+  expect(pending.settlementBlocked).toBe(true)
+  await expect(c.owner.retrySettlement(pending.target)).rejects.toThrow(
+    '作用域释放尚未确认',
+  )
+  expect(dispose).toHaveBeenCalledTimes(1)
+})
+
 test('每轮控制容量满时核对明确拒绝，取消资格立即撤销，排空后仍可结算', async () => {
   const h = harness(),
     entered = deferred(),
@@ -689,6 +794,8 @@ test('Driver 长执行不占短控制邮箱，容量一仍能及时取消并保�
     }),
   ).toMatchObject({ ok: true, value: { status: 'cancelling' } })
   expect(h.state.turns[0]?.status).toBe('cancelling')
+  expect(h.scopes.resolve(firstScope)).toBeUndefined()
+  expect(c.owner.inspect()).toHaveLength(1)
   run.push(settled())
   run.close()
   run.exit.resolve()
@@ -1936,7 +2043,9 @@ describe('TurnController 期限和故障注入', () => {
 
   test('execute 返回句柄前抛错仍须领域确认，不伪造正常完成', async () => {
     const h = harness()
+    let wasRegistered = false
     h.execute.mockImplementation(() => {
+      wasRegistered = !!h.scopes.resolve(firstScope)
       throw new Error('准备失败')
     })
     const c = h.create()
@@ -1947,6 +2056,8 @@ describe('TurnController 期限和故障注入', () => {
     )
     expect(h.state.turns[0]?.status).toBe('interrupted')
     expect(h.execute).toHaveBeenCalledTimes(1)
+    expect(wasRegistered).toBe(true)
+    expect(h.scopes.resolve(firstScope)).toBeUndefined()
   })
 
   test('取消控制调用未退出时也保留 owner，观察超时不丢句柄', async () => {

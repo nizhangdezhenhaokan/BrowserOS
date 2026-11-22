@@ -23,6 +23,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import type { CallerContext } from '@browseros/harness-core-api/execution-context'
 import type { PersistenceWriteResult } from '@browseros/harness-core-api/ports/persistence'
 import type {
   PolicyService,
@@ -159,6 +160,7 @@ export interface ToolExecutorDependencies
   readonly waitForApproval: (
     pending: Readonly<PendingApproval>,
     signal: AbortSignal,
+    caller: Extract<CallerContext, { type: 'internal' }>,
   ) => Promise<Readonly<ApprovalRespondResult> | null>
   readonly transformArguments?: (
     descriptor: ToolDescriptor,
@@ -387,7 +389,8 @@ function makePending(
   )
 }
 
-function captureApprovalDecision(
+/** 账本的决定回执与原审批定位和有效时间逐项对应。 */
+export function captureApprovalDecision(
   input: unknown,
   pending: Readonly<PendingApproval>,
   now: number,
@@ -671,8 +674,13 @@ async function runInvocation(
       emit({ type: 'approval-required', approval: pending })
       let stop = approvalStopped()
       if (stop) return settle(stop)
+      const caller = Object.freeze({
+        type: 'internal' as const,
+        hostEpoch: proposed.context.hostEpoch,
+        principal: proposed.context.principal,
+      })
       const approved = await attempt(() =>
-        deps.waitForApproval(pending, waiting.signal),
+        deps.waitForApproval(pending, waiting.signal, caller),
       )
       stop = approvalStopped()
       if (stop) return settle(stop)

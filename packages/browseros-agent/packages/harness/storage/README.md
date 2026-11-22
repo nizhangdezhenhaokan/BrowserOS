@@ -8,7 +8,7 @@ GensideAI Native Harness 的持久化模块，包名为 `@browseros/harness-stor
 
 `src/api.ts` 已声明构造与生命周期契约。SQLite 层已实现连接管理、迁移、有界租用、访问范围绑定、Host 写入资格、事务上下文、统一读写协调、事件存储、Thread/Turn/Item 等仓储、提交一致性检查和固定边界历史查询。工厂已装配私有工具调用和审批仓储，覆盖首次接纳、审批决定和一次消费、排他占用、派发、结算和授权点查。上述边界已连接真实 SQLite 验证。生产 boot 的授权和外部资源隔离仍待接线。
 
-迁移清单已登记版本 1 至 4。公共工厂从 `@browseros/harness-storage/create-sqlite-storage` 导入，配置和句柄类型从 `@browseros/harness-storage/api` 导入。
+迁移清单已登记版本 1 至 6。版本 6 装配私有模型调用仓储，保存完整请求、结算和 usage，并提供同一快照的内部历史事实。公共工厂从 `@browseros/harness-storage/create-sqlite-storage` 导入，配置和句柄类型从 `@browseros/harness-storage/api` 导入。
 
 集成测试已将真实 Core 工厂、SQLite 工厂和启动恢复接入同一个文件库，覆盖正常关闭重开及旧 Host 在独立进程中异常退出后的恢复。
 
@@ -55,6 +55,8 @@ storage/
 │   │   │   ├── item-repository.ts     # 当前 Item 投影及 lastSeq 比较更新
 │   │   │   ├── admission-repository.ts
 │   │   │   │                          # 不可覆盖的幂等接纳记录
+│   │   │   ├── model-attempt-repository.ts
+│   │   │   │                          # 模型请求、结算与内部历史事实
 │   │   │   ├── tool-invocation-repository.ts
 │   │   │   │                          # 首次接纳、授权读写、占用和效果证据
 │   │   │   ├── approval-repository.ts # 原审批请求、决定、撤回及一次性消费
@@ -69,7 +71,9 @@ storage/
 │       ├── 0001-harness.sql            # 首期表、索引、外键和唯一约束
 │       ├── 0002-host-ownership.sql     # 持久 Host 资格和授予代次
 │       ├── 0003-tool-invocations.sql   # 私有工具调用与全库唯一调用 ID
-│       └── 0004-tool-approvals.sql     # 派发占用、审批及版本化效果证据
+│       ├── 0004-tool-approvals.sql     # 派发占用、审批及版本化效果证据
+│       ├── 0005-tool-dispatch-budget-index.sql # 已占用调用的预算账户索引
+│       └── 0006-model-attempts.sql     # 私有模型尝试和历史索引
 └── tests/
     ├── unit-of-work.test.ts           # 上下文有效期、SQLite 快照和提交结果
     ├── scope-and-host.test.ts         # 访问范围与双连接 Host 写入隔离
@@ -84,7 +88,8 @@ storage/
     ├── integration/
     │   ├── core-sqlite.test.ts         # 真实 Core + SQLite 组合
     │   ├── crash-recovery.test.ts      # 独立进程退出、重开及恢复
-    │   └── tool-ledger-sqlite.test.ts   # 真实 Executor、审批事务及两个崩溃窗口
+    │   ├── model-attempt-sqlite.test.ts # 派发门槛、模型结算、工具配对和重开
+    │   └── tool-ledger-sqlite.test.ts   # 真实 Policy、Executor、审批事务及崩溃窗口
     └── fixtures/
         ├── core-sqlite-harness.ts        # 集成测试共享的 Core 和 Storage 接线
         ├── sqlite-crash-child.ts         # 在提交前或确认返回前等待强制终止
@@ -203,11 +208,21 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 
 仓储从同一事务的追加批次核对指定序号的 `turn/created` 及携带完整有序输入的 `item/created`。Core 先保存对应 Turn 和 Item，再在更新 Thread 水位前插入接纳记录。SQL 一次性核对这两个投影行，并用现有复合主键插入记录。重复插入或关联失败会使事务回滚。全部受影响 Thread 的最终投影与槽位检查由提交校验负责。
 
+### 私有模型调用仓储
+
+`modelAttempts.admit()` 核对真实活跃 Turn、原 Host、主体、授权和执行实例。普通 step 还核对接纳时固定的模型。请求以 Profile、Thread、Turn、逻辑请求 ID 和 attempt 为键。重试须沿用同一配置、输入及用途，按前次已结算记录顺序递增。重复请求或已有在途、可进入历史的同一步请求返回 false。Core 只在首次写入确认提交后派发。 [模型账本](../core/README.md#sqlite-模型调用账本与内部历史)
+
+`settle()` 只更新原 Host 所拥有且尚未结算的记录，保存监督状态和规范结果，包括部分输出、Provider 关联与累计 usage。取消后已观察结果仍可入账。原请求因硬退出或提交不明留下时，`settlement: null` 保留待核对事实。新 Host 在当前授权下可读取旧记录，通过原身份核对提交。
+
+`history(threadId, maxRecords)` 在同一读事务中读取已授权主体的原接纳输入、模型记录与原执行工具反馈，并返回公共事件水位。超过总记录数就失败，Core 依据这些事实重建 Context 历史。私有模型原文、推理和工具反馈留在内部窄视图，公共历史依然读公共 Item。 [仓储](src/sqlite/repositories/model-attempt-repository.ts) · [持久化端口](../core-api/src/ports/persistence.ts)
+
 ### 私有工具调用仓储
 
 `toolInvocations.admit(initial)` 由当前 Host 写事务执行。已授权的写范围提供 Profile 和主体，复合外键锁定真实 Thread/Turn。仓储保存原 Host、调用来源、执行实例、Item 引用、固定工具注册、快照版本及时间。首批接纳 `model` 和 `tool-task` 的 `prepared` 快照，`intent` 与 `authorization` 均为 `null`。首次插入返回 `true`，写入以外层事务确认提交为准。重复 `invocationId` 返回 `false` 并保留原记录，由调用方选择回滚接纳事务。
 
 `toolInvocations.read(invocationId)` 在 SQL 内限定当前 Profile、主体和授权 Thread。范围内无匹配行时返回 `null`，命中的记录会核对 JSON 与调用及 Turn 索引。当前授权可读取旧 Host 保留的记录。`advance` 比较原快照与版本，核对固定 intent 和实际授权，再推进派发或终态。`claim` 对运行中的原 Turn 一次性记录排他占用，随后才进入执行边界。输出无法规范化时，按原 `invocationId` 和快照版本另存效果证据，后续阶段推进保留该证据。
+
+`withinDispatchBudget(snapshot)` 在同一写事务内核对本次暂存占用与完整快照，再按 Profile 和原预算账户检查 `maxToolCalls`。查询只返回是否超额，计入已提交的历史占用和本次暂存占用。失败随原事务回滚。预算账户与限额由 Boot 从持久接纳记录核对。 [Boot 派发占用](../boot/README.md#派发占用核验)
 
 ### 私有审批仓储
 
@@ -253,7 +268,7 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 
 ## 版本与迁移
 
-数据库迁移版本、事件 schemaVersion、Core projectorVersion 和分页游标版本分别管理。`manifest.ts` 将版本 1 至 4 的 SQL 作为文本内联到 Bun 构建产物。清单从 1 起按顺序对应 `user_version`，新版本追加在末尾。SQL 用 `--> statement-breakpoint` 分隔语句，每段包含一条 SQL。事务控制和文件标记由迁移器统一执行。
+数据库迁移版本、事件 schemaVersion、Core projectorVersion 和分页游标版本分别管理。`manifest.ts` 将版本 1 至 6 的 SQL 作为文本内联到 Bun 构建产物。清单从 1 起按顺序对应 `user_version`，新版本追加在末尾。SQL 用 `--> statement-breakpoint` 分隔语句，每段包含一条 SQL。事务控制和文件标记由迁移器统一执行。
 
 `migrateSqliteStorage` 要求连接已启用外键且没有活动事务。它先以 `BEGIN IMMEDIATE` 取得写锁，再检查文件头。版本 0 只接受应用标记为 0 且没有 Schema 对象的数据库。已建库要求 `application_id` 等于 `0x47485354`，当前版本直接通过，超出支持范围的版本明确失败。待应用的 SQL、首次应用标记和目标版本在同一事务提交。执行或提交失败时回滚仍活动的迁移事务，若回滚也失败，则一并抛出两种异常。连接由调用方持有，迁移失败的连接不能发布到 Core。
 
@@ -263,9 +278,15 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 
 版本 4 给工具调用追加派发占用，并创建 `harness_tool_approvals` 和 `harness_tool_observations`。已有版本 3 调用的占用初始值为 0。
 
+版本 5 用部分表达式索引覆盖已占用调用的 Profile 和预算账户，升级后既有占用按原 intent 纳入查询。
+
+版本 6 追加 `harness_model_attempts` STRICT 表，按复合键引用原 Turn，并为私有 attempt 和模型来源工具调用建立历史读取索引。升级保留原数据，已有公共摘要继续作为公共投影，私有模型表从新写入开始记录。
+
 事件存储和各仓储复用已有 DTO、Schema 和持久记录契约，分别校验 SQL 行、持久格式及索引一致性。不得序列化 AbortSignal、事务句柄、服务对象、活动资源或原生 grants，也不借通用 JSON 字段绕过类型化仓储。
 
 ## 复用依据
+
+- 私有模型仓储直接复用统一事务、授权绑定、原接纳和工具账本解码，以及与 Core 共用的模型请求/结果结构校验。Codex 在 `turn.rs` 采样收尾同时保留模型请求状态、Provider 响应和已观察用量，依赖 Rust Session 和采样 Hook。DeepSeek Harness 的 `appendBatch` / `readPrefix` 使用 `node:sqlite`、SessionEvent 与 Cordis 协调器，`agent.ts` 将完整助手消息和用量追加到会话日志。这里采用原尝试关联和同一事务读边界，写入沿用既有 Bun SQLite 统一事务与类型化仓储。 [Codex 采样收尾](../../../../../../codex/codex-rs/core/src/session/turn.rs#L3537) · [DeepSeek SQLite 读写](../../../../../../deepseek-harness/packages/session/session-persistence-sqlite/src/index.ts#L245) · [DeepSeek 模型用量](../../../../../../deepseek-harness/packages/core/agent-loop/src/agent.ts#L379)
 
 - Codex 的 `InvocationReservation::reserve()` 在原 Turn 的调用 ID 上先排他预留，退出后释放进程内登记。本项目采用先占用后执行的顺序，改为 SQLite 的全库原调用条件更新，并保留占用供重启核对。DeepSeek 的 `ApprovalService.request()` 在打开的 Turn 中分别追加请求和决定；本项目直接复用自己的事务、投影器和协议 Schema，并增设权威消费记录，审批等待位于事务之外。 [Codex 占用](../../../../../../codex/codex-rs/core/src/agent/host/invocation.rs) · [DeepSeek 审批](../../../../../../deepseek-harness/packages/interaction/user-approval/src/index.ts)
 - 工具接纳直接复用现有事务、Host 写入资格和范围绑定，以及 core-api 的工具快照、protocol 的 JSON 和 Thread 来源 Schema。Codex（`67f0994b53`）的 `apply_projection()` 对实时 Item 使用定向 `ON CONFLICT ... DO NOTHING`，这里将 SQL 冲突目标改为全库唯一的 `invocation_id`，并将零行写入报告为接纳冲突。Codex 的 `ExecutedToolCalls` 是进程内观测收集。DeepSeek（`47f943859b`）的 `SqliteKvUnit` 会更新已存在的值，`appendBatch()` 使用 `node:sqlite` 和 Session 事件事务，`ApprovalService.request()` 将请求和决定分别记录为 Session 事件。当前仓储沿用本项目的 Bun 单一事务和不可覆盖接纳语义。 [Codex SQL 投影](../../../../../../codex/codex-rs/thread-store/src/local/thread_history.rs) · [Codex 调用观测](../../../../../../codex/codex-rs/core/src/tools/executed_tool_calls.rs) · [DeepSeek KV](../../../../../../deepseek-harness/packages/storage/storage-sqlite/src/unit.ts) · [DeepSeek 批次提交](../../../../../../deepseek-harness/packages/session/session-persistence-sqlite/src/index.ts) · [DeepSeek 审批](../../../../../../deepseek-harness/packages/interaction/user-approval/src/index.ts)
@@ -311,7 +332,9 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 4. 实现固定边界历史分页和游标校验。
 5. 连接真实 Core 与 SQLite，验证重开、独立进程退出及恢复。
 6. 接入私有工具调用首次接纳和点查，验证版本 2 升级、全库唯一约束、权限隔离及重开。
-7. 组合真实 Executor 和 SQLite，验证审批原凭据、授权事务回滚、派发占用、效果留存和跨进程核对。
+7. 组合真实 PolicyService、Executor 和 SQLite，验证审批原凭据、授权事务回滚、派发占用、效果留存和跨进程核对。使用受控权威规则验证 Hook 变换、撤权和策略换版时工具零调用。
+8. Boot 复用 SQLite 工厂并在 Core 排空后关闭数据库。真实装配用例验证等待启动检查或 Driver 工具退出时保留原写入资格。 [Boot 启停](../boot/README.md#core-启停装配)
+9. 接入模型尝试账本。使用 FakeModel、真实 Core、SQLite 和统一 ToolExecutor 验证两次提交、并发保护、工具配对和历史重开。 [模型账本集成测试](tests/integration/model-attempt-sqlite.test.ts)
 
 验证重点为真实数据库事务中的幂等/并发互斥、回调捕获错误后的完整回滚、句柄失效、跨 Profile/旧 Host 拒绝、固定历史边界、提交确认丢失后不重跑，以及关闭期间的在途排空。硬退出用例采用独立进程，不能只重建内存对象。
 
@@ -321,7 +344,7 @@ storage.types.ts 只参与编译，覆盖真实 Core 投影器的签名兼容、
 
 `crash-recovery.test.ts` 强制终止独立 Bun 写入进程。提交前终止时，重开保留此前已提交的原 Turn 和部分输出，未提交的 Thread 创建不可见。已提交接纳但 Core 未收到确认时，重开可找到完整接纳批次。两种场景均检查旧 Host 授予须经核验才可接管，并通过真实启动恢复将原 Turn 收敛为 `interrupted`。重试原请求返回原凭据，既有事件前缀保持一致，且没有新的 Driver 调用。
 
-生产 boot 仍需接入实际授权、外部资源隔离和可信恢复工作集。进程终止测试使用本地文件库、可控 Driver 和显式核验接线。
+Boot 已通过同一 SQLite 端口接入启动恢复。进程终止测试使用本地文件库、可控 Driver 和显式核验接线。产品 Host 负责提供实际授权、外部资源隔离证明和完整可信恢复工作集。 [Boot 启动恢复](../boot/README.md#启动恢复)
 
 本次目录骨架检查（2026-11-18）：已核对 34 个具名文件及 fixtures 目录，package.json、tsconfig.json 均可解析。直接调用仓库已安装的 TypeScript 编译器，通过 `node node_modules/typescript/bin/tsc --noEmit --project packages/harness/storage/tsconfig.json` 检查，退出码为 0。该结果仅说明当前配置和占位模块可编译，没有验证运行时或编译期业务断言。
 
@@ -397,3 +420,7 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 - 2026-11-20 修复工厂在拒绝外部库或旧 Host 时改写日志模式、同一租约嵌套读写自锁，以及时钟、事件 ID 和 Item 投影器异步失败引发未处理拒绝的问题。复用原有迁移、Host 授予和失败收尾。日志配置顺序参考 Codex 的 SQLite 连接初始化，租约使用 DeepSeek Agent 源码中同样的 Node 异步上下文机制，并按本实例当前租约识别重入。同步钩子共用 Storage 原有 Promise 检查，并沿用 Core 通过原生 then 观察拒绝的做法。 [Codex SQLite 连接](../../../../../../codex/codex-rs/state/src/sqlite/connection.rs) · [DeepSeek Agent](../../../../../../deepseek-harness/packages/core/agent/src/index.ts) · [Core 同步完成检查](../core/src/synchronous-completion.ts)
 - 2026-11-21 登记版本 3，接入私有工具准备快照的首次接纳和授权点查。新增真实 SQLite 用例验证版本 2 升级、全库去重、范围隔离、回滚及重开，Storage 全部 121 项测试通过。审批与派发结算随后续批次接入。
 - 2026-11-21 登记版本 4，实现审批请求、决定、撤回及一次性消费，补齐工具状态比较、占用、派发、结算及效果证据。集成测试通过真实 Executor、Core 适配和 SQLite 核对两处独立进程退出窗口。
+- 2026-11-21 工具账本集成测试接入真实 PolicyService，共用现有授权、占用和审批消费读面。新增 Hook 变换、撤权、策略换版的组合验证，权威规则由测试夹具提供。Storage 全部 133 项测试和 CI 套件选择 17 项测试通过。
+- 2026-11-22 登记工具占用预算索引，复用原调用行提供同事务次数核验。验证版本 4 升级保留历史占用。
+- 2026-11-21 迁移清单显式引用 SQL 文本声明，供 Boot 导入 SQLite 工厂时复用。提取已有集成夹具的 Core 参数，供 Boot 装配测试使用。 [Boot 装配测试](../boot/tests/core-bootstrap.test.ts)
+- 2026-11-22 登记迁移 6，保存私有模型请求、结果与 usage，支持从原输入、模型及工具记录进行一致读取。真实 SQLite 验证版本 5 升级、派发前提交可见性、取消、提交确认丢失、权限隔离、工具反馈与重开。 [仓储](#私有模型调用仓储)

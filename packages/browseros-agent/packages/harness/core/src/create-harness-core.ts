@@ -32,6 +32,10 @@ import {
   type TurnController,
   type TurnControllerDependencies,
 } from './runtime/turn-controller'
+import {
+  createScopeRegistry,
+  type ScopeRegistry,
+} from './scopes/scope-registry'
 
 /** 由 Core 持有的独立启动 signal，不来自连接、查询或任一已接纳 Turn。 */
 export interface HarnessCoreStartupContext {
@@ -56,6 +60,7 @@ export type HarnessCoreDependencies = Pick<
   Pick<
     TurnControllerDependencies,
     | 'resolveOwnerScope'
+    | 'scopeRegistry'
     | 'authorizeDispatch'
     | 'verifySettlement'
     | 'verifyWait'
@@ -123,7 +128,8 @@ function capture(input: HarnessCoreDependencies) {
       (name) =>
         typeof name !== 'string' ||
         (!required.includes(name as (typeof required)[number]) &&
-          name !== 'verifyWait'),
+          name !== 'verifyWait' &&
+          name !== 'scopeRegistry'),
     )
   )
     throw new Error('Core 构造参数字段不匹配')
@@ -281,6 +287,9 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
       reconciliation,
       driverRegistry: registry,
       resolveOwnerScope,
+      scopeRegistry: Object.hasOwn(values, 'scopeRegistry')
+        ? (object(values.scopeRegistry) as Pick<ScopeRegistry, 'register'>)
+        : createScopeRegistry(hostEpoch),
       authorizeDispatch,
       verifySettlement,
       scheduleDeadline,
