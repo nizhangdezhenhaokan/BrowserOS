@@ -15,8 +15,6 @@ import {
   stagePendingPanelFiles,
 } from '@/modules/chat/pending-panel-files'
 import { useChatTargetSelection } from '@/modules/chat/use-chat-target-selection'
-import { ImportDataHint } from '@/screens/newtab/index/ImportDataHint'
-import { useShowImportHint } from '@/screens/newtab/index/import-hint.hooks'
 import {
   ConversationInput,
   type ConversationInputSendInput,
@@ -80,7 +78,6 @@ async function sendHomeMessageToSidePanel(input: ConversationInputSendInput) {
 
 export const AgentCommandHome: FC = () => {
   const navigate = useNavigate()
-  const showImportHint = useShowImportHint()
   const { supports, isLoading: capabilitiesLoading } = useCapabilities()
   const supportsInlineChat = supports(Feature.NEWTAB_CHAT_SUPPORT)
   const llmRoutingMode = resolveHomeLlmRoutingMode({
@@ -203,8 +200,6 @@ export const AgentCommandHome: FC = () => {
           />
         </div>
       </div>
-
-      {showImportHint ? <ImportDataHint /> : null}
     </AttachmentViewerLayout>
   )
 }

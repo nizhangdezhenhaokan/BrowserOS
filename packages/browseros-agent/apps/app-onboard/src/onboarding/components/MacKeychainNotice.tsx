@@ -14,7 +14,7 @@ export function MacKeychainPreview() {
           </div>
           <div className="min-w-0 flex-1">
             <p className="m-0 font-bold text-[13px] leading-[17px]">
-              GensideAI 助手想要使用钥匙串中存储在“Chrome 安全存储”里的机密信息。
+              智慧小财神助手想要使用钥匙串中存储在“Chrome 安全存储”里的机密信息。
             </p>
             <p className="my-3 text-xs leading-[17px]">
               若要允许此操作，请输入“登录”钥匙串密码。

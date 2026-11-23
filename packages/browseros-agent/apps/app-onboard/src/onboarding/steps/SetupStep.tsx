@@ -7,8 +7,7 @@ interface SetupStepProps {
   onRetry: () => void
 }
 
-/** Holds the browser-owned WebUI open while native prepares the product extension.
- * Native owns success navigation; this view only offers recovery after failure. */
+/** Shows progress or recovery while Chromium opens the browser window. */
 export function SetupStep({ failed, onRetry }: SetupStepProps) {
   return (
     <div className="flex flex-1 items-center">
@@ -26,13 +25,9 @@ export function SetupStep({ failed, onRetry }: SetupStepProps) {
             />
           )}
           <DisplayHeading>
-            {failed ? '设置未完成' : '正在完成设置'}
+            {failed ? '暂时无法打开浏览器' : '正在打开浏览器'}
           </DisplayHeading>
-          <StepCopy>
-            {failed
-              ? '请重试。'
-              : '正在准备 GensideAI，请稍候。'}
-          </StepCopy>
+          <StepCopy>{failed ? '请重试。' : '请稍候。'}</StepCopy>
         </div>
         {failed && (
           <Button type="button" size="lg" onClick={onRetry}>

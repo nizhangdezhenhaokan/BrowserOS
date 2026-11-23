@@ -56,7 +56,7 @@ export function MacKeychainDialog({
               导入 Chrome 登录信息
             </Dialog.Title>
             <Dialog.Description className="text-[15px] text-ink-2 leading-[23px]">
-              GensideAI 需要获得你的许可，才能从 Chrome 导入登录信息。
+              智慧小财神需要获得你的许可，才能从 Chrome 导入登录信息。
               <br />
               当 macOS 发出提示时，请输入 Mac 登录密码并点击
               <strong className="font-semibold text-ink">“允许”</strong>。

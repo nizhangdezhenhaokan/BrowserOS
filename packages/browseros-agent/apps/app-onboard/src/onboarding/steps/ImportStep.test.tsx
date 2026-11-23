@@ -315,7 +315,7 @@ describe('ImportStep', () => {
     )
     expect(html).toContain('已从 Google Chrome - Work 导入 7 项数据')
     expect(html).toContain('历史记录、书签')
-    expect(html).toContain('继续')
+    expect(html).toContain('开始浏览')
   })
 
   it('does not fabricate a success summary when progress is missing', () => {
@@ -345,51 +345,51 @@ describe('ImportStep', () => {
 
   it('leaves an enabled way forward when no profiles are found', () => {
     const html = render('picker', readyState({ sources: [] }))
-    const skip = buttonMarkupFor(html, '暂时跳过')
+    const skip = buttonMarkupFor(html, '跳过导入')
 
     expect(html).toContain('未找到浏览器配置文件。')
     expect(buttonMarkupFor(html, '请选择浏览器配置文件')).toContain('disabled=""')
-    expect(skip).toContain('暂时跳过')
+    expect(skip).toContain('跳过导入')
     expect(skip).not.toContain('disabled=""')
   })
 
   it('keeps the skip available when profiles are present', () => {
-    const skip = buttonMarkupFor(render('picker'), '暂时跳过')
+    const skip = buttonMarkupFor(render('picker'), '跳过导入')
 
-    expect(skip).toContain('暂时跳过')
+    expect(skip).toContain('跳过导入')
     expect(skip).not.toContain('disabled=""')
   })
 
   it('keeps the skip enabled while profiles are still being detected', () => {
     const html = render('picker', readyState({ status: 'detecting' }))
-    const skip = buttonMarkupFor(html, '暂时跳过')
+    const skip = buttonMarkupFor(html, '跳过导入')
 
     expect(html).toContain('正在查找配置文件')
-    expect(skip).toContain('暂时跳过')
+    expect(skip).toContain('跳过导入')
     expect(skip).not.toContain('disabled=""')
   })
 
   it('offers a skip out of a failed import', () => {
     const html = render('failed', readyState({ status: 'failed', sources: [] }))
-    const skip = buttonMarkupFor(html, '暂时跳过')
+    const skip = buttonMarkupFor(html, '跳过导入')
 
     expect(html).toContain('重试')
     expect(html).toContain('刷新配置文件')
-    expect(skip).toContain('暂时跳过')
+    expect(skip).toContain('跳过导入')
     expect(skip).not.toContain('disabled=""')
   })
 
   it('does not offer a skip while an import is running', () => {
     const html = render('importing', readyState({ status: 'importing' }))
 
-    expect(html).not.toContain('暂时跳过')
+    expect(html).not.toContain('跳过导入')
   })
 
   it('does not offer a skip once the import has succeeded', () => {
     const html = render('imported', readyState({ status: 'succeeded' }))
 
-    expect(html).toContain('继续')
-    expect(html).not.toContain('暂时跳过')
+    expect(html).toContain('开始浏览')
+    expect(html).not.toContain('跳过导入')
   })
 
   it('does not blame the user when there is no profile to pick', () => {

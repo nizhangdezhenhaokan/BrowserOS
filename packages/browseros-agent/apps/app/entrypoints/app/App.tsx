@@ -82,8 +82,7 @@ const router = createHashRouter(
 
       <Route path="features" element={<FeaturesPage />} />
 
-      {/* First-run setup, opened by the native onboarding on completion.
-            Outside every layout route on purpose: no sidebar, no chrome. */}
+      {/* Standalone setup route for browsers that still use this URL. */}
       <Route path="onboarding">
         <Route path="ai" element={<OnboardingAiPage />} />
         <Route index element={<Navigate to="/onboarding/ai" replace />} />

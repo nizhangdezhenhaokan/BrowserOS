@@ -5,28 +5,21 @@ import { StepWrap } from '../components/StepWrap'
 
 interface WelcomeStepProps {
   onPrimary: () => void
-  onSkip: () => void
 }
 
-/** Opening step: names the two things onboarding will do, then gets out of the way. */
-export function WelcomeStep({ onPrimary, onSkip }: WelcomeStepProps) {
+export function WelcomeStep({ onPrimary }: WelcomeStepProps) {
   return (
     <StepWrap>
       <DisplayHeading>
-        欢迎使用 <Em>GensideAI</Em>
+        欢迎使用 <Em>智慧小财神</Em>
       </DisplayHeading>
       <StepCopy>
-        只需两步即可完成设置：导入浏览器数据，然后连接你的智能体。
+        下一步可以选择是否导入其他浏览器的历史记录、书签和已保存的登录信息。
       </StepCopy>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" size="lg" onClick={onPrimary}>
-          开始设置
-          <ArrowRight className="size-4" />
-        </Button>
-        <Button type="button" size="lg" variant="ghost" onClick={onSkip}>
-          暂时跳过
-        </Button>
-      </div>
+      <Button type="button" size="lg" onClick={onPrimary}>
+        导入浏览器数据
+        <ArrowRight className="size-4" />
+      </Button>
     </StepWrap>
   )
 }

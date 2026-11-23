@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'bun:test'
-import { importPhaseFor } from './Onboarding'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { importPhaseFor, Onboarding } from './Onboarding'
+
+describe('Onboarding', () => {
+  it('shows two steps and offers to import data on the welcome page', () => {
+    const html = renderToStaticMarkup(<Onboarding />)
+
+    expect(html).toContain('aria-valuemax="2"')
+    expect(html).toContain('>导入浏览器数据<')
+  })
+})
 
 describe('importPhaseFor', () => {
   it('maps the Chromium importer status to a screen phase', () => {

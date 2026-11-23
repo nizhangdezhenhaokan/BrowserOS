@@ -290,7 +290,7 @@ export function ImportStep({
                 variant="ghost"
                 onClick={onContinue}
               >
-                暂时跳过
+                跳过导入
               </Button>
               {selectedSource?.profileName && (
                 <span className="text-ink-3 text-xs">
@@ -323,7 +323,7 @@ export function ImportStep({
             </div>
             <div className="text-[12.5px] text-ink-2">
               {state.error?.message ??
-                'GensideAI 无法完成此次导入。请重试或刷新配置文件列表。'}
+                '智慧小财神无法完成此次导入。请重试或刷新配置文件列表。'}
             </div>
           </div>
           <div className="flex flex-wrap gap-2.5">
@@ -347,7 +347,7 @@ export function ImportStep({
               variant="ghost"
               onClick={onContinue}
             >
-              暂时跳过
+              跳过导入
             </Button>
           </div>
         </>
@@ -361,8 +361,8 @@ export function ImportStep({
             sourceName={sourceName}
           />
           <Button type="button" size="lg" onClick={onContinue}>
+            开始浏览
             <ArrowRight className="size-4" />
-            继续
           </Button>
         </>
       )}
