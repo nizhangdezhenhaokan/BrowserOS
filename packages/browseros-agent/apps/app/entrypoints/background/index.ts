@@ -126,11 +126,14 @@ export default defineBackground(() => {
   })
 
   onOpenSidePanelWithSearch('open', async (messageData) => {
-    const currentTabsList = await chrome.tabs.query({
-      active: true,
-      currentWindow: true,
-    })
-    const currentTab = currentTabsList?.[0]
+    const currentTab =
+      messageData.sender.tab ??
+      (
+        await chrome.tabs.query({
+          active: true,
+          currentWindow: true,
+        })
+      )[0]
     if (
       typeof currentTab?.id === 'number' &&
       typeof currentTab.windowId === 'number'
@@ -141,13 +144,16 @@ export default defineBackground(() => {
       })
 
       if (opened) {
+        const action = { ...messageData.data, tabId: currentTab.id }
         setTimeout(() => {
           void tasks.run('search-actions:write', () =>
-            searchActionsStorage.setValue(messageData.data),
+            searchActionsStorage.setValue(action),
           )
         }, 500)
       }
+      return opened
     }
+    return false
   })
 
   chrome.runtime.onInstalled.addListener((details) => {

@@ -30,7 +30,10 @@ import {
 import { formatConversationHistory } from '@/lib/conversations/formatConversationHistory'
 import type { ChatRequestBrowserContext } from '@/lib/messaging/server/buildChatRequestBody'
 import { track } from '@/lib/metrics/track'
-import { searchActionsStorage } from '@/lib/search-actions/searchActionsStorage'
+import {
+  type SearchActionStorage,
+  searchActionsStorage,
+} from '@/lib/search-actions/searchActionsStorage'
 import { selectedTextStorage } from '@/lib/selected-text/selectedTextStorage'
 import { sentry } from '@/lib/sentry/sentry'
 import { stopAgentStorage } from '@/lib/stop-agent/stop-agent-storage'
@@ -63,6 +66,7 @@ import {
 } from './conversation-run-client'
 import { useExecutionHistoryTracker } from './execution-history-tracker.hooks'
 import { PanelConversationAttachment } from './panel-conversation-attachment'
+import { takePendingPanelFiles } from './pending-panel-files'
 import { toLlmProviderConfig } from './sidepanel-chat-targets'
 import { stripImageToolOutputs } from './tool-output-strip'
 
@@ -926,19 +930,57 @@ export const useChatSession = (options?: ChatSessionOptions) => {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only need to run this once
   useEffect(() => {
-    const unwatch = searchActionsStorage.watch((storageAction) => {
-      if (storageAction) {
-        if (optionsRef.current?.origin !== 'sidepanel') {
-          setSelectedMode(storageAction.mode)
+    if (optionsRef.current?.origin !== 'sidepanel') return
+    let active = true
+    let lastAttachmentToken: string | undefined
+
+    const deliver = async (
+      action: SearchActionStorage,
+      reportFailure: boolean,
+    ) => {
+      if (action.tabId !== undefined && action.tabId !== (await owningTab()))
+        return
+      if (!active) return
+
+      let files: FileUIPart[] | undefined
+      if (action.attachmentToken) {
+        if (action.attachmentToken === lastAttachmentToken) return
+        lastAttachmentToken = action.attachmentToken
+        files = await takePendingPanelFiles(action.attachmentToken).catch(
+          () => undefined,
+        )
+        if (!files?.length) {
+          if (reportFailure && active)
+            toast.error('附件未能送达，请重新选择文件后发送。')
+          return
         }
-        sendMessage({
-          text: storageAction.query,
-          action: storageAction.action,
-          skillMentions: storageAction.skillMentions,
-        })
       }
+      if (!active) return
+      await sendMessage({
+        text: action.query,
+        action: action.action,
+        skillMentions: action.skillMentions,
+        files,
+      })
+    }
+
+    const unwatch = searchActionsStorage.watch((action) => {
+      if (action)
+        void deliver(action, true).catch(() => {
+          if (active) toast.error('无法接收侧边栏消息，请重试。')
+        })
     })
-    return () => unwatch()
+    // A panel may initialize after the background has published the handoff.
+    void searchActionsStorage
+      .getValue()
+      .then((action) => {
+        if (action?.attachmentToken) return deliver(action, false)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+      unwatch()
+    }
   }, [])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only need to run this once

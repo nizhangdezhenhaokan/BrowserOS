@@ -1,5 +1,6 @@
 import type { SkillMention } from '@browseros/shared/skill-mentions'
 import type { FileUIPart } from 'ai'
+import type { AttachmentPreviewPosition } from '@/lib/attachment-preview'
 import type { StagedAttachment } from '@/lib/attachments'
 import { toAttachmentFilePart } from './attachment-file-parts'
 
@@ -9,6 +10,7 @@ interface PendingHomeMessage {
   token: string
   text: string
   files: FileUIPart[]
+  attachmentPreview?: AttachmentPreviewPosition
   skillMentions?: SkillMention[]
   createdAt: number
 }
@@ -19,6 +21,7 @@ let expiration: ReturnType<typeof setTimeout> | null = null
 export function stagePendingHomeMessage(input: {
   text: string
   attachments: StagedAttachment[]
+  attachmentPreview?: AttachmentPreviewPosition
   skillMentions?: SkillMention[]
 }): string {
   clearPending()
@@ -27,6 +30,7 @@ export function stagePendingHomeMessage(input: {
     token,
     text: input.text,
     files: input.attachments.map(toAttachmentFilePart),
+    attachmentPreview: input.attachmentPreview,
     skillMentions: input.skillMentions,
     createdAt: Date.now(),
   }
@@ -44,6 +48,9 @@ export function consumePendingHomeMessage(
   return {
     text: message.text,
     files: message.files,
+    ...(message.attachmentPreview
+      ? { attachmentPreview: message.attachmentPreview }
+      : {}),
     ...(message.skillMentions?.length
       ? { skillMentions: message.skillMentions }
       : {}),

@@ -22,6 +22,7 @@ import {
   ReasoningContent,
   ReasoningTrigger,
 } from '@/components/ai-elements/reasoning'
+import { MessageAttachmentButtons } from '@/components/chat/AttachmentViewer'
 import { ExpertEvidenceCitations } from '@/components/chat/ExpertEvidenceCitations'
 import { SkillMentionText } from '@/components/chat/SkillMentionChip'
 import type { ChatAction } from '@/lib/chat-actions/types'
@@ -71,7 +72,11 @@ function getVisibleMessage(
     message.role === 'user'
       ? readMessageSkillMentions(messageText, message.metadata)
       : []
-  return { segments, evidence, messageText, skillMentions }
+  const files =
+    message.role === 'user'
+      ? message.parts.filter((part) => part.type === 'file')
+      : []
+  return { segments, evidence, messageText, skillMentions, files }
 }
 
 function renderUserContent(
@@ -113,7 +118,8 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
               isStreaming,
             )
             if (!visible) return null
-            const { segments, evidence, messageText, skillMentions } = visible
+            const { segments, evidence, messageText, skillMentions, files } =
+              visible
 
             const toolBatches = segments.filter((s) => s.type === 'tool-batch')
             const lastToolBatchKey = toolBatches[toolBatches.length - 1]?.key
@@ -165,6 +171,7 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
                         : undefined
                     }
                   >
+                    <MessageAttachmentButtons files={files} />
                     {renderUserContent(action, messageText, skillMentions) ??
                       segments.map((segment) => {
                         switch (segment.type) {

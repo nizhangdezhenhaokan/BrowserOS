@@ -1,5 +1,6 @@
 import { Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { AttachmentViewerLayout } from '@/components/chat/AttachmentViewer'
 import { createBrowserOSAction } from '@/lib/chat-actions/types'
 import {
   SIDEPANEL_AI_TRIGGERED_EVENT,
@@ -115,7 +116,7 @@ export const Chat = () => {
   })
 
   return (
-    <>
+    <AttachmentViewerLayout key={conversationId}>
       <main className="finance-sidebar-messages mt-4 flex h-full min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
         {isRestoringConversation ? (
           <div className="flex flex-1 items-center justify-center">
@@ -159,6 +160,6 @@ export const Chat = () => {
         onToggleTab={toggleTabSelection}
         onRemoveTab={removeTab}
       />
-    </>
+    </AttachmentViewerLayout>
   )
 }

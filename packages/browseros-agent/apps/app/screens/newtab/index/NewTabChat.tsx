@@ -1,6 +1,10 @@
+import type { FileUIPart } from 'ai'
 import { Loader2 } from 'lucide-react'
-import { type FC, useEffect, useRef } from 'react'
+import { type FC, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { toast } from 'sonner'
+import { AttachmentViewerLayout } from '@/components/chat/AttachmentViewer'
+import type { AttachmentPreviewPosition } from '@/lib/attachment-preview'
 import {
   createAITabAction,
   createBrowserOSAction,
@@ -31,6 +35,13 @@ import { ConversationTitle } from './ConversationTitle'
 export const NewTabChat: FC = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const hasSentInitialRef = useRef(false)
+  const [restoredPreview, setRestoredPreview] = useState<
+    | (AttachmentPreviewPosition & {
+        files: FileUIPart[]
+        conversationId: string
+      })
+    | null
+  >(null)
   const { setId: setActiveConversationId } = useActiveConversation()
 
   const {
@@ -84,7 +95,14 @@ export const NewTabChat: FC = () => {
   useEffect(() => {
     if (hasSentInitialRef.current) return
     if (searchParams.has('conversationId')) return
-    const pending = consumePendingHomeMessage(searchParams.get('handoff'))
+    const handoff = searchParams.get('handoff')
+    const pending = consumePendingHomeMessage(handoff)
+    if (handoff !== null && pending === null) {
+      hasSentInitialRef.current = true
+      setSearchParams({}, { replace: true })
+      toast.error('首页消息交接已失效，请重新发送。')
+      return
+    }
     const query = pending?.text ?? searchParams.get('q') ?? ''
     const content = {
       text: query,
@@ -96,6 +114,16 @@ export const NewTabChat: FC = () => {
     if (!query && !pending?.files.length) return
 
     hasSentInitialRef.current = true
+    if (
+      pending?.attachmentPreview &&
+      pending.files[pending.attachmentPreview.index]
+    ) {
+      setRestoredPreview({
+        ...pending.attachmentPreview,
+        files: pending.files,
+        conversationId,
+      })
+    }
     if (chatMode === 'chat' || chatMode === 'agent') {
       setMode(chatMode)
     }
@@ -159,7 +187,17 @@ export const NewTabChat: FC = () => {
   }
 
   return (
-    <div className="absolute inset-0 flex flex-col overflow-hidden">
+    <AttachmentViewerLayout
+      key={conversationId}
+      alwaysDock
+      restoredPreview={
+        restoredPreview?.conversationId === conversationId
+          ? restoredPreview
+          : undefined
+      }
+      className="absolute inset-0"
+      contentClassName="overflow-hidden"
+    >
       <ConversationTitle
         key={conversationId}
         conversationId={conversationId}
@@ -263,6 +301,6 @@ export const NewTabChat: FC = () => {
           onRemoveTab={removeTab}
         />
       </div>
-    </div>
+    </AttachmentViewerLayout>
   )
 }

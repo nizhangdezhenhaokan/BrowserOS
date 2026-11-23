@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, mock } from 'bun:test'
 import { readFile, stat } from 'node:fs/promises'
 import type { SkillMention } from '@browseros/shared/skill-mentions'
-import type { UIMessageChunk } from 'ai'
+import type { FileUIPart, UIMessageChunk } from 'ai'
 import * as _ai from 'ai'
 import type { KlavisProxyStatus } from '../../../src/api/services/klavis'
 import type { AgentExecutionLog } from '../../../src/lib/agent-execution-log'
@@ -10,7 +10,7 @@ import { readExecutionLogHtml } from '../../../src/lib/agent-execution-log-html'
 interface MockMessage {
   id: string
   role: 'user' | 'assistant'
-  parts: Array<{ type: 'text'; text: string }>
+  parts: [{ type: 'text'; text: string }, ...FileUIPart[]]
   metadata?: { skillMentions: SkillMention[] }
 }
 
@@ -18,7 +18,11 @@ interface MockAgent {
   toolLoopAgent: object
   toolNames: Set<string>
   messages: MockMessage[]
-  appendUserMessage(text: string, skillMentions?: SkillMention[]): void
+  appendUserMessage(
+    text: string,
+    skillMentions?: SkillMention[],
+    files?: FileUIPart[],
+  ): void
   dispose(): Promise<void>
   executionLog?: AgentExecutionLog
 }
@@ -201,14 +205,18 @@ function createFakeAgent(): MockAgent {
     toolLoopAgent: {},
     toolNames: new Set<string>(),
     messages,
-    appendUserMessage(text: string, skillMentions?: SkillMention[]) {
+    appendUserMessage(
+      text: string,
+      skillMentions?: SkillMention[],
+      files: FileUIPart[] = [],
+    ) {
       // Mirror production's id-per-call: a hardcoded constant would
       // collide on repeat calls in the same agent instance and corrupt
       // the id-diff logic the ACP onFinish branch relies on.
       this.messages.push({
         id: crypto.randomUUID(),
         role: 'user',
-        parts: [{ type: 'text', text }],
+        parts: [{ type: 'text', text }, ...files],
         ...(skillMentions?.length ? { metadata: { skillMentions } } : {}),
       })
     },
@@ -1014,12 +1022,15 @@ describe('ChatService history persistence', () => {
     const agent = createFakeAgent()
     agentToReturn = agent
     const prompts: MockMessage[][] = []
+    const originalUsers: MockMessage[] = []
     streamResponseHandler = async ({
       onFinish,
       originalMessages,
       uiMessages,
     }) => {
       prompts.push(uiMessages ?? [])
+      const user = originalMessages?.at(-1)
+      if (user?.role === 'user') originalUsers.push(user)
       await onFinish({
         messages: [
           ...(originalMessages ?? []),
@@ -1045,9 +1056,9 @@ describe('ChatService history persistence', () => {
       historyMode: 'cloud',
     } as const
     const attachment = {
-      mediaType: 'text/plain',
-      filename: '资料/报销.docx',
-      data: Buffer.from('报销金额：100 元').toString('base64'),
+      mediaType: 'text/markdown',
+      filename: '示例技能/SKILL.md',
+      data: Buffer.from('# 示例\n请查看 references/api.md').toString('base64'),
     }
     const first = await service.processMessage(
       { ...request, message: '', attachments: [attachment] },
@@ -1063,16 +1074,21 @@ describe('ChatService history persistence', () => {
     expect(prompts).toHaveLength(2)
     const inlined = {
       type: 'text',
-      text: '<attachment name="资料/报销.docx">\n报销金额：100 元\n</attachment>',
+      text: '<attachment name="示例技能/SKILL.md">\n# 示例\n请查看 references/api.md\n</attachment>',
     }
+    expect(prompts[0]?.[0]?.parts[0].text).toContain(
+      '本轮用户上传了以下附件：["示例技能/SKILL.md"]',
+    )
     expect(prompts[0]?.[0]?.parts).toContainEqual(inlined)
     expect(prompts[1]?.[0]?.parts.at(-1)).toEqual(inlined)
-    expect(agent.messages[0]?.parts).toContainEqual({
+    const file = {
       type: 'file',
       mediaType: attachment.mediaType,
       filename: attachment.filename,
       url: `data:${attachment.mediaType};base64,${attachment.data}`,
-    })
+    }
+    expect(originalUsers[0]?.parts).toContainEqual(file)
+    expect(agent.messages[0]?.parts).toContainEqual(file)
   })
 
   it('binds a separate backend log to every local turn without adding it to the response', async () => {

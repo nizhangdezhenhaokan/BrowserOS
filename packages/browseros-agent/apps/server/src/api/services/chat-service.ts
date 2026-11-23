@@ -15,6 +15,7 @@ import {
   createAgentUIStream,
   createUIMessageStream,
   createUIMessageStreamResponse,
+  type FileUIPart,
   type UIMessage,
   type UIMessageChunk,
 } from 'ai'
@@ -435,19 +436,20 @@ export class ChatService {
     // copy below — the LLM sees it, the user-visible state never
     // does.
     const messagesBeforeTurn = [...session.agent.messages]
-    session.agent.appendUserMessage(request.message, skillMentions)
-    const attachmentParts = (request.attachments ?? []).map((attachment) => ({
-      type: 'file' as const,
-      mediaType: attachment.mediaType,
-      url: attachment.data.startsWith('data:')
-        ? attachment.data
-        : `data:${attachment.mediaType};base64,${attachment.data}`,
-      filename: attachment.filename,
-    }))
+    const attachmentParts = chatAttachmentParts(request.attachments)
+    session.agent.appendUserMessage(
+      request.message,
+      skillMentions,
+      attachmentParts,
+    )
     const selectedSkills = selectedSkillIds.length
       ? `用户在本轮明确选择了本地技能。请先逐个调用 load_skill 并传入以下技能 ID，再按技能流程处理本轮用户指令。若技能不可用，请明确告知用户。\n技能 ID：${JSON.stringify(selectedSkillIds)}\n\n`
       : ''
-    const promptUserText = contextPrefix + selectedSkills + userContent
+    const promptUserText =
+      contextPrefix +
+      selectedSkills +
+      describeChatAttachments(attachmentParts) +
+      userContent
     const wrappedUserMessageId =
       session.agent.messages[session.agent.messages.length - 1]?.id
 
@@ -607,12 +609,15 @@ export class ChatService {
       request,
       browserContext,
     )
-    const userContent = formatUserMessage(
-      request.message,
-      browserContext,
-      request.selectedText,
-      request.selectedTextSource,
-    )
+    const files = chatAttachmentParts(request.attachments)
+    const userContent =
+      describeChatAttachments(files) +
+      formatUserMessage(
+        request.message,
+        browserContext,
+        request.selectedText,
+        request.selectedTextSource,
+      )
     const promptText = request.userSystemPrompt?.trim()
       ? `${request.userSystemPrompt.trim()}\n\n${userContent}`
       : userContent
@@ -622,13 +627,6 @@ export class ChatService {
       (await this.loadAcpDisplayHistory(agent.id, request))
     const priorHistoryLength = history.length
     const messageId = crypto.randomUUID()
-    const files = (request.attachments ?? []).map((attachment) => ({
-      type: 'file' as const,
-      mediaType: attachment.mediaType,
-      url: attachment.data.startsWith('data:')
-        ? attachment.data
-        : `data:${attachment.mediaType};base64,${attachment.data}`,
-    }))
     const visibleUserMessage: UIMessage = {
       id: messageId,
       role: 'user',
@@ -914,6 +912,25 @@ class ChatRequestError extends Error {
     super(`Chat request failed with status ${response.status}`)
     this.name = 'ChatRequestError'
   }
+}
+
+function chatAttachmentParts(
+  attachments: ChatRequest['attachments'] = [],
+): FileUIPart[] {
+  return attachments.map(({ mediaType, data, filename }) => ({
+    type: 'file',
+    mediaType,
+    filename,
+    url: data.startsWith('data:') ? data : `data:${mediaType};base64,${data}`,
+  }))
+}
+
+function describeChatAttachments(files: FileUIPart[]): string {
+  if (!files.length) return ''
+  const names = files.map(
+    ({ filename }, index) => filename ?? `附件 ${index + 1}`,
+  )
+  return `本轮用户上传了以下附件：${escapeAttachmentText(JSON.stringify(names))}。用户提到这些文件时，请使用随消息提供的附件内容。\n\n`
 }
 
 /** Inline text attachments for the model on both the upload turn and later turns. */

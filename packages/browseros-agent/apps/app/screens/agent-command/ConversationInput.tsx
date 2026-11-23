@@ -24,6 +24,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { useAttachmentViewer } from '@/components/chat/AttachmentViewer'
 import type { Provider } from '@/components/chat/chatComponentTypes'
 import {
   $readSkillPrompt,
@@ -32,6 +33,7 @@ import {
 import { useSkillMentionMenu } from '@/components/chat/use-skill-mention-menu'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverAnchor } from '@/components/ui/popover'
+import type { AttachmentPreviewPosition } from '@/lib/attachment-preview'
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   type StagedAttachment,
@@ -44,6 +46,7 @@ import { extractAttachmentDocument } from '@/modules/attachments/attachment-pick
 export interface ConversationInputSendInput {
   text: string
   attachments: StagedAttachment[]
+  attachmentPreview?: AttachmentPreviewPosition
   skillMentions?: SkillMention[]
   selectedTabs: chrome.tabs.Tab[]
 }
@@ -128,11 +131,13 @@ function CalmContextControls({
   onSelectFiles,
   attachDisabled,
   attachmentsEnabled,
+  showSkillShortcut,
   children,
 }: {
   onSelectFiles: (files: File[], warnings?: string[]) => void
   attachDisabled: boolean
   attachmentsEnabled: boolean
+  showSkillShortcut: boolean
   children: ReactNode
 }) {
   const directoryInputRef = useRef<HTMLInputElement>(null)
@@ -153,6 +158,9 @@ function CalmContextControls({
     if (files.length > 0) onSelectFiles(files)
   }
 
+  const keyClassName =
+    'inline-flex h-4 min-w-4 items-center justify-center rounded border border-border bg-accent/30 px-1 font-mono text-[10px] text-muted-foreground'
+
   return (
     <div className="mx-3 flex items-center gap-1 border-border/60 border-t border-dashed py-2">
       <button
@@ -160,7 +168,7 @@ function CalmContextControls({
         disabled={attachDisabled || !attachmentsEnabled}
         title="上传文件，支持各类文档和图片；最多 10 个，单个文件不超过 10MB"
         onClick={() => directoryInputRef.current?.click()}
-        className="inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+        className="inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
       >
         <Paperclip className="size-3" />
         <span>选择本地文件</span>
@@ -173,19 +181,28 @@ function CalmContextControls({
         onChange={handleDirectoryChange}
         aria-label="选择本地文件"
       />
-      <div className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground/70">
-        <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded border border-border bg-accent/30 px-1 font-mono text-[10px] text-muted-foreground">
-          ↵
-        </kbd>
-        <span>运行</span>
-        <span className="text-muted-foreground/40">·</span>
-        <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded border border-border bg-accent/30 px-1 font-mono text-[10px] text-muted-foreground">
-          ⇧
-        </kbd>
-        <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded border border-border bg-accent/30 px-1 font-mono text-[10px] text-muted-foreground">
-          ↵
-        </kbd>
-        <span>换行</span>
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1 text-[11px] text-muted-foreground/70">
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <kbd className={keyClassName}>↵</kbd>
+          运行
+        </span>
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <span aria-hidden="true" className="text-muted-foreground/40">
+            ·
+          </span>
+          <kbd className={keyClassName}>⇧</kbd>
+          <kbd className={keyClassName}>↵</kbd>
+          换行
+        </span>
+        {showSkillShortcut && (
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <span aria-hidden="true" className="text-muted-foreground/40">
+              ·
+            </span>
+            <kbd className={keyClassName}>/</kbd>
+            插入技能
+          </span>
+        )}
       </div>
       <div className="ml-2 flex shrink-0 items-center">{children}</div>
     </div>
@@ -237,6 +254,7 @@ function ConversationComposer({
   allowSendWhileStreaming = Boolean(onStop),
 }: ConversationInputProps) {
   const [editor] = useLexicalComposerContext()
+  const attachmentViewer = useAttachmentViewer()
   const [draft, setDraft] = useState({
     query: '',
     mentions: [] as SkillMention[],
@@ -249,9 +267,6 @@ function ConversationComposer({
   )
   const inputPlaceholder =
     placeholder ?? `Message ${selectedProvider?.name ?? 'agent'}...`
-  const hint = skillsAvailable
-    ? `${inputPlaceholder}，输入 / 插入技能`
-    : inputPlaceholder
 
   useEffect(() => {
     editor.setEditable(!disabled)
@@ -285,7 +300,9 @@ function ConversationComposer({
       }
       const messages = [
         ...warnings,
-        ...result.errors.map((error) => error.message),
+        ...result.errors
+          .filter((error) => error.code !== 'unsupported_files')
+          .map((error) => error.message),
       ]
       if (messages.length > 0) {
         setAttachmentError(messages.join(' \u2022 '))
@@ -297,11 +314,17 @@ function ConversationComposer({
   }
 
   const removeAttachment = (id: string) => {
+    attachmentViewer?.removeDraftFiles([id])
     setAttachments((prev) => prev.filter((a) => a.id !== id))
     setAttachmentError(null)
   }
 
   const removeAttachmentFolder = (folder: string) => {
+    attachmentViewer?.removeDraftFiles(
+      attachments
+        .filter((attachment) => getAttachmentFolder(attachment) === folder)
+        .map(({ id }) => id),
+    )
     setAttachments((prev) =>
       prev.filter((attachment) => getAttachmentFolder(attachment) !== folder),
     )
@@ -347,7 +370,15 @@ function ConversationComposer({
           start: mention.start - leadingWhitespace,
         }))
       : []
-    onSend({ text, attachments, selectedTabs: [], skillMentions })
+    const attachmentPreview =
+      attachmentViewer?.getDraftPreviewPosition(attachments)
+    onSend({
+      text,
+      attachments,
+      selectedTabs: [],
+      skillMentions,
+      ...(attachmentPreview ? { attachmentPreview } : {}),
+    })
     editor.update(() => $getRoot().clear().append($createParagraphNode()), {
       discrete: true,
     })
@@ -412,6 +443,12 @@ function ConversationComposer({
         {attachments.length > 0 || attachmentError ? (
           <AttachmentStrip
             attachments={attachments}
+            onPreview={(attachment) =>
+              attachmentViewer?.open(
+                attachments,
+                attachments.indexOf(attachment),
+              )
+            }
             onRemove={removeAttachment}
             onRemoveFolder={removeAttachmentFolder}
             collapsedFolders={collapsedFolders}
@@ -435,7 +472,7 @@ function ConversationComposer({
                     {...menu.editorAria}
                     data-private
                     data-sentry-mask
-                    aria-placeholder={hint}
+                    aria-placeholder={inputPlaceholder}
                     placeholder={
                       <span
                         className={cn(
@@ -445,7 +482,7 @@ function ConversationComposer({
                             : 'text-[15px]',
                         )}
                       >
-                        {hint}
+                        {inputPlaceholder}
                       </span>
                     }
                     onKeyDownCapture={(event) => {
@@ -493,6 +530,7 @@ function ConversationComposer({
             !!disabled
           }
           attachmentsEnabled={attachmentsEnabled}
+          showSkillShortcut={skillsAvailable}
         >
           <InputActionButton
             disabled={
@@ -519,6 +557,7 @@ function ConversationComposer({
 
 function AttachmentStrip({
   attachments,
+  onPreview,
   onRemove,
   onRemoveFolder,
   collapsedFolders,
@@ -526,6 +565,7 @@ function AttachmentStrip({
   error,
 }: {
   attachments: StagedAttachment[]
+  onPreview: (attachment: StagedAttachment) => void
   onRemove: (id: string) => void
   onRemoveFolder: (folder: string) => void
   collapsedFolders: Set<string>
@@ -537,13 +577,14 @@ function AttachmentStrip({
   return (
     <div className="border-border/40 border-b px-4 pt-3 pb-2">
       {attachments.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-start gap-2">
           {groups.map((group) =>
             group.folder ? (
               <FolderAttachmentGroup
                 key={group.folder}
                 folder={group.folder}
                 attachments={group.attachments}
+                onPreview={onPreview}
                 collapsed={collapsedFolders.has(group.folder)}
                 onToggle={() => onToggleFolder(group.folder as string)}
                 onRemoveFolder={() => onRemoveFolder(group.folder as string)}
@@ -554,6 +595,7 @@ function AttachmentStrip({
                 <AttachmentChip
                   key={attachment.id}
                   attachment={attachment}
+                  onPreview={() => onPreview(attachment)}
                   onRemove={() => onRemove(attachment.id)}
                 />
               ))
@@ -571,6 +613,7 @@ function AttachmentStrip({
 function FolderAttachmentGroup({
   folder,
   attachments,
+  onPreview,
   collapsed,
   onToggle,
   onRemoveFolder,
@@ -578,13 +621,14 @@ function FolderAttachmentGroup({
 }: {
   folder: string
   attachments: StagedAttachment[]
+  onPreview: (attachment: StagedAttachment) => void
   collapsed: boolean
   onToggle: () => void
   onRemoveFolder: () => void
   onRemove: (id: string) => void
 }) {
   return (
-    <div className="flex max-w-full basis-full flex-col">
+    <div className="flex w-max min-w-0 max-w-full flex-col">
       <div className="flex w-fit max-w-full items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800 shadow-2xs">
         <Folder className="size-3 shrink-0 text-emerald-600" />
         <span className="max-w-[150px] truncate font-medium" title={folder}>
@@ -618,6 +662,7 @@ function FolderAttachmentGroup({
             <AttachmentFileChip
               key={attachment.id}
               attachment={attachment}
+              onPreview={() => onPreview(attachment)}
               onRemove={() => onRemove(attachment.id)}
             />
           ))}
@@ -629,18 +674,29 @@ function FolderAttachmentGroup({
 
 function AttachmentFileChip({
   attachment,
+  onPreview,
   onRemove,
 }: {
   attachment: StagedAttachment
+  onPreview: () => void
   onRemove: () => void
 }) {
   const name = attachment.name.replace(/^[^/]+\//u, '')
   return (
     <span className="inline-flex max-w-full items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-600">
-      <FileText className="size-2.5 shrink-0 text-slate-400" />
-      <span className="max-w-[170px] truncate" title={attachment.name}>
-        {name}
-      </span>
+      <button
+        type="button"
+        className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-sm hover:text-teal-700 focus-visible:outline-ring"
+        aria-label={`预览 ${attachment.name}`}
+        title={attachment.name}
+        onClick={onPreview}
+      >
+        <FileText
+          aria-hidden="true"
+          className="size-2.5 shrink-0 text-slate-400"
+        />
+        <span className="max-w-[170px] truncate">{name}</span>
+      </button>
       <button
         type="button"
         onClick={onRemove}
@@ -686,24 +742,33 @@ function groupAttachments(attachments: StagedAttachment[]) {
 // 图片显示缩略图，其余附件显示文件名；两种样式都支持从当前草稿移除。
 function AttachmentChip({
   attachment,
+  onPreview,
   onRemove,
 }: {
   attachment: StagedAttachment
+  onPreview: () => void
   onRemove: () => void
 }) {
   if (attachment.kind === 'image' && attachment.dataUrl) {
     return (
       <div className="group relative size-16 overflow-hidden rounded-md border border-border/60">
-        <img
-          src={attachment.dataUrl}
-          alt={attachment.name}
+        <button
+          type="button"
+          className="block size-full cursor-pointer focus-visible:outline-ring focus-visible:outline-offset-[-2px]"
+          aria-label={`预览 ${attachment.name}`}
           title={attachment.name}
-          className="size-full object-cover"
-        />
+          onClick={onPreview}
+        >
+          <img
+            src={attachment.dataUrl}
+            alt=""
+            className="size-full object-cover"
+          />
+        </button>
         <button
           type="button"
           onClick={onRemove}
-          className="absolute top-1 right-1 inline-flex size-5 items-center justify-center rounded-full bg-background/80 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
+          className="absolute top-1 right-1 inline-flex size-5 items-center justify-center rounded-full bg-background/80 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
           aria-label={`移除 ${attachment.name}`}
         >
           <X className="size-3" />
@@ -713,10 +778,19 @@ function AttachmentChip({
   }
   return (
     <div className="group flex max-w-[220px] items-center gap-2 rounded-md border border-border/60 bg-background/60 px-2 py-1.5">
-      <FileText className="size-4 shrink-0 text-muted-foreground" />
-      <span className="truncate text-xs" title={attachment.name}>
-        {attachment.name}
-      </span>
+      <button
+        type="button"
+        className="inline-flex min-w-0 cursor-pointer items-center gap-2 rounded-sm hover:text-teal-700 focus-visible:outline-ring"
+        aria-label={`预览 ${attachment.name}`}
+        title={attachment.name}
+        onClick={onPreview}
+      >
+        <FileText
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+        <span className="truncate text-xs">{attachment.name}</span>
+      </button>
       <button
         type="button"
         onClick={onRemove}

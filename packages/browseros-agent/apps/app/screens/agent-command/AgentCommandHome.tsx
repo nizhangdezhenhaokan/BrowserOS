@@ -2,12 +2,18 @@ import { BookOpen, Bot, Layout, ShieldCheck } from 'lucide-react'
 import type { FC } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { AttachmentViewerLayout } from '@/components/chat/AttachmentViewer'
 import { Feature } from '@/lib/browseros/capabilities'
 import { prepareFinanceDraft } from '@/lib/browseros/inline-finance-credentials'
 import { createBrowserOSAction } from '@/lib/chat-actions/types'
 import { openSidePanelWithSearch } from '@/lib/messaging/sidepanel/openSidepanelWithSearch'
 import { useCapabilities } from '@/modules/browseros/capabilities.hooks'
+import { toAttachmentFilePart } from '@/modules/chat/attachment-file-parts'
 import { stagePendingHomeMessage } from '@/modules/chat/pending-home-message'
+import {
+  discardPendingPanelFiles,
+  stagePendingPanelFiles,
+} from '@/modules/chat/pending-panel-files'
 import { useChatTargetSelection } from '@/modules/chat/use-chat-target-selection'
 import { ImportDataHint } from '@/screens/newtab/index/ImportDataHint'
 import { useShowImportHint } from '@/screens/newtab/index/import-hint.hooks'
@@ -43,6 +49,34 @@ const homeCapabilities = [
     iconClassName: 'border-indigo-100 bg-indigo-50 text-indigo-700',
   },
 ]
+
+async function sendHomeMessageToSidePanel(input: ConversationInputSendInput) {
+  const action = createBrowserOSAction({
+    mode: 'chat',
+    message: input.text,
+    tabs: input.selectedTabs,
+  })
+  let attachmentToken: string | undefined
+  try {
+    if (input.attachments.length) {
+      attachmentToken = await stagePendingPanelFiles(
+        input.attachments.map(toAttachmentFilePart),
+      )
+    }
+    const opened = await openSidePanelWithSearch('open', {
+      query: input.text,
+      mode: 'chat',
+      action,
+      skillMentions: input.skillMentions,
+      attachmentToken,
+    })
+    if (!opened) throw new Error('Side panel unavailable')
+  } catch {
+    if (attachmentToken)
+      await discardPendingPanelFiles(attachmentToken).catch(() => {})
+    toast.error('无法将消息转交给侧边栏，请重试。')
+  }
+}
 
 export const AgentCommandHome: FC = () => {
   const navigate = useNavigate()
@@ -81,18 +115,7 @@ export const AgentCommandHome: FC = () => {
     }
     await selectChatTarget(target)
     if (target.kind === 'llm' && llmRoutingMode === 'sidepanel') {
-      // 浏览器不支持首页内嵌 LLM 聊天时，将请求转交给侧边栏聊天入口。
-      const action = createBrowserOSAction({
-        mode: 'chat',
-        message: input.text,
-        tabs: input.selectedTabs,
-      })
-      await openSidePanelWithSearch('open', {
-        query: input.text,
-        mode: 'chat',
-        action,
-        skillMentions: input.skillMentions,
-      })
+      await sendHomeMessageToSidePanel(input)
       return
     }
     const search = new URLSearchParams({ q: input.text, mode: 'agent' })
@@ -103,6 +126,7 @@ export const AgentCommandHome: FC = () => {
         stagePendingHomeMessage({
           text: input.text,
           attachments: input.attachments,
+          attachmentPreview: input.attachmentPreview,
           skillMentions: input.skillMentions,
         }),
       )
@@ -115,7 +139,11 @@ export const AgentCommandHome: FC = () => {
   }
 
   return (
-    <div className="absolute inset-0 flex flex-col overflow-hidden px-4 pt-6 pb-6">
+    <AttachmentViewerLayout
+      alwaysDock
+      className="absolute inset-0"
+      contentClassName="overflow-hidden px-4 pt-6 pb-6"
+    >
       {/* 输入框略微加宽；核心能力区保持原宽度，并与输入框共用中心线。 */}
       <div className="mx-auto flex min-h-0 w-full max-w-[800px] flex-1 flex-col gap-8">
         <div className="mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-y-auto">
@@ -177,6 +205,6 @@ export const AgentCommandHome: FC = () => {
       </div>
 
       {showImportHint ? <ImportDataHint /> : null}
-    </div>
+    </AttachmentViewerLayout>
   )
 }

@@ -107,6 +107,37 @@ function deps(
 }
 
 describe('ChatService ACP dispatch', () => {
+  it('passes uploaded Markdown with its relative name to the ACP prompt', async () => {
+    const fixture = deps()
+    await fixture.service.processMessage(
+      {
+        target: { type: 'claude', agentId: AGENT_ID },
+        conversationId: crypto.randomUUID(),
+        message: '打开 api.md',
+        attachments: [
+          {
+            filename: 'example/references/api.md',
+            mediaType: 'text/markdown',
+            data: 'IyBBUEk=',
+          },
+        ],
+      } as never,
+      new AbortController().signal,
+    )
+    expect(fixture.calls[0]?.messages.at(-1)?.parts).toEqual([
+      {
+        type: 'text',
+        text: expect.stringContaining('example/references/api.md'),
+      },
+      {
+        type: 'file',
+        filename: 'example/references/api.md',
+        mediaType: 'text/markdown',
+        url: 'data:text/markdown;base64,IyBBUEk=',
+      },
+    ])
+  })
+
   it('streams an ACP target without resolving an LLM provider', async () => {
     const fixture = deps()
     const response = await fixture.service.processMessage(

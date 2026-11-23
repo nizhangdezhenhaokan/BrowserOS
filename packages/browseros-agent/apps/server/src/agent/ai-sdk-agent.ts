@@ -12,6 +12,7 @@ import { RETIRED_SCHEDULE_TOOL_NAMES } from '@browseros/shared/schedules'
 import type { BrowserContext } from '@browseros/shared/schemas/browser-context'
 import type { SkillMention } from '@browseros/shared/skill-mentions'
 import {
+  type FileUIPart,
   type LanguageModel,
   type ModelMessage,
   stepCountIs,
@@ -413,12 +414,16 @@ export class AiSdkAgent {
     this._messages = msgs
   }
 
-  appendUserMessage(content: string, skillMentions: SkillMention[] = []): void {
+  appendUserMessage(
+    content: string,
+    skillMentions: SkillMention[] = [],
+    files: FileUIPart[] = [],
+  ): void {
     this._messages.push({
       id: crypto.randomUUID(),
       role: 'user',
       ...(skillMentions.length ? { metadata: { skillMentions } } : {}),
-      parts: [{ type: 'text', text: content }],
+      parts: [{ type: 'text', text: content }, ...files],
     })
   }
 

@@ -41,18 +41,37 @@ describe('pending home message', () => {
     })
     expect(consumePendingHomeMessage(token)).toBeNull()
   })
+
+  it('hands off the open preview for the selected attachment once', () => {
+    const token = stagePendingHomeMessage({
+      text: 'inspect this',
+      attachments: [
+        textAttachment(),
+        textAttachment('references/api.md', 'attachment-2'),
+      ],
+      attachmentPreview: { index: 1, scrollTop: 420 },
+    })
+
+    const message = consumePendingHomeMessage(token)
+    expect(message?.attachmentPreview).toEqual({ index: 1, scrollTop: 420 })
+    expect(message?.files[1]?.filename).toBe('references/api.md')
+    expect(consumePendingHomeMessage(token)).toBeNull()
+  })
 })
 
-function textAttachment(): StagedAttachment {
+function textAttachment(
+  name = 'notes.txt',
+  id = 'attachment-1',
+): StagedAttachment {
   return {
-    id: 'attachment-1',
+    id,
     kind: 'file',
     mediaType: 'text/plain',
-    name: 'notes.txt',
+    name,
     payload: {
       kind: 'file',
       mediaType: 'text/plain',
-      name: 'notes.txt',
+      name,
       text: 'hello',
     },
   }

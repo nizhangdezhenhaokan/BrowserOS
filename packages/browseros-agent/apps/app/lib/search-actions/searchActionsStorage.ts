@@ -10,6 +10,8 @@ export interface SearchActionStorage {
   mode: 'chat' | 'agent'
   action?: ChatAction
   skillMentions?: SkillMention[]
+  attachmentToken?: string
+  tabId?: number
 }
 
 /**
