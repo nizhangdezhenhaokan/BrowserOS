@@ -1,11 +1,20 @@
+import type {
+  ScheduledSkillMention,
+  ScheduleType,
+} from '@browseros/shared/schedules'
+
 export interface ScheduledJob {
   id: string
   name: string
   query: string
   skillIds?: string[]
-  scheduleType: 'daily' | 'hourly' | 'minutes'
+  skillMentions?: ScheduledSkillMention[]
+  scheduleType: ScheduleType
   scheduleTime?: string
   scheduleInterval?: number
+  scheduleDay?: number
+  repeatInterval?: number
+  maxRetries?: number
   enabled: boolean
   providerId?: string
   createdAt: string

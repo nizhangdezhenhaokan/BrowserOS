@@ -1,9 +1,21 @@
+import { isIntervalSchedule } from '@browseros/shared/schedules'
 import { getAgentServerUrl } from '@/lib/browseros/helpers'
 import { onScheduleMessage } from '@/lib/messaging/schedules/scheduleMessages'
 import { buildScheduledTaskMessage } from '@/lib/schedules/buildScheduledTaskMessage'
-import { createAlarmFromJob } from '@/lib/schedules/createAlarmFromJob'
+import {
+  createAlarmFromJob,
+  createRepeatAlarmFromJob,
+  getNextCalendarTrigger,
+  getScheduledAlarmJobId,
+  getScheduledAlarmName,
+  getScheduledRepeatAlarmName,
+} from '@/lib/schedules/createAlarmFromJob'
 import { getChatServerResponse } from '@/lib/schedules/getChatServerResponse'
-import type { ScheduledJobRun } from '@/lib/schedules/scheduleTypes'
+import type {
+  ScheduledJob,
+  ScheduledJobRun,
+} from '@/lib/schedules/scheduleTypes'
+import { synchronizeScheduledAlarms } from '@/lib/schedules/synchronizeScheduledAlarms'
 import {
   listScheduledJobRunsOrNull,
   listScheduledJobsOrNull,
@@ -15,8 +27,54 @@ import { requestSkills, type SkillCatalog } from '@/modules/skills/skills.api'
 
 const STALE_TIMEOUT_MS = 10 * 60 * 1000 // 10 minutes
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000
+const STARTUP_RETRY_ALARM = 'scheduled-startup-retry'
 
 const runAbortControllers = new Map<string, AbortController>()
+const activeJobs = new Set<string>()
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+async function runAgentWithRetries(
+  job: ScheduledJob,
+  message: string,
+  signal: AbortSignal,
+  retryLog: string[],
+) {
+  const maxRetries = job.maxRetries ?? 0
+  for (let attempt = 1; ; attempt++) {
+    signal.throwIfAborted()
+    try {
+      return await getChatServerResponse({
+        message,
+        signal,
+        providerId: job.providerId,
+      })
+    } catch (error) {
+      if (signal.aborted || attempt > maxRetries) throw error
+      retryLog.push(`第 ${attempt} 次执行异常：${errorText(error)}`)
+    }
+  }
+}
+
+function missedTrigger(job: ScheduledJob, now: number): number | undefined {
+  const today = new Date(now).setHours(0, 0, 0, 0)
+  const calendar = getNextCalendarTrigger(job, today - 1)
+  if (
+    calendar !== undefined &&
+    calendar <= now &&
+    Date.parse(job.createdAt) <= calendar
+  ) {
+    return calendar
+  }
+  if (isIntervalSchedule(job.scheduleType) && job.scheduleInterval) {
+    const interval =
+      job.scheduleInterval * (job.scheduleType === 'hourly' ? 60 : 1) * 60_000
+    if (Date.parse(job.createdAt) + interval <= now)
+      return now - TWENTY_FOUR_HOURS_MS
+  }
+}
 
 export const scheduledJobRuns = async () => {
   // Every read below distinguishes an unreachable server from an empty list.
@@ -42,22 +100,6 @@ export const scheduledJobRuns = async () => {
         completedAt: new Date().toISOString(),
         result: 'Job timed out!',
       })
-    }
-  }
-
-  const syncAlarmState = async () => {
-    const loaded = await listScheduledJobsOrNull()
-    if (loaded === null) return
-    const jobs = loaded.filter((each) => each.enabled)
-
-    for (let i = 0; i < jobs.length; i++) {
-      const job = jobs[i]
-      const alarmName = `scheduled-job-${job.id}`
-      const existingAlarm = await chrome.alarms.get(alarmName)
-
-      if (!existingAlarm) {
-        await createAlarmFromJob(job)
-      }
     }
   }
 
@@ -98,21 +140,14 @@ export const scheduledJobRuns = async () => {
     if (updated) await putScheduledJob(updated)
   }
 
-  const executeScheduledJob = async (jobId: string): Promise<void> => {
-    const jobs = await listScheduledJobsOrNull()
-    if (jobs === null) {
-      throw new Error('Cannot reach the BrowserOS server to load the job')
-    }
-
-    const job = jobs.find((each) => each.id === jobId)
-    if (!job) {
-      throw new Error(`Job not found: ${jobId}`)
-    }
-
-    const jobRun = await createJobRun(jobId, 'running')
+  const runScheduledJob = async (job: ScheduledJob): Promise<void> => {
+    const jobRun = await createJobRun(job.id, 'running')
     const abortController = new AbortController()
+    const { signal } = abortController
     runAbortControllers.set(jobRun.id, abortController)
 
+    const retryLog: string[] = []
+    let outcome: Partial<ScheduledJobRun>
     try {
       let message = job.query
       if (job.skillIds?.length) {
@@ -123,12 +158,10 @@ export const scheduledJobRuns = async () => {
             '',
             'GET',
             undefined,
-            abortController.signal,
+            signal,
           )
         } catch (error) {
-          throw new Error(
-            `无法读取任务指定的技能：${error instanceof Error ? error.message : String(error)}`,
-          )
+          throw new Error(`无法读取任务指定的技能：${errorText(error)}`)
         }
         message = buildScheduledTaskMessage(
           job.query,
@@ -136,11 +169,8 @@ export const scheduledJobRuns = async () => {
           catalog.skills,
         )
       }
-      const response = await getChatServerResponse({
-        message,
-        signal: abortController.signal,
-        providerId: job.providerId,
-      })
+      const response = await runAgentWithRetries(job, message, signal, retryLog)
+      signal.throwIfAborted()
 
       // A model can report a tool failure as a normal final message. Preserve
       // the execution log but mark an unrecovered credential error as failed.
@@ -148,96 +178,149 @@ export const scheduledJobRuns = async () => {
         .filter((call) => call.name === 'request_credentials')
         .at(-1)?.error
 
-      await updateJobRun(jobRun, {
+      outcome = {
         status: credentialError ? 'failed' : 'completed',
-        completedAt: new Date().toISOString(),
         result: response.text || credentialError,
         finalResult: response.finalResult,
-        executionLog: response.executionLog,
+        executionLog: [...retryLog, response.executionLog]
+          .filter(Boolean)
+          .join('\n\n'),
         toolCalls: response.toolCalls,
         error: credentialError,
-      })
-    } catch (e) {
-      const isCancelled = abortController.signal.aborted
-      const errorMessage = isCancelled
-        ? 'Cancelled by user'
-        : e instanceof Error
-          ? e.message
-          : String(e)
-      await updateJobRun(jobRun, {
+      }
+    } catch (error) {
+      const failure = signal.aborted ? 'Cancelled by user' : errorText(error)
+      outcome = {
         status: 'failed',
+        result: failure,
+        error: failure,
+        executionLog: retryLog.length
+          ? [...retryLog, failure].join('\n\n')
+          : undefined,
+      }
+    }
+
+    try {
+      await updateJobRun(jobRun, {
+        ...outcome,
         completedAt: new Date().toISOString(),
-        result: errorMessage,
-        error: errorMessage,
       })
     } finally {
       runAbortControllers.delete(jobRun.id)
-      await updateJobLastRunAt(jobId)
+      await updateJobLastRunAt(job.id)
     }
   }
 
-  let runningMissedJobs = false
-
-  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: TODO(dani) refactor to reduce complexity
-  const runMissedJobs = async () => {
-    if (runningMissedJobs) return
-    runningMissedJobs = true
-
+  async function executeScheduledJob(job: ScheduledJob) {
+    if (activeJobs.has(job.id)) return
+    activeJobs.add(job.id)
     try {
-      const loadedJobs = await listScheduledJobsOrNull()
+      await runScheduledJob(job)
+    } finally {
+      activeJobs.delete(job.id)
+    }
+  }
+
+  async function runCalendarOrStartupTrigger(
+    job: ScheduledJob,
+    triggeredAt: number,
+  ) {
+    await createRepeatAlarmFromJob(job, triggeredAt)
+    await executeScheduledJob(job)
+  }
+
+  let restoringSchedules = false
+  async function restoreSavedSchedules() {
+    if (restoringSchedules) return
+    restoringSchedules = true
+    try {
+      await cleanupStaleJobRuns()
+      const jobs = await listScheduledJobsOrNull()
+      if (jobs === null) return
+      await synchronizeScheduledAlarms(jobs, chrome.alarms)
       const runs = await listScheduledJobRunsOrNull()
-      if (loadedJobs === null || runs === null) return
+      if (runs === null) return
 
-      const jobs = loadedJobs.filter((j) => j.enabled)
       const now = Date.now()
-      const cutoff = now - TWENTY_FOUR_HOURS_MS
-
       for (const job of jobs) {
-        const hasRecentRun = runs.some(
-          (r) => r.jobId === job.id && new Date(r.startedAt).getTime() > cutoff,
+        if (!job.enabled || job.scheduleType === 'startup') continue
+        const due = missedTrigger(job, now)
+        if (due === undefined) continue
+        const alreadyRun = runs.some(
+          (run) =>
+            run.jobId === job.id &&
+            (run.status === 'running' || Date.parse(run.startedAt) >= due),
         )
-        if (hasRecentRun) continue
-
-        const hasRunningRun = runs.some(
-          (r) => r.jobId === job.id && r.status === 'running',
-        )
-        if (hasRunningRun) continue
-
-        if (job.scheduleType === 'daily' && job.scheduleTime) {
-          const [hours, minutes] = job.scheduleTime.split(':').map(Number)
-          const scheduledToday = new Date()
-          scheduledToday.setHours(hours, minutes, 0, 0)
-          if (now < scheduledToday.getTime()) continue
-        }
-
-        if (
-          (job.scheduleType === 'hourly' || job.scheduleType === 'minutes') &&
-          job.scheduleInterval
-        ) {
-          const intervalMs =
-            job.scheduleType === 'hourly'
-              ? job.scheduleInterval * 60 * 60 * 1000
-              : job.scheduleInterval * 60 * 1000
-          const createdAt = new Date(job.createdAt).getTime()
-          if (now - createdAt < intervalMs) continue
-        }
-
-        await executeScheduledJob(job.id)
+        if (!alreadyRun) await runCalendarOrStartupTrigger(job, due)
       }
     } finally {
-      runningMissedJobs = false
+      restoringSchedules = false
+    }
+  }
+
+  let startupInProgress = false
+  let startupHandled = false
+
+  async function runStartupJobs() {
+    if (startupInProgress || startupHandled) return
+    startupInProgress = true
+    try {
+      const jobs = await listScheduledJobsOrNull()
+      if (jobs === null) {
+        await chrome.alarms.create(STARTUP_RETRY_ALARM, {
+          delayInMinutes: 1,
+          persistAcrossSessions: false,
+        })
+        return
+      }
+      startupHandled = true
+      await chrome.alarms.clear(STARTUP_RETRY_ALARM)
+      const triggeredAt = Date.now()
+      for (const job of jobs) {
+        if (job.enabled && job.scheduleType === 'startup') {
+          await runCalendarOrStartupTrigger(job, triggeredAt)
+        }
+      }
+    } finally {
+      startupInProgress = false
     }
   }
 
   chrome.alarms.onAlarm.addListener(async (alarm) => {
-    if (!alarm.name.startsWith('scheduled-job-')) return
-    const jobId = alarm.name.replace('scheduled-job-', '')
-    await executeScheduledJob(jobId)
+    if (alarm.name === STARTUP_RETRY_ALARM) return runStartupJobs()
+    const jobId = getScheduledAlarmJobId(alarm.name)
+    if (!jobId) return
+    const jobs = await listScheduledJobsOrNull()
+    if (jobs === null) return
+    const job = jobs.find((item) => item.id === jobId)
+    if (!job?.enabled) return
+
+    const calendarTrigger = getNextCalendarTrigger(job, alarm.scheduledTime - 1)
+    if (alarm.name === getScheduledRepeatAlarmName(job)) {
+      // A calendar trigger takes precedence if both alarms are due at the same time.
+      if (calendarTrigger !== alarm.scheduledTime)
+        await executeScheduledJob(job)
+    } else if (alarm.name === getScheduledAlarmName(jobId)) {
+      if (isIntervalSchedule(job.scheduleType)) {
+        await executeScheduledJob(job)
+      } else if (job.scheduleType !== 'startup') {
+        // Rearm the one-shot calendar alarm before starting a potentially long run.
+        await createAlarmFromJob(job)
+        if (calendarTrigger === alarm.scheduledTime) {
+          await runCalendarOrStartupTrigger(job, alarm.scheduledTime)
+        }
+      }
+    }
   })
 
   onScheduleMessage('runScheduledJob', async ({ data }) => {
     try {
-      await executeScheduledJob(data.jobId)
+      const jobs = await listScheduledJobsOrNull()
+      if (jobs === null)
+        throw new Error('无法连接智能体服务，暂时无法读取定时任务')
+      const job = jobs.find((item) => item.id === data.jobId)
+      if (!job) throw new Error('该定时任务不存在或已被删除')
+      await executeScheduledJob(job)
       return { success: true }
     } catch (e) {
       return {
@@ -257,14 +340,8 @@ export const scheduledJobRuns = async () => {
   })
 
   chrome.runtime.onStartup.addListener(async () => {
-    await cleanupStaleJobRuns()
-    await syncAlarmState()
-    await runMissedJobs()
+    await Promise.all([restoreSavedSchedules(), runStartupJobs()])
   })
 
-  chrome.runtime.onInstalled.addListener(async () => {
-    await cleanupStaleJobRuns()
-    await syncAlarmState()
-    await runMissedJobs()
-  })
+  chrome.runtime.onInstalled.addListener(restoreSavedSchedules)
 }

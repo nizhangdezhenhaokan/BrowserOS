@@ -67,7 +67,7 @@ describe('scheduled task runtime provider migration', () => {
     expect(
       sqlite.query('PRAGMA foreign_key_list(scheduled_jobs)').all(),
     ).toHaveLength(1)
-    sqlite.close()
+    sqlite.close(true)
     return dbPath
   }
 
@@ -91,6 +91,9 @@ describe('scheduled task runtime provider migration', () => {
       expect(await dbScheduledJobStore.get('existing-task')).toMatchObject({
         providerId: 'saved-model',
         skillIds: ['finance'],
+        scheduleDay: null,
+        repeatInterval: null,
+        maxRetries: null,
         createdAt: 2,
         updatedAt: 3,
       })
@@ -103,11 +106,18 @@ describe('scheduled task runtime provider migration', () => {
         id: 'builtin-task',
         name: '内置模型',
         query: '任务指令',
-        scheduleType: 'daily',
+        scheduleType: 'monthly',
+        scheduleDay: 31,
+        scheduleTime: '09:00',
+        repeatInterval: 30,
+        maxRetries: 3,
         providerId: FIXED_VLLM_PROVIDER_ID,
       })
       expect(job).toMatchObject({
         providerId: FIXED_VLLM_PROVIDER_ID,
+        scheduleDay: 31,
+        repeatInterval: 30,
+        maxRetries: 3,
         skillIds: [],
       })
       // Provider removal must not silently repoint a task at the default model.
@@ -118,11 +128,16 @@ describe('scheduled task runtime provider migration', () => {
       // Only removing the job itself cascades to its history.
       await dbScheduledJobStore.remove('existing-task')
       expect(await dbScheduledJobRunStore.get('existing-run')).toBeNull()
+      handle.sqlite.close(true)
       closeDb()
-      initializeDb({ dbPath })
-      expect((await dbScheduledJobStore.get('builtin-task'))?.providerId).toBe(
-        FIXED_VLLM_PROVIDER_ID,
-      )
+      const reopened = initializeDb({ dbPath })
+      expect(await dbScheduledJobStore.get('builtin-task')).toMatchObject({
+        providerId: FIXED_VLLM_PROVIDER_ID,
+        scheduleDay: 31,
+        repeatInterval: 30,
+        maxRetries: 3,
+      })
+      reopened.sqlite.close(true)
     },
   )
 })

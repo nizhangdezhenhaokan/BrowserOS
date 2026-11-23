@@ -1,4 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test'
+import {
+  getNextCalendarTrigger,
+  getScheduledAlarmName,
+  getScheduledRepeatAlarmName,
+} from '@/lib/schedules/createAlarmFromJob'
 import type {
   ChatServerRequest,
   ChatServerResponse,
@@ -11,10 +16,12 @@ import type { SkillCatalog } from '@/modules/skills/skills.api'
 
 const handlers = new Map<
   string,
-  (message: { data: { jobId: string } }) => Promise<unknown>
+  (message: { data: { jobId?: string; runId?: string } }) => Promise<unknown>
 >()
 const savedRuns: ScheduledJobRun[] = []
 const requests: ChatServerRequest[] = []
+const chatErrors: Error[] = []
+let cancelOnRequest = false
 const savedJobs: ScheduledJob[] = []
 let catalogError: Error | undefined
 let catalogReads = 0
@@ -48,28 +55,65 @@ mock.module('@/lib/messaging/schedules/scheduleMessages', () => ({
     handler: typeof handlers extends Map<string, infer V> ? V : never,
   ) => handlers.set(name, handler),
 }))
-mock.module('@/lib/schedules/createAlarmFromJob', () => ({
-  createAlarmFromJob: async () => {},
-}))
 mock.module('@/lib/schedules/getChatServerResponse', () => ({
   getChatServerResponse: async (request: ChatServerRequest) => {
     requests.push(request)
+    if (cancelOnRequest) {
+      await handlers.get('cancelScheduledJobRun')?.({
+        data: { runId: savedRuns[0].id },
+      })
+      request.signal?.throwIfAborted()
+    }
+    const error = chatErrors.shift()
+    if (error) throw error
     return response
   },
 }))
 mock.module('@/modules/schedules/schedules.api', () => ({
-  listScheduledJobsOrNull: async () => [job],
+  listScheduledJobsOrNull: async () => (serverReady ? [job] : null),
   listScheduledJobRunsOrNull: async () => [],
   putScheduledJob: async (saved: ScheduledJob) => savedJobs.push(saved),
   putScheduledJobRun: async (run: ScheduledJobRun) => savedRuns.push(run),
 }))
 
+let serverReady = true
+let alarmHandler: (alarm: chrome.alarms.Alarm) => Promise<void>
+let startupHandler: () => Promise<void>
+let installedHandler: () => Promise<void>
+const alarms = new Map<string, chrome.alarms.Alarm>()
+
 const originalChrome = globalThis.chrome
 globalThis.chrome = {
-  alarms: { onAlarm: { addListener: () => {} } },
+  alarms: {
+    getAll: async () => [...alarms.values()],
+    get: async (name: string) => alarms.get(name),
+    clear: async (name: string) => alarms.delete(name),
+    create: async (name: string, info: chrome.alarms.AlarmCreateInfo) => {
+      alarms.set(name, {
+        name,
+        scheduledTime:
+          info.when ?? Date.now() + (info.delayInMinutes ?? 0) * 60_000,
+        periodInMinutes: info.periodInMinutes,
+        persistAcrossSessions: info.persistAcrossSessions ?? true,
+      })
+    },
+    onAlarm: {
+      addListener: (listener: typeof alarmHandler) => {
+        alarmHandler = listener
+      },
+    },
+  },
   runtime: {
-    onStartup: { addListener: () => {} },
-    onInstalled: { addListener: () => {} },
+    onStartup: {
+      addListener: (listener: typeof startupHandler) => {
+        startupHandler = listener
+      },
+    },
+    onInstalled: {
+      addListener: (listener: typeof installedHandler) => {
+        installedHandler = listener
+      },
+    },
   },
 } as never
 const { scheduledJobRuns } = await import('./scheduledJobRuns')
@@ -81,9 +125,19 @@ beforeEach(async () => {
   savedRuns.length = 0
   savedJobs.length = 0
   requests.length = 0
+  chatErrors.length = 0
+  cancelOnRequest = false
   catalogReads = 0
   catalogError = undefined
   job.skillIds = undefined
+  job.scheduleType = 'daily'
+  job.scheduleTime = undefined
+  job.scheduleDay = undefined
+  job.repeatInterval = undefined
+  job.maxRetries = undefined
+  job.enabled = true
+  serverReady = true
+  alarms.clear()
   response = {
     text: '任务完成',
     conversationId: crypto.randomUUID(),
@@ -92,6 +146,66 @@ beforeEach(async () => {
     toolCalls: [],
   }
   await scheduledJobRuns()
+})
+
+describe('scheduled triggers', () => {
+  it('retries a cold start until the server is ready and runs each startup task once', async () => {
+    job.scheduleType = 'startup'
+    job.repeatInterval = 30
+    await installedHandler()
+    expect(requests).toHaveLength(0)
+    serverReady = false
+    await startupHandler()
+    const retry = alarms.get('scheduled-startup-retry')
+    if (!retry) throw new Error('Missing startup retry alarm')
+    expect(retry.persistAcrossSessions).toBe(false)
+    serverReady = true
+    await alarmHandler(retry)
+    await startupHandler()
+    expect(requests).toHaveLength(1)
+    const repeat = getScheduledRepeatAlarmName(job)
+    if (!repeat) throw new Error('Missing repeat alarm name')
+    expect(alarms.get(repeat)).toMatchObject({
+      periodInMinutes: 30,
+      persistAcrossSessions: false,
+    })
+    expect(alarms.has(getScheduledAlarmName(job.id))).toBe(false)
+  })
+
+  it('rearms a weekly trigger and starts its interval only once at a coincidence', async () => {
+    const due = new Date(Date.now() - 60_000)
+    due.setSeconds(0, 0)
+    job.scheduleType = 'weekly'
+    job.scheduleDay = due.getDay()
+    job.scheduleTime = [due.getHours(), due.getMinutes()]
+      .map((value) => String(value).padStart(2, '0'))
+      .join(':')
+    job.repeatInterval = 30
+    const repeat = getScheduledRepeatAlarmName(job)
+    if (!repeat) throw new Error('Missing repeat alarm name')
+    const primary = getScheduledAlarmName(job.id)
+    await alarmHandler({
+      name: repeat,
+      scheduledTime: due.getTime(),
+      persistAcrossSessions: true,
+    })
+    expect(requests).toHaveLength(0)
+    await alarmHandler({
+      name: primary,
+      scheduledTime: due.getTime(),
+      persistAcrossSessions: true,
+    })
+    expect(requests).toHaveLength(1)
+    expect(alarms.get(primary)?.scheduledTime).toBe(getNextCalendarTrigger(job))
+    expect(alarms.get(repeat)?.periodInMinutes).toBe(30)
+    job.enabled = false
+    await alarmHandler({
+      name: repeat,
+      scheduledTime: due.getTime() + 30 * 60_000,
+      persistAcrossSessions: true,
+    })
+    expect(requests).toHaveLength(1)
+  })
 })
 
 describe('scheduled skill execution', () => {
@@ -134,9 +248,57 @@ describe('scheduled skill execution', () => {
   })
 })
 
+describe('scheduled execution retries', () => {
+  it('retries exceptions within a single run record and retains its log', async () => {
+    job.maxRetries = 2
+    chatErrors.push(new Error('暂时不可用'), new Error('连接断开'))
+    response.executionLog = '执行完成'
+
+    await handlers.get('runScheduledJob')?.({ data: { jobId: job.id } })
+
+    expect(requests).toHaveLength(3)
+    expect(savedRuns).toHaveLength(2)
+    expect(savedRuns[1]).toMatchObject({
+      id: savedRuns[0].id,
+      status: 'completed',
+      executionLog:
+        '第 1 次执行异常：暂时不可用\n\n第 2 次执行异常：连接断开\n\n执行完成',
+    })
+  })
+
+  it.each([undefined, 1, 3])(
+    'records the final failure with retry limit %s',
+    async (maxRetries) => {
+      job.maxRetries = maxRetries
+      chatErrors.push(...Array.from({ length: 4 }, () => new Error('执行异常')))
+
+      await handlers.get('runScheduledJob')?.({ data: { jobId: job.id } })
+
+      expect(requests).toHaveLength(1 + (maxRetries ?? 0))
+      expect(savedRuns.at(-1)).toMatchObject({
+        status: 'failed',
+        error: '执行异常',
+      })
+    },
+  )
+
+  it('ends the run when the user cancels', async () => {
+    job.maxRetries = 3
+    cancelOnRequest = true
+
+    await handlers.get('runScheduledJob')?.({ data: { jobId: job.id } })
+
+    expect(requests).toHaveLength(1)
+    expect(savedRuns.at(-1)).toMatchObject({
+      status: 'failed',
+      error: 'Cancelled by user',
+    })
+  })
+})
+
 describe('scheduled credential failure history', () => {
   it('records a credential error as failed while preserving the tool history', async () => {
-    await scheduledJobRuns()
+    job.maxRetries = 3
     response = {
       text: '请先在聊天中输入凭据',
       conversationId: crypto.randomUUID(),
@@ -153,6 +315,7 @@ describe('scheduled credential failure history', () => {
       ],
     }
     await handlers.get('runScheduledJob')?.({ data: { jobId: job.id } })
+    expect(requests).toHaveLength(1)
     expect(savedRuns.at(-1)).toMatchObject({
       status: 'failed',
       error: '定时任务没有可用凭据',

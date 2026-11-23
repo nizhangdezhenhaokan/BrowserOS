@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query'
+import { Plus } from 'lucide-react'
 import { type FC, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -12,7 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Button } from '@/components/ui/button'
 import {
   NEW_SCHEDULED_TASK_CREATED_EVENT,
   SCHEDULED_TASK_CANCELLED_EVENT,
@@ -50,15 +52,40 @@ export const ScheduledTasksPage: FC = () => {
     removeJob,
     runJob,
   } = useScheduledJobs()
-  const { jobRuns, cancelJobRun, removeJobRun } = useScheduledJobRuns()
+  const {
+    jobRuns,
+    isLoading: runsLoading,
+    isUnavailable: runsUnavailable,
+    cancelJobRun,
+    removeJobRun,
+  } = useScheduledJobRuns()
+  const alarms = useQuery({
+    queryKey: ['scheduled-job-alarms'],
+    queryFn: async () =>
+      Object.fromEntries(
+        (await chrome.alarms.getAll()).map(({ name, scheduledTime }) => [
+          name,
+          scheduledTime,
+        ]),
+      ),
+    refetchInterval: 5_000,
+    retry: false,
+  })
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 5_000)
+    return () => clearInterval(timer)
+  }, [])
 
-  const [selectedTab, setSelectedTab] = useState<string | null>(null)
-  // Derived rather than set from an effect, so it settles when the history
-  // arrives instead of on whatever a single mount-time read happened to see.
-  const activeTab = selectedTab ?? (jobRuns.length > 0 ? 'results' : 'tasks')
+  const [historyJobId, setHistoryJobId] = useState<string | null>(null)
+  const historyTrigger = useRef<HTMLButtonElement>(null)
+  const addTrigger = useRef<HTMLButtonElement>(null)
+  const formTrigger = useRef<HTMLButtonElement>(null)
+  const deleteTrigger = useRef<HTMLButtonElement>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingJob, setEditingJob] = useState<ScheduledJob | null>(null)
   const [deleteJobId, setDeleteJobId] = useState<string | null>(null)
+  const [isDeletingJob, setIsDeletingJob] = useState(false)
   const [deleteRunId, setDeleteRunId] = useState<string | null>(null)
   const [isDeletingRun, setIsDeletingRun] = useState(false)
   const [viewingRunId, setViewingRunId] = useState<string | null>(null)
@@ -83,7 +110,6 @@ export const ScheduledTasksPage: FC = () => {
         return
       }
       prefillHandled.current = true
-      setSelectedTab('tasks')
       const job = jobs.find((item) => item.id === jobId)
       if (job) {
         setPrefillValues(null)
@@ -112,32 +138,41 @@ export const ScheduledTasksPage: FC = () => {
     }
     setPrefillValues(prefill)
     setEditingJob(null)
-    setSelectedTab('tasks')
     setIsDialogOpen(true)
     setSearchParams({}, { replace: true })
   }, [searchParams, setSearchParams, jobs, isLoading, isUnavailable])
 
   const handleAdd = () => {
+    formTrigger.current = addTrigger.current
     setEditingJob(null)
     setPrefillValues(null)
     setIsDialogOpen(true)
   }
 
-  const handleEdit = (job: ScheduledJob) => {
+  const handleEdit = (job: ScheduledJob, trigger: HTMLButtonElement) => {
+    formTrigger.current = trigger
     setPrefillValues(null)
     setEditingJob(job)
     setIsDialogOpen(true)
   }
 
-  const handleDelete = (jobId: string) => {
+  const handleDelete = (jobId: string, trigger: HTMLButtonElement) => {
+    deleteTrigger.current = trigger
     setDeleteJobId(jobId)
   }
 
   const confirmDelete = async () => {
-    if (deleteJobId) {
+    if (!deleteJobId || isDeletingJob) return
+    setIsDeletingJob(true)
+    try {
       await removeJob(deleteJobId)
       setDeleteJobId(null)
       track(SCHEDULED_TASK_DELETED_EVENT)
+      void alarms.refetch()
+    } catch {
+      toast.error('删除定时任务失败，请重试')
+    } finally {
+      setIsDeletingJob(false)
     }
   }
 
@@ -153,33 +188,54 @@ export const ScheduledTasksPage: FC = () => {
       })
     } else {
       await addJob(data)
-      setSelectedTab('tasks')
       track(NEW_SCHEDULED_TASK_CREATED_EVENT, {
         scheduleType: data.scheduleType,
         interval: data.scheduleInterval,
         time: data.scheduleTime,
       })
     }
+    void alarms.refetch()
   }
 
   const handleToggle = async (jobId: string, enabled: boolean) => {
-    await toggleJob(jobId, enabled)
-    track(SCHEDULED_TASK_TOGGLED_EVENT)
+    try {
+      await toggleJob(jobId, enabled)
+      void alarms.refetch()
+      track(SCHEDULED_TASK_TOGGLED_EVENT)
+    } catch {
+      toast.error('更新任务状态失败，请重试')
+    }
   }
 
-  const handleRun = async (jobId: string) => {
-    await runJob(jobId)
-    track(SCHEDULED_TASK_TESTED_EVENT)
+  const handleRun = async (jobId: string, retry = false) => {
+    try {
+      const result = await runJob(jobId)
+      if (!result.success) throw new Error(result.error || '执行定时任务失败')
+      track(retry ? SCHEDULED_TASK_RETRIED_EVENT : SCHEDULED_TASK_TESTED_EVENT)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '执行定时任务失败')
+    }
   }
 
   const handleCancelRun = async (runId: string) => {
-    await cancelJobRun(runId)
-    track(SCHEDULED_TASK_CANCELLED_EVENT)
+    try {
+      const result = await cancelJobRun(runId)
+      if (!result.success) throw new Error(result.error || '取消运行失败')
+      track(SCHEDULED_TASK_CANCELLED_EVENT)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '取消运行失败')
+    }
   }
 
-  const handleRetryRun = async (jobId: string) => {
-    await runJob(jobId)
-    track(SCHEDULED_TASK_RETRIED_EVENT)
+  function openHistory(jobId: string, trigger: HTMLButtonElement) {
+    historyTrigger.current = trigger
+    setHistoryJobId(jobId)
+  }
+
+  function restoreFocus(event: Event, trigger: HTMLButtonElement | null) {
+    event.preventDefault()
+    const target = trigger?.isConnected ? trigger : addTrigger.current
+    target?.focus({ preventScroll: true })
   }
 
   const handleViewRun = (run: ScheduledJobRun) => {
@@ -207,40 +263,69 @@ export const ScheduledTasksPage: FC = () => {
     : null
 
   return (
-    <div className="fade-in slide-in-from-bottom-5 animate-in space-y-6 duration-500">
-      <ScheduledTasksHeader onAddClick={handleAdd} />
+    <main className="min-h-screen space-y-2.5 bg-slate-100 p-4 dark:bg-slate-950">
+      <ScheduledTasksHeader
+        jobs={jobs}
+        runs={jobRuns}
+        now={now}
+        jobsReady={!isLoading && !isUnavailable}
+        runsReady={!runsLoading && !runsUnavailable}
+      />
 
-      <Tabs value={activeTab} onValueChange={setSelectedTab}>
-        <TabsList>
-          <TabsTrigger value="results">运行结果</TabsTrigger>
-          <TabsTrigger value="tasks">定时任务</TabsTrigger>
-        </TabsList>
+      <section aria-labelledby="scheduled-task-list" className="space-y-2.5">
+        <div className="flex flex-col items-start justify-between gap-2 px-1 pt-0.5 sm:flex-row sm:flex-wrap sm:items-center">
+          <h2
+            id="scheduled-task-list"
+            className="font-bold text-slate-800 text-sm dark:text-slate-100"
+          >
+            任务列表
+          </h2>
+          <Button
+            ref={addTrigger}
+            type="button"
+            size="sm"
+            className="h-[30px] gap-1 rounded-lg bg-blue-600 text-white text-xs [--ring:#2563eb] hover:bg-blue-700"
+            onClick={handleAdd}
+          >
+            <Plus aria-hidden="true" className="size-3.5" />
+            新建定时任务
+          </Button>
+        </div>
+        <ScheduledTasksList
+          jobs={jobs}
+          runs={jobRuns}
+          alarmTimes={alarms.data}
+          now={now}
+          loading={isLoading}
+          unavailable={isUnavailable}
+          onEdit={handleEdit}
+          onDelete={handleDelete}
+          onToggle={handleToggle}
+          onRun={handleRun}
+          onHistory={openHistory}
+        />
+      </section>
 
-        <TabsContent value="results">
-          <ScheduledTaskResults
-            onViewRun={handleViewRun}
-            onCancelRun={handleCancelRun}
-            onRetryRun={handleRetryRun}
-            onDeleteRun={setDeleteRunId}
-          />
-        </TabsContent>
-
-        <TabsContent value="tasks">
-          <ScheduledTasksList
-            jobs={jobs}
-            onEdit={handleEdit}
-            onDelete={handleDelete}
-            onToggle={handleToggle}
-            onRun={handleRun}
-            onViewRun={handleViewRun}
-            onCancelRun={handleCancelRun}
-            onRetryRun={handleRetryRun}
-          />
-        </TabsContent>
-      </Tabs>
+      <ScheduledTaskResults
+        open={historyJobId !== null}
+        jobId={historyJobId ?? undefined}
+        jobs={jobs}
+        runs={jobRuns}
+        loading={runsLoading}
+        unavailable={runsUnavailable}
+        onClose={() => setHistoryJobId(null)}
+        onCloseAutoFocus={(event) =>
+          restoreFocus(event, historyTrigger.current)
+        }
+        onViewRun={handleViewRun}
+        onCancelRun={handleCancelRun}
+        onRetryRun={(jobId) => void handleRun(jobId, true)}
+        onDeleteRun={setDeleteRunId}
+      />
 
       <NewScheduledTaskDialog
         open={isDialogOpen}
+        onCloseAutoFocus={(event) => restoreFocus(event, formTrigger.current)}
         onOpenChange={(open) => {
           setIsDialogOpen(open)
           if (!open) setPrefillValues(null)
@@ -251,6 +336,7 @@ export const ScheduledTasksPage: FC = () => {
 
       <RunResultDialog
         run={viewingRun}
+        showExecutionLog
         jobName={
           viewingRun
             ? jobs.find((j) => j.id === viewingRun.jobId)?.name
@@ -259,16 +345,20 @@ export const ScheduledTasksPage: FC = () => {
         onOpenChange={(open) => !open && setViewingRunId(null)}
         onCancelRun={handleCancelRun}
         onRetryRun={(jobId) => {
-          handleRetryRun(jobId)
+          void handleRun(jobId, true)
           setViewingRunId(null)
         }}
       />
 
       <AlertDialog
         open={deleteJobId !== null}
-        onOpenChange={(open) => !open && setDeleteJobId(null)}
+        onOpenChange={(open) => !open && !isDeletingJob && setDeleteJobId(null)}
       >
-        <AlertDialogContent>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) =>
+            restoreFocus(event, deleteTrigger.current)
+          }
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>删除定时任务</AlertDialogTitle>
             <AlertDialogDescription>
@@ -276,8 +366,17 @@ export const ScheduledTasksPage: FC = () => {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDelete}>删除</AlertDialogAction>
+            <AlertDialogCancel disabled={isDeletingJob}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isDeletingJob}
+              onClick={(event) => {
+                event.preventDefault()
+                void confirmDelete()
+              }}
+              className="bg-rose-600 text-white hover:bg-rose-700"
+            >
+              删除
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -307,6 +406,6 @@ export const ScheduledTasksPage: FC = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </main>
   )
 }

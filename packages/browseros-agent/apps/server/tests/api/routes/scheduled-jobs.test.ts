@@ -15,9 +15,13 @@ function row(overrides: Partial<ScheduledJobRow> = {}): ScheduledJobRow {
     name: 'Morning digest',
     query: 'summarise my inbox',
     skillIds: [],
+    skillMentions: null,
     scheduleType: 'daily',
     scheduleTime: '09:00',
     scheduleInterval: null,
+    scheduleDay: null,
+    repeatInterval: null,
+    maxRetries: null,
     enabled: true,
     providerId: 'provider-1',
     lastRunAt: null,
@@ -79,7 +83,23 @@ describe('scheduled job routes', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({
       jobs: [{ id: JOB_ID, name: 'Morning digest' }],
+      supportsScheduleRetries: true,
     })
+  })
+
+  it('persists the retry limit when an older client edits the job', async () => {
+    const routes = createScheduledJobRoutes(memoryStore())
+    expect((await put(routes, { ...body, maxRetries: 2 })).status).toBe(200)
+    expect((await put(routes, { ...body, name: 'Updated' })).status).toBe(200)
+    const response = await routes.request(`/${JOB_ID}`)
+    expect(await response.json()).toMatchObject({
+      job: { name: 'Updated', maxRetries: 2 },
+    })
+  })
+
+  it.each([0, 4, 1.5])('rejects invalid retry limit %s', async (maxRetries) => {
+    const routes = createScheduledJobRoutes(memoryStore())
+    expect((await put(routes, { ...body, maxRetries })).status).toBe(400)
   })
 
   it('returns 404 for an unknown job', async () => {
@@ -142,6 +162,34 @@ describe('scheduled job routes', () => {
     expect(rows.get(JOB_ID)?.skillIds).toEqual(['finance'])
   })
 
+  it('stores the visible prompt together with its inline skill position', async () => {
+    const routes = createScheduledJobRoutes(memoryStore())
+    const payload = {
+      ...body,
+      query: '使用 caiwu-rag 完成',
+      skillIds: ['finance'],
+      skillMentions: [{ skillId: 'finance', name: 'caiwu-rag', start: 3 }],
+    }
+    expect((await put(routes, payload)).status).toBe(200)
+    const response = await routes.request(`/${JOB_ID}`)
+    expect(await response.json()).toMatchObject({ job: payload })
+    expect((await put(routes, { ...payload, query: '完成' })).status).toBe(400)
+    expect((await put(routes, { ...payload, skillIds: [] })).status).toBe(400)
+  })
+
+  it('saves and updates a single-skill job without a prompt', async () => {
+    const { store, rows } = memoryStore()
+    const routes = createScheduledJobRoutes({ store })
+    const job = { ...body, query: '', skillIds: ['finance'] }
+    expect((await put(routes, job)).status).toBe(200)
+    expect(rows.get(JOB_ID)).toMatchObject({ query: '', skillIds: ['finance'] })
+    expect((await put(routes, { ...job, enabled: false })).status).toBe(200)
+    expect((await put(routes, { ...job, skillIds: [] })).status).toBe(400)
+    expect(
+      (await put(routes, { ...job, skillIds: ['finance', 'summary'] })).status,
+    ).toBe(400)
+  })
+
   it.each([{ skillIds: [''] }, { skillIds: [null] }, { skillIds: 'finance' }])(
     'rejects invalid skill IDs: %j',
     async ({ skillIds }) => {
@@ -152,8 +200,74 @@ describe('scheduled job routes', () => {
 
   it('rejects an unknown schedule type', async () => {
     const routes = createScheduledJobRoutes(memoryStore())
-    const response = await put(routes, { ...body, scheduleType: 'weekly' })
+    const response = await put(routes, { ...body, scheduleType: 'yearly' })
     expect(response.status).toBe(400)
+  })
+
+  it('stores and clears calendar and repeat fields and accepts startup without a time', async () => {
+    const { store, rows } = memoryStore()
+    const routes = createScheduledJobRoutes({ store })
+    expect(
+      (
+        await put(routes, {
+          ...body,
+          scheduleType: 'weekly',
+          scheduleDay: 0,
+          repeatInterval: 30,
+        })
+      ).status,
+    ).toBe(200)
+    expect(rows.get(JOB_ID)).toMatchObject({
+      scheduleType: 'weekly',
+      scheduleDay: 0,
+      repeatInterval: 30,
+    })
+    expect(
+      (
+        await put(routes, {
+          ...body,
+          scheduleType: 'monthly',
+          scheduleDay: 31,
+          repeatInterval: null,
+        })
+      ).status,
+    ).toBe(200)
+    expect(rows.get(JOB_ID)).toMatchObject({
+      scheduleType: 'monthly',
+      scheduleDay: 31,
+      repeatInterval: null,
+    })
+    expect(
+      (
+        await put(routes, {
+          ...body,
+          scheduleType: 'startup',
+          scheduleTime: null,
+          scheduleDay: null,
+        })
+      ).status,
+    ).toBe(200)
+    expect(rows.get(JOB_ID)).toMatchObject({
+      scheduleType: 'startup',
+      scheduleTime: null,
+      scheduleDay: null,
+    })
+  })
+
+  it.each([
+    { scheduleType: 'weekly', scheduleDay: 7 },
+    { scheduleType: 'weekly', scheduleDay: 1, scheduleTime: null },
+    { scheduleType: 'monthly', scheduleDay: 0 },
+    { scheduleType: 'daily', repeatInterval: 1441 },
+  ])('rejects invalid trigger settings: %j', async (settings) => {
+    expect(
+      (
+        await put(createScheduledJobRoutes(memoryStore()), {
+          ...body,
+          ...settings,
+        })
+      ).status,
+    ).toBe(400)
   })
 
   it('rejects a body missing the query', async () => {

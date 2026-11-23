@@ -10,6 +10,10 @@
     "zod": "^4.5.2"
   },
   "exports": {
+    "./schedules": {
+      "types": "./src/schedules.ts",
+      "default": "./src/schedules.ts"
+    },
     "./constants/attachments": {
       "types": "./src/constants/attachments.ts",
       "default": "./src/constants/attachments.ts"

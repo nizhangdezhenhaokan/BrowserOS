@@ -10,9 +10,13 @@ export interface ScheduledJobRow {
   name: string
   query: string
   skillIds?: string[]
+  skillMentions?: ScheduledJob['skillMentions'] | null
   scheduleType: ScheduledJob['scheduleType']
   scheduleTime: string | null
   scheduleInterval: number | null
+  scheduleDay?: number | null
+  repeatInterval?: number | null
+  maxRetries?: number | null
   enabled: boolean
   providerId: string | null
   lastRunAt: number | null
@@ -54,9 +58,16 @@ export function toScheduledJob(row: ScheduledJobRow): ScheduledJob {
     name: row.name,
     query: row.query,
     skillIds: row.skillIds ?? [],
+    skillMentions: row.skillMentions?.filter(
+      ({ skillId, name, start }) =>
+        row.skillIds?.includes(skillId) && row.query.startsWith(name, start),
+    ),
     scheduleType: row.scheduleType,
     scheduleTime: orUndefined(row.scheduleTime),
     scheduleInterval: orUndefined(row.scheduleInterval),
+    scheduleDay: row.scheduleDay ?? undefined,
+    repeatInterval: row.repeatInterval ?? undefined,
+    maxRetries: row.maxRetries ?? undefined,
     enabled: row.enabled,
     providerId: orUndefined(row.providerId),
     lastRunAt: toIso(row.lastRunAt),
@@ -72,9 +83,13 @@ export function toScheduledJobPayload(job: ScheduledJob) {
     name: job.name,
     query: job.query,
     skillIds: job.skillIds ?? [],
+    skillMentions: job.skillMentions ?? null,
     scheduleType: job.scheduleType,
-    scheduleTime: job.scheduleTime,
-    scheduleInterval: job.scheduleInterval,
+    scheduleTime: job.scheduleTime ?? null,
+    scheduleInterval: job.scheduleInterval ?? null,
+    scheduleDay: job.scheduleDay ?? null,
+    repeatInterval: job.repeatInterval ?? null,
+    maxRetries: job.maxRetries ?? null,
     enabled: job.enabled,
     providerId: job.providerId,
     lastRunAt: toEpoch(job.lastRunAt),

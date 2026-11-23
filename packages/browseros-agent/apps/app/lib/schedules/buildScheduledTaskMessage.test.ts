@@ -12,6 +12,12 @@ describe('scheduled task skill instructions', () => {
     expect(buildScheduledTaskMessage('  原始任务\n')).toBe('  原始任务\n')
   })
 
+  it('provides a runnable instruction when only a skill was selected', () => {
+    const message = buildScheduledTaskMessage('', ['finance'], skills)
+    expect(message).toStartWith('请按说明执行本任务指定的技能。')
+    expect(message).toContain('id: "finance"')
+  })
+
   it('includes current skill names and IDs for one or multiple selections', () => {
     const one = buildScheduledTaskMessage('任务指令', ['finance'], skills)
     expect(one).toStartWith('任务指令\n\n')

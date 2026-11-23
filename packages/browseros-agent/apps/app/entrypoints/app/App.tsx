@@ -58,10 +58,10 @@ const router = createHashRouter(
       </Route>
 
       <Route path="skills" element={<SkillCenterPage />} />
+      <Route path="scheduled" element={<ScheduledTasksPage />} />
 
       <Route element={<StandalonePageLayout />}>
         <Route path="connect-apps" element={<ConnectMCP />} />
-        <Route path="scheduled" element={<ScheduledTasksPage />} />
         <Route path="skill-recorder" element={<SkillRecorderPage />} />
       </Route>
 

@@ -105,9 +105,10 @@ test('chat creation reaches SQLite and the browser alarm before reporting succes
     expect((await list()).jobs).toMatchObject([
       { id: created.jobId, enabled: true, scheduleTime: '09:00' },
     ])
-    expect(
-      registered.get(`scheduled-job-${created.jobId}`)?.periodInMinutes,
-    ).toBe(1440)
+    const initialAlarm = registered.get(`scheduled-job-${created.jobId}`)
+    if (!initialAlarm) throw new Error('Missing initial alarm')
+    expect(new Date(initialAlarm.scheduledTime).getHours()).toBe(9)
+    expect(initialAlarm.periodInMinutes).toBeUndefined()
     expect(revisions).toBeGreaterThan(0)
 
     // The edit button targets that id; an update must not insert another row.

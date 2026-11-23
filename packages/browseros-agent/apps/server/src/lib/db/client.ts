@@ -231,6 +231,14 @@ function bootstrapCurrentSchema(sqlite: BunDatabase): void {
         "ALTER TABLE scheduled_jobs ADD COLUMN skill_ids text DEFAULT '[]' NOT NULL",
       )
     }
+    if (!scheduleColumns.some((column) => column.name === 'skill_mentions')) {
+      sqlite.exec('ALTER TABLE scheduled_jobs ADD COLUMN skill_mentions text')
+    }
+    for (const name of ['schedule_day', 'repeat_interval', 'max_retries']) {
+      if (!scheduleColumns.some((column) => column.name === name)) {
+        sqlite.exec(`ALTER TABLE scheduled_jobs ADD COLUMN ${name} integer`)
+      }
+    }
     removeScheduledProviderForeignKey(sqlite)
     const insertMigration = sqlite.prepare(`
       INSERT INTO __drizzle_migrations ("hash", "created_at")
@@ -266,7 +274,7 @@ function removeScheduledProviderForeignKey(sqlite: BunDatabase): void {
   )
   if (!tableSql) throw new Error('Missing scheduled jobs bootstrap schema')
   const columns =
-    'id, profile_id, name, query, skill_ids, schedule_type, schedule_time, schedule_interval, enabled, provider_id, last_run_at, created_at, updated_at'
+    'id, profile_id, name, query, skill_ids, skill_mentions, schedule_type, schedule_time, schedule_interval, schedule_day, repeat_interval, max_retries, enabled, provider_id, last_run_at, created_at, updated_at'
   sqlite.exec(
     tableSql.replace('IF NOT EXISTS scheduled_jobs', '__new_scheduled_jobs'),
   )
@@ -369,6 +377,21 @@ const currentMigrationHistory = [
     hash: 'd647a6617f1937bd0022225277aa01c1fea831123ee045205334800c79433c98',
     createdAt: 1794214619053,
   },
+  {
+    tag: '0017_schedule_triggers',
+    hash: '6daef22315d6c30979baf9a0267d100b0a3f57ff7765bea677d08accbf653b09',
+    createdAt: 1795162575346,
+  },
+  {
+    tag: '0018_schedule_retries',
+    hash: '56c777ad76bd295ecb1e584514785d4c4c0efdfa29d5090041c76009d91e0300',
+    createdAt: 1795164451686,
+  },
+  {
+    tag: '0019_scheduled_skill_mentions',
+    hash: 'a2760cdf172202f2f9ac61bc356ac6d697aeaac54e5f1ca4db34ceb577c666c3',
+    createdAt: 1795168741338,
+  },
 ]
 
 // TODO(nikhil): Remove this fallback once Windows/Linux packaging always includes Drizzle migrations.
@@ -425,6 +448,10 @@ const currentSchemaStatements = [
       schedule_type text NOT NULL,
       schedule_time text,
       schedule_interval integer,
+      schedule_day integer,
+      repeat_interval integer,
+      max_retries integer,
+      skill_mentions text,
       enabled integer DEFAULT true NOT NULL,
       provider_id text,
       last_run_at integer,

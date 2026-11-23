@@ -28,6 +28,7 @@ dayjs.extend(duration)
 interface RunResultDialogProps {
   run: ScheduledJobRun | null
   jobName?: string
+  showExecutionLog?: boolean
   onOpenChange: (open: boolean) => void
   onCancelRun?: (runId: string) => void
   onRetryRun?: (jobId: string) => void
@@ -49,15 +50,20 @@ function formatDuration(startedAt: string, completedAt?: string): string {
 export const RunResultDialog: FC<RunResultDialogProps> = ({
   run,
   jobName,
+  showExecutionLog,
   onOpenChange,
   onCancelRun,
   onRetryRun,
 }) => {
   const [copied, setCopied] = useState(false)
+  const result =
+    showExecutionLog && run?.status === 'completed'
+      ? run.finalResult || run.result
+      : run?.result
 
   const handleCopy = async () => {
-    if (!run?.result) return
-    await navigator.clipboard.writeText(run.result)
+    if (!result) return
+    await navigator.clipboard.writeText(result)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -85,22 +91,30 @@ export const RunResultDialog: FC<RunResultDialogProps> = ({
         </DialogHeader>
 
         <ScrollArea className="max-h-[70vh]">
-          {run.status === 'failed' && run.result ? (
+          {run.status === 'failed' && result ? (
             <div className="flex flex-col gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4">
               <div className="flex items-center gap-2 text-muted-foreground">
                 <AlertCircle className="h-5 w-5" />
                 <span className="font-medium text-sm">任务执行失败</span>
               </div>
-              <p className="text-destructive text-sm">{run.result}</p>
+              <p className="text-destructive text-sm">{result}</p>
             </div>
-          ) : run.result ? (
+          ) : result ? (
             <div className="prose prose-sm dark:prose-invert [&_[data-streamdown='code-block']]:!w-full [&_[data-streamdown='table-wrapper']]:!w-full max-w-none break-words rounded-lg border border-border bg-muted/50 p-4 [&_[data-streamdown='table-wrapper']]:overflow-x-auto">
-              <MessageResponse>{run.result}</MessageResponse>
+              <MessageResponse>{result}</MessageResponse>
             </div>
           ) : (
             <div className="rounded-lg border border-border bg-muted/50 p-4 text-muted-foreground text-sm">
               暂无可用结果
             </div>
+          )}
+          {showExecutionLog && run.executionLog && (
+            <details className="mt-3 rounded-lg border border-border bg-muted/50 p-4 text-sm">
+              <summary className="cursor-pointer font-medium">执行日志</summary>
+              <pre className="wrap-anywhere mt-3 whitespace-pre-wrap text-muted-foreground text-xs">
+                {run.executionLog}
+              </pre>
+            </details>
           )}
         </ScrollArea>
 
@@ -123,7 +137,7 @@ export const RunResultDialog: FC<RunResultDialogProps> = ({
               重试
             </Button>
           )}
-          {run.result && (
+          {result && (
             <Button
               variant="outline"
               onClick={handleCopy}

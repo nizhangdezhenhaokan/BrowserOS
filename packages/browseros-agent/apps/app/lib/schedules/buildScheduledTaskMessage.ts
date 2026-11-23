@@ -28,5 +28,6 @@ export function buildScheduledTaskMessage(
     (id) =>
       `- ${JSON.stringify(byId.get(id)?.name)}（id: ${JSON.stringify(id)}）`,
   )
-  return `${query}\n\n【本任务指定的技能】\n${selected.join('\n')}\n\n请优先使用上述指定技能完成任务。执行相关流程前，先调用 load_skill 加载对应技能，再按技能说明执行。选择了多个技能时，请根据任务需要组合使用。`
+  const instruction = query.trim() ? query : '请按说明执行本任务指定的技能。'
+  return `${instruction}\n\n【本任务指定的技能】\n${selected.join('\n')}\n\n请优先使用上述指定技能完成任务。执行相关流程前，先调用 load_skill 加载对应技能，再按技能说明执行。选择了多个技能时，请根据任务需要组合使用。`
 }
