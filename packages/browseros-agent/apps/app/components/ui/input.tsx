@@ -2,6 +2,9 @@ import type * as React from 'react'
 
 import { cn } from '@/lib/utils'
 
+export const taskFormInputClass =
+  'w-full rounded-lg border-slate-200 bg-slate-50 px-3 text-xs shadow-none placeholder:text-slate-400 focus:bg-white focus-visible:border-blue-500 focus-visible:ring-0 dark:border-slate-700 dark:bg-slate-950 dark:focus:bg-slate-950 dark:focus-visible:border-blue-500'
+
 /**
  * @public
  */

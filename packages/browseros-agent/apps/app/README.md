@@ -57,7 +57,7 @@ WXT 根据这里的目录和文件识别扩展入口。页面入口通常由 `in
 | `screens/connect-mcp/` | 连接应用与 MCP 服务，包含自定义 MCP 添加对话框。 | `/connect-apps` |
 | `screens/customization/` | 外观和工具栏设置。 | `/settings/customization` |
 | `screens/scheduled-tasks/` | 定时任务列表、创建、技能选择和运行结果展示。 | `/scheduled` |
-| `screens/skill-recorder/` | 技能录制入口页，请求本地服务启动独立记录器。 | `/skill-recorder` |
+| `screens/skill-recorder/` | 浏览器自动化中心，本地管理任务、启动独立录制器和关联已保存技能。 | `/skill-recorder` |
 | `screens/onboarding-ai/` | 首次配置 AI 的引导页。 | `/onboarding/ai` |
 | `screens/features/` | 产品功能介绍与视频展示。 | `/features` |
 

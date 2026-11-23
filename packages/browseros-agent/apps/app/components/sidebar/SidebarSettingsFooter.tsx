@@ -1,4 +1,4 @@
-import { CalendarClock, Library, Settings, Video } from 'lucide-react'
+import { CalendarClock, Library, Settings, Workflow } from 'lucide-react'
 import type { FC } from 'react'
 import { NavLink } from 'react-router'
 import { cn } from '@/lib/utils'
@@ -9,7 +9,7 @@ export interface SidebarSettingsFooterProps {
 
 const footerItems = [
   { name: '技能中心', to: '/skills', icon: Library },
-  { name: '技能录制', to: '/skill-recorder', icon: Video },
+  { name: '浏览器自动化中心', to: '/skill-recorder', icon: Workflow },
   { name: '定时任务', to: '/scheduled', icon: CalendarClock },
   { name: '设置', to: '/settings/ai', icon: Settings },
 ]

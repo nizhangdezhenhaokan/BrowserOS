@@ -32,7 +32,7 @@ export function SkillCenterToolbar({
       <div className="flex h-[30px] w-[220px] max-w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-[5px] text-slate-400 focus-within:border-blue-500 max-[470px]:w-full dark:border-slate-700 dark:bg-slate-900 dark:focus-within:border-blue-500">
         <Search
           aria-hidden="true"
-          className="size-3.5 shrink-0 -scale-x-100"
+          className="size-3.5 shrink-0"
           strokeWidth={1.75}
         />
         <input

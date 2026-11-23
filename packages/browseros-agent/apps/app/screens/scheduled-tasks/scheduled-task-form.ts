@@ -24,8 +24,7 @@ export const weekdayNames = [
 export const scheduledTaskLabel =
   'block font-semibold text-slate-700 text-xs leading-4 dark:text-slate-200'
 
-export const scheduledTaskInput =
-  'w-full rounded-lg border-slate-200 bg-slate-50 px-3 text-xs shadow-none placeholder:text-slate-400 focus:bg-white focus-visible:border-blue-500 focus-visible:ring-0 dark:border-slate-700 dark:bg-slate-950 dark:focus:bg-slate-950'
+export { taskFormInputClass as scheduledTaskInput } from '@/components/ui/input'
 
 export const scheduledTaskFormSchema = z
   .object({

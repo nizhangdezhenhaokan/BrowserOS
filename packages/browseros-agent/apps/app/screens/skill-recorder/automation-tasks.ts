@@ -1,0 +1,95 @@
+import { useSyncExternalStore } from 'react'
+import { z } from 'zod'
+
+export const AUDIT_AGENT = '财务智能审核智能体'
+export const departments = ['会计处', '预算处', '资金集约中心'] as const
+
+const taskSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1).max(120),
+  description: z.string().min(1).max(2000),
+  url: z.url({ protocol: /^https?$/ }).optional(),
+  agent: z.enum(['none', 'audit']),
+  department: z.enum(departments),
+  directedQuery: z.boolean(),
+  skillId: z.string().optional(),
+})
+
+export type AutomationTask = z.infer<typeof taskSchema>
+export type TaskFields = Omit<AutomationTask, 'id' | 'skillId'>
+
+const fieldsSchema = taskSchema.omit({ id: true, skillId: true })
+const tasksSchema = z.array(taskSchema)
+const storageKey = 'browseros.automation-center.tasks'
+const taskChanges = new EventTarget()
+
+export function readTaskForm(form: HTMLFormElement): TaskFields {
+  const fields = new FormData(form)
+  const agent = fields.get('agent')
+  const result = fieldsSchema.safeParse({
+    name: String(fields.get('name') ?? '').trim(),
+    description: String(fields.get('description') ?? '').trim(),
+    url: String(fields.get('url') ?? '').trim() || undefined,
+    agent,
+    department: fields.get('department') ?? departments[0],
+    directedQuery: agent === 'audit' && fields.has('directedQuery'),
+  })
+  if (!result.success) {
+    if (result.error.issues.some(({ path }) => path[0] === 'url')) {
+      throw new Error('初始 URL 须为有效的 HTTP 或 HTTPS 地址。')
+    }
+    throw new Error('请填写有效的任务名称和描述。')
+  }
+  return result.data
+}
+
+function snapshot() {
+  try {
+    return localStorage.getItem(storageKey) ?? '[]'
+  } catch {
+    return ''
+  }
+}
+
+function subscribe(onChange: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === storageKey || event.key === null) onChange()
+  }
+  window.addEventListener('storage', onStorage)
+  taskChanges.addEventListener('change', onChange)
+  return () => {
+    window.removeEventListener('storage', onStorage)
+    taskChanges.removeEventListener('change', onChange)
+  }
+}
+
+export function useAutomationTasks() {
+  const stored = useSyncExternalStore(subscribe, snapshot)
+  try {
+    return { tasks: tasksSchema.parse(JSON.parse(stored)), error: null }
+  } catch {
+    return { tasks: [], error: '无法读取本地自动化任务。' }
+  }
+}
+
+export async function updateAutomationTasks(
+  update: (tasks: AutomationTask[]) => AutomationTask[],
+) {
+  await navigator.locks.request(storageKey, () => {
+    const tasks = tasksSchema.parse(JSON.parse(snapshot()))
+    localStorage.setItem(storageKey, JSON.stringify(update(tasks)))
+    taskChanges.dispatchEvent(new Event('change'))
+  })
+}
+
+export function editAutomationTask(
+  id: string,
+  update: Partial<Omit<AutomationTask, 'id'>>,
+) {
+  return updateAutomationTasks((tasks) => {
+    if (!tasks.some((task) => task.id === id)) {
+      throw new Error('此任务已删除，请返回任务列表。')
+    }
+    return tasks.map((task) => (task.id === id ? { ...task, ...update } : task))
+  })
+}
