@@ -1,5 +1,5 @@
 diff --git a/chrome/test/data/webui/new_tab_page/app_test.ts b/chrome/test/data/webui/new_tab_page/app_test.ts
-index 1a279391f0..6cc93014ff 100644
+index 1a279391f0..4b05bc7893 100644
 --- a/chrome/test/data/webui/new_tab_page/app_test.ts
 +++ b/chrome/test/data/webui/new_tab_page/app_test.ts
 @@ -47,6 +47,7 @@ suite('NewTabPageAppTest', () => {
@@ -10,7 +10,7 @@ index 1a279391f0..6cc93014ff 100644
    });
    let app: AppElement;
    let customizeButtons: CustomizeButtonsElement;
-@@ -170,6 +171,63 @@ suite('NewTabPageAppTest', () => {
+@@ -170,6 +171,70 @@ suite('NewTabPageAppTest', () => {
      return app.shadowRoot.querySelector<HTMLElement>('#scrim');
    }
  
@@ -36,7 +36,12 @@ index 1a279391f0..6cc93014ff 100644
 +      assertTrue(app.hasAttribute('gensideai-branding'));
 +      assertEquals(null, $$(app, 'ntp-logo'));
 +      assertEquals(null, $$(app, '.gensideai-wordmark img'));
-+      assertEquals('GensideAI', $$(app, 'h1')!.textContent);
++      assertEquals(
++          loadTimeData.getString('gensideaiProductName'),
++          $$(app, 'h1')!.textContent);
++      assertEquals(
++          loadTimeData.getString('gensideaiProductName'),
++          $$(app, '#logo')!.getAttribute('aria-label'));
 +      assertTrue(!!$$(app, 'ntp-searchbox'));
 +      assertTrue(!!$$(app, 'cr-most-visited'));
 +      assertEquals(null, $$(app, '#drawer'));
@@ -66,7 +71,9 @@ index 1a279391f0..6cc93014ff 100644
 +            theme.backgroundColor.value,
 +            (await backgroundManager.whenCalled('setBackgroundColor')).value);
 +        assertEquals(isDark, app.$.searchbox.hasAttribute('is-dark'));
-+        assertEquals('GensideAI', $$(app, '.gensideai-wordmark h1')!.textContent);
++        assertEquals(
++            loadTimeData.getString('gensideaiProductName'),
++            $$(app, '.gensideai-wordmark h1')!.textContent);
 +      });
 +    }
 +  });

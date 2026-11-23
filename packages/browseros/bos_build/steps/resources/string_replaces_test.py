@@ -81,7 +81,7 @@ class ApplyStringReplacementsTest(unittest.TestCase):
         ):
             target = self.chromium.add_file(relative_path, "")
             target.write_text(
-                '<message name="IDS_PRODUCT_NAME">智慧小财神</message>\n',
+                '<message name="IDS_PRODUCT_NAME">GensideAI</message>\n',
                 encoding="utf-8",
             )
             self.assertTrue(apply_string_replacements_impl(self.ctx))
@@ -138,9 +138,11 @@ class ApplyStringReplacementsTest(unittest.TestCase):
 
         self.assertTrue(apply_string_replacements_impl(self.ctx))
         first = source.read_text(encoding="utf-8")
-        self.assertEqual(first.count("自定义GensideAI"), 3)
+        self.assertEqual(first.count(f"自定义{self.ctx.product.display_name}"), 3)
         self.assertIn(
-            '<message name="IDS_OTHER">Customize GensideAI</message>', first
+            '<message name="IDS_OTHER">Customize '
+            f'{self.ctx.product.display_name}</message>',
+            first,
         )
         self.assertTrue(apply_string_replacements_impl(self.ctx))
         self.assertEqual(first, source.read_text(encoding="utf-8"))
@@ -161,7 +163,7 @@ class ApplyStringReplacementsTest(unittest.TestCase):
         self.assertTrue(apply_string_replacements_impl(ctx))
         content = source.read_text(encoding="utf-8")
         self.assertEqual(content.count("Customize BrowserOS neo"), 2)
-        self.assertNotIn("自定义GensideAI", content)
+        self.assertNotIn("自定义", content)
 
 
 class StringReplacesModuleValidateTest(unittest.TestCase):

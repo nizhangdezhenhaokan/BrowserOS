@@ -67,11 +67,12 @@ def apply_string_replacements_impl(ctx: Context) -> bool:
                 ctx.product.id == "browseros"
                 and file_path == "chrome/app/chromium_strings.grd"
             ):
+                customize_label = f"自定义{ctx.product.display_name}"
                 content, matches = re.subn(
                     r'(<message\b[^>]*\bname="(?:IDS_NTP_CUSTOMIZE_BUTTON_LABEL|'
                     r'IDS_SIDE_PANEL_CUSTOMIZE_CHROME_TITLE)"[^>]*>\s*)'
                     r'[^<]*?(\s*</message>)',
-                    r'\g<1>自定义GensideAI\g<2>',
+                    lambda match: f"{match[1]}{customize_label}{match[2]}",
                     content,
                 )
                 replacement_count += matches
