@@ -40,6 +40,7 @@ import {
   SCHEDULED_TASK_VIEW_RESULTS_IN_NEWTAB_EVENT,
 } from '@/lib/constants/analyticsEvents'
 import { track } from '@/lib/metrics/track'
+import { getScheduledJobRunResult } from '@/modules/schedules/schedules.helpers'
 import {
   useScheduledJobRuns,
   useScheduledJobs,
@@ -86,10 +87,15 @@ export const ScheduleResults: FC = () => {
 
   const { jobRuns, cancelJobRun, removeJobRun } = useScheduledJobRuns()
   const { jobs, runJob } = useScheduledJobs()
+  const viewingJob = jobs.find((job) => job.id === viewingRun?.jobId)
 
   const runningCount = countRunningRuns(jobRuns)
   const displayedRuns = useMemo(
-    () => selectDisplayedRuns(jobRuns, jobs, MAX_DISPLAY_COUNT),
+    () =>
+      selectDisplayedRuns(jobRuns, jobs, MAX_DISPLAY_COUNT).map((run) => ({
+        run,
+        result: getScheduledJobRunResult(run),
+      })),
     [jobRuns, jobs],
   )
 
@@ -104,9 +110,14 @@ export const ScheduleResults: FC = () => {
   }
 
   const handleRetryRun = async (jobId: string) => {
-    await runJob(jobId)
-    setViewingRun(null)
-    track(SCHEDULED_TASK_RETRIED_EVENT)
+    try {
+      const result = await runJob(jobId)
+      if (!result.success) throw new Error(result.error || '重试定时任务失败')
+      setViewingRun(null)
+      track(SCHEDULED_TASK_RETRIED_EVENT)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '重试定时任务失败')
+    }
   }
 
   // 等服务端确认删除后再关闭弹窗，失败时保留记录供用户重试。
@@ -160,7 +171,7 @@ export const ScheduleResults: FC = () => {
       </CollapsibleTrigger>
 
       <CollapsibleContent className="fade-in-0 slide-in-from-top-2 animate-in space-y-2 duration-200">
-        {displayedRuns.map((run) => (
+        {displayedRuns.map(({ run, result }) => (
           <Button
             key={run.id}
             variant="ghost"
@@ -179,9 +190,9 @@ export const ScheduleResults: FC = () => {
                     {formatTimestamp(run.startedAt)}
                   </span>
                 </div>
-                {run.result && (
+                {result && (
                   <p className="line-clamp-2 text-ellipsis text-muted-foreground text-xs">
-                    {run.result}
+                    {result}
                   </p>
                 )}
               </div>
@@ -203,6 +214,7 @@ export const ScheduleResults: FC = () => {
                 <Button
                   variant="ghost"
                   size="icon-sm"
+                  disabled={!run.job?.enabled}
                   onClick={(e) => {
                     e.stopPropagation()
                     handleRetryRun(run.jobId)
@@ -241,6 +253,7 @@ export const ScheduleResults: FC = () => {
         onOpenChange={(open) => !open && setViewingRun(null)}
         onCancelRun={handleCancelRun}
         onRetryRun={handleRetryRun}
+        retryDisabled={!viewingJob?.enabled}
       />
       <AlertDialog
         open={runToDelete !== null}

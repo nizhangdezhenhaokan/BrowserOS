@@ -145,3 +145,14 @@ export function toScheduledJobRunPayload(run: ScheduledJobRun) {
     error: run.error,
   }
 }
+
+export function getScheduledJobRunResult(run: ScheduledJobRun) {
+  switch (run.status) {
+    case 'completed':
+      return run.finalResult || run.result
+    case 'failed':
+      return run.error || run.result
+    default:
+      return run.result
+  }
+}

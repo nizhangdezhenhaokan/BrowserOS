@@ -8,7 +8,6 @@ export interface AgentSession {
   agent: AiSdkAgent
   /** Revoked with the session so the token cannot open another MCP transport. */
   browserToolLease: BrowserToolLease
-  scheduledPageId?: number
   /** Latest resolved browser context used by the conversation's tool lease. */
   browserContext?: BrowserContext
   /** MCP server names used when the session was created, for change detection. */

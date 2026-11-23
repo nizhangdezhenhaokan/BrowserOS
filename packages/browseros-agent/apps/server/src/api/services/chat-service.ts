@@ -117,16 +117,33 @@ export class ChatService {
     _requestAbortSignal: AbortSignal,
   ): Promise<Response> {
     let executionLog: AgentExecutionLog | undefined
+    const backgroundTabs = new Set<number>()
+    let runFinished = false
     try {
       await this.conversationRuns.start({
         conversationId: request.conversationId,
         messages: [],
         panelTabIds: browserContextTabIds(request.browserContext),
         panelsVisible: !request.isScheduledTask,
+        onBackgroundTabCreated: request.isScheduledTask
+          ? (tabId) => {
+              if (runFinished)
+                void this.closeBackgroundTab(tabId, request.conversationId)
+              else backgroundTabs.add(tabId)
+            }
+          : undefined,
         tabGroup: request.isScheduledTask
           ? undefined
           : conversationTabGroup(request),
         onFinish: async (status) => {
+          runFinished = true
+          if (backgroundTabs.size) {
+            await Promise.all(
+              [...backgroundTabs].map((tabId) =>
+                this.closeBackgroundTab(tabId, request.conversationId),
+              ),
+            )
+          }
           await executionLog?.finish(status)
         },
         createStream: async (abortSignal, runId, updateMessages) => {
@@ -315,55 +332,7 @@ export class ChatService {
 
     if (!session) {
       isNewSession = true
-      let scheduledPageId: number | undefined
-      let browserContext = await resolveBrowserContextPageIds(
-        this.deps.browser,
-        request.browserContext,
-      )
-      if (request.isScheduledTask) {
-        try {
-          scheduledPageId = await this.deps.browser.newPage('about:blank', {
-            background: true,
-          })
-          let scheduledWindowId: number | undefined
-          try {
-            const scheduledPage = (await this.deps.browser.listPages()).find(
-              (page) => page.pageId === scheduledPageId,
-            )
-            scheduledWindowId = scheduledPage?.windowId
-          } catch (error) {
-            logger.warn('Failed to look up scheduled page metadata', {
-              conversationId: request.conversationId,
-              pageId: scheduledPageId,
-              error: error instanceof Error ? error.message : String(error),
-            })
-          }
-          browserContext = {
-            ...browserContext,
-            windowId: scheduledWindowId,
-            selectedTabs: undefined,
-            tabs: undefined,
-            activeTab: {
-              id: scheduledPageId,
-              pageId: scheduledPageId,
-              url: 'about:blank',
-              title: 'Scheduled Task',
-            },
-          }
-          logger.info('Created background page for scheduled task', {
-            conversationId: request.conversationId,
-            pageId: scheduledPageId,
-            windowId: scheduledWindowId,
-          })
-        } catch (error) {
-          logger.warn(
-            'Failed to create scheduled page, using default browser context',
-            {
-              error: error instanceof Error ? error.message : String(error),
-            },
-          )
-        }
-      }
+      const browserContext = await this.resolveRequestBrowserContext(request)
 
       const outputFileAccess = createBrowserOutputFileAccess()
       const { agent, browserToolLease } = await this.createBrowserOsAgent(
@@ -374,7 +343,6 @@ export class ChatService {
       session = {
         agent,
         browserToolLease,
-        scheduledPageId,
         browserContext,
         mcpServerKey,
         workingDir: request.userWorkingDir,
@@ -414,15 +382,8 @@ export class ChatService {
       }
     }
 
-    const messageContext = request.isScheduledTask
-      ? (session.browserContext ?? request.browserContext)
-      : request.browserContext
-    // Scheduled tasks already have correct internal pageIds from browser.newPage();
-    // resolving them again would pass those to resolveTabIds, which expects Chrome
-    // tab IDs.
-    const resolvedMessageContext = request.isScheduledTask
-      ? messageContext
-      : await resolveBrowserContextPageIds(this.deps.browser, messageContext)
+    const resolvedMessageContext =
+      await this.resolveRequestBrowserContext(request)
     // The native MCP client survives across turns, while the active browser
     // window does not. Refresh server-owned context before activating this run
     // so request-scoped MCP servers use the current targeting defaults.
@@ -545,12 +506,6 @@ export class ChatService {
               origin: request.origin,
             })
           }
-
-          if (session.scheduledPageId) {
-            const pageId = session.scheduledPageId
-            session.scheduledPageId = undefined
-            this.closeScheduledPage(pageId, request.conversationId)
-          }
         },
       })
 
@@ -589,12 +544,6 @@ export class ChatService {
       acpDeleted = true
     }
 
-    const session = this.deps.sessionStore.get(conversationId)
-    if (session?.scheduledPageId) {
-      const pageId = session.scheduledPageId
-      session.scheduledPageId = undefined
-      this.closeScheduledPage(pageId, conversationId)
-    }
     const deleted = await this.deps.sessionStore.delete(conversationId)
     return {
       deleted: deleted || acpDeleted || runDeleted,
@@ -623,10 +572,7 @@ export class ChatService {
       )
     }
 
-    const browserContext = await resolveBrowserContextPageIds(
-      this.deps.browser,
-      request.browserContext,
-    )
+    const browserContext = await this.resolveRequestBrowserContext(request)
     const acpToolLease = this.getOrCreateAcpToolLease(
       agent.id,
       request,
@@ -818,14 +764,42 @@ export class ChatService {
     }))
   }
 
-  private closeScheduledPage(pageId: number, conversationId: string): void {
-    this.deps.browser.closePage(pageId).catch((error) => {
-      logger.warn('Failed to close scheduled page', {
-        pageId,
+  private async resolveRequestBrowserContext(
+    request: Pick<ChatRequest, 'browserContext' | 'isScheduledTask'>,
+  ): Promise<BrowserContext | undefined> {
+    if (request.isScheduledTask) {
+      const context = request.browserContext
+      return (
+        context && {
+          ...context,
+          activeTab: undefined,
+          selectedTabs: undefined,
+          tabs: undefined,
+          windowId: undefined,
+        }
+      )
+    }
+    return resolveBrowserContextPageIds(
+      this.deps.browser,
+      request.browserContext,
+    )
+  }
+
+  private async closeBackgroundTab(
+    tabId: number,
+    conversationId: string,
+  ): Promise<void> {
+    try {
+      const pages = await this.deps.browser.resolveTabIds([tabId])
+      const pageId = pages.get(tabId)
+      if (pageId !== undefined) await this.deps.browser.closePage(pageId)
+    } catch (error) {
+      logger.warn('Failed to close scheduled tab', {
+        tabId,
         conversationId,
         error: error instanceof Error ? error.message : String(error),
       })
-    })
+    }
   }
 
   private async rebuildSession(
@@ -841,16 +815,7 @@ export class ChatService {
     this.deps.sessionStore.remove(request.conversationId)
     await session.agent.dispose()
 
-    const browserContext = agentConfig.isScheduledTask
-      ? (session.browserContext ??
-        (await resolveBrowserContextPageIds(
-          this.deps.browser,
-          request.browserContext,
-        )))
-      : await resolveBrowserContextPageIds(
-          this.deps.browser,
-          request.browserContext,
-        )
+    const browserContext = await this.resolveRequestBrowserContext(request)
     const outputFileAccess =
       session.outputFileAccess ?? createBrowserOutputFileAccess()
     const { agent, browserToolLease } = await this.createBrowserOsAgent(
@@ -861,7 +826,6 @@ export class ChatService {
     const newSession: AgentSession = {
       agent,
       browserToolLease,
-      scheduledPageId: session.scheduledPageId,
       browserContext,
       mcpServerKey,
       workingDir: request.userWorkingDir,

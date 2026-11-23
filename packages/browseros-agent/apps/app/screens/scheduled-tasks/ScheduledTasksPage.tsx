@@ -1,9 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { Plus } from 'lucide-react'
+import { Plus, TriangleAlert } from 'lucide-react'
 import { type FC, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
-import { RunResultDialog } from '@/components/ai-elements/run-result-dialog'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -229,6 +228,7 @@ export const ScheduledTasksPage: FC = () => {
 
   function openHistory(jobId: string, trigger: HTMLButtonElement) {
     historyTrigger.current = trigger
+    setViewingRunId(null)
     setHistoryJobId(jobId)
   }
 
@@ -311,13 +311,19 @@ export const ScheduledTasksPage: FC = () => {
         jobId={historyJobId ?? undefined}
         jobs={jobs}
         runs={jobRuns}
+        now={now}
+        viewingRun={viewingRun}
         loading={runsLoading}
         unavailable={runsUnavailable}
-        onClose={() => setHistoryJobId(null)}
+        onClose={() => {
+          setHistoryJobId(null)
+          setViewingRunId(null)
+        }}
         onCloseAutoFocus={(event) =>
           restoreFocus(event, historyTrigger.current)
         }
         onViewRun={handleViewRun}
+        onBack={() => setViewingRunId(null)}
         onCancelRun={handleCancelRun}
         onRetryRun={(jobId) => void handleRun(jobId, true)}
         onDeleteRun={setDeleteRunId}
@@ -334,48 +340,44 @@ export const ScheduledTasksPage: FC = () => {
         onSave={handleSave}
       />
 
-      <RunResultDialog
-        run={viewingRun}
-        showExecutionLog
-        jobName={
-          viewingRun
-            ? jobs.find((j) => j.id === viewingRun.jobId)?.name
-            : undefined
-        }
-        onOpenChange={(open) => !open && setViewingRunId(null)}
-        onCancelRun={handleCancelRun}
-        onRetryRun={(jobId) => {
-          void handleRun(jobId, true)
-          setViewingRunId(null)
-        }}
-      />
-
       <AlertDialog
         open={deleteJobId !== null}
         onOpenChange={(open) => !open && !isDeletingJob && setDeleteJobId(null)}
       >
         <AlertDialogContent
+          className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm flex-col gap-0 overflow-hidden rounded-2xl border-slate-200 bg-white p-0 shadow-2xl duration-150 [--ring:#2563eb] sm:max-w-sm dark:border-slate-800 dark:bg-slate-900"
           onCloseAutoFocus={(event) =>
             restoreFocus(event, deleteTrigger.current)
           }
         >
-          <AlertDialogHeader>
-            <AlertDialogTitle>删除定时任务</AlertDialogTitle>
-            <AlertDialogDescription>
-              确定删除“{jobToDelete?.name}”吗？该任务的全部运行历史也将被删除。
+          <AlertDialogHeader className="min-h-0 items-center gap-3 overflow-y-auto p-6 text-center sm:text-center">
+            <div className="grid size-12 shrink-0 place-items-center rounded-full border border-rose-100 bg-rose-50 text-rose-500 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-400">
+              <TriangleAlert aria-hidden="true" className="size-6" />
+            </div>
+            <AlertDialogTitle className="font-bold text-slate-800 text-sm dark:text-slate-100">
+              确认删除定时任务
+            </AlertDialogTitle>
+            <AlertDialogDescription className="wrap-anywhere w-full px-2 text-slate-500 text-xs leading-relaxed dark:text-slate-400">
+              确定要删除定时任务【{jobToDelete?.name}
+              】吗？删除后将停止调度，相关运行记录也将被删除且无法恢复。
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isDeletingJob}>取消</AlertDialogCancel>
+          <AlertDialogFooter className="shrink-0 flex-row items-center justify-end border-slate-200 border-t bg-slate-50 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-950">
+            <AlertDialogCancel
+              disabled={isDeletingJob}
+              className="h-[30px] rounded-lg border-slate-300 bg-transparent px-4 py-1.5 text-slate-600 text-xs shadow-none hover:bg-slate-100 hover:text-slate-700 dark:border-slate-700 dark:bg-transparent dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              取消
+            </AlertDialogCancel>
             <AlertDialogAction
               disabled={isDeletingJob}
               onClick={(event) => {
                 event.preventDefault()
                 void confirmDelete()
               }}
-              className="bg-rose-600 text-white hover:bg-rose-700"
+              className="h-[30px] rounded-lg bg-rose-600 px-4 py-1.5 text-white text-xs shadow-sm hover:bg-rose-700 active:scale-95"
             >
-              删除
+              确认删除
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

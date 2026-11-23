@@ -344,7 +344,6 @@ export class AiSdkAgent {
         userSystemPrompt: config.resolvedConfig.userSystemPrompt,
         exclude: excludeSections,
         isScheduledTask: config.resolvedConfig.isScheduledTask,
-        scheduledTaskPageId: config.browserContext?.activeTab?.pageId,
         workspaceDir: workspaceDirForPrompt,
         chatMode: config.resolvedConfig.chatMode,
         origin: config.resolvedConfig.origin,

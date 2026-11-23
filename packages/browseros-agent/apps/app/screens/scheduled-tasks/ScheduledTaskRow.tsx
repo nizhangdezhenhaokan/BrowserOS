@@ -1,10 +1,9 @@
-import { isIntervalSchedule } from '@browseros/shared/schedules'
 import dayjs from 'dayjs'
 import { FileText, Loader2, Pencil, Play, Trash2 } from 'lucide-react'
 import { type MouseEvent, useState } from 'react'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
-import { weekdayNames } from './scheduled-task-form'
+import { formatSchedule } from './format-scheduled-task'
 import type { ScheduledJob } from './types'
 
 interface ScheduledTaskRowProps {
@@ -18,34 +17,6 @@ interface ScheduledTaskRowProps {
   onToggle: (enabled: boolean) => Promise<void>
   onRun: () => Promise<void>
   onHistory: (trigger: HTMLButtonElement) => void
-}
-
-function formatSchedule(job: ScheduledJob) {
-  if (job.scheduleType === 'startup') return '产品启动'
-  if (job.scheduleType === 'daily' && job.scheduleTime) {
-    return `每天 ${job.scheduleTime}`
-  }
-  if (
-    job.scheduleType === 'weekly' &&
-    job.scheduleTime &&
-    job.scheduleDay !== undefined
-  ) {
-    return `每周${weekdayNames[job.scheduleDay]?.slice(-1)} ${job.scheduleTime}`
-  }
-  if (
-    job.scheduleType === 'monthly' &&
-    job.scheduleTime &&
-    job.scheduleDay !== undefined
-  ) {
-    return `每月 ${job.scheduleDay} 日 ${job.scheduleTime}`
-  }
-  if (job.scheduleInterval && isIntervalSchedule(job.scheduleType)) {
-    const unit = job.scheduleType === 'hourly' ? '小时' : '分钟'
-    return job.scheduleInterval === 1
-      ? `每${unit}执行`
-      : `每 ${job.scheduleInterval} ${unit}执行`
-  }
-  return '未设置计划'
 }
 
 function formatCountdown(nextRun: number, now: number) {
@@ -78,6 +49,7 @@ export function ScheduledTaskRow({
   const actions = [
     {
       label: '立即执行',
+      title: job.enabled ? undefined : '任务已暂停，请先启用',
       icon: isStarting || running ? Loader2 : Play,
       onClick: async () => {
         setIsStarting(true)
@@ -87,7 +59,7 @@ export function ScheduledTaskRow({
           setIsStarting(false)
         }
       },
-      disabled: isStarting || running,
+      disabled: !job.enabled || isToggling || isStarting || running,
       spinning: isStarting || running,
     },
     {
@@ -203,6 +175,7 @@ export function ScheduledTaskRow({
           {actions.map(
             ({
               label,
+              title,
               icon: Icon,
               onClick,
               disabled,
@@ -212,7 +185,7 @@ export function ScheduledTaskRow({
               <button
                 key={label}
                 type="button"
-                title={label}
+                title={title ?? label}
                 aria-label={`${label} ${job.name}`}
                 onClick={onClick}
                 disabled={disabled}

@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import type { ScheduledJobRun } from '@/lib/schedules/scheduleTypes'
+import { getScheduledJobRunResult } from '@/modules/schedules/schedules.helpers'
 import { MessageResponse } from './message'
 
 dayjs.extend(duration)
@@ -28,10 +29,10 @@ dayjs.extend(duration)
 interface RunResultDialogProps {
   run: ScheduledJobRun | null
   jobName?: string
-  showExecutionLog?: boolean
   onOpenChange: (open: boolean) => void
   onCancelRun?: (runId: string) => void
   onRetryRun?: (jobId: string) => void
+  retryDisabled?: boolean
 }
 
 const formatDateTime = (dateStr: string) =>
@@ -50,16 +51,13 @@ function formatDuration(startedAt: string, completedAt?: string): string {
 export const RunResultDialog: FC<RunResultDialogProps> = ({
   run,
   jobName,
-  showExecutionLog,
   onOpenChange,
   onCancelRun,
   onRetryRun,
+  retryDisabled,
 }) => {
   const [copied, setCopied] = useState(false)
-  const result =
-    showExecutionLog && run?.status === 'completed'
-      ? run.finalResult || run.result
-      : run?.result
+  const result = run ? getScheduledJobRunResult(run) : undefined
 
   const handleCopy = async () => {
     if (!result) return
@@ -108,14 +106,6 @@ export const RunResultDialog: FC<RunResultDialogProps> = ({
               暂无可用结果
             </div>
           )}
-          {showExecutionLog && run.executionLog && (
-            <details className="mt-3 rounded-lg border border-border bg-muted/50 p-4 text-sm">
-              <summary className="cursor-pointer font-medium">执行日志</summary>
-              <pre className="wrap-anywhere mt-3 whitespace-pre-wrap text-muted-foreground text-xs">
-                {run.executionLog}
-              </pre>
-            </details>
-          )}
         </ScrollArea>
 
         <DialogFooter>
@@ -128,10 +118,9 @@ export const RunResultDialog: FC<RunResultDialogProps> = ({
           {run.status === 'failed' && onRetryRun && (
             <Button
               variant="outline"
-              onClick={() => {
-                onRetryRun(run.jobId)
-                onOpenChange(false)
-              }}
+              disabled={retryDisabled}
+              title={retryDisabled ? '请先启用任务' : undefined}
+              onClick={() => onRetryRun(run.jobId)}
             >
               <RotateCcw className="h-4 w-4" />
               重试

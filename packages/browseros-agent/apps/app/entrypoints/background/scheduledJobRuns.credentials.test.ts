@@ -209,6 +209,25 @@ describe('scheduled triggers', () => {
 })
 
 describe('scheduled skill execution', () => {
+  it('does not start a paused task and accepts it after enabling', async () => {
+    const run = handlers.get('runScheduledJob')
+    if (!run) throw new Error('Missing manual execution handler')
+    const message = { data: { jobId: job.id } }
+
+    job.enabled = false
+    expect(await run(message)).toEqual({
+      success: false,
+      error: '该定时任务已暂停，请先启用',
+    })
+    expect(requests).toHaveLength(0)
+    expect(savedRuns).toHaveLength(0)
+
+    job.enabled = true
+    expect(await run(message)).toEqual({ success: true })
+    expect(requests).toHaveLength(1)
+    expect(savedRuns.at(-1)?.status).toBe('completed')
+  })
+
   it('runs old tasks without requiring a skill catalog', async () => {
     await handlers.get('runScheduledJob')?.({ data: { jobId: job.id } })
     expect(catalogReads).toBe(0)

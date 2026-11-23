@@ -20,6 +20,9 @@ const percent = new Intl.NumberFormat('zh-CN', {
   style: 'percent',
   maximumFractionDigits: 1,
 })
+const hours = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
+const LABOR_SAVINGS_FACTOR = 3
+const MILLISECONDS_PER_HOUR = 60 * 60 * 1000
 
 export function ScheduledTasksHeader({
   jobs,
@@ -35,8 +38,28 @@ export function ScheduledTasksHeader({
   const todayCompleted = new Set(
     today.filter((run) => run.status === 'completed').map((run) => run.jobId),
   ).size
-  const completed = runs.filter((run) => run.status === 'completed').length
+  const completedRuns = runs.filter((run) => run.status === 'completed')
+  const completed = completedRuns.length
   const finished = runs.filter((run) => run.status !== 'running').length
+  let recordedDuration = 0
+  let hasDuration = false
+  for (const { startedAt, completedAt } of completedRuns) {
+    if (!completedAt) continue
+    const elapsed = Date.parse(completedAt) - Date.parse(startedAt)
+    if (!Number.isFinite(elapsed) || elapsed < 0) continue
+    recordedDuration += elapsed
+    hasDuration = true
+  }
+  const estimatedHours =
+    runsReady && (hasDuration || completed === 0)
+      ? (recordedDuration * LABOR_SAVINGS_FACTOR) / MILLISECONDS_PER_HOUR
+      : null
+  const laborSavings =
+    estimatedHours === null
+      ? '—'
+      : estimatedHours > 0 && estimatedHours < 0.01
+        ? '<0.01'
+        : hours.format(estimatedHours)
 
   const metrics = [
     {
@@ -78,9 +101,8 @@ export function ScheduledTasksHeader({
       label: '节省人工',
       icon: UserCheck,
       color: 'text-purple-600 dark:text-purple-400',
-      value: '—',
+      value: laborSavings,
       unit: '小时',
-      detail: '未统计',
     },
   ]
 

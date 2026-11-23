@@ -5,6 +5,7 @@ import type {
 } from '@/lib/schedules/scheduleTypes'
 import {
   applyLastRunAt,
+  getScheduledJobRunResult,
   type ScheduledJobRow,
   type ScheduledJobRunRow,
   toScheduledJob,
@@ -50,6 +51,26 @@ function runRow(
     ...overrides,
   }
 }
+
+describe('getScheduledJobRunResult', () => {
+  it('prefers the final result over intermediate execution text', () => {
+    const run = toScheduledJobRun(
+      runRow({ result: '正在读取数据', finalResult: '已生成报告' }),
+    )
+
+    expect(getScheduledJobRunResult(run)).toBe('已生成报告')
+  })
+
+  it('shows the failure reason and supports older records without a final result', () => {
+    const failed = toScheduledJobRun(
+      runRow({ status: 'failed', result: '正在读取数据', error: '连接失败' }),
+    )
+    const olderRun = toScheduledJobRun(runRow({ result: '已生成报告' }))
+
+    expect(getScheduledJobRunResult(failed)).toBe('连接失败')
+    expect(getScheduledJobRunResult(olderRun)).toBe('已生成报告')
+  })
+})
 
 describe('toScheduledJob', () => {
   // The database holds epoch integers; the extension has always held ISO

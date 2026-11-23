@@ -23,7 +23,6 @@ interface MockAgent {
 
 interface StoredSession {
   agent: MockAgent
-  scheduledPageId?: number
 }
 
 const BROWSEROS_TARGET = { type: 'browseros', providerId: 'browseros' } as const
@@ -128,6 +127,9 @@ const { ChatService: RealChatService } = await import(
 )
 const { ServerActivity } = await import(
   '../../../src/api/services/server-activity'
+)
+const { ConversationRuns } = await import(
+  '../../../src/api/services/conversation-runs'
 )
 
 let leaseSequence = 0
@@ -277,178 +279,84 @@ describe('ChatService activity tracking', () => {
   })
 })
 
-describe('ChatService scheduled task page lifecycle', () => {
-  it('creates and cleans up a background page without creating a window', async () => {
-    const fakeAgent = createFakeAgent()
-    agentToReturn = fakeAgent
-    streamResponseHandler = async ({ onFinish, uiMessages }) => {
-      await onFinish({ messages: uiMessages ?? fakeAgent.messages })
-      return new Response('ok')
-    }
+describe('ChatService scheduled tasks', () => {
+  const request = {
+    target: BROWSEROS_TARGET,
+    message: 'Run the scheduled task',
+    isScheduledTask: true,
+    mode: 'agent',
+    origin: 'sidepanel',
+  } as const
 
+  it('runs without opening a blank tab or using a user tab', async () => {
+    agentToReturn = createFakeAgent()
+    streamResponseHandler = async () => new Response('ok')
     const browser = {
       newPage: mock(async () => 77),
-      listPages: mock(async () => [
-        {
-          pageId: 77,
-          windowId: 11,
-        },
-      ]),
-      closePage: mock(async () => {}),
-      createWindow: mock(async () => ({ windowId: 11 })),
-      closeWindow: mock(async () => {}),
-      resolveTabIds: mock(async () => new Map<number, number>()),
+      resolveTabIds: mock(async () => new Map([[3, 44]])),
     }
-    const sessionStore = createSessionStore()
     const service = new ChatService({
-      sessionStore: sessionStore as never,
+      sessionStore: createSessionStore() as never,
       klavis: createKlavisStub() as never,
       browser: browser as never,
-      registry: {} as never,
     })
 
-    await service.processMessage(
+    const response = await service.processMessage(
       {
-        target: BROWSEROS_TARGET,
+        ...request,
         conversationId: crypto.randomUUID(),
-        message: 'Run the scheduled task',
-        isScheduledTask: true,
-        mode: 'agent',
-        origin: 'sidepanel',
         browserContext: {
           windowId: 9,
-          activeTab: {
-            id: 3,
-            url: 'https://example.com',
-            title: 'Example',
-          },
-          selectedTabs: [{ id: 4 }],
+          activeTab: { id: 3, url: 'https://example.com', title: 'Example' },
           enabledMcpServers: ['slack'],
         },
       } as never,
       new AbortController().signal,
     )
 
-    expect(browser.newPage).toHaveBeenCalledWith('about:blank', {
-      background: true,
+    expect(await response.text()).toContain('ok')
+    expect(createAgentSpy.mock.calls.at(-1)?.[0]).toMatchObject({
+      browserContext: {
+        activeTab: undefined,
+        windowId: undefined,
+        enabledMcpServers: ['slack'],
+      },
     })
-    expect(browser.createWindow).not.toHaveBeenCalled()
-    expect(browser.closePage).toHaveBeenCalledWith(77)
-    expect(browser.closeWindow).not.toHaveBeenCalled()
-
-    const createArgs = createAgentSpy.mock.calls.at(-1)?.[0] as {
-      browserContext?: {
-        windowId?: number
-        selectedTabs?: unknown[]
-        activeTab?: {
-          id: number
-          pageId: number
-          url: string
-          title: string
-        }
-        enabledMcpServers?: string[]
-      }
-    }
-    expect(createArgs.browserContext?.windowId).toBe(11)
-    expect(createArgs.browserContext?.selectedTabs).toBeUndefined()
-    expect(createArgs.browserContext?.activeTab).toEqual({
-      id: 77,
-      pageId: 77,
-      url: 'about:blank',
-      title: 'Scheduled Task',
-    })
-    expect(createArgs.browserContext?.enabledMcpServers).toEqual(['slack'])
+    expect(browser.newPage).not.toHaveBeenCalled()
+    expect(browser.resolveTabIds).not.toHaveBeenCalled()
   })
 
-  it('deleteSession closes the tracked scheduled page', async () => {
-    const fakeAgent = createFakeAgent()
-    const sessionStore = createSessionStore()
-    const browser = {
-      closePage: mock(async () => {}),
-    }
+  it('closes the tabs opened during the run', async () => {
+    agentToReturn = createFakeAgent()
     const conversationId = crypto.randomUUID()
-
-    sessionStore.set(conversationId, {
-      agent: fakeAgent,
-      scheduledPageId: 33,
-    })
-
-    const service = new ChatService({
-      sessionStore: sessionStore as never,
-      klavis: createKlavisStub() as never,
-      browser: browser as never,
-      registry: {} as never,
-    })
-
-    const result = await service.deleteSession(conversationId)
-
-    expect(result).toEqual({ deleted: true, sessionCount: 0 })
-    expect(browser.closePage).toHaveBeenCalledWith(33)
-    expect(fakeAgent.dispose).toHaveBeenCalledTimes(1)
-  })
-
-  it('keeps the scheduled page context when metadata lookup fails', async () => {
-    const fakeAgent = createFakeAgent()
-    agentToReturn = fakeAgent
-    streamResponseHandler = async ({ onFinish, uiMessages }) => {
-      await onFinish({ messages: uiMessages ?? fakeAgent.messages })
+    const conversationRuns = new ConversationRuns()
+    const closed = Promise.withResolvers<void>()
+    const browser = {
+      resolveTabIds: mock(async () => new Map([[101, 77]])),
+      closePage: mock(async () => {
+        closed.resolve()
+      }),
+    }
+    streamResponseHandler = async () => {
+      conversationRuns.activeRun(conversationId)?.onBackgroundTabCreated?.(101)
       return new Response('ok')
     }
-
-    const browser = {
-      newPage: mock(async () => 88),
-      listPages: mock(async () => {
-        throw new Error('CDP lookup failed')
-      }),
-      closePage: mock(async () => {}),
-      resolveTabIds: mock(async () => new Map<number, number>()),
-    }
-    const sessionStore = createSessionStore()
     const service = new ChatService({
-      sessionStore: sessionStore as never,
+      sessionStore: createSessionStore() as never,
       klavis: createKlavisStub() as never,
       browser: browser as never,
-      registry: {} as never,
+      conversationRuns,
     })
 
-    await service.processMessage(
-      {
-        target: BROWSEROS_TARGET,
-        conversationId: crypto.randomUUID(),
-        message: 'Run the scheduled task',
-        isScheduledTask: true,
-        mode: 'agent',
-        origin: 'sidepanel',
-        browserContext: {
-          activeTab: {
-            id: 3,
-            url: 'https://example.com',
-            title: 'Example',
-          },
-        },
-      } as never,
+    const response = await service.processMessage(
+      { ...request, conversationId } as never,
       new AbortController().signal,
     )
 
-    const createArgs = createAgentSpy.mock.calls.at(-1)?.[0] as {
-      browserContext?: {
-        windowId?: number
-        activeTab?: {
-          id: number
-          pageId: number
-          url: string
-          title: string
-        }
-      }
-    }
-    expect(createArgs.browserContext?.windowId).toBeUndefined()
-    expect(createArgs.browserContext?.activeTab).toEqual({
-      id: 88,
-      pageId: 88,
-      url: 'about:blank',
-      title: 'Scheduled Task',
-    })
-    expect(browser.closePage).toHaveBeenCalledWith(88)
+    expect(await response.text()).toContain('ok')
+    await closed.promise
+    expect(browser.resolveTabIds).toHaveBeenCalledWith([101])
+    expect(browser.closePage).toHaveBeenCalledWith(77)
   })
 })
 

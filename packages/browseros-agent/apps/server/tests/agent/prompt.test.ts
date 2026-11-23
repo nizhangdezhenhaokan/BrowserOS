@@ -33,7 +33,6 @@ function buildScheduled(overrides?: Partial<BuildSystemPromptOptions>): string {
   return buildSystemPrompt({
     isScheduledTask: true,
     workspaceDir: '/tmp/scheduled',
-    scheduledTaskPageId: 42,
     exclude: ['nudges'],
     ...overrides,
   })
@@ -168,14 +167,9 @@ describe('mode-aware framing', () => {
     const prompt = buildScheduled()
     expect(prompt).toContain('定时后台任务')
     expect(prompt).toContain('请自主完成任务并报告结果')
-    expect(prompt).toContain('起始页面 ID `42`')
-    expect(prompt).toContain('不要关闭起始页面')
+    expect(prompt).toContain('直接提供目标网址')
+    expect(prompt).toContain('不要创建窗口、空白页')
     expect(prompt).toContain('不要创建窗口')
-  })
-
-  it('scheduled mode without a pageId falls back to the Browser Context', () => {
-    const prompt = buildScheduled({ scheduledTaskPageId: undefined })
-    expect(prompt).toContain('浏览器上下文中的页面 ID')
   })
 
   it('chat mode is read-only and omits page context', () => {

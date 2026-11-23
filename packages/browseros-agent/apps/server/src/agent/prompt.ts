@@ -36,8 +36,7 @@ function getRoleAndMode(
     : '\n\n本次会话没有文件系统工作区。'
 
   if (options?.isScheduledTask) {
-    role +=
-      '\n\n你正在一个由系统管理、在后台打开的页面上执行定时后台任务。请自主完成任务并报告结果。'
+    role += '\n\n你正在执行定时后台任务。请自主完成任务并报告结果。'
   } else if (options?.chatMode) {
     role +=
       '\n\n你当前处于只读聊天模式。你可以观察页面，但不能与页面交互或修改文件。'
@@ -170,18 +169,10 @@ function getUserContext(
   }
 
   if (!options?.chatMode) {
-    let pageCtx =
-      '<page_context>\n直接使用浏览器上下文中的页面 ID 作为起始页面；不要调用 `tabs` action="list" 来查找它。'
-
-    if (options?.isScheduledTask) {
-      const pageRef = options.scheduledTaskPageId
-        ? `\`${options.scheduledTaskPageId}\``
-        : '浏览器上下文中的页面 ID'
-      pageCtx += `\n这是在系统管理页面上运行的定时后台任务。直接使用起始页面 ID ${pageRef}；如需浏览其他内容，请使用 \`tabs\` action="new" (background=true)。不要关闭起始页面，也不要创建窗口。完成后关闭额外的后台页面。端到端完成任务并报告结果。`
-    }
-
-    pageCtx += '\n</page_context>'
-    parts.push(pageCtx)
+    const pageCtx = options?.isScheduledTask
+      ? '定时任务从无页面状态开始。需要浏览时，使用 `tabs` action="new" 并直接提供目标网址，在后台打开目标网页。使用返回的页面 ID 完成网页操作。不要创建窗口、空白页或操作用户正在使用的标签页。系统会在任务结束后清理本次打开的标签页。'
+      : '直接使用浏览器上下文中的页面 ID 作为起始页面；不要调用 `tabs` action="list" 来查找它。'
+    parts.push(`<page_context>\n${pageCtx}\n</page_context>`)
   }
 
   return parts.join('\n\n')
@@ -258,9 +249,8 @@ export interface BuildSystemPromptOptions {
   userSystemPrompt?: string
   /** 不参与本次组装的分节键名。 */
   exclude?: string[]
-  /** 是否为定时任务，以及系统分配的起始页面。 */
+  /** 是否为定时任务。 */
   isScheduledTask?: boolean
-  scheduledTaskPageId?: number
   /** 用户选择的工作目录；只读聊天模式下不启用工作区。 */
   workspaceDir?: string
   /** 是否为只读聊天模式。 */

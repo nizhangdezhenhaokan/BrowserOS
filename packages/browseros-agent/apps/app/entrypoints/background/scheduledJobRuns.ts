@@ -320,6 +320,7 @@ export const scheduledJobRuns = async () => {
         throw new Error('无法连接智能体服务，暂时无法读取定时任务')
       const job = jobs.find((item) => item.id === data.jobId)
       if (!job) throw new Error('该定时任务不存在或已被删除')
+      if (!job.enabled) throw new Error('该定时任务已暂停，请先启用')
       await executeScheduledJob(job)
       return { success: true }
     } catch (e) {
