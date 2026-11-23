@@ -86,6 +86,11 @@ export const NewTabChat: FC = () => {
     if (searchParams.has('conversationId')) return
     const pending = consumePendingHomeMessage(searchParams.get('handoff'))
     const query = pending?.text ?? searchParams.get('q') ?? ''
+    const content = {
+      text: query,
+      files: pending?.files,
+      skillMentions: pending?.skillMentions,
+    }
     const chatMode = searchParams.get('mode')
     const tabIdsParam = searchParams.get('tabs')
     if (!query && !pending?.files.length) return
@@ -119,13 +124,13 @@ export const NewTabChat: FC = () => {
                   message: query,
                   tabs: matchedTabs,
                 })
-          sendMessage({ text: query, action, files: pending?.files })
+          sendMessage({ ...content, action })
         } else {
-          sendMessage({ text: query, files: pending?.files })
+          sendMessage(content)
         }
       })
     } else {
-      sendMessage({ text: query, files: pending?.files })
+      sendMessage(content)
     }
   }, [])
 
@@ -149,6 +154,7 @@ export const NewTabChat: FC = () => {
       text: draft.text,
       action,
       files: draft.attachments.map(toAttachmentFilePart),
+      skillMentions: draft.skillMentions,
     })
   }
 

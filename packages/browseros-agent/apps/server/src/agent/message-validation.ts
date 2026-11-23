@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import type { UIMessage } from 'ai'
+import { RETIRED_SCHEDULE_TOOL_NAMES } from '@browseros/shared/schedules'
+import { getToolName, isToolUIPart, type UIMessage } from 'ai'
 
 /**
  * Checks whether a UIMessage has meaningful content that can be sent
@@ -46,7 +47,7 @@ export function filterValidMessages(messages: UIMessage[]): UIMessage[] {
 }
 
 /**
- * Remove `reasoning` parts from a message list before it is sent to the model.
+ * Remove reasoning and retired scheduling tools from the model's history.
  *
  * Reasoning is ephemeral. It stays in the durable and client-displayed history,
  * but must not be replayed to the provider: convertToModelMessages can turn a
@@ -55,12 +56,20 @@ export function filterValidMessages(messages: UIMessage[]): UIMessage[] {
  * OpenAI-compatible providers reject that with "The content field is a required
  * field", so a conversation cannot continue past the first turn once a reasoning
  * model has answered. Stripping reasoning from the request copy keeps replay
- * provider-agnostic; the model still generates fresh reasoning for the new turn.
+ * provider-agnostic. Retired scheduling tool parts stay in stored conversations
+ * without referencing unavailable tools in new provider requests.
  */
-export function stripReasoningParts(messages: UIMessage[]): UIMessage[] {
+export function stripNonReplayableParts(messages: UIMessage[]): UIMessage[] {
   return messages
     .map((message) => {
-      const parts = message.parts.filter((part) => part.type !== 'reasoning')
+      const parts = message.parts.filter(
+        (part) =>
+          part.type !== 'reasoning' &&
+          !(
+            isToolUIPart(part) &&
+            RETIRED_SCHEDULE_TOOL_NAMES.has(getToolName(part))
+          ),
+      )
       return parts.length === message.parts.length
         ? message
         : { ...message, parts }

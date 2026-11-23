@@ -1,5 +1,10 @@
 /// <reference path="./chrome-browser-os.d.ts" />
 
+import {
+  readSkillMentions,
+  type SkillMention,
+} from '@browseros/shared/skill-mentions'
+
 export interface InlineFinanceCredentials {
   account: string
   password: string
@@ -37,10 +42,14 @@ function readCredentialValue(
 }
 
 /** Parse explicit labels locally. No model, storage, URL or logging is involved. */
-export function extractInlineFinanceCredentials(text: string): {
+export function extractInlineFinanceCredentials(
+  text: string,
+  mentions: SkillMention[] = [],
+): {
   text: string
   credentials?: InlineFinanceCredentials
   hasCredentialFields: boolean
+  skillMentions?: SkillMention[]
 } {
   const fields = [
     ...text.matchAll(
@@ -73,8 +82,20 @@ export function extractInlineFinanceCredentials(text: string): {
     else merged.push(range)
   }
   let sanitized = text
-  for (const range of merged.reverse())
+  for (const range of [...merged].reverse())
     sanitized = sanitized.slice(0, range.start) + sanitized.slice(range.end)
+  const trimmedStart = sanitized.length - sanitized.trimStart().length
+  const skillMentions = mentions.flatMap((mention) => {
+    const end = mention.start + mention.name.length
+    let start = mention.start - trimmedStart
+    for (const range of merged) {
+      if (end <= range.start) break
+      // Never send a chip whose displayed name overlaps credential text.
+      if (mention.start < range.end) return []
+      start -= range.end - range.start
+    }
+    return [{ ...mention, start }]
+  })
   const account = values.account[0] ?? ''
   const password = values.password[0] ?? ''
   const complete =
@@ -89,6 +110,7 @@ export function extractInlineFinanceCredentials(text: string): {
   return {
     text: `${sanitized.trim()}\n${complete ? suppliedNotice : missingNotice}`.trim(),
     hasCredentialFields: true,
+    ...(mentions.length ? { skillMentions } : {}),
     ...(complete ? { credentials: { account, password } } : {}),
   }
 }
@@ -118,14 +140,28 @@ export async function prepareFinanceMessage(
   text: string,
   conversationId?: string,
 ): Promise<string> {
-  const extracted = extractInlineFinanceCredentials(text)
-  if (!extracted.hasCredentialFields) return text
+  return (await prepareFinanceDraft({ text }, conversationId)).text
+}
+
+export async function prepareFinanceDraft(
+  draft: { text: string; skillMentions?: SkillMention[] },
+  conversationId?: string,
+) {
+  const { text } = draft
+  const mentions = readSkillMentions(text, draft.skillMentions)
+  const extracted = extractInlineFinanceCredentials(text, mentions)
+  if (!extracted.hasCredentialFields) return { text, skillMentions: mentions }
   if (
     !financeIntent.test(text) &&
+    !mentions.some(({ skillId }) => skillId === 'trigger-finance-audit') &&
     !(await hasPendingFinanceRequest(conversationId))
   )
-    return text
-  if (!extracted.credentials) return extracted.text
+    return { text, skillMentions: mentions }
+  const sanitized = {
+    text: extracted.text,
+    skillMentions: readSkillMentions(extracted.text, extracted.skillMentions),
+  }
+  if (!extracted.credentials) return sanitized
   const credentials = extracted.credentials
   try {
     if (
@@ -146,7 +182,7 @@ export async function prepareFinanceMessage(
       )
     })
     if (!accepted) throw new Error('rejected')
-    return extracted.text
+    return sanitized
   } catch {
     // Do not forward native errors, which can include argument validation data.
     throw new Error(

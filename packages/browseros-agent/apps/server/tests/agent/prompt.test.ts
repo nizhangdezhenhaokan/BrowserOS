@@ -33,7 +33,6 @@ function buildScheduled(overrides?: Partial<BuildSystemPromptOptions>): string {
   return buildSystemPrompt({
     isScheduledTask: true,
     workspaceDir: '/tmp/scheduled',
-    exclude: ['nudges'],
     ...overrides,
   })
 }
@@ -51,7 +50,7 @@ describe('structure and size', () => {
       '<execution>',
       '<expert_agents>',
       '<workspace>',
-      '<nudge_tools>',
+      '<scheduled_tasks>',
       '<style>',
       '<page_context>',
     ]) {
@@ -281,20 +280,24 @@ describe('expert integrations', () => {
 })
 
 // ---------------------------------------------------------------------------
-// 7. NUDGES
+// 7. SCHEDULED TASKS
 // ---------------------------------------------------------------------------
 
-describe('nudges', () => {
-  it('distinguishes real creation from card-only suggestions and prevents repeated creation', () => {
+describe('scheduled task instructions', () => {
+  it('directs scheduling requests to the task center without a trial run', () => {
     const prompt = buildRegular()
-    expect(prompt).toContain('suggest_schedule')
-    expect(prompt).toContain('create_schedule')
-    expect(prompt).toContain('只有工具成功返回')
-    expect(prompt).toContain('尚未创建任务，禁止声称已创建')
-    expect(prompt).toContain('将它作为最后一次工具调用')
-    expect(prompt).toContain('调用后不要再输出文本')
-    expect(prompt).toContain('在每次对话中最多调用一次')
-    expect(prompt).toContain('成功后不再重复调用')
+    expect(prompt).toContain('「定时任务中心」并点击「新建定时任务」')
+    expect(prompt).toContain('勿立即试运行')
+    expect(prompt).not.toContain('create_schedule')
+    expect(prompt).not.toContain('suggest_schedule')
+    expect(prompt).toContain('list_schedules')
+    expect(prompt).toContain('cancel_schedule')
+  })
+
+  it('keeps read-only chat and scheduled runs aligned with their tools', () => {
+    expect(buildChatMode()).toContain('list_schedules')
+    expect(buildChatMode()).not.toContain('cancel_schedule')
+    expect(buildScheduled()).not.toContain('<scheduled_tasks>')
   })
 })
 
@@ -356,8 +359,10 @@ describe('user context', () => {
 
 describe('section exclusion', () => {
   it('excludes named sections and keeps the rest', () => {
-    const prompt = buildRegular({ exclude: ['nudges', 'workspace', 'style'] })
-    expect(prompt).not.toContain('<nudge_tools>')
+    const prompt = buildRegular({
+      exclude: ['scheduled-tasks', 'workspace', 'style'],
+    })
+    expect(prompt).not.toContain('<scheduled_tasks>')
     expect(prompt).not.toContain('<workspace>')
     expect(prompt).not.toContain('<style>')
     expect(prompt).toContain('<role>')

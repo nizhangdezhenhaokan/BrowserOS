@@ -7,7 +7,7 @@ import {
   type SkillCatalog,
 } from '@/modules/skills/skills.api'
 
-export function useScheduledTaskSkills(active: boolean) {
+export function useSkillCatalog(active: boolean) {
   const { baseUrl, isLoading: isResolvingServer } = useAgentServerUrl()
   const catalog = useQuery({
     queryKey: [SKILLS_QUERY_KEY, baseUrl],

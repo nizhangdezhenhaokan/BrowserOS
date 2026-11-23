@@ -1,3 +1,12 @@
+import type { SkillMention } from '@browseros/shared/skill-mentions'
+import { LexicalComposer } from '@lexical/react/LexicalComposer'
+import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { ContentEditable } from '@lexical/react/LexicalContentEditable'
+import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
+import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
+import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
+import { PlainTextPlugin } from '@lexical/react/LexicalPlainTextPlugin'
+import { $createParagraphNode, $getRoot, CLEAR_HISTORY_COMMAND } from 'lexical'
 import {
   ArrowUp,
   FileText,
@@ -12,13 +21,17 @@ import {
   type FC,
   type ReactNode,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
 } from 'react'
 import type { Provider } from '@/components/chat/chatComponentTypes'
+import {
+  $readSkillPrompt,
+  SkillMentionNode,
+} from '@/components/chat/SkillMentionNode'
+import { useSkillMentionMenu } from '@/components/chat/use-skill-mention-menu'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import { Popover, PopoverAnchor } from '@/components/ui/popover'
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   type StagedAttachment,
@@ -31,6 +44,7 @@ import { extractAttachmentDocument } from '@/modules/attachments/attachment-pick
 export interface ConversationInputSendInput {
   text: string
   attachments: StagedAttachment[]
+  skillMentions?: SkillMention[]
   selectedTabs: chrome.tabs.Tab[]
 }
 
@@ -56,14 +70,32 @@ export interface ConversationInputProps {
 function InputActionButton({
   disabled,
   onClick,
+  onStop,
   streaming,
   hasContent,
 }: {
   disabled: boolean
   onClick: () => void
+  onStop?: () => void
   streaming: boolean
   hasContent: boolean
 }) {
+  if (streaming && onStop) {
+    return (
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        onClick={onStop}
+        title="停止当前对话"
+        aria-label="停止当前对话"
+        className="size-7 shrink-0 rounded-xl bg-destructive/10 text-destructive transition-colors hover:bg-destructive/15 hover:text-destructive"
+      >
+        <Square className="size-3.5 fill-current" />
+      </Button>
+    )
+  }
+
   // 生成期间仅在输入为空时显示转圈；有待发内容时显示发送箭头，表示消息可以排队。
   const showSpinner = streaming && !hasContent
   return (
@@ -87,22 +119,6 @@ function InputActionButton({
       ) : (
         <ArrowUp className="size-4" />
       )}
-    </Button>
-  )
-}
-
-function StopButton({ onStop }: { onStop: () => void }) {
-  return (
-    <Button
-      type="button"
-      size="icon"
-      variant="ghost"
-      onClick={onStop}
-      title="停止当前对话，已排队的消息将在下一轮开始。"
-      aria-label="停止当前对话"
-      className="h-8 w-8 flex-shrink-0 rounded-lg bg-destructive/10 text-destructive transition-colors hover:bg-destructive/15 hover:text-destructive"
-    >
-      <Square className="h-3.5 w-3.5 fill-current" />
     </Button>
   )
 }
@@ -194,7 +210,22 @@ function ConversationShell({ children }: { children: ReactNode }) {
 }
 
 /** 管理当前草稿及附件交互；variant 用于区分首页和聊天页的外观及高度限制。 */
-export const ConversationInput: FC<ConversationInputProps> = ({
+export const ConversationInput: FC<ConversationInputProps> = (props) => (
+  <LexicalComposer
+    initialConfig={{
+      namespace: 'conversation-input',
+      nodes: [SkillMentionNode],
+      editable: !props.disabled,
+      onError: (error) => {
+        throw error
+      },
+    }}
+  >
+    <ConversationComposer {...props} />
+  </LexicalComposer>
+)
+
+function ConversationComposer({
   onSend,
   selectedProvider,
   streaming,
@@ -204,10 +235,27 @@ export const ConversationInput: FC<ConversationInputProps> = ({
   variant = 'conversation',
   onStop,
   allowSendWhileStreaming = Boolean(onStop),
-}) => {
-  // 文字和附件构成同一份待发草稿，提交后一起清空。
-  const [input, setInput] = useState('')
-  const [isExpandedDraft, setIsExpandedDraft] = useState(false)
+}: ConversationInputProps) {
+  const [editor] = useLexicalComposerContext()
+  const [draft, setDraft] = useState({
+    query: '',
+    mentions: [] as SkillMention[],
+  })
+  const skillsAvailable = selectedProvider?.kind !== 'acp'
+  const menu = useSkillMentionMenu(
+    draft.mentions.map(({ skillId }) => skillId),
+    skillsAvailable && !disabled,
+    'top',
+  )
+  const inputPlaceholder =
+    placeholder ?? `Message ${selectedProvider?.name ?? 'agent'}...`
+  const hint = skillsAvailable
+    ? `${inputPlaceholder}，输入 / 插入技能`
+    : inputPlaceholder
+
+  useEffect(() => {
+    editor.setEditable(!disabled)
+  }, [disabled, editor])
   const [attachments, setAttachments] = useState<StagedAttachment[]>([])
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(
     () => new Set(),
@@ -217,10 +265,6 @@ export const ConversationInput: FC<ConversationInputProps> = ({
   const [isStaging, setIsStaging] = useState(false)
   const stagingRef = useRef(false)
   const [isDragOver, setIsDragOver] = useState(false)
-  // 保存原生元素引用，以便直接测量、调整文本框高度。
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const isConversation = variant === 'conversation'
-
   // 粘贴、拖放和文件选择共用暂存流程，保持附件校验和错误处理一致。
   const stageFiles = async (files: File[], warnings: string[] = []) => {
     // 防止目录读取期间又粘贴或拖入一批文件，使用同一份旧数量计算名额。
@@ -278,38 +322,6 @@ export const ConversationInput: FC<ConversationInputProps> = ({
     })
   }
 
-  // 高度只随文字和输入模式变化；其他状态更新不应反复触发布局测量。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: input 变化后需要重新读取 DOM 的 scrollHeight
-  useLayoutEffect(() => {
-    const element = textareaRef.current
-    if (!element) return
-
-    // 在浏览器绘制前同步高度，避免草稿变化时输入框短暂跳动。
-    const maxHeight = isConversation ? 176 : 100
-    const collapsedHeight = isConversation ? 56 : 72
-    const updateHeight = () => {
-      // 先重置高度再测量，删除文字后输入框也能缩回；超过上限时改为内部滚动。
-      element.style.height = '0px'
-      const contentHeight = element.scrollHeight
-      const nextHeight = Math.min(contentHeight, maxHeight)
-      element.style.height = `${nextHeight}px`
-      element.style.overflowY = contentHeight > maxHeight ? 'auto' : 'hidden'
-      setIsExpandedDraft(nextHeight > collapsedHeight)
-    }
-    updateHeight()
-
-    // 窗口宽度改变会影响文本换行；高度变化本身不应再次触发测量。
-    let previousWidth = element.clientWidth
-    const observer = new ResizeObserver(() => {
-      const width = element.clientWidth
-      if (width === previousWidth) return
-      previousWidth = width
-      updateHeight()
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [input, isConversation])
-
   useEffect(() => {
     if (attachmentsEnabled) return
     // 切换到不支持附件的目标后，清理旧附件以免误发给新目标。
@@ -317,23 +329,35 @@ export const ConversationInput: FC<ConversationInputProps> = ({
     setAttachmentError(null)
   }, [attachmentsEnabled])
 
-  const hasContent = input.trim().length > 0 || attachments.length > 0
+  const hasContent = draft.query.trim().length > 0 || attachments.length > 0
   // 停止生成和消息排队分别控制，未启用排队时阻止生成期间再次发送。
   const queueAware = allowSendWhileStreaming
 
   const handleSend = () => {
-    const text = input.trim()
+    const { query, mentions } = editor.getEditorState().read($readSkillPrompt)
+    const text = query.trim()
     if (disabled || isStaging) return
     if (streaming && !queueAware) return
     if (!text && attachments.length === 0) return
     // 提交后立即清空草稿，不等待父组件的异步发送完成。
-    onSend({ text, attachments, selectedTabs: [] })
-    setInput('')
+    const leadingWhitespace = query.length - query.trimStart().length
+    const skillMentions = skillsAvailable
+      ? mentions.map((mention) => ({
+          ...mention,
+          start: mention.start - leadingWhitespace,
+        }))
+      : []
+    onSend({ text, attachments, selectedTabs: [], skillMentions })
+    editor.update(() => $getRoot().clear().append($createParagraphNode()), {
+      discrete: true,
+    })
+    editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined)
+    menu.close()
     setAttachments([])
     setAttachmentError(null)
   }
 
-  const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+  const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
     const items = event.clipboardData?.items
     if (!items) return
     const files: File[] = []
@@ -395,49 +419,71 @@ export const ConversationInput: FC<ConversationInputProps> = ({
             error={attachmentError}
           />
         ) : null}
-        <div
-          className={cn(
-            'flex gap-3',
-            variant === 'home' ? 'px-4 py-3' : 'px-4 py-3',
-            isExpandedDraft ? 'items-end' : 'items-center',
-          )}
+        <Popover
+          open={menu.open}
+          onOpenChange={(open) => !open && menu.close()}
         >
-          <div className="flex-1">
-            <Textarea
-              ref={textareaRef}
-              id={variant === 'home' ? 'ft-chat-input' : undefined}
-              autoComplete="off"
-              data-private
-              data-sentry-mask
-              value={input}
-              onChange={(event) => setInput(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (
-                  event.key === 'Enter' &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault()
-                  handleSend()
+          <PopoverAnchor asChild>
+            <div className="relative px-4 py-3">
+              <PlainTextPlugin
+                contentEditable={
+                  <ContentEditable
+                    id={variant === 'home' ? 'ft-chat-input' : undefined}
+                    aria-label="消息"
+                    aria-disabled={disabled || undefined}
+                    aria-multiline="true"
+                    {...menu.editorAria}
+                    data-private
+                    data-sentry-mask
+                    aria-placeholder={hint}
+                    placeholder={
+                      <span
+                        className={cn(
+                          'pointer-events-none absolute top-5 right-4 left-4 text-slate-400',
+                          variant === 'home'
+                            ? 'text-xs sm:text-sm'
+                            : 'text-[15px]',
+                        )}
+                      >
+                        {hint}
+                      </span>
+                    }
+                    onKeyDownCapture={(event) => {
+                      menu.onKeyDownCapture(event)
+                      if (
+                        event.key === 'Enter' &&
+                        !event.defaultPrevented &&
+                        !event.shiftKey &&
+                        !event.nativeEvent.isComposing &&
+                        !editor.isComposing()
+                      ) {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        if (!menu.open) handleSend()
+                      }
+                    }}
+                    onPointerDown={menu.close}
+                    onInput={menu.close}
+                    onPaste={handlePaste}
+                    className={cn(
+                      'ph-no-capture min-h-10 overflow-y-auto whitespace-pre-wrap break-words py-2 font-sans outline-none',
+                      variant === 'home'
+                        ? 'max-h-[100px] text-slate-800 text-xs sm:text-sm'
+                        : 'max-h-44 text-[15px] leading-6',
+                    )}
+                  />
                 }
-              }}
-              onPaste={handlePaste}
-              rows={variant === 'home' ? 2 : 1}
-              placeholder={
-                placeholder ?? `Message ${selectedProvider?.name ?? 'agent'}...`
-              }
-              disabled={disabled}
-              className={cn(
-                'ph-no-capture resize-none border-none bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent',
-                '[field-sizing:fixed]',
-                variant === 'home'
-                  ? 'min-h-[40px] w-full py-2 font-sans text-slate-800 text-xs leading-relaxed outline-none placeholder:text-slate-400 sm:text-sm'
-                  : 'min-h-[40px] py-2 text-[15px] leading-6 placeholder:text-muted-foreground/80',
-              )}
-            />
-          </div>
-          {streaming && onStop ? <StopButton onStop={onStop} /> : null}
-        </div>
+                ErrorBoundary={LexicalErrorBoundary}
+              />
+              <HistoryPlugin />
+              <OnChangePlugin
+                ignoreSelectionChange
+                onChange={(state) => setDraft(state.read($readSkillPrompt))}
+              />
+            </div>
+          </PopoverAnchor>
+          {menu.content}
+        </Popover>
         {/* 控制栏与文本输入行并列排列，共用 Shell 外框，因此显示在输入框整体的底部。 */}
         <CalmContextControls
           onSelectFiles={stageFiles}
@@ -456,7 +502,7 @@ export const ConversationInput: FC<ConversationInputProps> = ({
               (streaming && !queueAware)
             }
             onClick={handleSend}
-            // 生成状态继续传给按钮；没有待发内容时显示转圈，有内容时显示发送箭头。
+            onStop={onStop}
             streaming={streaming}
             hasContent={hasContent}
           />

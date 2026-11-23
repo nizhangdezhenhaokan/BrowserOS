@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, mock } from 'bun:test'
 import { readFile, stat } from 'node:fs/promises'
+import type { SkillMention } from '@browseros/shared/skill-mentions'
 import type { UIMessageChunk } from 'ai'
 import * as _ai from 'ai'
 import type { KlavisProxyStatus } from '../../../src/api/services/klavis'
@@ -10,13 +11,14 @@ interface MockMessage {
   id: string
   role: 'user' | 'assistant'
   parts: Array<{ type: 'text'; text: string }>
+  metadata?: { skillMentions: SkillMention[] }
 }
 
 interface MockAgent {
   toolLoopAgent: object
   toolNames: Set<string>
   messages: MockMessage[]
-  appendUserMessage(text: string): void
+  appendUserMessage(text: string, skillMentions?: SkillMention[]): void
   dispose(): Promise<void>
   executionLog?: AgentExecutionLog
 }
@@ -199,7 +201,7 @@ function createFakeAgent(): MockAgent {
     toolLoopAgent: {},
     toolNames: new Set<string>(),
     messages,
-    appendUserMessage(text: string) {
+    appendUserMessage(text: string, skillMentions?: SkillMention[]) {
       // Mirror production's id-per-call: a hardcoded constant would
       // collide on repeat calls in the same agent instance and corrupt
       // the id-diff logic the ACP onFinish branch relies on.
@@ -207,6 +209,7 @@ function createFakeAgent(): MockAgent {
         id: crypto.randomUUID(),
         role: 'user',
         parts: [{ type: 'text', text }],
+        ...(skillMentions?.length ? { metadata: { skillMentions } } : {}),
       })
     },
     dispose: mock(async () => {}),
@@ -361,6 +364,48 @@ describe('ChatService scheduled tasks', () => {
 })
 
 describe('ChatService browser tool config', () => {
+  it('tells the model which skill to load and keeps the inline selection in chat history', async () => {
+    const agent = createFakeAgent()
+    agentToReturn = agent
+    const valid = { skillId: 'review', name: '单据审核', start: 3 }
+    const message = '请用 单据审核 完成'
+    let prompt: MockMessage | undefined
+    streamResponseHandler = async ({
+      onFinish,
+      uiMessages,
+      originalMessages,
+    }) => {
+      prompt = uiMessages?.at(-1)
+      await onFinish({ messages: originalMessages ?? [] })
+      return new Response('ok')
+    }
+    const service = new ChatService({
+      sessionStore: createSessionStore() as never,
+      browser: {} as never,
+      browserMcp: createBrowserMcpStub() as never,
+      serverPort: 32123,
+    })
+    await service.processMessage(
+      {
+        target: BROWSEROS_TARGET,
+        conversationId: crypto.randomUUID(),
+        message,
+        skillMentions: [
+          valid,
+          { skillId: 'wrong', name: '另外一个技能', start: 0 },
+        ],
+      } as never,
+      new AbortController().signal,
+    )
+    expect(prompt?.parts[0].text).toContain('load_skill')
+    expect(prompt?.parts[0].text).toContain('["review"]')
+    expect(prompt?.parts[0].text).not.toContain('wrong')
+    expect(agent.messages.at(-1)).toMatchObject({
+      parts: [{ type: 'text', text: message }],
+      metadata: { skillMentions: [valid] },
+    })
+  })
+
   it('passes fresh lease tokens into new and rebuilt agent sessions', async () => {
     const firstAgent = createFakeAgent()
     const secondAgent = createFakeAgent()

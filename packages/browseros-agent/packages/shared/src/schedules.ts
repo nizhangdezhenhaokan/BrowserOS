@@ -1,3 +1,5 @@
+import type { SkillMention } from './skill-mentions'
+
 export const SCHEDULE_TYPES = [
   'startup',
   'daily',
@@ -9,15 +11,16 @@ export const SCHEDULE_TYPES = [
 
 export type ScheduleType = (typeof SCHEDULE_TYPES)[number]
 
-export interface ScheduledSkillMention {
-  skillId: string
-  name: string
-  /** UTF-16 offset into the saved prompt. */
-  start: number
-}
+export type ScheduledSkillMention = SkillMention
 
 export const MAX_REPEAT_INTERVAL_MINUTES = 1440
 export const MAX_SCHEDULE_RETRIES = 3
+
+/** Tool names that may still appear in conversations saved by older versions. */
+export const RETIRED_SCHEDULE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'create_schedule',
+  'suggest_schedule',
+])
 
 export function isCalendarSchedule(
   type: unknown,

@@ -1,4 +1,4 @@
-import type { ScheduledSkillMention } from '@browseros/shared/schedules'
+import type { SkillMention } from '@browseros/shared/skill-mentions'
 import {
   $applyNodeReplacement,
   $createLineBreakNode,
@@ -12,15 +12,15 @@ import {
   type NodeKey,
   type SerializedLexicalNode,
 } from 'lexical'
-import { Puzzle, X } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { SkillMentionChip } from './SkillMentionChip'
 
 type SerializedMention = SerializedLexicalNode & {
   skillId: string
   name: string
 }
 
-export class ScheduledSkillMentionNode extends DecoratorNode<ReactNode> {
+export class SkillMentionNode extends DecoratorNode<ReactNode> {
   __skillId: string
   __name: string
 
@@ -34,20 +34,12 @@ export class ScheduledSkillMentionNode extends DecoratorNode<ReactNode> {
     return 'scheduled-skill-mention'
   }
 
-  static override clone(
-    node: ScheduledSkillMentionNode,
-  ): ScheduledSkillMentionNode {
-    return new ScheduledSkillMentionNode(
-      node.__skillId,
-      node.__name,
-      node.__key,
-    )
+  static override clone(node: SkillMentionNode): SkillMentionNode {
+    return new SkillMentionNode(node.__skillId, node.__name, node.__key)
   }
 
-  static override importJSON(
-    node: SerializedMention,
-  ): ScheduledSkillMentionNode {
-    return $createScheduledSkillMention(node.skillId, node.name)
+  static override importJSON(node: SerializedMention): SkillMentionNode {
+    return $createSkillMention(node.skillId, node.name)
   }
 
   override exportJSON(): SerializedMention {
@@ -80,45 +72,34 @@ export class ScheduledSkillMentionNode extends DecoratorNode<ReactNode> {
     const name = this.getTextContent()
     const key = this.getKey()
     return (
-      <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-blue-700 text-xs dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200">
-        <Puzzle className="size-3 shrink-0" aria-hidden="true" />
-        <span className="truncate" title={name}>
-          {name}
-        </span>
-        <button
-          type="button"
-          className="shrink-0 cursor-pointer rounded-sm text-slate-500 hover:text-blue-700 focus-visible:outline-blue-500 dark:text-slate-300"
-          aria-label={`移除技能 ${name}`}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => {
-            editor.update(() => {
-              const node = $getNodeByKey(key)
-              node?.selectPrevious()
-              node?.remove()
-            })
-            editor.focus()
-          }}
-        >
-          <X className="size-3" aria-hidden="true" />
-        </button>
-      </span>
+      <SkillMentionChip
+        name={name}
+        onRemove={() => {
+          editor.update(() => {
+            const node = $getNodeByKey(key)
+            node?.selectPrevious()
+            node?.remove()
+          })
+          editor.focus()
+        }}
+      />
     )
   }
 }
 
-export function $createScheduledSkillMention(skillId: string, name: string) {
-  return $applyNodeReplacement(new ScheduledSkillMentionNode(skillId, name))
+export function $createSkillMention(skillId: string, name: string) {
+  return $applyNodeReplacement(new SkillMentionNode(skillId, name))
 }
 
-export function $readScheduledPrompt() {
+export function $readSkillPrompt() {
   let query = ''
-  const mentions: ScheduledSkillMention[] = []
+  const mentions: SkillMention[] = []
   for (const [index, block] of $getRoot().getChildren().entries()) {
     if (index > 0) query += '\n'
     const children = $isElementNode(block) ? block.getChildren() : [block]
     for (const child of children) {
       const name = child.getTextContent()
-      if (child instanceof ScheduledSkillMentionNode) {
+      if (child instanceof SkillMentionNode) {
         mentions.push({
           skillId: child.getSkillId(),
           name,
@@ -131,10 +112,7 @@ export function $readScheduledPrompt() {
   return { query, mentions }
 }
 
-export function $loadScheduledPrompt(
-  query: string,
-  mentions: ScheduledSkillMention[],
-) {
+export function $loadSkillPrompt(query: string, mentions: SkillMention[]) {
   const paragraph = $createParagraphNode()
   function appendText(text: string) {
     for (const [index, line] of text.split('\n').entries()) {
@@ -146,7 +124,7 @@ export function $loadScheduledPrompt(
   for (const { skillId, name, start } of mentions) {
     if (start < end || !query.startsWith(name, start)) continue
     appendText(query.slice(end, start))
-    paragraph.append($createScheduledSkillMention(skillId, name))
+    paragraph.append($createSkillMention(skillId, name))
     end = start + name.length
   }
   appendText(query.slice(end))

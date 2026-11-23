@@ -1,3 +1,4 @@
+import { RETIRED_SCHEDULE_TOOL_NAMES } from '@browseros/shared/schedules'
 import type { DynamicToolUIPart, ToolUIPart, UIMessage } from 'ai'
 import type {
   ExecutionStepApproval,
@@ -5,7 +6,6 @@ import type {
   ExecutionStepState,
 } from './types'
 
-const NUDGE_TOOL_NAMES = new Set(['suggest_schedule'])
 const TERMINAL_STEP_STATES = new Set<ExecutionStepState>([
   'output-available',
   'output-error',
@@ -35,16 +35,7 @@ function isToolPart(part: UIMessage['parts'][number]): part is ToolLikePart {
 function isExecutionToolPart(
   part: UIMessage['parts'][number],
 ): part is ToolLikePart {
-  if (!isToolPart(part)) return false
-  if (
-    getToolName(part) === 'create_schedule' &&
-    part.state === 'output-available'
-  ) {
-    const result = part.output as { isError?: boolean } | undefined
-    // A successful creation has its own card; failed creations remain visible.
-    return result?.isError === true
-  }
-  return !NUDGE_TOOL_NAMES.has(getToolName(part))
+  return isToolPart(part) && !RETIRED_SCHEDULE_TOOL_NAMES.has(getToolName(part))
 }
 
 function getPreviewText(part: ToolLikePart): string {

@@ -1,5 +1,10 @@
 import { readExpertEvidence } from '@browseros/shared/finance-rag/evidence'
-import type { UIMessage } from 'ai'
+import { RETIRED_SCHEDULE_TOOL_NAMES } from '@browseros/shared/schedules'
+import {
+  readMessageSkillMentions,
+  type SkillMention,
+} from '@browseros/shared/skill-mentions'
+import { getToolName, isToolUIPart, type UIMessage } from 'ai'
 import type { FC } from 'react'
 import SmartFinanceAvatar from '@/assets/smart-finance-avatar.png'
 import {
@@ -18,10 +23,10 @@ import {
   ReasoningTrigger,
 } from '@/components/ai-elements/reasoning'
 import { ExpertEvidenceCitations } from '@/components/chat/ExpertEvidenceCitations'
+import { SkillMentionText } from '@/components/chat/SkillMentionChip'
 import type { ChatAction } from '@/lib/chat-actions/types'
 import { ChatMessageActions } from './ChatMessageActions'
 import { getMessageSegments } from './getMessageSegments'
-import { ScheduleSuggestionCard } from './ScheduleSuggestionCard'
 import { ToolBatch } from './ToolBatch'
 import { UserActionMessage } from './UserActionMessage'
 
@@ -37,6 +42,48 @@ export interface ChatMessagesProps {
   financeStyle?: boolean
   assistantName?: string
   assistantAvatar?: string
+}
+
+function getVisibleMessage(
+  message: UIMessage,
+  isLastMessage: boolean,
+  isStreaming: boolean,
+) {
+  const segments = getMessageSegments(message, isLastMessage, isStreaming)
+  const evidence = readExpertEvidence(message.metadata)
+  if (
+    message.role === 'assistant' &&
+    segments.length === 0 &&
+    evidence.length === 0 &&
+    message.parts.some(
+      (part) =>
+        isToolUIPart(part) &&
+        RETIRED_SCHEDULE_TOOL_NAMES.has(getToolName(part)),
+    )
+  )
+    return null
+
+  const messageText = segments
+    .filter((segment) => segment.type === 'text')
+    .map((segment) => segment.text)
+    .join('\n\n')
+  const skillMentions =
+    message.role === 'user'
+      ? readMessageSkillMentions(messageText, message.metadata)
+      : []
+  return { segments, evidence, messageText, skillMentions }
+}
+
+function renderUserContent(
+  action: ChatAction | undefined,
+  text: string,
+  mentions: SkillMention[],
+) {
+  if (action)
+    return <UserActionMessage action={action} skillMentions={mentions} />
+  if (mentions.length)
+    return <SkillMentionText text={text} mentions={mentions} />
+  return null
 }
 
 export const ChatMessages: FC<ChatMessagesProps> = ({
@@ -60,18 +107,16 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
           {messages.map((message, messageIndex) => {
             const action = getActionForMessage?.(message)
             const isLastMessage = messageIndex === messages.length - 1
-            const segments = getMessageSegments(
+            const visible = getVisibleMessage(
               message,
               isLastMessage,
               isStreaming,
             )
+            if (!visible) return null
+            const { segments, evidence, messageText, skillMentions } = visible
+
             const toolBatches = segments.filter((s) => s.type === 'tool-batch')
             const lastToolBatchKey = toolBatches[toolBatches.length - 1]?.key
-
-            const messageText = segments
-              ?.filter((each) => each.type === 'text')
-              ?.map((each) => each.text)
-              ?.join('\n\n')
 
             const likeAction = () => onClickLike(message.id)
             const dislikeAction = (comment?: string) =>
@@ -120,9 +165,7 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
                         : undefined
                     }
                   >
-                    {action ? (
-                      <UserActionMessage action={action} />
-                    ) : (
+                    {renderUserContent(action, messageText, skillMentions) ??
                       segments.map((segment) => {
                         switch (segment.type) {
                           case 'text':
@@ -154,24 +197,13 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
                                 isStreaming={isStreaming}
                               />
                             )
-                          case 'nudge':
-                            return (
-                              <ScheduleSuggestionCard
-                                key={segment.key}
-                                data={segment.data}
-                                isLastMessage={isLastMessage}
-                              />
-                            )
                           default:
                             return null
                         }
-                      })
-                    )}
+                      })}
                     {message.role === 'assistant' &&
                       (!isLastMessage || status === 'ready') && (
-                        <ExpertEvidenceCitations
-                          slices={readExpertEvidence(message.metadata)}
-                        />
+                        <ExpertEvidenceCitations slices={evidence} />
                       )}
                   </MessageContent>
                   {message.role === 'user' && (

@@ -21,7 +21,7 @@ function createAssistantMessage(parts: UIMessage['parts']): UIMessage {
 }
 
 describe('normalizeExecutionSteps', () => {
-  it('filters nudge tools from the execution history', () => {
+  it('filters retired scheduling tools from the execution history', () => {
     const message = createAssistantMessage([
       asMessagePart({ type: 'text', text: 'I checked that for you.' }),
       asMessagePart({
@@ -30,6 +30,12 @@ describe('normalizeExecutionSteps', () => {
         state: 'output-available',
         input: { scheduleType: 'daily' },
         output: { suggestedName: 'Morning briefing' },
+      }),
+      asMessagePart({
+        type: 'tool-create_schedule',
+        toolCallId: 'create-1',
+        state: 'output-error',
+        errorText: 'Unable to create schedule',
       }),
       asMessagePart({
         type: 'tool-open',

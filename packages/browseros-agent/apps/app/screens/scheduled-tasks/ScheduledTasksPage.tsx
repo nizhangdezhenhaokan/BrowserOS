@@ -92,65 +92,34 @@ export const ScheduledTasksPage: FC = () => {
     ? (jobRuns.find((r) => r.id === viewingRunId) ?? null)
     : null
 
-  const [prefillValues, setPrefillValues] = useState<ScheduledJob | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
-  const prefillHandled = useRef(false)
 
   useEffect(() => {
-    if (prefillHandled.current) return
     if (searchParams.get('openDialog') !== 'true') return
     const jobId = searchParams.get('jobId')
-    if (jobId) {
-      if (isLoading) return
-      if (isUnavailable) {
-        prefillHandled.current = true
-        toast.error('无法读取定时任务，请稍后重试')
-        setSearchParams({}, { replace: true })
-        return
-      }
-      prefillHandled.current = true
+    if (!jobId || isLoading) return
+    if (isUnavailable) {
+      toast.error('无法读取定时任务，请稍后重试')
+    } else {
       const job = jobs.find((item) => item.id === jobId)
       if (job) {
-        setPrefillValues(null)
         setEditingJob(job)
         setIsDialogOpen(true)
       } else {
         toast.error('该定时任务不存在或已被删除')
       }
-      setSearchParams({}, { replace: true })
-      return
     }
-    prefillHandled.current = true
-
-    const prefill: ScheduledJob = {
-      id: '',
-      name: searchParams.get('name') ?? '',
-      query: searchParams.get('query') ?? '',
-      scheduleType:
-        (searchParams.get('scheduleType') as ScheduledJob['scheduleType']) ??
-        'daily',
-      scheduleTime: searchParams.get('scheduleTime') ?? '09:00',
-      scheduleInterval: 1,
-      enabled: true,
-      createdAt: '',
-      updatedAt: '',
-    }
-    setPrefillValues(prefill)
-    setEditingJob(null)
-    setIsDialogOpen(true)
     setSearchParams({}, { replace: true })
   }, [searchParams, setSearchParams, jobs, isLoading, isUnavailable])
 
   const handleAdd = () => {
     formTrigger.current = addTrigger.current
     setEditingJob(null)
-    setPrefillValues(null)
     setIsDialogOpen(true)
   }
 
   const handleEdit = (job: ScheduledJob, trigger: HTMLButtonElement) => {
     formTrigger.current = trigger
-    setPrefillValues(null)
     setEditingJob(job)
     setIsDialogOpen(true)
   }
@@ -332,11 +301,8 @@ export const ScheduledTasksPage: FC = () => {
       <NewScheduledTaskDialog
         open={isDialogOpen}
         onCloseAutoFocus={(event) => restoreFocus(event, formTrigger.current)}
-        onOpenChange={(open) => {
-          setIsDialogOpen(open)
-          if (!open) setPrefillValues(null)
-        }}
-        initialValues={editingJob ?? prefillValues}
+        onOpenChange={setIsDialogOpen}
+        initialValues={editingJob}
         onSave={handleSave}
       />
 

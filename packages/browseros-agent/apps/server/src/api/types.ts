@@ -15,6 +15,7 @@ import {
   BrowserContextSchema,
 } from '@browseros/shared/schemas/browser-context'
 import { LLMConfigSchema } from '@browseros/shared/schemas/llm'
+import { SkillMentionsSchema } from '@browseros/shared/skill-mentions'
 import { z } from 'zod'
 import type { ServerActivity } from './services/server-activity'
 
@@ -103,6 +104,7 @@ const BrowserOsChatRequestSchema = OptionalAgentLLMConfigSchema.merge(
 )
   .extend({
     target: BrowserOsAgentTargetSchema.partial({ providerId: true }).optional(),
+    skillMentions: SkillMentionsSchema.max(100).optional(),
   })
   .transform((request) => ({
     ...request,

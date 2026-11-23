@@ -1,4 +1,8 @@
 import { useChat } from '@ai-sdk/react'
+import {
+  readMessageSkillMentions,
+  type SkillMention,
+} from '@browseros/shared/skill-mentions'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from 'ai'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -11,7 +15,7 @@ import {
   conversationPanelViewsStorage,
 } from '@/lib/browseros/conversationPanelStorage'
 import { isIncognitoWindow } from '@/lib/browseros/incognito'
-import { prepareFinanceMessage } from '@/lib/browseros/inline-finance-credentials'
+import { prepareFinanceDraft } from '@/lib/browseros/inline-finance-credentials'
 import { resolvePanelTabId } from '@/lib/browseros/panelTab'
 import { getTemporaryCredentialContext } from '@/lib/browseros/temporary-credentials'
 import type { ChatAction } from '@/lib/chat-actions/types'
@@ -420,6 +424,10 @@ export const useChatSession = (options?: ChatSessionOptions) => {
         const currentMode = modeRef.current
         const customMcpServers = enabledCustomServersRef.current
         const lastUserMessage = getLastUserMessageText(messages)
+        const skillMentions = readMessageSkillMentions(
+          lastUserMessage,
+          messages.findLast(({ role }) => role === 'user')?.metadata,
+        )
         const action = textToActionRef.current.get(lastUserMessage)
         const requestBrowserContext = buildRequestBrowserContext({
           activeTab,
@@ -453,6 +461,7 @@ export const useChatSession = (options?: ChatSessionOptions) => {
           userWorkingDir: workingDirRef.current,
           previousConversation,
           historyMode,
+          skillMentions,
           attachments: getLastUserMessageFiles(messages).map((file) => ({
             mediaType: file.mediaType,
             data: file.url,
@@ -792,6 +801,7 @@ export const useChatSession = (options?: ChatSessionOptions) => {
     text: string
     action?: ChatAction
     files?: FileUIPart[]
+    skillMentions?: SkillMention[]
   } | null>(null)
 
   const trackMessageSent = useCallback(() => {
@@ -835,14 +845,18 @@ export const useChatSession = (options?: ChatSessionOptions) => {
   }, [])
 
   const dispatchMessage = useCallback(
-    (text: string, files?: FileUIPart[]) => {
+    (text: string, files?: FileUIPart[], skillMentions?: SkillMention[]) => {
       void runLocalRequest(() => {
         trackMessageSent()
         startExecutionTask({
           conversationId: conversationIdRef.current,
           promptText: text,
         })
-        return baseSendMessage({ text, files })
+        return baseSendMessage({
+          text,
+          files,
+          ...(skillMentions?.length ? { metadata: { skillMentions } } : {}),
+        })
       }).catch((error) => sentry.captureException(error))
     },
     [baseSendMessage, runLocalRequest, startExecutionTask, trackMessageSent],
@@ -860,7 +874,7 @@ export const useChatSession = (options?: ChatSessionOptions) => {
           return next
         })
       }
-      dispatchMessage(pending.text, pending.files)
+      dispatchMessage(pending.text, pending.files, pending.skillMentions)
     }
   }, [agentServerUrl, dispatchMessage])
 
@@ -868,21 +882,22 @@ export const useChatSession = (options?: ChatSessionOptions) => {
     text: string
     action?: ChatAction
     files?: FileUIPart[]
+    skillMentions?: SkillMention[]
   }) => {
     if (isRestoringConversation || restoreError) return
     const sendingConversationId = conversationIdRef.current
     try {
       if (selectedChatTargetRef.current?.kind !== 'acp') {
-        const text = await prepareFinanceMessage(
-          params.text,
+        const prepared = await prepareFinanceDraft(
+          params,
           sendingConversationId,
         )
         params = {
           ...params,
-          text,
+          ...prepared,
           action:
             params.action?.type === 'browseros'
-              ? { ...params.action, message: text }
+              ? { ...params.action, message: prepared.text }
               : params.action,
         }
       }
@@ -906,7 +921,7 @@ export const useChatSession = (options?: ChatSessionOptions) => {
         return next
       })
     }
-    dispatchMessage(params.text, params.files)
+    dispatchMessage(params.text, params.files, params.skillMentions)
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only need to run this once
@@ -916,7 +931,11 @@ export const useChatSession = (options?: ChatSessionOptions) => {
         if (optionsRef.current?.origin !== 'sidepanel') {
           setSelectedMode(storageAction.mode)
         }
-        sendMessage({ text: storageAction.query, action: storageAction.action })
+        sendMessage({
+          text: storageAction.query,
+          action: storageAction.action,
+          skillMentions: storageAction.skillMentions,
+        })
       }
     })
     return () => unwatch()

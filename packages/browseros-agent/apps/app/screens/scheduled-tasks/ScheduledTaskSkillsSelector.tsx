@@ -11,8 +11,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { Skill } from '@/modules/skills/skills.api'
+import { useSkillCatalog } from '@/modules/skills/use-skill-catalog'
 import { scheduledTaskInput } from './scheduled-task-form'
-import { useScheduledTaskSkills } from './scheduled-task-skills'
 
 const skillBadge =
   'shrink-0 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] text-blue-700 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-300'
@@ -84,7 +84,7 @@ export function ScheduledTaskSkillsSelector({
   ...buttonProps
 }: Props) {
   const [open, setOpen] = useState(false)
-  const { catalog, isResolvingServer } = useScheduledTaskSkills(active)
+  const { catalog, isResolvingServer } = useSkillCatalog(active)
   const skills = catalog.data?.skills ?? []
   const loading = isResolvingServer || (!catalog.data && catalog.isFetching)
   const error = catalog.error instanceof Error ? catalog.error.message : null

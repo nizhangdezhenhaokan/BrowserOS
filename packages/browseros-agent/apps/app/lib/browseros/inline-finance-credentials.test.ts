@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import {
   extractInlineFinanceCredentials,
+  prepareFinanceDraft,
   prepareFinanceMessage,
 } from './inline-finance-credentials'
 
@@ -155,5 +156,27 @@ describe('inline finance credentials', () => {
       },
     } as never
     await expect(prepareFinanceMessage(message)).rejects.toThrow('无法安全接收')
+  })
+  it('rebases skill positions after redaction and discards chips inside a credential', async () => {
+    const text = '账号：expense-review\n请用 单据审核 做会计处取数'
+    const draft = await prepareFinanceDraft({
+      text,
+      skillMentions: [
+        {
+          skillId: 'expense-review',
+          name: 'expense-review',
+          start: text.indexOf('expense-review'),
+        },
+        {
+          skillId: 'review',
+          name: '单据审核',
+          start: text.indexOf('单据审核'),
+        },
+      ],
+    })
+    expect(draft.text).not.toContain('expense-review')
+    expect(draft.skillMentions).toEqual([
+      { skillId: 'review', name: '单据审核', start: 3 },
+    ])
   })
 })

@@ -1,3 +1,4 @@
+import type { SkillMention } from '@browseros/shared/skill-mentions'
 import type { FileUIPart } from 'ai'
 import type { StagedAttachment } from '@/lib/attachments'
 import { toAttachmentFilePart } from './attachment-file-parts'
@@ -8,6 +9,7 @@ interface PendingHomeMessage {
   token: string
   text: string
   files: FileUIPart[]
+  skillMentions?: SkillMention[]
   createdAt: number
 }
 
@@ -17,6 +19,7 @@ let expiration: ReturnType<typeof setTimeout> | null = null
 export function stagePendingHomeMessage(input: {
   text: string
   attachments: StagedAttachment[]
+  skillMentions?: SkillMention[]
 }): string {
   clearPending()
   const token = crypto.randomUUID()
@@ -24,6 +27,7 @@ export function stagePendingHomeMessage(input: {
     token,
     text: input.text,
     files: input.attachments.map(toAttachmentFilePart),
+    skillMentions: input.skillMentions,
     createdAt: Date.now(),
   }
   expiration = setTimeout(clearPending, MAX_AGE_MS)
@@ -37,7 +41,13 @@ export function consumePendingHomeMessage(
   const message = pending
   clearPending()
   if (Date.now() - message.createdAt > MAX_AGE_MS) return null
-  return { text: message.text, files: message.files }
+  return {
+    text: message.text,
+    files: message.files,
+    ...(message.skillMentions?.length
+      ? { skillMentions: message.skillMentions }
+      : {}),
+  }
 }
 
 function clearPending(): void {

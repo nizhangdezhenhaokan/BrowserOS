@@ -17,7 +17,7 @@ import { convertToModelMessages, type ModelMessage, type UIMessage } from 'ai'
 import {
   hasMessageContent,
   sanitizeMessagesForToolset,
-  stripReasoningParts,
+  stripNonReplayableParts,
 } from '../../src/agent/message-validation'
 
 // ---------------------------------------------------------------------------
@@ -300,7 +300,7 @@ describe('hasMessageContent', () => {
 })
 
 // ---------------------------------------------------------------------------
-// stripReasoningParts
+// stripNonReplayableParts
 // ---------------------------------------------------------------------------
 
 function reasoningPart(text: string): UIMessage['parts'][number] {
@@ -344,7 +344,7 @@ function invalidAssistantCount(model: ModelMessage[]): number {
   }).length
 }
 
-describe('stripReasoningParts', () => {
+describe('stripNonReplayableParts', () => {
   it('removes reasoning parts while keeping text and tool parts', () => {
     const messages: UIMessage[] = [
       makeAssistantMessage([
@@ -355,7 +355,7 @@ describe('stripReasoningParts', () => {
       ]),
     ]
 
-    const [result] = stripReasoningParts(messages)
+    const [result] = stripNonReplayableParts(messages)
     expect(result.parts.map((p) => p.type)).toEqual([
       'step-start',
       'tool-tabs',
@@ -369,7 +369,7 @@ describe('stripReasoningParts', () => {
       makeAssistantMessage([reasoningPart('private thought')]),
     ]
 
-    const result = stripReasoningParts(messages)
+    const result = stripNonReplayableParts(messages)
     expect(result).toHaveLength(1)
     expect(result[0].role).toBe('user')
   })
@@ -380,13 +380,30 @@ describe('stripReasoningParts', () => {
       makeAssistantMessage([{ type: 'text', text: 'hello' }]),
     ]
 
-    const result = stripReasoningParts(messages)
+    const result = stripNonReplayableParts(messages)
     expect(result[0]).toBe(messages[0])
     expect(result[1]).toBe(messages[1])
   })
 
   it('handles an empty array', () => {
-    expect(stripReasoningParts([])).toHaveLength(0)
+    expect(stripNonReplayableParts([])).toHaveLength(0)
+  })
+
+  it('omits retired schedule calls from model replay and preserves saved messages', async () => {
+    const historical = makeAssistantMessage([
+      stepStart,
+      toolPart('create_schedule', 'create-1'),
+      toolPart('suggest_schedule', 'suggest-1'),
+      { type: 'text', text: '此前的定时任务回复' },
+    ])
+    const replay = stripNonReplayableParts([historical])
+
+    expect(replay[0]?.parts.map((part) => part.type)).toEqual([
+      'step-start',
+      'text',
+    ])
+    expect(historical.parts).toHaveLength(4)
+    expect(await convertToModelMessages(replay)).toHaveLength(1)
   })
 
   // Regression guard for the real bug: a persisted assistant turn with
@@ -414,7 +431,7 @@ describe('stripReasoningParts', () => {
     ).toBeGreaterThan(0)
 
     // With the fix, nothing invalid reaches the provider...
-    const fixed = await convertToModelMessages(stripReasoningParts(history))
+    const fixed = await convertToModelMessages(stripNonReplayableParts(history))
     expect(invalidAssistantCount(fixed)).toBe(0)
     // ...and the prior tool call and text still survive (higher fidelity than
     // the cloud lane's text-only projection).

@@ -1,3 +1,4 @@
+import { RETIRED_SCHEDULE_TOOL_NAMES } from '@browseros/shared/schedules'
 import type { UIMessage } from 'ai'
 
 export type ToolInvocationState =
@@ -21,46 +22,10 @@ export interface ToolInvocationInfo {
   approval?: { id: string; approved?: boolean; reason?: string }
 }
 
-export type NudgeType = 'schedule_suggestion' | 'schedule_created'
-
-export interface NudgeData {
-  type: NudgeType
-  [key: string]: unknown
-}
-
 export type MessageSegment =
   | { type: 'text'; key: string; text: string }
   | { type: 'reasoning'; key: string; text: string; isStreaming: boolean }
   | { type: 'tool-batch'; key: string; tools: ToolInvocationInfo[] }
-  | { type: 'nudge'; key: string; nudgeType: NudgeType; data: NudgeData }
-
-const NUDGE_TOOLS = new Set(['suggest_schedule', 'create_schedule'])
-
-function parseNudgeOutput(output: unknown): NudgeData | null {
-  try {
-    const result = output as {
-      content?: Array<{ type: string; text?: string }>
-      isError?: boolean
-    }
-    if (result?.isError) return null
-
-    const text = result?.content?.find((c) => c.type === 'text')?.text
-    if (!text) return null
-
-    const parsed = JSON.parse(text)
-    if (
-      parsed?.type === 'schedule_suggestion' ||
-      (parsed?.type === 'schedule_created' &&
-        typeof parsed.jobId === 'string' &&
-        parsed.jobId.length > 0)
-    ) {
-      return parsed as NudgeData
-    }
-  } catch {
-    return null
-  }
-  return null
-}
 
 export const getMessageSegments = (
   message: UIMessage,
@@ -119,28 +84,15 @@ export const getMessageSegments = (
           ? (toolPart.toolName ?? 'tool')
           : toolPart.type.replace('tool-', '')
 
-      const nudgeData =
-        NUDGE_TOOLS.has(toolName) && toolPart.state === 'output-available'
-          ? parseNudgeOutput(toolPart.output)
-          : null
-      if (nudgeData) {
-        flushToolBatch()
-        segments.push({
-          type: 'nudge',
-          key: `${message.id}-nudge-${toolPart.toolCallId}`,
-          nudgeType: nudgeData.type,
-          data: nudgeData,
-        })
-      } else if (!NUDGE_TOOLS.has(toolName) || toolName === 'create_schedule') {
-        currentToolBatch.push({
-          state: toolPart.state,
-          toolCallId: toolPart.toolCallId,
-          toolName,
-          input: toolPart?.input ?? {},
-          output: toolPart?.output,
-          approval: toolPart?.approval,
-        })
-      }
+      if (RETIRED_SCHEDULE_TOOL_NAMES.has(toolName)) continue
+      currentToolBatch.push({
+        state: toolPart.state,
+        toolCallId: toolPart.toolCallId,
+        toolName,
+        input: toolPart.input ?? {},
+        output: toolPart.output,
+        approval: toolPart.approval,
+      })
     }
   }
 

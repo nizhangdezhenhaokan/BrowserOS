@@ -3,7 +3,7 @@ import type { FC } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { Feature } from '@/lib/browseros/capabilities'
-import { prepareFinanceMessage } from '@/lib/browseros/inline-finance-credentials'
+import { prepareFinanceDraft } from '@/lib/browseros/inline-finance-credentials'
 import { createBrowserOSAction } from '@/lib/chat-actions/types'
 import { openSidePanelWithSearch } from '@/lib/messaging/sidepanel/openSidepanelWithSearch'
 import { useCapabilities } from '@/modules/browseros/capabilities.hooks'
@@ -72,7 +72,7 @@ export const AgentCommandHome: FC = () => {
     try {
       // 财务凭据须先交给本地安全通道处理，避免随消息进入 URL 或聊天记录。
       if (target.kind === 'llm')
-        input = { ...input, text: await prepareFinanceMessage(input.text) }
+        input = { ...input, ...(await prepareFinanceDraft(input)) }
     } catch {
       toast.error(
         '无法安全接收登录凭据，请更新浏览器，或仅发送取数指令后通过专用表单输入。',
@@ -91,17 +91,19 @@ export const AgentCommandHome: FC = () => {
         query: input.text,
         mode: 'chat',
         action,
+        skillMentions: input.skillMentions,
       })
       return
     }
     const search = new URLSearchParams({ q: input.text, mode: 'agent' })
-    if (input.attachments.length > 0) {
+    if (input.attachments.length > 0 || input.skillMentions?.length) {
       // 附件内容不放进 URL；暂存后只传短期令牌，由聊天页取回。
       search.set(
         'handoff',
         stagePendingHomeMessage({
           text: input.text,
           attachments: input.attachments,
+          skillMentions: input.skillMentions,
         }),
       )
     }
@@ -117,7 +119,7 @@ export const AgentCommandHome: FC = () => {
       {/* 输入框略微加宽；核心能力区保持原宽度，并与输入框共用中心线。 */}
       <div className="mx-auto flex min-h-0 w-full max-w-[800px] flex-1 flex-col gap-8">
         <div className="mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-y-auto">
-          <section className="flex min-h-full flex-col items-center justify-center gap-5 text-center">
+          <section className="flex min-h-full flex-col items-center justify-center gap-5 pb-[clamp(0px,calc(20dvh_-_9rem),4rem)] text-center">
             <div className="space-y-3">
               <img
                 src="/gensideai-favicon.ico"

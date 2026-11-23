@@ -66,7 +66,7 @@
 | **文件系统**  | `ls`, `read`, `write`, `edit`, `find`, `grep`, `bash`                                                                                 |
 | **DOM**   | `dom`, `dom_search`                                                                                                                   |
 | **控制台**   | `get_console_messages`                                                                                                                |
-| **其他**    | `browseros_info`, `handle_dialog`, `wait_for`, `download`, `export_pdf`, `output_file`, `nudges`                                      |
+| **其他**    | `browseros_info`, `handle_dialog`, `wait_for`, `download`, `export_pdf`, `output_file`                                                |
 
 ## 智能体循环
 

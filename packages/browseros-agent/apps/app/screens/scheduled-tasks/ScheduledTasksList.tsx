@@ -4,8 +4,8 @@ import {
   getScheduledAlarmName,
   getScheduledRepeatAlarmName,
 } from '@/lib/schedules/createAlarmFromJob'
+import { useSkillCatalog } from '@/modules/skills/use-skill-catalog'
 import { ScheduledTaskRow } from './ScheduledTaskRow'
-import { useScheduledTaskSkills } from './scheduled-task-skills'
 import type { ScheduledJob, ScheduledJobRun } from './types'
 
 interface ScheduledTasksListProps {
@@ -59,9 +59,7 @@ export function ScheduledTasksList({
 }: ScheduledTasksListProps) {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('all')
-  const { catalog } = useScheduledTaskSkills(
-    jobs.some((job) => job.skillIds?.length),
-  )
+  const { catalog } = useSkillCatalog(jobs.some((job) => job.skillIds?.length))
   const skillNames = new Map(
     catalog.data?.skills.map((skill) => [skill.id, skill.name]),
   )

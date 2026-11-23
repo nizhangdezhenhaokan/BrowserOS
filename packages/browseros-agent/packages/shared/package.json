@@ -10,6 +10,10 @@
     "zod": "^4.5.2"
   },
   "exports": {
+    "./skill-mentions": {
+      "types": "./src/skill-mentions.ts",
+      "default": "./src/skill-mentions.ts"
+    },
     "./schedules": {
       "types": "./src/schedules.ts",
       "default": "./src/schedules.ts"

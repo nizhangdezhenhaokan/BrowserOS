@@ -10,6 +10,7 @@ import {
   createBrowserOutputFileAccess,
 } from '@browseros/browser-mcp/output-file'
 import { ALLOWED_FILE_MEDIA_TYPE_PREFIXES } from '@browseros/shared/constants/attachments'
+import { readSkillMentions } from '@browseros/shared/skill-mentions'
 import {
   createAgentUIStream,
   createUIMessageStream,
@@ -27,7 +28,7 @@ import { formatUserMessage } from '../../agent/format-message'
 import {
   filterValidMessages,
   sanitizeMessagesForToolset,
-  stripReasoningParts,
+  stripNonReplayableParts,
 } from '../../agent/message-validation'
 import type { AgentSession, SessionStore } from '../../agent/session-store'
 import type { ResolvedAgentConfig } from '../../agent/types'
@@ -47,6 +48,7 @@ import {
   type SaveConversationInput,
 } from '../../lib/conversations/conversation-store'
 import { logger } from '../../lib/logger'
+import { readSkill } from '../../lib/skills/registry'
 import type {
   BrowserMcpModule,
   BrowserToolLease,
@@ -238,6 +240,13 @@ export class ChatService {
     const llmConfig = await resolveLLMConfig(request, this.deps.browserosId)
 
     let session = sessionStore.get(request.conversationId)
+    const skillMentions = readSkillMentions(
+      request.message,
+      request.skillMentions,
+    )
+    const selectedSkillIds = [
+      ...new Set(skillMentions.map(({ skillId }) => skillId)),
+    ]
 
     const agentConfig: ResolvedAgentConfig = {
       conversationId: request.conversationId,
@@ -288,18 +297,36 @@ export class ChatService {
     const workspaceChanged =
       !!prior && prior.workingDir !== request.userWorkingDir
     const modeChanged = !!prior && prior.chatMode !== requestChatMode
+    const knownSkillIds = session?.agent.enabledSkillIds
+    const newSkills = knownSkillIds
+      ? selectedSkillIds.filter((id) => !knownSkillIds.has(id))
+      : []
+    const skillsChanged = (
+      await Promise.all(
+        newSkills.map((id) =>
+          readSkill(id).then(
+            (skill) => skill.enabled,
+            () => false,
+          ),
+        ),
+      )
+    ).some(Boolean)
 
     // One rebuild reflects every change, because rebuildSession reads the
     // current agentConfig, mcpServerKey, and request. Switching to chat mode
     // drops the agent's record of tool calls it already made
     // (sanitizeMessagesForToolset removes parts the narrower toolset lacks) and
     // switching back does not restore them.
-    if (session && (mcpChanged || workspaceChanged || modeChanged)) {
+    if (
+      session &&
+      (mcpChanged || workspaceChanged || modeChanged || skillsChanged)
+    ) {
       logger.info('Rebuilding session for mid-conversation input changes', {
         conversationId: request.conversationId,
         mcpChanged,
         workspaceChanged,
         modeChanged,
+        skillsChanged,
       })
       session = await this.rebuildSession(
         session,
@@ -408,7 +435,7 @@ export class ChatService {
     // copy below — the LLM sees it, the user-visible state never
     // does.
     const messagesBeforeTurn = [...session.agent.messages]
-    session.agent.appendUserMessage(request.message)
+    session.agent.appendUserMessage(request.message, skillMentions)
     const attachmentParts = (request.attachments ?? []).map((attachment) => ({
       type: 'file' as const,
       mediaType: attachment.mediaType,
@@ -417,14 +444,16 @@ export class ChatService {
         : `data:${attachment.mediaType};base64,${attachment.data}`,
       filename: attachment.filename,
     }))
-    const promptUserText = contextPrefix + userContent
+    const selectedSkills = selectedSkillIds.length
+      ? `用户在本轮明确选择了本地技能。请先逐个调用 load_skill 并传入以下技能 ID，再按技能流程处理本轮用户指令。若技能不可用，请明确告知用户。\n技能 ID：${JSON.stringify(selectedSkillIds)}\n\n`
+      : ''
+    const promptUserText = contextPrefix + selectedSkills + userContent
     const wrappedUserMessageId =
       session.agent.messages[session.agent.messages.length - 1]?.id
 
-    // Strip reasoning from the request copy only. session.agent.messages keeps
-    // reasoning so it still persists to SQLite and renders in the client history;
-    // the model must not see replayed reasoning (see stripReasoningParts).
-    const promptUiMessages: UIMessage[] = stripReasoningParts(
+    // Filter only the model request copy. Keep the original conversation for
+    // persistence and client display.
+    const promptUiMessages: UIMessage[] = stripNonReplayableParts(
       stripExpertSourcesFromMessages(session.agent.messages).map((message) => {
         if (message.role !== 'user') return message
         const parts =
