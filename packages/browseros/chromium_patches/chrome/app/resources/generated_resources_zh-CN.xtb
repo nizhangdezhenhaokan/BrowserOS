@@ -1,5 +1,5 @@
 diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
-index 617723345b4bad153e76d769a0a5aa03d8862d71..c008ef882463203757cf2858370e6fa8e456d548 100644
+index 617723345b4bad153e76d769a0a5aa03d8862d71..b30e1322f8b71c388de05ca735d8f61b4c39b54d 100644
 --- a/chrome/app/resources/generated_resources_zh-CN.xtb
 +++ b/chrome/app/resources/generated_resources_zh-CN.xtb
 @@ -6,7 +6,7 @@
@@ -16,7 +16,7 @@ index 617723345b4bad153e76d769a0a5aa03d8862d71..c008ef882463203757cf2858370e6fa8
  <translation id="2521835766824839541">上一首</translation>
  <translation id="252277619743753687">选择密码</translation>
 -<translation id="2523184218357549926">将您访问的网页网址发送给 Google</translation>
-+<translation id="2523184218357549926">帮助 GensideAI 改善搜索和浏览体验</translation>
++<translation id="2523184218357549926">帮助智慧小财神改善搜索和浏览体验</translation>
  <translation id="2524093372979370955">此操作将为系统中的所有新 USB 外围设备停用通知功能。确定要继续吗？</translation>
  <translation id="252418934079508528">安装 <ph name="DEVICE_OS" /></translation>
  <translation id="252513908494776481">询问关于此标签页的问题</translation>
@@ -34,7 +34,7 @@ index 617723345b4bad153e76d769a0a5aa03d8862d71..c008ef882463203757cf2858370e6fa8
  <translation id="3719826155360621982">主页</translation>
  <translation id="372062398998492895">CUPS</translation>
 -<translation id="3721119614952978349">您与 Google</translation>
-+<translation id="3721119614952978349">您与GensideAI</translation>
++<translation id="3721119614952978349">您与智慧小财神</translation>
  <translation id="3721178866505920080">详细了解如何开启扩展预加载功能</translation>
  <translation id="3722624153992426516">已收到<ph name="IMPORT_CERTIFICATE__INSTRUCTION_NAME" />说明</translation>
  <translation id="3726334084188857295"><ph name="SITE_ETLD_PLUS_ONE" /> • <ph name="LAST_USED" /></translation>
@@ -124,7 +124,7 @@ index 617723345b4bad153e76d769a0a5aa03d8862d71..c008ef882463203757cf2858370e6fa8
  <translation id="780254490276923052">第 2 层级：中</translation>
  <translation id="780301667611848630">不用了</translation>
 -<translation id="7803714812705886512">Google 采用更少数据（例如网址片段、下载信息）来检测威胁</translation>
-+<translation id="7803714812705886512">GensideAI采用更少数据（例如网址片段、下载信息）来检测威胁</translation>
++<translation id="7803714812705886512">智慧小财神采用更少数据（例如网址片段、下载信息）来检测威胁</translation>
  <translation id="7804072833593604762">已关闭标签页</translation>
  <translation id="7805371082115476536">轻</translation>
  <translation id="7805768142964895445">状态</translation>
@@ -151,7 +151,7 @@ index 617723345b4bad153e76d769a0a5aa03d8862d71..c008ef882463203757cf2858370e6fa8
  <translation id="8600362954032151088">在 <ph name="GOOGLE_PASSWORD_MANAGER" />中管理您的密码和通行密钥</translation>
  <translation id="8602851771975208551">您计算机上的其他程序添加了一个应用，该应用可能会改变 Chrome 的工作方式。</translation>
 -<translation id="8602867356511778172">Google 采用更多数据（例如网址、网页内容样本、系统信息），以便更快、更准确地检测威胁</translation>
-+<translation id="8602867356511778172">GensideAI采用更多数据（例如网址、网页内容样本、系统信息），以便更快、更准确地检测威胁</translation>
++<translation id="8602867356511778172">智慧小财神采用更多数据（例如网址、网页内容样本、系统信息），以便更快、更准确地检测威胁</translation>
  <translation id="860399903490378651">关闭此视图</translation>
  <translation id="8605428685123651449">SQLite 内存</translation>
  <translation id="8607171490667464784">处于闲置状态且使用电池时</translation>

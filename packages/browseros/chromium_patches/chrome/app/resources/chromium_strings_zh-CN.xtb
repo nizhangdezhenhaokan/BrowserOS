@@ -1,12 +1,13 @@
 diff --git a/chrome/app/resources/chromium_strings_zh-CN.xtb b/chrome/app/resources/chromium_strings_zh-CN.xtb
-index 5c949b734078b252017a35fae56e9eaab72b101c..69778e139102d39450b1aa779211ecc0cc2673ac 100644
+index 5c949b734078b252017a35fae56e9eaab72b101c..9f71efcd7d352454f4128f865126fa0e37a5ec4a 100644
 --- a/chrome/app/resources/chromium_strings_zh-CN.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-CN.xtb
-@@ -1,6 +1,60 @@
+@@ -1,6 +1,61 @@
  <?xml version="1.0" ?>
  <!DOCTYPE translationbundle>
  <translationbundle lang="zh-CN">
-+<!-- Translations for the GensideAI branded message IDs. -->
++<!-- Translations for product-branded message IDs. -->
++<translation id="2306711970735092101">关于智慧小财神</translation>
 +<translation id="8240455744262925669">自定义您的 GensideAI(&amp;U)</translation>
 +<translation id="3890836933304092960">自定义您的 GensideAI(&amp;U)</translation>
 +<translation id="3446823971337060805">其他 GensideAI 个人资料</translation>
@@ -24,37 +25,37 @@ index 5c949b734078b252017a35fae56e9eaab72b101c..69778e139102d39450b1aa779211ecc0
 +<translation id="2240344589213614065">管理 GensideAI 个人资料</translation>
 +<translation id="6192677535772128809">添加 GensideAI 个人资料</translation>
 +<translation id="1528449733214730223">添加 GensideAI 个人资料</translation>
-+<translation id="362165712339936547">为您的 GensideAI 个人资料命名</translation>
-+<translation id="6489745085938464523">此操作将：<ph name="LINE_BREAKS" />• 重置启动页、新标签页、搜索引擎和固定的标签页<ph name="LINE_BREAK" />• 停用扩展程序<ph name="LINE_BREAK" />• 删除 Cookie 及其他临时网站数据<ph name="LINE_BREAK" />• 重置 GensideAI 快捷方式<ph name="LINE_BREAKS" />书签、历史记录和已保存的密码不会受到影响。</translation>
-+<translation id="1212240534999609947">关闭 GensideAI 后继续运行后台应用</translation>
-+<translation id="1126094285847452523">此语言用于显示 GensideAI 中的菜单、设置、提醒及其他文字</translation>
-+<translation id="8542979625168798270">Windows 启动时自动启动 GensideAI</translation>
-+<translation id="6416830991373949810">自动启动 GensideAI，即刻开始浏览。</translation>
-+<translation id="177497473149104069">点击消息、文档及其他应用中的链接时，均可使用 GensideAI 打开</translation>
-+<translation id="2481804557302299818">如需搜索特定的 GensideAI 功能或扩展程序，请在地址栏中输入其快捷字词，然后按您选择的键盘按键</translation>
-+<translation id="5816315531592649519">某些 GensideAI 功能和扩展程序自带快捷字词。您可以选择重新启用它们。</translation>
-+<translation id="4606179729676389734">GensideAI 会释放闲置标签页占用的内存，为活跃标签页和其他应用提供更多计算机资源，并保持 GensideAI 快速运行。当您再次访问闲置标签页时，它们会自动恢复为活跃状态。<ph name="BEGIN_LINK" />详细了解内存节省模式<ph name="END_LINK" /></translation>
-+<translation id="784216981019067595">GensideAI 会预加载网页，让浏览和搜索速度更快。<ph name="BEGIN_LINK" />详细了解预加载网页<ph name="END_LINK" /></translation>
-+<translation id="8526230168980033747">GensideAI 会预加载更多您可能访问的网页，让这些网页在您访问时加载得更快</translation>
-+<translation id="8490626216636958239">如果您允许使用 Cookie，GensideAI 可能会在预加载时使用 Cookie</translation>
-+<translation id="704718847225936626">当网站请求以私密方式预加载其网页上的链接时，GensideAI 会使用 GensideAI 服务器。这会向被预加载的网站隐藏您的身份，但 GensideAI 会得知预加载了哪些网站。</translation>
-+<translation id="481048615006082180">GensideAI 会预加载您可能访问的网页，让这些网页在您访问时加载得更快</translation>
-+<translation id="7052882712271821412">使用 GensideAI 的 V8 引擎加快网站运行速度，但会略微降低 GensideAI 抵御攻击的能力</translation>
-+<translation id="6418339884245254421">GensideAI 运行速度更快，使用 JavaScript 的功能应能正常运行</translation>
-+<translation id="8190111454640050723">降低运行性能，但可增强 GensideAI 抵御攻击的能力</translation>
-+<translation id="1369404867046701422">增强型保护会对 GensideAI 无法识别的网站关闭 JavaScript 优化</translation>
-+<translation id="6843602745189774052">如果 GensideAI 发现您的某个密码出现在公开的数据泄露事件中，会向您发出警告</translation>
-+<translation id="3554700733392607171">让能够访问您网络流量的人更难了解您访问了哪些网站。GensideAI 会通过安全连接，在 DNS（域名系统）中查询网站的 IP 地址。</translation>
-+<translation id="4641664024716112342">当您访问某个网站时，GensideAI 会通过可隐藏您 IP 地址的隐私保护服务器，将经过混淆处理的网址片段发送给“<ph name="BEGIN_LINK" />安全浏览<ph name="END_LINK" />”功能。如果网站有可疑行为，系统还会发送完整网址和少量网页内容。</translation>
-+<translation id="374488922895554063">启用更多功能，提供 GensideAI 最强的安全保护</translation>
-+<translation id="5443865344401320551">通过分析比标准保护更多的网站数据，提醒您注意危险网站，包括 GensideAI 之前未识别的网站。您可以选择忽略 GensideAI 的警告。</translation>
-+<translation id="1339046510052068747">如果您还将书签保存到 GensideAI 账号中，就可以在 GensideAI 中跟踪商品价格，并在价格下降时收到通知</translation>
-+<translation id="4772113810731599599">如果您还共享 GensideAI 使用情况报告，这些报告将包含您访问的网址</translation>
-+<translation id="8716093709370091158">GensideAI 已是最新版本</translation>
-+<translation id="705231551660690395">如有需要您查看的事项，GensideAI 会通知您</translation>
-+<translation id="549981650038049927">GensideAI 可以在您保存密码时检查其安全性</translation>
-+<translation id="4549329349270907951">GensideAI 会定期检查，确保您的浏览器采用最安全的设置。如有需要您查看的事项，我们会通知您。</translation>
-+<translation id="3910456787988733879">当您在地址栏或搜索框中输入内容时，GensideAI 会将输入内容发送给您的默认搜索引擎，以获取更准确的建议。此功能在无痕模式下关闭。</translation>
++<translation id="3857281008509743047">为您的智慧小财神个人资料命名</translation>
++<translation id="2586054718391533912">此操作将：<ph name="LINE_BREAKS" />• 重置启动页、新标签页、搜索引擎和固定的标签页<ph name="LINE_BREAK" />• 停用扩展程序<ph name="LINE_BREAK" />• 删除 Cookie 及其他临时网站数据<ph name="LINE_BREAK" />• 重置智慧小财神快捷方式<ph name="LINE_BREAKS" />书签、历史记录和已保存的密码不会受到影响。</translation>
++<translation id="1226385806436119039">关闭智慧小财神后继续运行后台应用</translation>
++<translation id="1376950519632047500">此语言用于显示智慧小财神中的菜单、设置、提醒及其他文字</translation>
++<translation id="4868562259883583396">Windows 启动时自动启动智慧小财神</translation>
++<translation id="7067536388272214103">自动启动智慧小财神，即刻开始浏览。</translation>
++<translation id="5876268073307910726">点击消息、文档及其他应用中的链接时，均可使用智慧小财神打开</translation>
++<translation id="5811030931981785870">如需搜索特定的智慧小财神功能或扩展程序，请在地址栏中输入其快捷字词，然后按您选择的键盘按键</translation>
++<translation id="696239077476120657">某些智慧小财神功能和扩展程序自带快捷字词。您可以选择重新启用它们。</translation>
++<translation id="6964107983074023844">智慧小财神会释放闲置标签页占用的内存，为活跃标签页和其他应用提供更多计算机资源，并保持智慧小财神快速运行。当您再次访问闲置标签页时，它们会自动恢复为活跃状态。<ph name="BEGIN_LINK" />详细了解内存节省模式<ph name="END_LINK" /></translation>
++<translation id="2124794679282336538">智慧小财神会预加载网页，让浏览和搜索速度更快。<ph name="BEGIN_LINK" />详细了解预加载网页<ph name="END_LINK" /></translation>
++<translation id="1963888344355338729">智慧小财神会预加载更多您可能访问的网页，让这些网页在您访问时加载得更快</translation>
++<translation id="6801437587543733836">如果您允许使用 Cookie，智慧小财神可能会在预加载时使用 Cookie</translation>
++<translation id="8491730614709972580">当网站请求以私密方式预加载其网页上的链接时，智慧小财神会使用智慧小财神服务器。这会向被预加载的网站隐藏您的身份，但智慧小财神会得知预加载了哪些网站。</translation>
++<translation id="3104583006257390330">智慧小财神会预加载您可能访问的网页，让这些网页在您访问时加载得更快</translation>
++<translation id="8253079531158773599">使用智慧小财神的 V8 引擎加快网站运行速度，但会略微降低智慧小财神抵御攻击的能力</translation>
++<translation id="549083332421785761">智慧小财神运行速度更快，使用 JavaScript 的功能应能正常运行</translation>
++<translation id="5207136875780597138">降低运行性能，但可增强智慧小财神抵御攻击的能力</translation>
++<translation id="1822483293545258497">增强型保护会对智慧小财神无法识别的网站关闭 JavaScript 优化</translation>
++<translation id="4795664495048414427">如果智慧小财神发现您的某个密码出现在公开的数据泄露事件中，会向您发出警告</translation>
++<translation id="4833304492307575212">让能够访问您网络流量的人更难了解您访问了哪些网站。智慧小财神会通过安全连接，在 DNS（域名系统）中查询网站的 IP 地址。</translation>
++<translation id="2344038726849474450">当您访问某个网站时，智慧小财神会通过可隐藏您 IP 地址的隐私保护服务器，将经过混淆处理的网址片段发送给“<ph name="BEGIN_LINK" />安全浏览<ph name="END_LINK" />”功能。如果网站有可疑行为，系统还会发送完整网址和少量网页内容。</translation>
++<translation id="5171483998788691189">启用更多功能，提供智慧小财神最强的安全保护</translation>
++<translation id="4671325707529545365">通过分析比标准保护更多的网站数据，提醒您注意危险网站，包括智慧小财神之前未识别的网站。您可以选择忽略智慧小财神的警告。</translation>
++<translation id="4012811857015220960">如果您还将书签保存到智慧小财神账号中，就可以在智慧小财神中跟踪商品价格，并在价格下降时收到通知</translation>
++<translation id="2753126795051718677">如果您还共享智慧小财神使用情况报告，这些报告将包含您访问的网址</translation>
++<translation id="8045861926388747762">智慧小财神已是最新版本</translation>
++<translation id="1022819866173910197">如有需要您查看的事项，智慧小财神会通知您</translation>
++<translation id="3787416334656339260">智慧小财神可以在您保存密码时检查其安全性</translation>
++<translation id="6200394499971135302">智慧小财神会定期检查，确保您的浏览器采用最安全的设置。如有需要您查看的事项，我们会通知您。</translation>
++<translation id="2152613993084975923">当您在地址栏或搜索框中输入内容时，智慧小财神会将输入内容发送给您的默认搜索引擎，以获取更准确的建议。此功能在无痕模式下关闭。</translation>
 +<translation id="643545457940177081">继续上次的浏览：GensideAI 已恢复您上次打开的标签页。如需关闭此功能，请前往</translation>
 +<translation id="4827272815727575149">继续上次的浏览：GensideAI 会在每次重启时恢复上次打开的标签页。如需关闭此功能，请前往</translation>
 +<translation id="5098454211314909467">继续上次的浏览：GensideAI 可以在每次重启时恢复上次打开的标签页。如需开启此功能，请前往</translation>

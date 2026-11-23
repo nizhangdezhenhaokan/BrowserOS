@@ -1,11 +1,10 @@
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..1f3c28e96c4dcb26a0f4a9561619c14947c03956 100644
+index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..ccd7ff634a63c99f22e8ca6c853d260dcb4b4f92 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
 @@ -13,7 +13,7 @@ export function getHtml(this: SettingsAboutPageElement) {
    return html`<!--_html_template_start_-->
--<settings-section page-title="$i18n{aboutPageTitle}">
-+<settings-section page-title="关于GensideAI">
+ <settings-section page-title="$i18n{aboutPageTitle}">
    <div class="cr-row two-line first">
 -    <img id="productLogo" @click="${this.onProductLogoClick_}"
 +    <img id="productLogo"
@@ -29,7 +28,7 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..1f3c28e96c4dcb26a0f4a9561619c149
        </span>
  </if>
 -      <div class="secondary">$i18n{aboutBrowserVersion}</div>
-+      <div class="secondary">GensideAI - $i18n{aboutBrowserOSVersion}</div>
++      <div class="secondary">智慧小财神 - $i18n{aboutBrowserOSVersion}</div>
      </div>
  <if expr="not is_chromeos">
      <div class="separator" ?hidden="${!this.showButtonContainer_}"></div>
@@ -70,7 +69,7 @@ index b9ac4e634feddf9e14a6da7c36fcb49fa143c032..1f3c28e96c4dcb26a0f4a9561619c149
 @@ -105,29 +100,12 @@ export function getHtml(this: SettingsAboutPageElement) {
        ?hidden="${!this.isManaged_}"></cr-link-row>
  </settings-section>
-
+ 
 -<settings-section>
 -  <div class="info-sections">
 -    <div class="info-section">
