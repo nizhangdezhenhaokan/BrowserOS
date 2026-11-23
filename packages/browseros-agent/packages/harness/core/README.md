@@ -683,7 +683,7 @@ stream 和 exit 分别在各自结束时提供报告；fault 在首项异常出�
 
 `readHistory(scope, threadId, maxRecords)` 从同一读快照取得原接纳输入、私有模型结果、实际工具账本和事件水位，输出 `ContextHistorySnapshot`。用户原文按接纳顺序出现一次。正常回复按 step 排列，工具反馈按模型提议顺序成组，保留实际 invocationId、完整 `modelContent` 和 `indeterminate` 状态。缺少真实终态反馈时整组等待配对；相应原结果仍可点查。当前 Turn 和未知工具反馈单元为 required。截断、失败、取消和辅助压缩结果可从账本读取，历史读取只投影可消费的普通 step。原始记录改变时，即使公共事件水位相同，内部历史 revision 也会变化。超过总记录上限时明确失败。 [Context 历史契约](../core-api/src/ports/context.ts) · [SQLite 组合测试](../storage/tests/integration/model-attempt-sqlite.test.ts)
 
-监督器和 SQLite 直接复用同一套模型数据校验。消息配对与保留规则在 Core，SQLite 负责提供同一快照的事实。真实组合测试通过 FakeModel、Core、SQLite 和统一 ToolExecutor 验证这些边界。Context 组装、压缩检查点、模型预算扣减和 NativeLoopDriver 仍按下一批接线。 [共用校验](../core-api/src/ports/model-data.ts)
+监督器、SQLite 和 Context 直接复用同一套模型数据校验。Core 重建完整配对和保留标记，Context 核对历史边界再组装。真实组合测试通过 FakeModel、Core、SQLite、Context 和统一 ToolExecutor 验证。压缩检查点、模型预算扣减和 NativeLoopDriver 随运行接线。 [共用校验](../core-api/src/ports/model-data.ts) · [Context 模块](../context/README.md)
 
 ## root Turn 的运行控制
 
@@ -1041,7 +1041,7 @@ node node_modules/@biomejs/biome/bin/biome check packages/harness/core
 git -c core.whitespace=cr-at-eol diff --check
 ```
 
-Core 共通过 1368 项测试，含 26 项单次模型监督测试。Storage 通过 141 项，含 6 项模型账本集成测试，Boot 通过 49 项。Harness 各包 TypeScript 检查及 Core、core-api、Storage 的 Biome 检查通过。`*.types.ts` 只参与 TypeScript 编译。
+Core 共通过 1368 项测试，Context 通过 19 项，Storage 通过 142 项，Boot 通过 49 项。Harness TypeScript 与 Biome 检查通过。`*.types.ts` 只参与 TypeScript 编译。
 
 统一执行组合测试覆盖变换后重判和审批绑定、权限拒绝和撤销零调用、重复接纳、取消收尾、提交未确认与观察者失败隔离。真实 Executor 和 SQLite 组合另验证审批事务、占用、结算、效果留存及两个跨进程退出窗口。资源点授权和资源退出随产品领域服务验证。
 
@@ -1057,7 +1057,7 @@ TurnController 在最终授权通过后、调用 Driver 前同步登记作用域
 
 PR-04 已将统一 Executor 接到 SQLite 私有调用和审批账本，并通过 Boot 接入由 Host 注入的准备与派发权威读面。Boot 提供 SQLite 审批等待、根 Turn 派发预算核验和启动恢复编排。产品 Host 提供经过鉴权的通知路由及完整可信恢复工作集。独立 MCP 的无 Thread 授权范围、Thread 创建未知的可信交接及完整 Host 退出顺序随对应入口接线。 [Boot 审批等待](../boot/README.md#审批通知与等待) · [Boot 启动恢复](../boot/README.md#启动恢复)
 
-Boot 已接入普通根 Turn 的 SQLite 派发归属和 `maxToolCalls` 核验。模型账本已保存 attempt、完整请求与输出、usage，并能重建同一快照的内部模型历史。下一批接入 Context、压缩检查点、模型预算和 NativeLoopDriver，通过统一 ToolExecutor 验证三步模型、两次工具闭环。真实 Provider 与期限调度随产品运行接线。 [派发占用核验](../boot/README.md#派发占用核验) · [模型调用账本](#sqlite-模型调用账本与内部历史)
+Boot 已接入普通根 Turn 的 SQLite 派发归属和 `maxToolCalls` 核验。模型账本保存 attempt、完整请求与输出、usage，并向 Context 提供同一快照的内部历史。Context 已能组装和计量冻结请求，并返回压缩候选。下一批接入压缩执行、检查点、模型预算和 NativeLoopDriver，通过统一 ToolExecutor 验证三步模型、两次工具闭环。 [模型调用账本](#sqlite-模型调用账本与内部历史) · [Context](../context/README.md)
 
 Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟/调度后端、完整 Host 关闭接口和后续注册句柄继续随消费者落实；不为早期 FakeDriver 强制构造 Model/Context/Executor 或默认放行 Policy。取消信号、DriverResult 与提交确认各有独立含义，恢复只核对/中断，不复活旧 owner 或重做副作用。详见 [core-api 组合审查](../core-api/AUDIT_2026-11-06.md)。
 
@@ -1396,3 +1396,7 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 
 - 复用现有单次监督、模型端口、接纳和工具账本。在派发前确认原请求落盘，收尾后保存结算和累计用量。按原身份点查未确认提交，按原提议和真实反馈重建历史。 [模型账本](#sqlite-模型调用账本与内部历史)
 - 真实 SQLite 组合验证跨连接可见性、重复和并发保护、取消晚到证据、授权范围、未知提交、工具反馈配对及重开。 [集成测试](../storage/tests/integration/model-attempt-sqlite.test.ts)
+
+### 2026-11-23 接入 Context 上下文组装
+
+- 内部历史标记当前 Turn 的接纳输入，并通过共享版本约束历史生产与消费。真实 SQLite 组合测试经过 Context 组装、单次监督、模型账本和 FakeModel 派发，核对实际保存和派发的请求。 [Context 服务](../context/README.md)

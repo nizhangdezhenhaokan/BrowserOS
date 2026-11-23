@@ -23,6 +23,9 @@ import type {
   ModelToolDefinition,
 } from './model'
 
+/** Core 的内部模型历史生产与 Context 消费使用同一版本标记。 */
+export const MODEL_HISTORY_PROJECTOR_VERSION = 1
+
 /** 同一 Thread 的内部历史观察边界，独立记录事件水位、投影版本与有效历史版本。 */
 export interface ContextHistoryBoundary {
   /** 真实 Profile 归属，须与执行主体及持久记录一致。 */
@@ -168,6 +171,11 @@ export interface ContextHistoryUnit {
 export interface ContextHistorySnapshot {
   /** 事件和私有模型/工具记录共同对应的稳定边界，不允许跨观察点拼接。 */
   readonly boundary: ContextHistoryBoundary
+  /** 当前授权主体的活跃接纳输入定位，已结束或当前主体不可见时为 null。 */
+  readonly activeInput: {
+    readonly turnId: TurnExecutionContext['execution']['turnId']
+    readonly unitId: ContextHistoryUnit['unitId']
+  } | null
   /** 全部有效历史按顺序物化；当前已接纳输入已经在其中，不再另行追加一次。 */
   readonly units: readonly ContextHistoryUnit[]
 }

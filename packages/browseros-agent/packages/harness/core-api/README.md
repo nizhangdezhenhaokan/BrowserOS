@@ -4,7 +4,7 @@ GensideAI Native Harness 的进程内契约包，定义执行内核、App Server
 
 ## 当前状态
 
-- 包版本为 `0.1.0`，private、ESM，依赖 `@browseros/harness-protocol`。模型数据校验子入口复用 protocol 运行时 Schema，其余子入口声明类型。
+- 包版本为 `0.1.0`，private、ESM，依赖 `@browseros/harness-protocol`。模型数据校验子入口复用 protocol 运行时 Schema，Context 端口还提供共享的内部历史投影版本。
 - [execution-context.ts](src/execution-context.ts) 已声明调用者、通用执行与 Turn 执行上下文，共 11 个类型或接口，均附简短中文注释。
 - [configuration.ts](src/configuration.ts) 已声明 Agent/模型/ACP 版本引用、Driver 配置联合和 Turn 配置快照，共 5 个类型或接口，均附简短中文注释。
 - [execution-driver.ts](src/execution-driver.ts) 已声明驱动输入、顶层可判别请求、精确目标、进展、明确结果、单轮退出屏障及执行/中断/释放接口，共 11 个类型或接口，均附简短中文注释。
@@ -399,7 +399,7 @@ Core 是准备句柄的 owner。组装/持久记录失败或尚未执行时，�
 
 events、唯一明确结果、EOF 和 finished 含义不同。Core 必须并行消费进展并等待本次退出屏障，避免背压死锁；finished 正常完成只证明本次拥有的本地活动与准备/执行租约已收尾，缓冲事件仍可能未读完。清理不明时 reject，Core 继续撤销派发资格、按期限监督及记录未知状态；这不证明远端计算已停止、计费结束、外部副作用回滚、Turn 已持久结算或其他请求退出。
 
-`ports/model-data` 提供请求、配置、内容块、结果与 usage 的共用结构校验。原流和最终回复继续由 Core 监督核对。SQLite 已实现模型尝试及内部历史事实仓储，真实 Provider、凭据、token 估算及 Context 组装由对应领域服务接入。 [Core 模型监督](../core/README.md#单次模型调用监督)
+`ports/model-data` 提供请求、配置、内容块、结果与 usage 的共用结构校验。原流和最终回复继续由 Core 监督核对。SQLite 提供模型尝试及内部历史事实，Context 使用这些事实和注入的估算器生成请求。 [Core 模型监督](../core/README.md#单次模型调用监督) · [Context 服务](../context/README.md)
 
 ## ports/context.ts
 
@@ -427,9 +427,9 @@ events、唯一明确结果、EOF 和 finished 含义不同。Core 必须并行�
 
 execution-context.ts 承载谁在执行、授权/预算/资源关联及取消；本端口承载每次模型请求的内容组装。Core 先准备模型，再把真实 TurnExecutionContext、已有 native-loop 配置分支和准备句柄的非秘密 ModelConfigurationSnapshot 交给 ContextService。这里只接受普通 step；辅助压缩的模型请求使用独立的 compaction 用途由 Core 监督，不能递归开启第二个主 Loop。
 
-ContextHistorySnapshot 由可信 Core 投影 owner 在同一逻辑观察点取得。它包含全部有效 ModelMessage，已接纳用户输入恰好出现一次，实际调用参数/反馈及失败/取消/未知状态均来自权威内部记录；公共 history/read、ThreadItem、argumentsSummary/resultSummary 和公共压缩说明均不足以构造它。当前 HarnessPersistence 尚无完整模型/工具/压缩私有仓储，因此声明这个输入不表示实际历史投影或存储已经完成。
+ContextHistorySnapshot 由可信 Core 投影 owner 在同一逻辑观察点取得。它包含全部有效 ModelMessage，已接纳用户输入恰好出现一次。实际调用参数、反馈和状态来自权威内部记录，Core 从真实 SQLite 接纳、模型及工具账本重建这些事实。公共历史、展示摘要和公共压缩说明各自保留原有用途。 [内部历史账本](../core/README.md#sqlite-模型调用账本与内部历史)
 
-边界同时记录 Profile、Thread、throughSeq、内部模型历史 projectorVersion 与 revision。throughSeq 只标识公共 Thread 事实水位；私有 attempt 或有效历史因压缩改变时，水位可能不变，revision 仍须变化。内部模型历史投影版本独立于公共 ThreadProjectionCheckpoint、事件 schemaVersion 和数据库迁移版本。事件来源只使用本 Thread 的固定 (afterSeq, throughSeq]；历史模型/工具另外保留原 turnId，不能将旧调用归到当前活跃 Turn。父子 Thread 的序号不比较，子任务完整 transcript 不自动混入父模型窗口，领域结果以受控反馈或带来源数据提供。
+边界同时记录 Profile、Thread、throughSeq、内部模型历史 projectorVersion 与 revision。throughSeq 只标识公共 Thread 事实水位；私有 attempt 或有效历史因压缩改变时，水位可能不变，revision 仍须变化。Core 与 Context 共用 `MODEL_HISTORY_PROJECTOR_VERSION`。历史通过 `activeInput` 标记实际活跃 Turn 和接纳输入单元，无可见活跃输入时为 `null`。组装校验该定位、原事件和当前执行，历史模型/工具另保留原 turnId。
 
 历史以稳定、唯一的 unitId 排列成不可拆分单元，工具提议与反馈不能被切开；缺失、重复或错配时返回 invalid-history，不能补造 aborted/succeeded 或把未知当作失败。实现必须按模型 call ID、真实 invocationId、原 Turn 和历史范围核对具体配对，不能只比较工具调用/结果的数量。失败/取消回复中未成形提议的入模规则属于可信投影；不能保真表达时阻止组装，不能补造反馈通过配对检查。当前接纳输入及未决/未知结果必须保留，required 不得静默压缩或删除；不能仅信任调用者填写的 retention 标签而跳过实际检查。
 
@@ -457,7 +457,7 @@ ContextTokenEstimate 明确区分 estimatedTokens 与可保证的 upperBoundToke
 
 readonly 不自动复制/冻结，来源和数值类型也不会证明数据库归属或真实上界。可信入口须先物化稳定历史/贡献，所有变换结束后再校验完整请求、来源和容量；跨等待前处理严格 JSON、getter/隐藏属性/非法原型/循环等问题，实际记录和派发必须使用同一份最终数据，不能在检查后改读可变别名。已识别问题用 blocked 的内部分类与脱敏 TurnError 摘要表示，没有新增公共 RPC 错误码；授权/取消及意外实现错误仍可 reject，不能原样暴露异常或 AbortSignal.reason。
 
-本次只声明契约及类型消费者，没有 ContextService 实现、历史投影算法、来源摘要计算、tokenizer、压缩模型/策略、Hook/Cordis 注册或存储/Chromium I/O。真实固定快照、配对校验、容量计量、取消和压缩事务仍须在后续运行时验证。
+`@browseros/harness-context/service` 已实现固定快照、配对与来源校验、容量计量、候选压缩及取消等待。真实 SQLite 与 FakeModel 的组合验证覆盖实际请求落盘和派发。生产 tokenizer、压缩策略、检查点提交和运行接线各自沿用对应端口。 [Context 实现](../context/README.md)
 
 ## ports/tool-executor.ts
 
@@ -827,3 +827,7 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 ### 2026-11-22 声明私有模型调用与内部历史事实
 
 - 统一视图增加 `modelAttempts`，复用 `ModelRequestSnapshot`、`ModelResult` 和原执行身份，提供首次记录、单次结算、原身份核对和一致历史读取。共用的 `ports/model-data` 由 Core 和 SQLite 两处消费。 [持久化端口](src/ports/persistence.ts) · [模型数据校验](src/ports/model-data.ts)
+
+### 2026-11-23 标记活跃历史输入并复用模型消息校验
+
+- 内部历史增加 `activeInput` 和共享投影版本，供 Context 核对当前 Turn 的接纳输入。提取同一个规范消息校验供最终模型请求和历史消费。 [Context 端口](src/ports/context.ts) · [模型数据校验](src/ports/model-data.ts)

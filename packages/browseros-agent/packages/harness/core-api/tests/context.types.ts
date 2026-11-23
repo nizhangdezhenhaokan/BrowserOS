@@ -177,6 +177,7 @@ export const current: ContextHistoryUnit = {
 /** 全部有效单元在同一内部版本下物化，公共 Item 页不能替代。 */
 export const history: ContextHistorySnapshot = {
   boundary,
+  activeInput: { turnId: rootContext.execution.turnId, unitId: current.unitId },
   units: [older, exchange, current],
 }
 
@@ -294,6 +295,7 @@ export const checkpoint: ContextCompactionCheckpoint = {
 /** 压缩后的内部 revision 必须变化，即使公共 throughSeq 没有变化。 */
 export const compacted: ContextHistorySnapshot = {
   boundary: { ...boundary, revision: 'history-2' },
+  activeInput: history.activeInput,
   units: [
     {
       unitId: 'unit-summary-1',

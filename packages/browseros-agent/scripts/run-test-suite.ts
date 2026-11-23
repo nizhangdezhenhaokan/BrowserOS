@@ -18,12 +18,13 @@ const testSuites = {
       argv: [bun, 'run', 'test'],
     },
     {
-      label: 'harness storage tests',
+      label: 'harness storage and context tests',
       argv: [
         bun,
         'run',
         './scripts/run-bun-test.ts',
         './packages/harness/storage/tests',
+        './packages/harness/context/tests',
       ],
     },
     {

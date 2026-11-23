@@ -49,8 +49,8 @@ describe('computeAffectedSuites', () => {
     expect(suiteNames([pkg('@browseros/app', 'apps/app')])).toEqual(['agent'])
   })
 
-  it('runs the Storage integration suite for Storage and Core changes', () => {
-    for (const name of ['storage', 'core']) {
+  it('runs the Harness integration suite for Storage, Core, and Context changes', () => {
+    for (const name of ['storage', 'core', 'context']) {
       expect(
         suiteNames([
           pkg(`@browseros/harness-${name}`, `packages/harness/${name}`),

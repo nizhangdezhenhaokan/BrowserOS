@@ -10,6 +10,7 @@ import type {
   ModelCallIdentity,
   ModelConfigurationSnapshot,
   ModelGenerationSettings,
+  ModelMessage,
   ModelRequestSnapshot,
   ModelResult,
 } from './model'
@@ -167,6 +168,43 @@ function modelContent(raw: JsonValue, textOnly: boolean): void {
   }
 }
 
+/** 请求与内部历史都复用角色、内容和工具结算状态校验。 */
+export function parseModelMessage(value: JsonValue): ModelMessage {
+  const message = modelRecord(value)
+  switch (message.role) {
+    case 'user':
+    case 'assistant':
+      modelContent(
+        modelFields(message, ['role', 'content']).content,
+        message.role === 'user',
+      )
+      break
+    case 'tool': {
+      const feedback = modelFields(message, [
+        'role',
+        'modelCallId',
+        'invocationId',
+        'status',
+        'content',
+      ])
+      const status = ToolInvocationStatusSchema.parse(feedback.status)
+      if (
+        status === 'prepared' ||
+        status === 'authorized' ||
+        status === 'dispatched'
+      )
+        throw new Error('模型反馈需要工具结算')
+      modelString(feedback.modelCallId)
+      modelString(feedback.invocationId)
+      modelContent(feedback.content, true)
+      break
+    }
+    default:
+      throw new Error('未知模型消息角色')
+  }
+  return message as unknown as ModelMessage
+}
+
 /** 请求仅携带规范消息、工具描述和固定配置。 */
 export function parseModelRequest(
   raw: JsonValue | undefined,
@@ -188,40 +226,7 @@ export function parseModelRequest(
       (input.toolChoice !== 'auto' || input.tools.length === 0))
   )
     throw new Error('模型输入形状无效')
-  for (const value of input.messages) {
-    const message = modelRecord(value)
-    switch (message.role) {
-      case 'user':
-      case 'assistant':
-        modelContent(
-          modelFields(message, ['role', 'content']).content,
-          message.role === 'user',
-        )
-        break
-      case 'tool': {
-        const feedback = modelFields(message, [
-          'role',
-          'modelCallId',
-          'invocationId',
-          'status',
-          'content',
-        ])
-        const status = ToolInvocationStatusSchema.parse(feedback.status)
-        if (
-          status === 'prepared' ||
-          status === 'authorized' ||
-          status === 'dispatched'
-        )
-          throw new Error('模型反馈需要工具结算')
-        modelString(feedback.modelCallId)
-        modelString(feedback.invocationId)
-        modelContent(feedback.content, true)
-        break
-      }
-      default:
-        throw new Error('未知模型消息角色')
-    }
-  }
+  for (const value of input.messages) parseModelMessage(value)
   for (const value of input.tools) {
     const tool = modelFields(value, ['name', 'description', 'inputSchema'])
     modelString(tool.name)

@@ -1,6 +1,8 @@
 /** 真实 Core 接纳 Turn，并将真实 Executor、账本适配及 SQLite 装配在同一测试 Host。 */
-import type { TurnExecutionContext } from '@browseros/harness-core-api/execution-context'
-import type { DriverEvent } from '@browseros/harness-core-api/execution-driver'
+import type {
+  DriverEvent,
+  DriverExecutionRequest,
+} from '@browseros/harness-core-api/execution-driver'
 import type {
   ToolExecutionRequest,
   ToolOutput,
@@ -73,11 +75,11 @@ export async function openToolHarness(
     },
   })
   const who = caller(toolHost)
-  const started = Promise.withResolvers<TurnExecutionContext>()
+  const started = Promise.withResolvers<DriverExecutionRequest<'native-loop'>>()
   const leave = Promise.withResolvers<void>()
   const core = bootCore(toolHost, storage.persistence, {
-    execute({ context }) {
-      started.resolve(context)
+    execute(request) {
+      started.resolve(request)
       return {
         events: (async function* (): AsyncGenerator<DriverEvent> {
           await leave.promise
@@ -112,7 +114,8 @@ export async function openToolHarness(
         input: [{ type: 'text', text: '调用测试工具' }],
       }),
     )
-    const context = await started.promise
+    // Context 组合测试借用接纳时已选定的真实 Driver 配置。
+    const { context, configuration: turnConfiguration } = await started.promise
     const ledger = createToolExecutionLedger({
       persistence: storage.persistence,
       now: Date.now,
@@ -229,6 +232,7 @@ export async function openToolHarness(
     return {
       executor,
       request,
+      turnConfiguration,
       query,
       ledger,
       storage,

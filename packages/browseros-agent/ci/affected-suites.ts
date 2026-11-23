@@ -104,7 +104,7 @@ export const SUITES: Record<string, SuiteConfig> = {
   'harness-storage': {
     suite: 'harness-storage',
     command:
-      'bun run ./scripts/run-bun-test.ts ./packages/harness/storage/tests',
+      'bun run ./scripts/run-bun-test.ts ./packages/harness/storage/tests ./packages/harness/context/tests',
     junit_path: 'test-results/harness-storage.xml',
     needs_browser: false,
     needs_rust: false,
@@ -162,7 +162,8 @@ const PACKAGE_SUITES: Record<string, string[]> = {
   '@browseros/claw-app': ['claw-app'],
   '@browseros/claw-onboard': ['claw-onboard'],
   '@browseros/app-onboard': ['app-onboard'],
-  // Storage 的集成测试直接装配 Core，Core 变化也需运行这组用例。
+  // Context 组合测试直接借用真实 Core 和 Storage，同一套件覆盖两者。
+  '@browseros/harness-context': ['harness-storage'],
   '@browseros/harness-core': ['harness-storage'],
   '@browseros/harness-storage': ['harness-storage'],
   // The build suite exercises scripts/build, which uses build-server-tools, so

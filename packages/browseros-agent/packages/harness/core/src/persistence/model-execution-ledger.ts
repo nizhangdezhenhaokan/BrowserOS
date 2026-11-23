@@ -1,9 +1,10 @@
 /** 将单次模型监督接入原请求和结算事务，并从持久事实读取内部历史。 */
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import type {
-  ContextHistorySnapshot,
-  ContextHistoryUnit,
+import {
+  type ContextHistorySnapshot,
+  type ContextHistoryUnit,
+  MODEL_HISTORY_PROJECTOR_VERSION,
 } from '@browseros/harness-core-api/ports/context'
 import type {
   ModelCallIdentity,
@@ -33,7 +34,6 @@ type WriteScope = Extract<PersistenceScope, { access: 'write' }>
 type WriteStatus = PersistenceWriteResult<boolean>['status']
 type HistoryAttempt = PersistedModelHistoryFacts['attempts'][number]
 type HistoryTool = PersistedModelHistoryFacts['tools'][number]
-const modelHistoryProjectorVersion = 1
 
 function attemptKey(turnId: string, call: ModelCallIdentity) {
   return JSON.stringify([turnId, call.modelRequestId, call.attempt])
@@ -136,11 +136,15 @@ function projectHistory(
     else bucket.push(row)
   }
   const units: ContextHistoryUnit[] = []
+  let activeInput: ContextHistorySnapshot['activeInput'] = null
   for (const input of facts.inputs) {
     if (input.seq > facts.throughSeq)
       throw new Error('内部历史输入超过事件水位')
+    const unitId = `input:${input.seq}`
+    if (facts.activeTurnId === input.turnId)
+      activeInput = { turnId: input.turnId, unitId }
     units.push({
-      unitId: `input:${input.seq}`,
+      unitId,
       retention:
         facts.activeTurnId === input.turnId ? 'required' : 'compactable',
       sources: [
@@ -164,12 +168,13 @@ function projectHistory(
       profileId,
       threadId,
       throughSeq: facts.throughSeq,
-      projectorVersion: modelHistoryProjectorVersion,
+      projectorVersion: MODEL_HISTORY_PROJECTOR_VERSION,
       // 私有步骤或工具更新可能没有推进公共事件序号。
       revision: createHash('sha256')
         .update(JSON.stringify(facts))
         .digest('hex'),
     },
+    activeInput,
     units,
   }
 }

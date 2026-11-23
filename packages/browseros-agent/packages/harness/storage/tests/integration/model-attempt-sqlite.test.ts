@@ -15,6 +15,10 @@ import type {
   ModelAttemptTarget,
 } from '@browseros/harness-core-api/ports/persistence'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
+import {
+  CONTEXT_ASSEMBLY_REVISION,
+  createContextService,
+} from '../../../context/src/service'
 import type { ModelRunOptions } from '../../../core/src/loop/model-run-supervisor'
 import { createModelExecutionLedger } from '../../../core/src/persistence/model-execution-ledger'
 import {
@@ -84,6 +88,158 @@ const requestCall = {
 const writeScope = scope(toolHost, 'write')
 const readScope = scope(toolHost, 'read')
 const clock = { now: Date.now }
+
+test('从真实 SQLite 读取已配对的工具历史，将同一 Context 请求记录并派发', async () => {
+  await withSqliteFile(async (path) => {
+    const h = await openToolHarness(path)
+    try {
+      const ledger = createModelExecutionLedger(h.storage.persistence, clock)
+      const {
+        context,
+        turn: execution,
+        call: firstCall,
+        modelCallId,
+        invocationId,
+      } = h.request
+      const proposal = {
+        ...answer,
+        finishReason: 'tool-calls',
+        response: {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              modelCallId,
+              toolName: 'counter',
+              argumentsText: ' 3 ',
+            },
+          ],
+        },
+      } as const satisfies ModelResult
+      const visible: ModelInput = {
+        ...input,
+        toolChoice: 'auto',
+        tools: [
+          {
+            name: 'counter',
+            description: '计数器',
+            inputSchema: { type: 'integer' },
+          },
+        ],
+      }
+      expect(
+        await ledger.run(
+          writeScope,
+          fakeModel(proposal),
+          prepare(context, firstCall),
+          options(visible),
+        ),
+      ).toMatchObject({ canContinue: true })
+      const tool = h.executor.execute(h.request)
+      for await (const event of tool.events) {
+        if (event.type === 'settled')
+          expect(event.result).toMatchObject({
+            status: 'recorded',
+            snapshot: { status: 'succeeded' },
+          })
+      }
+      await tool.finished
+      const nextCall = {
+        ...requestCall,
+        purpose: { type: 'step', step: 2 },
+      } as const
+      const provider = fakeModel(answer)
+      const assemble = createContextService({
+        now: Date.now,
+        scheduleDeadline: (at, onDue) => {
+          const timer = setTimeout(onDue, Math.max(0, at - Date.now()))
+          return () => clearTimeout(timer)
+        },
+        // 受控 FakeModel 的输入上界，只用于验证实际 SQLite 和 Context 接线。
+        async estimateTokens() {
+          return {
+            estimatorId: 'fake-meter',
+            estimatorRevision: '1',
+            estimatedTokens: null,
+            upperBoundTokens: 512,
+          }
+        },
+      })
+      const run = await ledger.run(
+        writeScope,
+        provider,
+        prepare(context, nextCall),
+        {
+          ...options(),
+          async assembleRequest(call, model, signal) {
+            if (call.purpose.type !== 'step')
+              throw new Error('需要普通模型步骤')
+            const history = await ledger.readHistory(
+              readScope,
+              execution.threadId,
+              32,
+              { signal },
+            )
+            if (history === null) throw new Error('缺少内部历史')
+            expect(history.activeInput?.turnId).toBe(execution.turnId)
+            const result = await assemble.assemble({
+              context,
+              call: { ...call, purpose: call.purpose },
+              model,
+              signal,
+              turnConfiguration: h.turnConfiguration,
+              assemblyRevision: CONTEXT_ASSEMBLY_REVISION,
+              history,
+              instructions: [],
+              data: [],
+              tools: [],
+              toolChoice: 'none',
+              limits: {
+                maxInputTokens: 1024,
+                maxInputBytes: 8192,
+                maxMessages: 16,
+                maxTools: 0,
+                maxInstructionParts: 0,
+                maxMetadataBytes: 8192,
+              },
+            })
+            if (result.status !== 'ready')
+              throw new Error(JSON.stringify(result))
+            expect(result.snapshot.provenance).toHaveLength(3)
+            return result.snapshot.request
+          },
+        },
+      )
+      expect(run).toMatchObject({
+        admission: 'committed',
+        settlement: 'committed',
+        canContinue: true,
+      })
+      const request = provider.execute.mock.calls[0]?.[0]
+      expect(request?.input.messages).toEqual([
+        ...input.messages,
+        proposal.response,
+        {
+          role: 'tool',
+          modelCallId,
+          invocationId,
+          status: 'succeeded',
+          content: fakeOutput.modelContent,
+        },
+      ])
+      expect(
+        (
+          await readAttempt(h.storage.persistence, {
+            execution,
+            call: nextCall,
+          })
+        )?.request,
+      ).toEqual(request)
+    } finally {
+      await h.close()
+    }
+  })
+})
 
 function fakeModel(
   result: ModelResult,

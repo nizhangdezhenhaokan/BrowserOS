@@ -411,6 +411,14 @@
         "@browseros/harness-storage": "workspace:*",
       },
     },
+    "packages/harness/context": {
+      "name": "@browseros/harness-context",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
+      },
+    },
     "packages/harness/core": {
       "name": "@browseros/harness-core",
       "version": "0.1.0",
@@ -741,6 +749,8 @@
     "@browseros/diagnostics": ["@browseros/diagnostics@workspace:packages/diagnostics"],
 
     "@browseros/harness-boot": ["@browseros/harness-boot@workspace:packages/harness/boot"],
+
+    "@browseros/harness-context": ["@browseros/harness-context@workspace:packages/harness/context"],
 
     "@browseros/harness-core": ["@browseros/harness-core@workspace:packages/harness/core"],
 
