@@ -271,7 +271,7 @@ export const NewTabChat: FC = () => {
       {/* 输入框在原宽度基础上增加 32px，与首页同步，底部仍留 24px。 */}
       <div className="w-full shrink-0 px-4 pb-6">
         <ChatFooter
-          className="mx-auto w-full max-w-[800px]"
+          className="mx-auto w-full max-w-[800px] border-t-0"
           composer={
             <ConversationInput
               key={conversationId}
