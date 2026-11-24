@@ -404,7 +404,9 @@ export function Recorder() {
         </div>
       )}
 
-      <p className="hint">{TOGGLE_SHORTCUT} 可在任意窗口切换录制状态</p>
+      <p className="hint">
+        {TOGGLE_SHORTCUT} 切换录制。录制中在网页按 Alt+1 标记列表，Alt+2 标记详情采集点。
+      </p>
 
       {showRecordingWarning && (
         <RecordingPrivacyWarning

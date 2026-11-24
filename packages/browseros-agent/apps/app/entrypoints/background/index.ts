@@ -47,6 +47,46 @@ const cleanupLegacyToolApprovalStorage = async () => {
 
 export default defineBackground(() => {
   registerDiagnostics('browseros', getAgentServerUrl)
+  let replayQueue = Promise.resolve()
+  onServerMessage('replayRecordingSession', async () => {
+    const response = await fetch(
+      `${await getAgentServerUrl()}/skill-recorder/replay`,
+      {
+        signal: AbortSignal.timeout(2000),
+      },
+    )
+    if (!response.ok) return null
+    const result = await response.json()
+    return typeof result.session === 'string' ? result.session : null
+  })
+  onServerMessage('recordReplayAction', ({ data, sender }) => {
+    // 只信任浏览器给出的标签页及框架地址，按接收顺序提交操作。
+    if (sender.tab?.id === undefined || !sender.tab.url || !sender.url)
+      return false
+    const url = sender.frameId ? sender.tab.url : sender.url
+    const frame = sender.frameId ? sender.url : undefined
+    const tab = sender.tab.id
+    const task = replayQueue.then(async () => {
+      const response = await fetch(
+        `${await getAgentServerUrl()}/skill-recorder/replay`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session: data.session,
+            event: { ...data.action, tab, url, frame },
+          }),
+          signal: AbortSignal.timeout(2500),
+        },
+      )
+      return response.ok
+    })
+    replayQueue = task.then(
+      () => undefined,
+      () => undefined,
+    )
+    return task
+  })
   const tasks = new BackgroundTaskLifecycle((error, operation) => {
     sentry.captureException(error, { extra: { operation } })
   })

@@ -1,13 +1,20 @@
 /** 通过浏览器技能库保存已审阅文档，并让同一预览的通信重试复用保存结果。 */
 import { createHash } from 'node:crypto'
+import { replayPlanSchema } from '@browseros/shared/schemas/recorded-replay'
 import { z } from 'zod'
-import { SkillError, saveNewSkill } from '../../lib/skills/registry'
+import { replaySource } from '../../lib/skills/recorded-replay'
+import {
+  importSkillPackage,
+  SkillError,
+  saveNewSkill,
+} from '../../lib/skills/registry'
 
 const SaveRequest = z
   .object({
     saveId: z.string().uuid(),
     name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,59}$/),
     markdown: z.string().max(256 * 1024),
+    replay: replayPlanSchema.optional(),
   })
   .strict()
 
@@ -32,9 +39,9 @@ export class RecorderSkillStore {
       return Promise.reject(
         new SkillError('保存技能的名称、内容或预览标识无效'),
       )
-    const { saveId, name, markdown } = parsed.data
+    const { saveId, name, markdown, replay } = parsed.data
     const digest = createHash('sha256')
-      .update(JSON.stringify([name, markdown]))
+      .update(JSON.stringify([name, markdown, replay]))
       .digest('hex')
     const existing = this.saved.get(saveId)
     if (existing) {
@@ -44,7 +51,20 @@ export class RecorderSkillStore {
         )
       return existing.result
     }
-    const result = saveNewSkill(name, markdown).then((skill) => ({
+    const save = replay
+      ? importSkillPackage(name, [
+          { path: 'SKILL.md', file: new File([markdown], 'SKILL.md') },
+          {
+            path: 'scripts/replay.py',
+            file: new File([replaySource], 'replay.py'),
+          },
+          {
+            path: 'scripts/replay.json',
+            file: new File([JSON.stringify(replay, null, 2)], 'replay.json'),
+          },
+        ])
+      : saveNewSkill(name, markdown)
+    const result = save.then((skill) => ({
       path: skill.path,
       id: skill.id,
     }))

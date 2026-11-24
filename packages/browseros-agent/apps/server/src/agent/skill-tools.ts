@@ -2,6 +2,7 @@ import { dirname } from 'node:path'
 import { type ToolSet, tool } from 'ai'
 import { z } from 'zod/v4'
 import { logger } from '../lib/logger'
+import { createRecordedReplayTool } from '../lib/skills/recorded-replay'
 import { readSkill } from '../lib/skills/registry'
 import { recordSkillUsage } from '../lib/skills/usage'
 import {
@@ -45,6 +46,7 @@ export function buildSkillToolSet(
     }),
   }
   if (options.pythonCdp && !options.readOnly) {
+    tools.run_recorded_replay = createRecordedReplayTool(loadedSkillIds)
     tools.run_python = createRunPythonTool({
       cdp: options.pythonCdp,
       enabledSkillIds,
