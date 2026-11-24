@@ -7,16 +7,12 @@ import type { AiTool } from "../ai/types";
 
 import { AnalysisSubmissionSchema, type AnalysisSubmission } from "../../common/analysis";
 import { MEANINGFUL_EVENT_TYPES } from "../../common/correlation";
-import type { SessionBundle } from "../../common/bundle";
 import type { RecEvent } from "../../common/types";
 import { readEvents } from "../frames/correlate";
 import type { FrameExtractor } from "../frames/extractor";
 import type { FrameRedactor } from "../sensitive/frame-redact";
 import { createLogger } from "../logger";
-import {
-  listTerminalCommands,
-  searchTerminalOutput,
-} from "../terminal/artifacts";
+import { readBundle } from "../builders/read-tools";
 
 const log = createLogger("Describer/tools");
 
@@ -48,20 +44,9 @@ const MAX_IMAGES_PER_CALL = 6;
 const MAX_STR = 2000;
 /** Cap rows returned by get_events so an un-windowed call can't dump the whole log. */
 const MAX_EVENTS = 500;
-const MAX_TERMINAL_COMMANDS = 50;
 
 const truncate = (v: unknown): unknown =>
   typeof v === "string" && v.length > MAX_STR ? v.slice(0, MAX_STR) + "…[truncated]" : v;
-
-function readBundle(sessionDir: string): SessionBundle | null {
-  const p = path.join(sessionDir, "bundle.json");
-  if (!existsSync(p)) return null;
-  try {
-    return JSON.parse(readFileSync(p, "utf8")) as SessionBundle;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * 工具仅读取当前录制的证据；截图继续先脱敏，再以内联图片交给公共执行层。
@@ -79,7 +64,7 @@ export function createDescriberTools(ctx: ToolContext): AiTool[] {
   const getTimeline: Tool = {
     name: "get_timeline",
     description:
-      "返回分段后的会话时间线，包含有序步骤及其起始时间 atMs（自录制开始起的毫秒数）、持续时间、应用、网址、标题、命令、剪贴板次数和标记。首先调用此工具。",
+      "返回分段后的会话时间线，包含有序步骤及其起始时间 atMs（自录制开始起的毫秒数）、持续时间、应用、网址、标题、剪贴板次数和标记。首先调用此工具。",
     parameters: { type: "object", properties: {}, additionalProperties: false },
     handler: () => {
       progress("正在读取时间线…");
@@ -100,7 +85,6 @@ export function createDescriberTools(ctx: ToolContext): AiTool[] {
           titles: s.titles,
           hosts: s.hosts,
           urls: s.urls,
-          commands: s.commands,
           clipboardCount: s.clipboardCount,
           markers: s.markers,
           frameCount: s.frames.length,
@@ -114,7 +98,7 @@ export function createDescriberTools(ctx: ToolContext): AiTool[] {
   const getEvents: Tool = {
     name: "get_events",
     description:
-      "返回原始事件流，包括剪贴板文本、完整标题、完整网址和命令。可按 `types`（例如 [\"browser.url\",\"clipboard.change\"]）和/或 `fromMs` / `toMs` 时间范围筛选，时间使用 atMs，即自录制开始起的毫秒数。默认返回整个会话中有意义的事件。",
+      "返回原始事件流，包括剪贴板文本、完整标题和完整网址。可按 `types`（例如 [\"browser.url\",\"clipboard.change\"]）和/或 `fromMs` / `toMs` 时间范围筛选，时间使用 atMs，即自录制开始起的毫秒数。默认返回整个会话中有意义的事件。",
     parameters: {
       type: "object",
       properties: {
@@ -165,96 +149,6 @@ export function createDescriberTools(ctx: ToolContext): AiTool[] {
           2,
         ),
       );
-    },
-  };
-
-  const listTerminalCommandsTool: Tool = {
-    name: "list_terminal_commands",
-    description:
-      "列出应用自带录制终端的命令索引，包含命令 ID、时间、工作目录 cwd、Shell、退出状态、中断状态和输出记录范围。结果已在本机脱敏，使用 cursor / limit 分页。",
-    parameters: {
-      type: "object",
-      properties: {
-        cursor: { type: "number", description: "从 0 开始的命令游标。" },
-        limit: { type: "number", description: "返回的记录数，最多 50 条。" },
-        fromMs: { type: "number", description: "可选的命令开始时间下界。" },
-        toMs: { type: "number", description: "可选的命令开始时间上界。" },
-      },
-      additionalProperties: false,
-    },
-    handler: async (raw) => {
-      const args = (raw ?? {}) as {
-        cursor?: number;
-        limit?: number;
-        fromMs?: number;
-        toMs?: number;
-      };
-      progress("正在读取终端命令索引…");
-      const page = await listTerminalCommands(
-        sessionDir,
-        args.cursor ?? 0,
-        Math.min(
-          Math.max(Math.trunc(args.limit ?? MAX_TERMINAL_COMMANDS), 1),
-          MAX_TERMINAL_COMMANDS,
-        ),
-      );
-      const commands = page.commands
-        .filter(
-          (command) =>
-            (args.fromMs == null || command.startAtMs >= args.fromMs) &&
-            (args.toMs == null || command.startAtMs <= args.toMs),
-        )
-        .map((command) => ({
-          ...command,
-          command: truncate(command.command),
-          cwd: truncate(command.cwd),
-        }));
-      return redact(
-        JSON.stringify(
-          {
-            count: commands.length,
-            nextCursor: page.nextCursor,
-            commands,
-          },
-          null,
-          2,
-        ),
-      );
-    },
-  };
-
-  const searchTerminalOutputTool: Tool = {
-    name: "search_terminal_output",
-    description:
-      "按字面查询文本、命令 ID 或时间范围搜索完整的本地录制终端记录。仅返回长度受限、可分页且已在本机脱敏的摘录，不会发送完整终端记录。",
-    parameters: {
-      type: "object",
-      properties: {
-        query: { type: "string", description: "要查找的字面文本，不区分大小写。" },
-        commandId: { type: "string", description: "将输出限定为某一条索引命令。" },
-        fromMs: { type: "number", description: "输出时间范围的起点。" },
-        toMs: { type: "number", description: "输出时间范围的终点。" },
-        cursor: { type: "number", description: "上一页返回的分页游标。" },
-        limit: { type: "number", description: "返回的摘录数，最多 50 条。" },
-      },
-      additionalProperties: false,
-    },
-    handler: async (raw) => {
-      const args = (raw ?? {}) as {
-        query?: string;
-        commandId?: string;
-        fromMs?: number;
-        toMs?: number;
-        cursor?: number;
-        limit?: number;
-      };
-      progress("正在搜索录制的终端输出…");
-      try {
-        const page = await searchTerminalOutput(sessionDir, args);
-        return redact(JSON.stringify(page, null, 2));
-      } catch (error) {
-        return `无法搜索终端输出：${error instanceof Error ? error.message : String(error)}`;
-      }
     },
   };
 
@@ -467,8 +361,6 @@ ${listing}${protectNote}`,
   return adaptLocalTools([
     getTimeline,
     getEvents,
-    listTerminalCommandsTool,
-    searchTerminalOutputTool,
     listFrames,
     getFrames,
     submitAnalysis,

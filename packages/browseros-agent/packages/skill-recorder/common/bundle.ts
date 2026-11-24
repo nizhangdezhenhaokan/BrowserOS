@@ -13,7 +13,7 @@ import type { RecEvent, SessionMeta } from "./types";
  */
 
 /** Why a new step began — the boundary rule that fired. */
-export const StepBoundary = z.enum(["start", "app-change", "url-change", "command"]);
+export const StepBoundary = z.enum(["start", "app-change", "url-change"]);
 export type StepBoundary = z.infer<typeof StepBoundary>;
 
 export const StepSchema = z.object({
@@ -22,13 +22,12 @@ export const StepSchema = z.object({
   startMs: z.number(),
   endMs: z.number(),
   durationMs: z.number(),
-  boundary: StepBoundary,
+  boundary: z.preprocess((value) => value === "command" ? "start" : value, StepBoundary),
   /** Dominant application during the step (if known). */
   app: z.string().optional(),
   titles: z.array(z.string()),
   hosts: z.array(z.string()),
   urls: z.array(z.string()),
-  commands: z.array(z.string()),
   clipboardCount: z.number().int(),
   markers: z.array(z.string()),
   /** Seqs of the events folded into this step (stable ids). */
@@ -100,11 +99,7 @@ function stepForTime(steps: Step[], t: number): Step | undefined {
 function summarizeStep(s: Step): string {
   const bits: string[] = [];
   if (s.app) bits.push(s.app);
-  if (s.commands.length) {
-    const shown = s.commands.slice(0, 2).map((c) => "`" + c + "`").join(", ");
-    const extra = s.commands.length > 2 ? ` (+${s.commands.length - 2} more)` : "";
-    bits.push(`ran ${shown}${extra}`);
-  } else if (s.hosts.length) {
+  if (s.hosts.length) {
     bits.push(`on ${s.hosts.slice(0, 3).join(", ")}`);
   } else if (s.titles.length) {
     bits.push(`— ${s.titles[0]}`);
@@ -114,15 +109,21 @@ function summarizeStep(s: Step): string {
   return label;
 }
 
+/** 读取旧时间线时丢弃命令字段并重算摘要，避免历史终端内容进入新的分析。 */
+export function parseSessionBundle(input: unknown): SessionBundle {
+  const bundle = SessionBundleSchema.parse(input);
+  return {
+    ...bundle,
+    steps: bundle.steps.map((step) => ({
+      ...step,
+      summary: summarizeStep(step),
+    })),
+  };
+}
+
 interface MutableStep extends Step {}
 
-/**
- * Merge the primary event stream (and opportunistic correlated frames) into
- * ordered steps and a validated bundle. Pure and deterministic. Step boundaries:
- * **app change**, **browser URL-host change**, or a **terminal command** — every
- * other meaningful event (title change, clipboard, marker, mac-URL on activate)
- * folds into the current step.
- */
+/** 按应用和网址变化划分操作步骤，并将其他事件及截图关联到对应时间段。 */
 export function buildBundle(input: BundleInput): SessionBundle {
   const { meta, events, correlation } = input;
 
@@ -147,7 +148,6 @@ export function buildBundle(input: BundleInput): SessionBundle {
       titles: [],
       hosts: [],
       urls: [],
-      commands: [],
       clipboardCount: 0,
       markers: [],
       eventSeqs: [],
@@ -167,7 +167,6 @@ export function buildBundle(input: BundleInput): SessionBundle {
     if (!cur) boundary = "start";
     else if (ev.type === "app.activate" && app && app !== curApp) boundary = "app-change";
     else if (ev.type === "browser.url" && host && host !== curHost) boundary = "url-change";
-    else if (ev.type === "terminal.command") boundary = "command";
 
     if (boundary) cur = openStep(ev.epoch, boundary, app ?? curApp);
 
@@ -191,9 +190,6 @@ export function buildBundle(input: BundleInput): SessionBundle {
         pushUniq(step.hosts, host);
         pushUniq(step.urls, str(p.url));
         pushUniq(step.titles, str(p.title));
-        break;
-      case "terminal.command":
-        pushUniq(step.commands, str(p.command));
         break;
       case "clipboard.change":
         step.clipboardCount++;

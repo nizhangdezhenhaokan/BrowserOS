@@ -367,7 +367,7 @@ function DebugDownload({ sessionId }: { sessionId: string }) {
             </header>
 
             <p className="sheet-lead" id="debug-dl-desc">
-              此调试包包含本次录制采集的全部内容，包括屏幕视频、截图、访问的网址、剪贴板内容，以及录制终端输出等会话文件。请仅与您信任的人分享。
+              此调试包包含本次录制的完整会话文件，包括屏幕视频、截图、访问的网址、剪贴板内容，以及历史版本留下的其他采集文件。请仅与您信任的人分享。
             </p>
 
             <div className="sheet-actions">

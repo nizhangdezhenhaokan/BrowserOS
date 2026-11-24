@@ -58,7 +58,6 @@ OCR 中英文语言数据已内置在 `electron/assets/tessdata/`，构建时复
 ## 已知限制
 
 - 浏览器网址是尽力读取的地址栏显示文本，不保证等于活动标签页的精确网址。
-- 录制终端只捕获从技能记录器悬浮控制条打开的专用终端会话。Windows 使用 ConPTY，不监听已有的 PowerShell、Windows Terminal 或 `cmd.exe` 窗口。原设计讨论见上游问题 #5。
 - 两个平台目前都没有实现通过 UI Automation 获取焦点、调用和数值变化等语义化界面事件的完整采集能力。
 - 当前截图提取器读取录制时同步保存的图片，不调用独立 FFmpeg。旧录制如果没有同步截图数据，不能依赖安装系统 FFmpeg 自动补回截图；应根据已有证据进行分析。Electron 运行时自身仍包含标准的 `ffmpeg.dll` 编解码组件。
 - Windows 相关逻辑可通过类型检查、对应回归测试及 `evals/scenarios/windows-deploy.ts` 中的 Windows 分析评估场景验证；这些检查不能替代真实桌面录制测试。

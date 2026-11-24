@@ -20,7 +20,6 @@ faithful stand-in for a real recording. Matching **mock pages** live in
 
 ```bash
 npm run eval                       # all scenarios
-npm run eval:terminal              # recorded-terminal command/output scenarios
 npm run eval -- --only=web-to-spreadsheet
 npm run eval -- --judge            # also run the semantic LLM judge
 npm run eval -- --keep             # print the temp sessions dir (artifacts kept)
@@ -86,17 +85,9 @@ Business, repeatable knowledge-work patterns (`evals/scenarios/`):
 | `directory-lookup` | Collect contact details from a directory into a spreadsheet |
 | `irrelevant-detour` | Research habit articles with a mid-task off-task recipe detour the intent rules out (Chrome + TextEdit) |
 | `expense-report` | Reconcile card charges against receipts and file an expense report (Chrome + Preview + Expensify) |
-| `release-notes` | Compile release notes from merged PRs, then version + deploy (Terminal + GitHub + editor) |
 | `lead-to-crm` | Qualify inbound leads and enter them into the CRM (Mail + LinkedIn + Salesforce) |
-| `windows-deploy` | Deploy a web app to Azure and log the live URL, on Windows (Edge + Windows Terminal/pwsh + Excel) |
-| `terminal-output-required` | Diagnose a failing test by querying indexed terminal output |
-| `terminal-failure-recovery` | Distinguish a failed deployment from the successful retry |
-| `terminal-sensitive-output` | Use terminal results without leaking a captured token |
 
-The last three are longer, multi-app **business processes** — they loop over several
-records, mix a native app with the browser and/or terminal, and end in a submit /
-deploy / commit step — stress-testing segmentation and app attribution beyond the
-simple copy→paste flows.
+多应用业务场景覆盖跨记录处理、浏览器与本机应用切换，以及最终提交操作。
 
 `irrelevant-detour` guards a different judgment: a **confident intent must exclude
 off-task activity**. Its stream is a clean habit-research flow with a brief hop to a
@@ -113,7 +104,7 @@ params are merged**, and **off-task detours the intent rules out are excluded**.
 
 Create `evals/scenarios/<id>.ts` exporting a `Scenario`, and add it to
 `evals/scenarios/index.ts`. Build the event stream with the helpers in
-`scenario.ts` (`recorder`, `visit`, `appActivate`, `clipboard`, `terminal`,
+`scenario.ts` (`recorder`, `visit`, `appActivate`, `clipboard`,
 `marker`), and describe a good result in `rubric`. Keep `truth` accurate — it's
 what the `--judge` grades against.
 

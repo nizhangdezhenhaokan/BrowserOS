@@ -11,7 +11,6 @@ export const EventType = {
   AppActivate: "app.activate",
   AppTitleChange: "app.title-change",
   ClipboardChange: "clipboard.change",
-  TerminalCommand: "terminal.command",
   BrowserUrl: "browser.url",
   VideoStart: "video.start",
   VideoStop: "video.stop",
@@ -50,18 +49,6 @@ export type ClipboardChangePayload = {
   textPreview?: string;
 };
 
-export type TerminalCommandPayload = {
-  commandId: string;
-  command: string;
-  cwd: string;
-  shell?: string;
-  exitCode?: number;
-  durationMs?: number;
-  interrupted?: boolean;
-  transcriptStartByte?: number;
-  transcriptEndByte?: number;
-};
-
 export type BrowserUrlPayload = { app: string; url: string; host?: string; title?: string };
 
 export type VideoPayload = { file: string; fps?: number };
@@ -81,7 +68,6 @@ export interface EventPayloads {
   "app.activate": AppActivatePayload;
   "app.title-change": AppTitleChangePayload;
   "clipboard.change": ClipboardChangePayload;
-  "terminal.command": TerminalCommandPayload;
   "browser.url": BrowserUrlPayload;
   "video.start": VideoPayload;
   "video.stop": VideoPayload;

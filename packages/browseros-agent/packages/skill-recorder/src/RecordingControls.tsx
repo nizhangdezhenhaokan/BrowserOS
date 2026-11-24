@@ -4,7 +4,6 @@ import { localizeMessage } from "./localization";
 import type {
   RecorderStatus,
 } from "../common/ipc";
-import type { TerminalStatus } from "../common/terminal";
 import { formatMs } from "./format";
 
 export function RecordingControls() {
@@ -12,27 +11,14 @@ export function RecordingControls() {
   const [elapsed, setElapsed] = useState(0);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [finishPending, setFinishPending] = useState<"done" | "discard" | null>(null);
-  const [terminalStatus, setTerminalStatus] = useState<TerminalStatus | null>(null);
-  const [terminalPending, setTerminalPending] = useState(false);
-  const [terminalConfirm, setTerminalConfirm] = useState<"done" | "discard" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const keepRecordingRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     void window.skillRecorder.status().then(setStatus);
-    void window.skillRecorder.terminalStatus().then(setTerminalStatus);
     const offStatus = window.skillRecorder.onStatusChanged(setStatus);
-    const offTerminal =
-      window.skillRecorder.onTerminalStatusChanged(setTerminalStatus);
-    const offTerminalFinish =
-      window.skillRecorder.onTerminalFinishConfirmationRequested(() => {
-        setConfirmDiscard(false);
-        setTerminalConfirm("done");
-      });
     return () => {
       offStatus();
-      offTerminal();
-      offTerminalFinish();
     };
   }, []);
 
@@ -53,15 +39,13 @@ export function RecordingControls() {
     if (recording) return;
     if (confirmDiscard) setConfirmDiscard(false);
     setFinishPending(null);
-    setTerminalConfirm(null);
-    setTerminalPending(false);
   }, [confirmDiscard, recording]);
 
   useEffect(() => {
     void window.skillRecorder.setRecordingControlsExpanded(
-      confirmDiscard || terminalConfirm !== null,
+      confirmDiscard,
     );
-  }, [confirmDiscard, terminalConfirm]);
+  }, [confirmDiscard]);
 
   useEffect(() => {
     if (!confirmDiscard) return;
@@ -73,46 +57,26 @@ export function RecordingControls() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [confirmDiscard]);
 
-  const done = useCallback(async (forceTerminal = false) => {
+  const done = useCallback(async () => {
     setFinishPending("done");
     setActionError(null);
-    const result = await window.skillRecorder.stop(forceTerminal);
-    if (result.requiresTerminalConfirmation) {
-      setTerminalConfirm("done");
-      setFinishPending(null);
-      return;
-    }
+    const result = await window.skillRecorder.stop();
     if (!result.ok) {
       setActionError(result.error ?? "无法停止录制。");
       setFinishPending(null);
     }
   }, []);
 
-  const discard = useCallback(async (forceTerminal = false) => {
+  const discard = useCallback(async () => {
     setFinishPending("discard");
     setActionError(null);
-    const result = await window.skillRecorder.discard(forceTerminal);
-    if (result.requiresTerminalConfirmation) {
-      setConfirmDiscard(false);
-      setTerminalConfirm("discard");
-      setFinishPending(null);
-      return;
-    }
+    const result = await window.skillRecorder.discard();
     if (!result.ok) {
       const error = result.error ?? "无法丢弃录制。";
       setActionError(error);
       setFinishPending(null);
       window.alert(localizeMessage(error));
     }
-  }, []);
-
-  const openTerminal = useCallback(async () => {
-    setTerminalPending(true);
-    setActionError(null);
-    setConfirmDiscard(false);
-    const result = await window.skillRecorder.openTerminal();
-    if (!result.ok) setActionError(result.error);
-    setTerminalPending(false);
   }, []);
 
   const transitionBusy = status?.transition !== "none";
@@ -130,7 +94,7 @@ export function RecordingControls() {
   return (
     <div
       className={`recording-controls ${
-        confirmDiscard || terminalConfirm ? "expanded" : ""
+        confirmDiscard ? "expanded" : ""
       }`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && confirmDiscard) setConfirmDiscard(false);
@@ -147,7 +111,7 @@ export function RecordingControls() {
           <div>
             <h2 id="recording-discard-title">丢弃本次录制？</h2>
             <p id="recording-discard-description">
-              屏幕视频、操作记录、录制终端输出将被永久删除。
+              屏幕视频和操作记录将被永久删除。
             </p>
           </div>
           <div className="recording-discard-actions">
@@ -170,48 +134,6 @@ export function RecordingControls() {
         </section>
       )}
 
-      {terminalConfirm && (
-        <section
-          className="recording-terminal-confirm"
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="recording-terminal-title"
-          aria-describedby="recording-terminal-description"
-        >
-          <div>
-            <h2 id="recording-terminal-title">仍有终端命令正在运行</h2>
-            <p id="recording-terminal-description">
-              结束录制将停止该命令，并将其输出保存为已中断状态。
-            </p>
-          </div>
-          <div className="recording-discard-actions">
-            <button
-              className="recording-keep"
-              onClick={() => setTerminalConfirm(null)}
-            >
-              继续录制
-            </button>
-            <button
-              className={
-                terminalConfirm === "discard"
-                  ? "recording-confirm-discard"
-                  : "recording-close-terminal"
-              }
-              onClick={() => {
-                const intent = terminalConfirm;
-                setTerminalConfirm(null);
-                if (intent === "discard") void discard(true);
-                else void done(true);
-              }}
-            >
-              {terminalConfirm === "discard"
-                ? "关闭终端并丢弃"
-                : "关闭终端并保存"}
-            </button>
-          </div>
-        </section>
-      )}
-
       <div className="recording-bar-wrap">
         <div className="recording-bar">
           <div className="recording-live" role="status" aria-label={`${captureLabel} ${formatMs(elapsed)}`}>
@@ -225,31 +147,6 @@ export function RecordingControls() {
           <span className="recording-divider" aria-hidden />
 
           <button
-            className={`recording-terminal ${
-              terminalStatus?.state !== "closed" ? "active" : ""
-            } ${terminalStatus?.state === "error" ? "error" : ""}`}
-            disabled={lifecycleBusy || terminalPending}
-            aria-label={
-              terminalStatus?.state === "closed"
-                ? "打开录制终端"
-                : `切换到录制终端。${terminalStatus?.state ?? ""}`
-            }
-            title="打开仅随本次录制采集内容的终端"
-            onClick={() => void openTerminal()}
-          >
-            <TerminalIcon />
-            <span>{terminalPending ? "打开中" : "终端"}</span>
-            {terminalStatus?.state !== "closed" && (
-              <span
-                className={`recording-terminal-dot ${
-                  terminalStatus?.state ?? "closed"
-                }`}
-                aria-hidden
-              />
-            )}
-          </button>
-
-          <button
             className="recording-discard"
             disabled={lifecycleBusy}
             onClick={() => {
@@ -259,7 +156,7 @@ export function RecordingControls() {
           >
             丢弃
           </button>
-          <button className="recording-done" disabled={lifecycleBusy} onClick={() => void done(false)}>
+          <button className="recording-done" disabled={lifecycleBusy} onClick={() => void done()}>
             {finishPending === "done" || status?.transition === "stopping" ? "正在保存…" : "完成"}
           </button>
         </div>
@@ -270,14 +167,5 @@ export function RecordingControls() {
         {localizeMessage(error ?? "")}
       </span>
     </div>
-  );
-}
-
-function TerminalIcon() {
-  return (
-    <svg width="17" height="16" viewBox="0 0 18 16" fill="none" aria-hidden>
-      <rect x="1.5" y="2" width="15" height="12" rx="2" stroke="currentColor" strokeWidth="1.4" />
-      <path d="m4.5 6 2 2-2 2M9 10h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }

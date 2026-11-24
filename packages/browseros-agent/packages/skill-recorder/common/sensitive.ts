@@ -20,13 +20,10 @@ export type SensitiveSeverity = "high" | "medium" | "low";
 export type SensitiveSource =
   | "window-title"
   | "url"
-  | "command"
-  | "terminal-output"
   | "clipboard"
   | "note"
   | "frame"
-  // A captured field with no dedicated provenance (e.g. a terminal cwd, a window
-  // path/host). Scanned for completeness so detection covers the whole payload.
+  // 窗口路径等其他文本也参与扫描，覆盖事件载荷中的附加字段。
   | "other";
 
 /** One raw detector hit inside a single string. Carries the matched value in
@@ -302,10 +299,6 @@ export function sourceLabel(source: SensitiveSource): string {
       return "窗口标题";
     case "url":
       return "网址";
-    case "command":
-      return "终端命令";
-    case "terminal-output":
-      return "终端输出";
     case "clipboard":
       return "剪贴板";
     case "note":
