@@ -97,9 +97,7 @@ export function AutomationTaskDetails({
     setSaveState('saving')
     setError('')
     try {
-      const fields = readTaskForm(event.currentTarget)
-      if (!fields.url) throw new Error('请填写初始 URL。')
-      await editAutomationTask(task.id, fields)
+      await editAutomationTask(task.id, readTaskForm(event.currentTarget))
       setSaveState('saved')
     } catch (cause) {
       setSaveState('idle')

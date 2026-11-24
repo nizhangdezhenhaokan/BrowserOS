@@ -18,7 +18,9 @@ const taskSchema = z.object({
 export type AutomationTask = z.infer<typeof taskSchema>
 export type TaskFields = Omit<AutomationTask, 'id' | 'skillId'>
 
-const fieldsSchema = taskSchema.omit({ id: true, skillId: true })
+const fieldsSchema = taskSchema
+  .omit({ id: true, skillId: true })
+  .required({ url: true })
 const tasksSchema = z.array(taskSchema)
 const storageKey = 'browseros.automation-center.tasks'
 const taskChanges = new EventTarget()
@@ -26,10 +28,13 @@ const taskChanges = new EventTarget()
 export function readTaskForm(form: HTMLFormElement): TaskFields {
   const fields = new FormData(form)
   const agent = fields.get('agent')
+  const url = String(fields.get('url') ?? '').trim()
+  if (!url) throw new Error('请填写初始 URL。')
+
   const result = fieldsSchema.safeParse({
     name: String(fields.get('name') ?? '').trim(),
     description: String(fields.get('description') ?? '').trim(),
-    url: String(fields.get('url') ?? '').trim() || undefined,
+    url,
     agent,
     department: fields.get('department') ?? departments[0],
     directedQuery: agent === 'audit' && fields.has('directedQuery'),
