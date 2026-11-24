@@ -164,10 +164,7 @@ export function SkillRecorderPage() {
     .reverse()
 
   return (
-    <main
-      data-automation-center=""
-      className="min-h-screen space-y-2.5 bg-slate-100 p-4 dark:bg-slate-950"
-    >
+    <main className="min-h-screen space-y-2.5 bg-slate-100 p-4 dark:bg-slate-950">
       {(storageError || serviceError) && (
         <p
           role="alert"

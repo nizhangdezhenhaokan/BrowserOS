@@ -3,7 +3,6 @@ import { defineExtensionMessaging } from '@webext-core/messaging'
 
 export const RuntimeMessageType = {
   getTabId: 'runtime.getTabId',
-  toggleSidePanel: 'runtime.toggleSidePanel',
   showExpertEvidence: 'runtime.showExpertEvidence',
   closeExpertEvidence: 'runtime.closeExpertEvidence',
   authSuccess: 'runtime.authSuccess',
@@ -18,13 +17,8 @@ export interface RuntimeStopAgentData {
   conversationId: string
 }
 
-export interface RuntimeSidePanelToggleResponse {
-  opened: boolean
-}
-
 type RuntimeMessagesProtocol = {
   [RuntimeMessageType.getTabId](): RuntimeTabIdResponse
-  [RuntimeMessageType.toggleSidePanel](): RuntimeSidePanelToggleResponse
   [RuntimeMessageType.showExpertEvidence](data: {
     requestId: string
     file: ExpertEvidenceFile

@@ -1,7 +1,3 @@
-:root:has([data-automation-center]) > #browseros-finance-sidebar-trigger-host {
-  display: none;
-}
-
 [data-automation-task-dialog] button:focus,
 [data-automation-task-dialog]:not([data-pointer-input])
   input[type="checkbox"]:focus-visible {

@@ -38,7 +38,7 @@ WXT 根据这里的目录和文件识别扩展入口。页面入口通常由 `in
 | `entrypoints/sidepanel/` | 浏览器原生侧边栏页面，构建为 `sidepanel.html`，承载聊天界面。 | `App.tsx` 引入聊天页面；`sidepanel.css` 管理侧边栏专用样式。 |
 | `entrypoints/background/` | 扩展后台 Service Worker。监听浏览器事件与消息，管理侧边栏、会话订阅、定时任务同步、旧数据迁移和诊断注册。 | `index.ts`；`scheduledJobRuns.ts` 处理定时任务运行。 |
 | `entrypoints/glow.content/` | 注入网页的 Agent 执行反馈脚本，显示边缘发光效果、停止按钮及完成反馈。 | `index.ts`；`GlowMessage.ts` 定义消息类型。 |
-| `entrypoints/content.ts` | 普通网页内容脚本，挂载「智慧小财神」悬浮入口和专业智能体证据浮层。 | 具体实现位于 `lib/browseros/`。 |
+| `entrypoints/content.ts` | 普通网页内容脚本，注册专业智能体证据浮层。 | 具体实现位于 `lib/browseros/`。 |
 | `entrypoints/selection.content.ts` | 监听网页选中文字，按标签页保存文本、页面标题和 URL，供聊天上下文使用。 | 数据存储位于 `lib/selected-text/`。 |
 
 当前没有独立的 `entrypoints/newtab/`、`entrypoints/options/` 或 `entrypoints/onboarding/`；相关页面集中在 `entrypoints/app/` 的路由中。
@@ -121,7 +121,7 @@ WXT 根据这里的目录和文件识别扩展入口。页面入口通常由 `in
 | --- | --- |
 | `lib/analytics/` | PostHog 初始化、分析上下文和身份处理。 |
 | `lib/auth/` | 会话存储和兼容用的认证上下文；当前 `AuthProvider` 在挂载时清理旧云端身份。 |
-| `lib/browseros/` | BrowserOS 原生 API 适配与类型、服务地址发现、能力检测、浏览器偏好、侧边栏开关、标签页与会话绑定、网页悬浮入口、证据浮层和临时凭据处理。 |
+| `lib/browseros/` | BrowserOS 原生 API 适配与类型、服务地址发现、能力检测、浏览器偏好、侧边栏开关、标签页与会话绑定、证据浮层和临时凭据处理。 |
 | `lib/build/` | 构建辅助逻辑，负责将 Source Map 从扩展产物移出并归档。 |
 | `lib/chat-actions/` | 聊天操作的数据类型及浏览器操作上下文构造。 |
 | `lib/cloud-sync/` | 云同步退役提示的关闭状态存储。 |
@@ -189,7 +189,7 @@ WXT 根据这里的目录和文件识别扩展入口。页面入口通常由 `in
 | 模型或智能体配置 | `screens/ai-settings/`、`modules/llm-providers/`、`modules/agents/`。 |
 | MCP、技能或专业智能体管理 | `screens/mcp-settings/`、`screens/connect-mcp/`、`modules/skills/`、`lib/mcp/`。 |
 | 定时任务 | `screens/scheduled-tasks/`、`modules/schedules/`、`lib/schedules/`、`entrypoints/background/scheduledJobRuns.ts`。 |
-| 网页悬浮入口或证据浮层 | `entrypoints/content.ts` 和 `lib/browseros/` 中对应实现。 |
+| 网页证据浮层 | `entrypoints/content.ts` 和 `lib/browseros/` 中对应实现。 |
 | 主题、配色和产品图片 | `styles/global.css`、`components/theme-provider.tsx`、`assets/`、`public/`。 |
 | 扩展名称、权限或构建行为 | `wxt.config.ts`。 |
 
