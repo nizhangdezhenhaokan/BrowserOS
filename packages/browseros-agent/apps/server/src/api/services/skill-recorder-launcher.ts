@@ -1,5 +1,6 @@
 /** 本地服务只启动随项目提供且通过现有校验的记录器，等待窗口就绪并复用已有进程。 */
 import { type ChildProcess, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -16,6 +17,20 @@ type Runtime = { executable: string; env: NodeJS.ProcessEnv }
 export type RecorderLaunchResult = {
   status: 'launched' | 'running'
   pid: number
+}
+
+export type RecorderPanelCommand = {
+  action:
+    | 'connect'
+    | 'status'
+    | 'select-screen'
+    | 'start'
+    | 'stop'
+    | 'review'
+    | 'close'
+  panelId: string
+  sourceId?: string
+  privacyAcknowledged?: boolean
 }
 
 interface LauncherOptions {
@@ -96,9 +111,11 @@ export class SkillRecorderLauncher {
   constructor(private readonly options: LauncherOptions = {}) {}
 
   /** 多个页面同时点击也只启动一次；已有窗口通过私有进程通道显示到前台。 */
-  launch(): Promise<RecorderLaunchResult> {
+  launch(
+    presentation: 'window' | 'panel' = 'window',
+  ): Promise<RecorderLaunchResult> {
     if (this.pending) return this.pending
-    const task = this.openWindow()
+    const task = this.openWindow(presentation)
     this.pending = task
     void task.then(
       () => {
@@ -111,7 +128,65 @@ export class SkillRecorderLauncher {
     return task
   }
 
-  private async openWindow(): Promise<RecorderLaunchResult> {
+  async commandPanel(
+    command: RecorderPanelCommand,
+  ): Promise<Record<string, unknown>> {
+    if (command.action === 'connect') await this.launch('panel')
+    const child = this.child
+    if (!child?.connected || child.killed || child.exitCode !== null) {
+      if (command.action === 'close') return { ok: true }
+      throw new RecorderLaunchError('录制器连接已断开，请重新打开录制面板。')
+    }
+
+    const id = randomUUID()
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer)
+        child.off('message', onMessage)
+        child.off('exit', onExit)
+      }
+      const fail = (error: Error) => {
+        cleanup()
+        reject(error)
+      }
+      const onMessage = (input: unknown) => {
+        if (!input || typeof input !== 'object') return
+        const message = input as {
+          type?: unknown
+          id?: unknown
+          result?: unknown
+        }
+        if (
+          message.type !== 'skill-recorder:panel-response' ||
+          message.id !== id
+        )
+          return
+        if (!message.result || typeof message.result !== 'object') {
+          fail(new RecorderLaunchError('录制器返回了无效的面板状态。'))
+          return
+        }
+        cleanup()
+        resolve(message.result as Record<string, unknown>)
+      }
+      const onExit = () => fail(new RecorderLaunchError('录制器进程已退出。'))
+      const timer = setTimeout(
+        () => fail(new RecorderLaunchError('录制器响应超时。')),
+        30_000,
+      )
+      child.on('message', onMessage)
+      child.once('exit', onExit)
+      child.send(
+        { type: 'skill-recorder:panel-request', id, command },
+        (error) => {
+          if (error) fail(error)
+        },
+      )
+    })
+  }
+
+  private async openWindow(
+    presentation: 'window' | 'panel',
+  ): Promise<RecorderLaunchResult> {
     let stage = '定位记录器资源'
     let root: string | undefined
     let logFile: string | undefined
@@ -119,12 +194,14 @@ export class SkillRecorderLauncher {
       const existing = this.child
       if (existing?.pid && existing.exitCode === null && !existing.killed) {
         stage = '显示已有录制窗口'
-        await new Promise<void>((resolve, reject) => {
-          existing.send({ type: 'skill-recorder:show' }, (error) => {
-            if (error) reject(error)
-            else resolve()
+        if (presentation === 'window') {
+          await new Promise<void>((resolve, reject) => {
+            existing.send({ type: 'skill-recorder:show' }, (error) => {
+              if (error) reject(error)
+              else resolve()
+            })
           })
-        })
+        }
         return { status: 'running', pid: existing.pid }
       }
       root = resolveRecorderProject(this.options)
@@ -147,7 +224,11 @@ export class SkillRecorderLauncher {
           [root],
           {
             cwd: root,
-            env: { ...runtime.env, SKILL_RECORDER_LOG_DIR: logDir },
+            env: {
+              ...runtime.env,
+              SKILL_RECORDER_LOG_DIR: logDir,
+              SKILL_RECORDER_PANEL: presentation === 'panel' ? '1' : undefined,
+            },
             windowsHide: true,
             stdio: ['ignore', fd, fd, 'ipc'],
           },

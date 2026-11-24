@@ -2,6 +2,7 @@
 
 import path from 'node:path'
 import { Hono } from 'hono'
+import { z } from 'zod'
 import {
   RecorderLaunchError,
   type RecorderLaunchResult,
@@ -9,6 +10,23 @@ import {
 } from '../services/skill-recorder-launcher'
 import type { Env } from '../types'
 import { requireTrustedAppOrigin } from '../utils/request-auth'
+
+const panelCommandSchema = z
+  .object({
+    action: z.enum([
+      'connect',
+      'status',
+      'select-screen',
+      'start',
+      'stop',
+      'review',
+      'close',
+    ]),
+    panelId: z.string().uuid(),
+    sourceId: z.string().min(1).max(128).optional(),
+    privacyAcknowledged: z.boolean().optional(),
+  })
+  .strict()
 
 export function createSkillRecorderRoutes(
   options: {
@@ -39,6 +57,27 @@ export function createSkillRecorderRoutes(
                   ? error.message
                   : '无法打开技能记录器，请检查本地服务日志。',
             },
+          },
+          503,
+        )
+      }
+    })
+    .post('/panel', async (c) => {
+      const command = panelCommandSchema.safeParse(
+        await c.req.json().catch(() => null),
+      )
+      if (!command.success)
+        return c.json({ ok: false, error: '录制面板请求无效。' }, 400)
+      try {
+        return c.json(await launcher.commandPanel(command.data))
+      } catch (error) {
+        return c.json(
+          {
+            ok: false,
+            error:
+              error instanceof RecorderLaunchError
+                ? error.message
+                : '无法连接录制器，请检查本地服务后重试。',
           },
           503,
         )

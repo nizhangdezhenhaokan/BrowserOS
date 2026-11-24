@@ -296,7 +296,7 @@ export function AutomationTaskDetails({
               暂无自动化任务数据
             </h2>
             <p className="max-w-sm text-slate-500 text-xs leading-relaxed dark:text-slate-400">
-              当前任务尚未录制动作脚本。请点击右上角【开始录制】启动独立浏览器录制器生成自动化任务。
+              当前任务尚未录制。请点击右上角【开始录制】，打开初始网页和录制侧边栏。
             </p>
           </section>
         )}

@@ -18,7 +18,7 @@ import type { RecorderState, SessionMeta } from "../../common/types";
 import { createLogger } from "../logger";
 import type { Collector } from "./collector";
 import { CollectorHost } from "./collector";
-import { EventBus } from "./event-bus";
+import { EventBus, type EventListener } from "./event-bus";
 import { SessionStore } from "./session-store";
 
 const log = createLogger("Recorder");
@@ -87,6 +87,10 @@ export class RecorderController {
 
   get state(): RecorderState {
     return this.store ? "recording" : "idle";
+  }
+
+  onRecordedEvent(listener: EventListener): () => void {
+    return this.bus.subscribe(listener);
   }
 
   /** The last completed session's directory, if any (for analysis). */

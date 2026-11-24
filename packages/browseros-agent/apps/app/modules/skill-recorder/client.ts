@@ -1,38 +1,73 @@
-/** 技能录制页面只请求可信本地服务启动固定记录器，不传递命令、路径或模型密钥。 */
 import { z } from 'zod'
 
-const launchResultSchema = z.object({
-  status: z.enum(['launched', 'running']),
-  pid: z.number().int().positive(),
+const panelStatusSchema = z.object({
+  recording: z.boolean(),
+  startedAt: z.number().nullable(),
+  eventCount: z.number().int().nonnegative(),
+  processing: z.boolean(),
+  canReview: z.boolean(),
+  privacyWarningRequired: z.boolean(),
+  events: z.array(
+    z.object({ seq: z.number(), t: z.number(), type: z.string() }),
+  ),
+  screens: z.array(z.object({ id: z.string(), label: z.string() })),
+  selectedScreen: z.string(),
 })
 
-/** 为连接旧服务和启动失败提供可操作的说明，避免把 HTTP 成功误当成窗口已经就绪。 */
-export async function launchSkillRecorder(
+export type RecorderPanelStatus = z.infer<typeof panelStatusSchema>
+
+export type RecorderPanelAction =
+  | 'connect'
+  | 'status'
+  | 'select-screen'
+  | 'start'
+  | 'stop'
+  | 'review'
+  | 'close'
+
+export async function commandRecorderPanel(
   baseUrl: string,
-  signal: AbortSignal,
+  panelId: string,
+  action: RecorderPanelAction,
+  options?: {
+    sourceId?: string
+    privacyAcknowledged?: boolean
+    signal?: AbortSignal
+  },
 ) {
+  const timeout = AbortSignal.timeout(50_000)
   const response = await fetch(
-    `${baseUrl.replace(/\/$/, '')}/skill-recorder/launch`,
+    `${baseUrl.replace(/\/$/, '')}/skill-recorder/panel`,
     {
       method: 'POST',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        panelId,
+        action,
+        sourceId: options?.sourceId,
+        privacyAcknowledged: options?.privacyAcknowledged,
+      }),
+      signal: options?.signal
+        ? AbortSignal.any([options.signal, timeout])
+        : timeout,
     },
   )
   if (response.status === 404) {
+    throw new Error('本地服务尚未提供录制面板，请更新并重启本地服务后重试。')
+  }
+  const payload = z
+    .object({
+      ok: z.boolean(),
+      error: z.string().optional(),
+      status: panelStatusSchema.optional(),
+    })
+    .safeParse(await response.json().catch(() => null))
+  if (!response.ok || !payload.success || !payload.data.ok) {
     throw new Error(
-      '本地服务尚未加载技能录制入口，请重启 GensideAI 本地服务后重试。',
+      payload.success && payload.data.error
+        ? payload.data.error
+        : '录制器响应无效，请重试。',
     )
   }
-  const payload: unknown = await response.json()
-  if (!response.ok) {
-    const error = z
-      .object({ error: z.object({ message: z.string() }) })
-      .safeParse(payload)
-    throw new Error(
-      error.success
-        ? error.data.error.message
-        : `技能记录器启动失败（HTTP ${response.status}）。`,
-    )
-  }
-  return launchResultSchema.parse(payload)
+  return payload.data.status
 }

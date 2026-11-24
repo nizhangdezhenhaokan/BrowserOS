@@ -57,7 +57,7 @@ WXT 根据这里的目录和文件识别扩展入口。页面入口通常由 `in
 | `screens/connect-mcp/` | 连接应用与 MCP 服务，包含自定义 MCP 添加对话框。 | `/connect-apps` |
 | `screens/customization/` | 外观和工具栏设置。 | `/settings/customization` |
 | `screens/scheduled-tasks/` | 定时任务列表、创建、技能选择和运行结果展示。 | `/scheduled` |
-| `screens/skill-recorder/` | 浏览器自动化中心，本地管理任务、启动独立录制器和关联已保存技能。 | `/skill-recorder` |
+| `screens/skill-recorder/` | 浏览器自动化中心，本地管理任务、打开初始网页及录制侧边栏。 | `/skill-recorder` |
 | `screens/onboarding-ai/` | 首次配置 AI 的引导页。 | `/onboarding/ai` |
 | `screens/features/` | 产品功能介绍与视频展示。 | `/features` |
 
@@ -90,7 +90,7 @@ WXT 根据这里的目录和文件识别扩展入口。页面入口通常由 `in
 | `modules/llm-providers/` | 模型提供商的服务端读写、查询刷新、OAuth 流程和授权状态。 |
 | `modules/local-first-migration/` | 将旧扩展存储中的模型配置、默认提供商、定时任务和运行记录迁移到本地服务，包含等待服务就绪及迁移标记管理。 |
 | `modules/schedules/` | 定时任务及运行记录的 API 请求、React Hooks、辅助逻辑和变更通知。 |
-| `modules/skill-recorder/` | 调用本地服务的 `/skill-recorder/launch`，校验启动结果并处理错误。 |
+| `modules/skill-recorder/` | 为目标标签页打开原生侧边栏，通过 `/skill-recorder/panel` 控制本地录制器。 |
 | `modules/skills/` | 技能相关 API 请求。 |
 | `modules/workspace/` | 工作目录选择、最近目录和当前选中目录的状态管理。 |
 

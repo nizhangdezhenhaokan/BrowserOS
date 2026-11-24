@@ -15,6 +15,7 @@ import type {
   TerminalActionResult,
   TerminalStatus,
 } from "../common/terminal";
+import { registerBrowserRecorderPanel } from "./browser-recorder-panel";
 import { createCollectors } from "./collectors";
 import { installCrashGuards } from "./crash-guards";
 import { Describer } from "./describer/describer";
@@ -66,6 +67,7 @@ let controlsExpanded = false;
 let quitReady = false;
 let quitTask: Promise<void> | null = null;
 let recordingStartPending = false;
+let browserPanelPresentation = process.env.SKILL_RECORDER_PANEL === "1";
 const recordingPrivacy = new RecordingPrivacySession();
 const sensitiveModels = new SensitiveModelManager((status) =>
   broadcast(IPC.sensitiveStatusChanged, status),
@@ -255,6 +257,7 @@ async function requestStopRecording(): Promise<void> {
 }
 
 function showRecordingControls(): void {
+  if (browserPanelPresentation) return;
   const win = ensureRecordingControlsWindow();
   clampRecordingControlsWindow(win);
   if (!win.isVisible()) win.showInactive();
@@ -263,6 +266,7 @@ function showRecordingControls(): void {
 
 /** 首次启动和再次打开共用激活逻辑，避免窗口只出现在任务栏或保持最小化。 */
 function showRecorderWindow(): BrowserWindow {
+  browserPanelPresentation = false;
   if (!recorderWindow || recorderWindow.isDestroyed()) {
     recorderWindow = createRecorderWindow();
   }
@@ -311,6 +315,12 @@ async function requestStartRecording(): Promise<StartResult> {
 
 /** Keep the full HUD and compact overlay mutually exclusive. */
 function syncRecordingWindows(status: RecorderStatus): void {
+  if (browserPanelPresentation) {
+    if (status.state === "recording" && libraryWindow && !libraryWindow.isDestroyed()) {
+      libraryWindow.close();
+    }
+    return;
+  }
   if (status.state === "recording") {
     if (libraryWindow && !libraryWindow.isDestroyed()) libraryWindow.close();
     if (recorderWindow && !recorderWindow.isDestroyed()) recorderWindow.hide();
@@ -493,12 +503,29 @@ app.whenReady().then(async () => {
     broadcast(IPC.statusChanged, status);
     syncRecordingWindows(status);
   });
-  recorderWindow = createRecorderWindow();
+  recorderWindow = createRecorderWindow(!browserPanelPresentation);
   // 首次启动原先只通知服务页面已加载，未执行再次打开时的前置逻辑。
-  recorderWindow.webContents.once("did-finish-load", () => showRecorderWindow());
+  recorderWindow.webContents.once("did-finish-load", () => {
+    if (!browserPanelPresentation) showRecorderWindow();
+  });
+  registerBrowserRecorderPanel({
+    recorder,
+    screens,
+    privacy: recordingPrivacy,
+    startRecording,
+    openLibrary,
+    activatePanel: () => {
+      browserPanelPresentation = true;
+      if (recorderWindow && !recorderWindow.isDestroyed()) recorderWindow.hide();
+      if (recordingControlsWindow && !recordingControlsWindow.isDestroyed()) recordingControlsWindow.hide();
+    },
+  });
 
   // 浏览器通过私有父子进程通道打开窗口，页面加载完成后才向宿主报告启动成功。
   if (process.send) {
+    process.once("disconnect", () => {
+      if (browserPanelPresentation) app.quit();
+    });
     const notifyBrowser = () => {
       if (process.connected) process.send?.({ type: "skill-recorder:ready" }, (error: Error | null) => {
         if (error) log.warn("通知浏览器窗口就绪失败", { function: "notifyBrowser", error });

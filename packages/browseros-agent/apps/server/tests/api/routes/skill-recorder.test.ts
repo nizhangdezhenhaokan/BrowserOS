@@ -300,6 +300,57 @@ describe('技能录制入口', () => {
     })
   })
 
+  it('浏览器侧边栏以隐藏模式复用记录器，通过请求标识接收私有通道响应', async () => {
+    await withProject(async (root) => {
+      const child = new FakeChild()
+      const panelId = randomUUID()
+      let spawns = 0
+      child.on('sent', (value) => {
+        expect(value.type).toBe('skill-recorder:panel-request')
+        expect(value.command.panelId).toBe(panelId)
+        queueMicrotask(() => {
+          child.emit('message', {
+            type: 'skill-recorder:panel-response',
+            id: randomUUID(),
+            result: { ok: false },
+          })
+          child.emit('message', {
+            type: 'skill-recorder:panel-response',
+            id: value.id,
+            result: { ok: true, action: value.command.action },
+          })
+        })
+      })
+      const launcher = new SkillRecorderLauncher({
+        projectDirectory: root,
+        prepareRuntime: async () => ({
+          executable: 'reviewed-electron',
+          env: {},
+        }),
+        spawnProcess: ((_executable, _args, options) => {
+          spawns++
+          expect(options?.env?.SKILL_RECORDER_PANEL).toBe('1')
+          queueMicrotask(() =>
+            child.emit('message', { type: 'skill-recorder:ready' }),
+          )
+          return child as unknown as ChildProcess
+        }) as typeof spawn,
+      })
+
+      await expect(
+        launcher.commandPanel({ action: 'close', panelId }),
+      ).resolves.toEqual({ ok: true })
+      expect(spawns).toBe(0)
+      for (const action of ['connect', 'status', 'close'] as const) {
+        await expect(
+          launcher.commandPanel({ action, panelId }),
+        ).resolves.toEqual({ ok: true, action })
+      }
+      expect(spawns).toBe(1)
+      expect(child.sent).toHaveLength(3)
+    })
+  })
+
   it('运行时校验失败不创建进程，窗口启动超时后释放任务以便重试', async () => {
     await withProject(async (root) => {
       let spawns = 0

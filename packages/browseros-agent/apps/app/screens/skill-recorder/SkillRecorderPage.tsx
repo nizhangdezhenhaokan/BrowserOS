@@ -10,7 +10,7 @@ import {
   TriangleAlert,
   Video,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import {
@@ -34,7 +34,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { useAgentServerUrl } from '@/modules/browseros/agent-server-url.hooks'
-import { launchSkillRecorder } from '@/modules/skill-recorder/client'
+import { openRecorderTab } from '@/modules/skill-recorder/browser-tab'
 import './automation-center.css'
 import {
   AgentBadges,
@@ -73,40 +73,26 @@ export function SkillRecorderPage() {
   const [deleting, setDeleting] = useState(false)
   const { baseUrl, error: serviceError } = useAgentServerUrl(5000)
   const [opening, setOpening] = useState(false)
-  const operation = useRef<AbortController | null>(null)
-  const canRecord = !!baseUrl && !opening
+  const openingRecorder = useRef(false)
+  const canRecord = !opening
   const taskToDelete =
     confirmation?.type === 'delete' ? confirmation.task : null
 
-  useEffect(
-    () => () => {
-      operation.current?.abort()
-      operation.current = null
-    },
-    [],
-  )
-
-  async function openRecorder() {
-    if (!baseUrl || operation.current) return
-    const controller = new AbortController()
-    operation.current = controller
+  async function openRecorder(task: AutomationTask) {
+    if (openingRecorder.current) return
+    openingRecorder.current = true
     setOpening(true)
     try {
-      await launchSkillRecorder(baseUrl, controller.signal)
-      if (!controller.signal.aborted)
-        toast.success('录制器已打开，请在录制窗口中操作。')
+      await openRecorderTab(task)
     } catch (cause) {
-      if (controller.signal.aborted) return
       toast.error(
         cause instanceof Error ? cause.message : '无法打开录制器，请重试。',
       )
       // biome-ignore lint/suspicious/noConsole: 本地故障日志保留异常上下文。
       console.error('打开技能记录器失败', cause)
     } finally {
-      if (operation.current === controller) {
-        operation.current = null
-        setOpening(false)
-      }
+      openingRecorder.current = false
+      setOpening(false)
     }
   }
 
@@ -115,12 +101,12 @@ export function SkillRecorderPage() {
     await updateAutomationTasks((current) => [task, ...current])
     setCreating(false)
     setParams({ task: task.id })
-    if (record) void openRecorder()
+    if (record) void openRecorder(task)
   }
 
   function recordTask(task: AutomationTask) {
     if (task.skillId) setConfirmation({ type: 'record', task, open: true })
-    else void openRecorder()
+    else void openRecorder(task)
   }
 
   function closeConfirmation() {
@@ -134,7 +120,7 @@ export function SkillRecorderPage() {
     if (!confirmation?.open || deleting) return
     if (confirmation.type === 'record') {
       closeConfirmation()
-      await openRecorder()
+      await openRecorder(confirmation.task)
       return
     }
     setDeleting(true)

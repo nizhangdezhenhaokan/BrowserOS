@@ -29,6 +29,11 @@ import { selectedTextStorage } from '@/lib/selected-text/selectedTextStorage'
 import { sentry } from '@/lib/sentry/sentry'
 import { stopAgentStorage } from '@/lib/stop-agent/stop-agent-storage'
 import { startLocalFirstMigration } from '@/modules/local-first-migration/start-local-first-migration'
+import {
+  getRecorderTab,
+  removeRecorderTab,
+} from '@/modules/skill-recorder/browser-tab'
+import { commandRecorderPanel } from '@/modules/skill-recorder/client'
 import { scheduledJobRuns } from './scheduledJobRuns'
 
 const LEGACY_TOOL_APPROVAL_STORAGE_KEYS = [
@@ -114,6 +119,19 @@ export default defineBackground(() => {
     if (tab.id !== undefined) preparePanel(tab.id)
   })
 
+  function closeRecorderPanel(tabId: number, tabRemoved = false) {
+    void tasks.run('skill-recorder:close-panel', async (signal) => {
+      const context = await getRecorderTab(tabId)
+      if (!context) return
+      if (tabRemoved) await removeRecorderTab(tabId)
+      const baseUrl = await getAgentServerUrl()
+      await commandRecorderPanel(baseUrl, context.panelId, 'close', { signal })
+    })
+  }
+  chrome.sidePanel.onClosed?.addListener(({ tabId }) => {
+    if (tabId !== undefined) closeRecorderPanel(tabId)
+  })
+
   void tasks.run('capabilities:initialize', () => Capabilities.initialize())
 
   void tasks.run('scheduled-jobs:initialize', scheduledJobRuns)
@@ -197,6 +215,7 @@ export default defineBackground(() => {
   })
 
   chrome.tabs.onRemoved.addListener((tabId) => {
+    closeRecorderPanel(tabId, true)
     void tasks.run('conversation-panel:remove-tab', () =>
       conversationPanelBroker.removeTab(tabId),
     )

@@ -46,8 +46,9 @@ function registerDevelopmentDevToolsShortcut(win: BrowserWindow): void {
   });
 }
 
-export function createRecorderWindow(): BrowserWindow {
+export function createRecorderWindow(show = true): BrowserWindow {
   const win = new BrowserWindow({
+    show,
     width: RECORDER.width,
     height: RECORDER.height,
     resizable: false,
