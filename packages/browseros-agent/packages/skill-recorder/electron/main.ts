@@ -24,6 +24,7 @@ import { registerIpc } from "./ipc";
 import { createLogger } from "./logger";
 import { SensitiveModelManager } from "./sensitive/model-manager";
 import { RecorderController } from "./recorder/controller";
+import { registerReplayRecording } from "./recorder/replay-events";
 import { RecordingPrivacySession } from "./recording-privacy";
 import { deleteSession } from "./sessions";
 import { SkillBuilder } from "./skillbuilder/builder";
@@ -526,6 +527,7 @@ app.whenReady().then(async () => {
     process.once("disconnect", () => {
       if (browserPanelPresentation) app.quit();
     });
+    registerReplayRecording(recorder);
     const notifyBrowser = () => {
       if (process.connected) process.send?.({ type: "skill-recorder:ready" }, (error: Error | null) => {
         if (error) log.warn("通知浏览器窗口就绪失败", { function: "notifyBrowser", error });

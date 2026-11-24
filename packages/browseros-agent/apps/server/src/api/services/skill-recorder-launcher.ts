@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import type { ReplayEvent } from '@browseros/shared/schemas/recorded-replay'
 import { logger } from '../../lib/logger'
 import { SkillError } from '../../lib/skills/registry'
 import {
@@ -106,9 +107,60 @@ async function prepareReviewedRuntime(root: string): Promise<Runtime> {
 
 export class SkillRecorderLauncher {
   private child: ChildProcess | null = null
+  private replaySession: string | null = null
   private pending: Promise<RecorderLaunchResult> | null = null
 
   constructor(private readonly options: LauncherOptions = {}) {}
+
+  get activeReplaySession(): string | null {
+    return this.child?.connected ? this.replaySession : null
+  }
+
+  /** 只有当前记录器公开的会话可以接收浏览器动作。 */
+  recordReplayAction(session: string, event: ReplayEvent): Promise<boolean> {
+    const child = this.child
+    if (!child?.connected || session !== this.replaySession)
+      return Promise.resolve(false)
+    return new Promise((resolve) => {
+      const id = event.action === 'mark' ? randomUUID() : undefined
+      const finish = (accepted: boolean) => {
+        if (timer) clearTimeout(timer)
+        child.off('message', receive)
+        resolve(accepted)
+      }
+      const receive = (input: unknown) => {
+        if (!input || typeof input !== 'object') return
+        const reply = input as {
+          type?: string
+          id?: string
+          accepted?: boolean
+        }
+        if (
+          reply.type === 'skill-recorder:replay-accepted' &&
+          reply.id === id
+        ) {
+          finish(reply.accepted === true)
+        }
+      }
+      const timer = id ? setTimeout(() => finish(false), 1200) : null
+      if (id) child.on('message', receive)
+      child.send(
+        { type: 'skill-recorder:replay-action', session, event, id },
+        (error) => {
+          if (error)
+            logger.warn('转发技能录制动作失败', {
+              function: 'recordReplayAction',
+              session,
+              action: event.action,
+              exceptionType: error.name,
+              message: error.message,
+              stack: error.stack,
+            })
+          if (error || !id) finish(!error)
+        },
+      )
+    })
+  }
 
   /** 多个页面同时点击也只启动一次；已有窗口通过私有进程通道显示到前台。 */
   launch(
@@ -247,6 +299,16 @@ export class SkillRecorderLauncher {
           saveId?: unknown
           name?: unknown
           markdown?: unknown
+          replay?: unknown
+          session?: unknown
+        }
+        if (
+          message.type === 'skill-recorder:replay-session' &&
+          this.child === child
+        ) {
+          this.replaySession =
+            typeof message.session === 'string' ? message.session : null
+          return
         }
         if (typeof message.id !== 'string' || message.id.length > 128) return
         if (message.type === 'skill-recorder:config-request') {
@@ -256,6 +318,7 @@ export class SkillRecorderLauncher {
             saveId: message.saveId,
             name: message.name,
             markdown: message.markdown,
+            ...(message.replay !== undefined && { replay: message.replay }),
           })
         }
       })
@@ -270,7 +333,10 @@ export class SkillRecorderLauncher {
         }),
       )
       child.once('exit', (code, signal) => {
-        if (this.child === child) this.child = null
+        if (this.child === child) {
+          this.child = null
+          this.replaySession = null
+        }
         logger.info('技能记录器进程已退出', {
           function: 'SkillRecorderLauncher.openWindow',
           pid: child.pid,

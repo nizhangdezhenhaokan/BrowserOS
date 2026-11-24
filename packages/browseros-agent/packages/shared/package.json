@@ -18,6 +18,10 @@
       "types": "./src/schedules.ts",
       "default": "./src/schedules.ts"
     },
+    "./schemas/recorded-replay": {
+      "types": "./src/schemas/recorded-replay.ts",
+      "default": "./src/schemas/recorded-replay.ts"
+    },
     "./constants/attachments": {
       "types": "./src/constants/attachments.ts",
       "default": "./src/constants/attachments.ts"

@@ -10,7 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { RecorderSkillStore } from '../../../src/api/services/skill-recorder-skills'
 import {
   configureSkillsDirectory,
@@ -45,6 +45,7 @@ describe('浏览器保存录制器技能', () => {
       join(directory, '.skills', 'recorded-task', 'SKILL.md'),
     )
     expect(await readFile(first.path, 'utf8')).toBe(markdown)
+    expect(await readdir(dirname(first.path))).toEqual(['SKILL.md'])
     const second = await store.save({ ...request, saveId: randomUUID() })
     expect(second.id).toBe('recorded-task-2')
     expect((await scanSkills()).skills.map((skill) => skill.id)).toEqual([
@@ -54,6 +55,39 @@ describe('浏览器保存录制器技能', () => {
     await expect(
       store.save({ ...request, markdown: `${markdown}changed` }),
     ).rejects.toThrow('重新审阅')
+  })
+
+  it('有位置标记时同时保存技能说明、Python 入口和录制计划', async () => {
+    const store = new RecorderSkillStore()
+    const replay = {
+      version: 1,
+      events: [
+        {
+          action: 'mark',
+          kind: 'detail',
+          tab: 1,
+          url: 'https://example.com/detail',
+        },
+      ],
+    }
+    const request = {
+      saveId: randomUUID(),
+      name: 'recorded-task',
+      markdown,
+      replay,
+    }
+    const saved = await store.save(request)
+    const root = dirname(saved.path)
+    expect(
+      await readFile(join(root, 'scripts', 'replay.py'), 'utf8'),
+    ).toContain('async def capture_detail')
+    expect(
+      JSON.parse(await readFile(join(root, 'scripts', 'replay.json'), 'utf8')),
+    ).toEqual(replay)
+    expect(await store.save(request)).toEqual(saved)
+    await expect(
+      store.save({ ...request, replay: { ...replay, events: [] } }),
+    ).rejects.toThrow()
   })
 
   it('非法目录名和文档不会写入，目录写入失败后可用同一预览重试', async () => {
