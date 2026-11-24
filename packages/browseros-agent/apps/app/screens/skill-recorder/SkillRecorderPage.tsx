@@ -7,6 +7,7 @@ import {
   Plus,
   Search,
   Trash2,
+  TriangleAlert,
   Video,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -52,7 +53,11 @@ import {
   useAutomationTasks,
 } from './automation-tasks'
 
-type TaskConfirmation = { type: 'record' | 'delete'; task: AutomationTask }
+type TaskConfirmation = {
+  type: 'record' | 'delete'
+  task: AutomationTask
+  open: boolean
+}
 
 export function SkillRecorderPage() {
   const [params, setParams] = useSearchParams()
@@ -70,6 +75,8 @@ export function SkillRecorderPage() {
   const [opening, setOpening] = useState(false)
   const operation = useRef<AbortController | null>(null)
   const canRecord = !!baseUrl && !opening
+  const taskToDelete =
+    confirmation?.type === 'delete' ? confirmation.task : null
 
   useEffect(
     () => () => {
@@ -112,14 +119,21 @@ export function SkillRecorderPage() {
   }
 
   function recordTask(task: AutomationTask) {
-    if (task.skillId) setConfirmation({ type: 'record', task })
+    if (task.skillId) setConfirmation({ type: 'record', task, open: true })
     else void openRecorder()
   }
 
+  function closeConfirmation() {
+    // 保留当前确认项，供弹窗播放退出动画。
+    setConfirmation((current) =>
+      current?.open ? { ...current, open: false } : current,
+    )
+  }
+
   async function confirmAction() {
-    if (!confirmation) return
+    if (!confirmation?.open || deleting) return
     if (confirmation.type === 'record') {
-      setConfirmation(null)
+      closeConfirmation()
       await openRecorder()
       return
     }
@@ -128,7 +142,7 @@ export function SkillRecorderPage() {
       await updateAutomationTasks((current) =>
         current.filter(({ id }) => id !== confirmation.task.id),
       )
-      setConfirmation(null)
+      closeConfirmation()
       toast.success('任务已删除。')
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : '无法删除任务。')
@@ -138,6 +152,7 @@ export function SkillRecorderPage() {
   }
 
   const query = search.trim().toLocaleLowerCase()
+  // 本地记录将新任务放在数组开头，列表反向显示以保持创建顺序。
   const visibleTasks = tasks
     .filter((task) =>
       [
@@ -146,7 +161,7 @@ export function SkillRecorderPage() {
         ...(task.agent === 'audit' ? [AUDIT_AGENT, task.department] : []),
       ].some((value) => value.toLocaleLowerCase().includes(query)),
     )
-    .sort((first, second) => Number(!!first.skillId) - Number(!!second.skillId))
+    .reverse()
 
   return (
     <main
@@ -220,7 +235,9 @@ export function SkillRecorderPage() {
                     setParams({ task: task.id })
                     recordTask(task)
                   }}
-                  onDelete={() => setConfirmation({ type: 'delete', task })}
+                  onDelete={() =>
+                    setConfirmation({ type: 'delete', task, open: true })
+                  }
                 />
               ))}
             </div>
@@ -258,25 +275,58 @@ export function SkillRecorderPage() {
         )}
       </Dialog>
       <AlertDialog
-        open={!!confirmation}
-        onOpenChange={(open) => !open && !deleting && setConfirmation(null)}
+        open={confirmation?.open ?? false}
+        onOpenChange={(open) => !open && !deleting && closeConfirmation()}
       >
-        <AlertDialogContent className="gap-3 rounded-xl border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="font-bold text-sm">
-              {confirmation?.type === 'delete'
-                ? '删除自动化任务？'
-                : '重新录制任务？'}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="wrap-anywhere text-xs">
-              {confirmation?.type === 'delete'
-                ? `确定删除任务「${confirmation.task.name}」？`
-                : '录制并保存新技能后，可在任务详情中更换关联技能。'}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
+        <AlertDialogContent
+          className={cn(
+            'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900',
+            taskToDelete
+              ? 'w-[calc(100%-2rem)] max-w-sm gap-4 rounded-2xl p-5 shadow-2xl sm:max-w-sm'
+              : 'gap-3 rounded-xl',
+          )}
+        >
+          {taskToDelete ? (
+            <>
+              <AlertDialogHeader className="flex-row items-center gap-3 text-left">
+                <div className="grid size-9 shrink-0 place-items-center rounded-full bg-rose-50 text-rose-600 dark:bg-rose-950 dark:text-rose-400">
+                  <TriangleAlert aria-hidden="true" className="size-5" />
+                </div>
+                <div className="min-w-0">
+                  <AlertDialogTitle className="font-bold text-slate-800 text-sm dark:text-slate-100">
+                    确认删除该自动化任务？
+                  </AlertDialogTitle>
+                  <AlertDialogDescription className="mt-0.5 text-slate-500 text-xs dark:text-slate-400">
+                    删除后无法恢复。
+                  </AlertDialogDescription>
+                </div>
+              </AlertDialogHeader>
+              <p
+                className="min-w-0 truncate rounded-lg border border-slate-100 bg-slate-50 p-2.5 font-medium text-slate-700 text-xs dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
+                title={`任务：${taskToDelete.name}`}
+              >
+                任务：{taskToDelete.name}
+              </p>
+            </>
+          ) : (
+            <AlertDialogHeader>
+              <AlertDialogTitle className="font-bold text-sm">
+                重新录制任务？
+              </AlertDialogTitle>
+              <AlertDialogDescription className="wrap-anywhere text-xs">
+                录制并保存新技能后，可在任务详情中更换关联技能。
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+          )}
+          <AlertDialogFooter
+            className={taskToDelete ? 'flex-row justify-end pt-1' : undefined}
+          >
             <AlertDialogCancel
-              className="h-[30px] rounded-lg text-xs"
+              className={cn(
+                'h-[30px] rounded-lg text-xs',
+                taskToDelete &&
+                  'border-slate-200 bg-white px-3.5 text-slate-600 shadow-none hover:bg-slate-100 hover:text-slate-800 focus-visible:border-blue-500 focus-visible:ring-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:focus-visible:border-blue-500 dark:hover:bg-slate-800 dark:hover:text-slate-100',
+              )}
               disabled={deleting}
             >
               取消
@@ -284,13 +334,17 @@ export function SkillRecorderPage() {
             <Button
               type="button"
               size="sm"
-              className="h-[30px] rounded-lg bg-rose-600 text-white text-xs hover:bg-rose-700"
+              className={cn(
+                'h-[30px] rounded-lg bg-rose-600 text-white text-xs hover:bg-rose-700',
+                taskToDelete &&
+                  'px-4 font-semibold shadow-2xs focus-visible:outline-1 focus-visible:outline-blue-500 focus-visible:outline-solid focus-visible:ring-0 active:scale-95',
+              )}
               disabled={
                 deleting || (confirmation?.type === 'record' && !canRecord)
               }
               onClick={() => void confirmAction()}
             >
-              {confirmation?.type === 'delete' ? '确认删除' : '确认重新录制'}
+              {taskToDelete ? '确认删除' : '确认重新录制'}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

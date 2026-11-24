@@ -28,6 +28,7 @@ export function AutomationTaskFields({ task }: { task?: TaskFields }) {
   const [agent, setAgent] = useState(task?.agent ?? 'none')
   const [agentNoticeOpen, setAgentNoticeOpen] = useState(false)
   const agentSelect = useRef<HTMLSelectElement>(null)
+  const requireUrl = task !== undefined
 
   return (
     <div className="space-y-3.5 font-medium text-slate-700 text-xs dark:text-slate-200">
@@ -67,7 +68,14 @@ export function AutomationTaskFields({ task }: { task?: TaskFields }) {
         />
       </label>
       <label htmlFor={`${id}-url`} className="grid gap-2">
-        <span>初始 URL</span>
+        <span>
+          初始 URL
+          {requireUrl && (
+            <span aria-hidden="true" className="ml-1 text-rose-600">
+              *
+            </span>
+          )}
+        </span>
         <Input
           id={`${id}-url`}
           name="url"
@@ -75,6 +83,7 @@ export function AutomationTaskFields({ task }: { task?: TaskFields }) {
           spellCheck={false}
           defaultValue={task?.url}
           placeholder="https://..."
+          required={requireUrl}
           className={`${inputClass} font-mono`}
         />
       </label>

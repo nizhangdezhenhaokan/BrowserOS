@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 import {
   ArrowLeft,
   Bot,
-  ExternalLink,
   FileClock,
   FileText,
   FolderTree,
@@ -98,7 +97,9 @@ export function AutomationTaskDetails({
     setSaveState('saving')
     setError('')
     try {
-      await editAutomationTask(task.id, readTaskForm(event.currentTarget))
+      const fields = readTaskForm(event.currentTarget)
+      if (!fields.url) throw new Error('请填写初始 URL。')
+      await editAutomationTask(task.id, fields)
       setSaveState('saved')
     } catch (cause) {
       setSaveState('idle')
@@ -204,17 +205,6 @@ export function AutomationTaskDetails({
               <AutomationTaskFields task={task} />
             </fieldset>
           </form>
-          {task.url && (
-            <a
-              href={task.url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-blue-700 text-xs hover:underline dark:text-blue-400"
-            >
-              打开初始地址
-              <ExternalLink aria-hidden="true" className="size-3" />
-            </a>
-          )}
           {saveState === 'saved' && (
             <p
               role="status"
