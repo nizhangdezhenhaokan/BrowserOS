@@ -1,5 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Circle, Loader2, Square, WandSparkles } from 'lucide-react'
+import {
+  Crosshair,
+  ListFilter,
+  Loader2,
+  Pause,
+  Play,
+  Square,
+  WandSparkles,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
   AlertDialog,
@@ -12,24 +20,53 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { useAgentServerUrl } from '@/modules/browseros/agent-server-url.hooks'
-import type { RecorderTab } from '@/modules/skill-recorder/browser-tab'
+import {
+  focusedRecordingWindow,
+  markRecordingPage,
+  type RecorderTab,
+} from '@/modules/skill-recorder/browser-tab'
 import {
   commandRecorderPanel,
   type RecorderPanelAction,
   type RecorderPanelStatus,
 } from '@/modules/skill-recorder/client'
+import {
+  replayMarkerKeys,
+  replayMarkerShortcut,
+} from '@/modules/skill-recorder/markers'
+import { primaryButtonClass } from './AutomationTaskForm'
+
+const markerActions = [
+  {
+    kind: 'detail',
+    shortcut: replayMarkerKeys.detail,
+    label: '捕获当前界面数据',
+    Icon: Crosshair,
+  },
+  {
+    kind: 'list',
+    shortcut: replayMarkerKeys.list,
+    label: '循环获取当前界面列表中的数据',
+    Icon: ListFilter,
+  },
+] as const
 
 const eventLabels: Record<string, string> = {
   'session.start': '开始录制',
   'session.stop': '结束录制',
-  'video.start': '开始捕获屏幕',
-  'video.stop': '结束捕获屏幕',
+  'video.start': '开始捕获窗口',
+  'video.stop': '结束捕获窗口',
   'frame.captured': '记录画面',
   'browser.url': '网页导航',
-  'app.activate': '切换活动窗口',
-  'app.title-change': '窗口标题更新',
-  'clipboard.change': '剪贴板变化',
+  'browser.action': '网页操作',
   marker: '添加标记',
+}
+
+const pendingLabels: Partial<Record<RecorderPanelAction, string>> = {
+  start: '正在启动录制…',
+  pause: '正在暂停录制…',
+  resume: '正在继续录制…',
+  stop: '正在保存录制…',
 }
 
 function formatElapsed(ms: number) {
@@ -37,14 +74,80 @@ function formatElapsed(ms: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 }
 
+function LiveElapsedTime({ startedAt }: { startedAt: number }) {
+  const [elapsed, setElapsed] = useState(() => Date.now() - startedAt)
+
+  useEffect(() => {
+    let timeout: number
+    const tick = () => {
+      const elapsed = Math.max(0, Date.now() - startedAt)
+      setElapsed(elapsed)
+      timeout = window.setTimeout(tick, 1000 - (elapsed % 1000))
+    }
+    tick()
+    return () => window.clearTimeout(timeout)
+  }, [startedAt])
+
+  return formatElapsed(elapsed)
+}
+
 function recorderStatusText(status?: RecorderPanelStatus, hasError = false) {
   if (!status) return hasError ? '录制器连接失败' : '正在连接录制器…'
+  if (status.saving) return pendingLabels.stop
+  if (status.paused) return '录制已暂停'
   if (status.recording) return '录制中'
   if (status.processing) return '正在处理录制'
   return status.canReview ? '录制已完成' : '未开始（待命）'
 }
 
-export function BrowserRecorderPanel({ panelId, taskName }: RecorderTab) {
+function RecorderReadout({
+  status,
+  pendingAction,
+  submittedAt,
+  hasError,
+}: {
+  status?: RecorderPanelStatus
+  pendingAction?: RecorderPanelAction
+  submittedAt: number
+  hasError: boolean
+}) {
+  const startedAt = status?.startedAt
+  const freezing = pendingAction === 'pause' || pendingAction === 'stop'
+  const fallbackElapsed = status?.elapsedMs ?? status?.events.at(-1)?.t ?? 0
+  const elapsed =
+    freezing && startedAt != null ? submittedAt - startedAt : fallbackElapsed
+  const dot =
+    status?.paused || status?.saving || freezing
+      ? 'bg-amber-500'
+      : status?.recording
+        ? 'bg-rose-500'
+        : 'bg-slate-400'
+
+  return (
+    <div className="flex items-center justify-between gap-2 text-xs">
+      <span className="flex items-center gap-2 font-semibold">
+        <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
+        <span role="status">
+          {(pendingAction && pendingLabels[pendingAction]) ||
+            recorderStatusText(status, hasError)}
+        </span>
+      </span>
+      <time className="font-mono tabular-nums">
+        {startedAt == null || freezing || status?.saving ? (
+          formatElapsed(elapsed)
+        ) : (
+          <LiveElapsedTime key={startedAt} startedAt={startedAt} />
+        )}
+      </time>
+    </div>
+  )
+}
+
+export function BrowserRecorderPanel({
+  panelId,
+  taskName,
+  tabId,
+}: RecorderTab & { tabId: number }) {
   const { baseUrl, error: serviceError } = useAgentServerUrl(5000)
   const client = useQueryClient()
   const connectedUrl = useRef<string | null>(null)
@@ -55,16 +158,21 @@ export function BrowserRecorderPanel({ panelId, taskName }: RecorderTab) {
   const command = useMutation({
     mutationFn: async (options: {
       action: RecorderPanelAction
-      sourceId?: string
       privacyAcknowledged?: boolean
     }) => {
       if (!baseUrl) throw new Error('本地服务尚未连接。')
       await client.cancelQueries({ queryKey })
-      return commandRecorderPanel(baseUrl, panelId, options.action, options)
+      const window =
+        options.action === 'start'
+          ? await focusedRecordingWindow(tabId)
+          : undefined
+      return commandRecorderPanel(baseUrl, panelId, options.action, {
+        ...options,
+        window,
+      })
     },
     onSuccess: (status) => {
       if (status) client.setQueryData(queryKey, status)
-      setPrivacyOpen(false)
     },
   })
 
@@ -90,100 +198,131 @@ export function BrowserRecorderPanel({ panelId, taskName }: RecorderTab) {
   const status = connection.data
   const events = status?.events
   const latestEvent = events?.at(-1)
-  const error = connection.error ?? command.error ?? serviceError
-  const disabled = command.isPending || connection.isError
+  const {
+    mutate: markPage,
+    isPending: markingPage,
+    error: markerError,
+  } = useMutation({
+    mutationFn: (kind: (typeof markerActions)[number]['kind']) =>
+      markRecordingPage(tabId, kind),
+  })
+  const error =
+    connection.error ??
+    command.error ??
+    (status?.recording ? markerError : null) ??
+    serviceError
+  const pendingAction = command.isPending
+    ? command.variables?.action
+    : undefined
+  const saving = pendingAction === 'stop' || status?.saving
+  const disabled = command.isPending || connection.isError || saving
+  const changingRecording =
+    pendingAction === 'start' ||
+    pendingAction === 'pause' ||
+    pendingAction === 'resume'
+  const recording = status?.recording ?? false
+  const paused = status?.paused ?? false
+  const toggleLabel = paused ? '继续录制' : recording ? '暂停录制' : '开始录制'
+  const ToggleIcon = recording && !paused ? Pause : Play
+  const stopLabel = '停止录制并准备生成任务'
+  const canMark = recording && !paused && !disabled && !markingPage
 
   useEffect(() => {
     const log = eventLog.current
     if (log && latestEvent) log.scrollTop = log.scrollHeight
   }, [latestEvent])
 
+  useEffect(() => {
+    if (!canMark) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      const kind = replayMarkerShortcut(event)
+      if (!kind || !event.isTrusted) return
+      event.preventDefault()
+      if (!event.repeat) markPage(kind)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [canMark, markPage])
+
   return (
-    <main className="flex h-dvh min-h-0 flex-col bg-white text-slate-800 dark:bg-slate-950 dark:text-slate-100">
+    <main
+      aria-label="技能录制器"
+      className="flex h-dvh min-h-0 flex-col bg-white text-slate-800 dark:bg-slate-950 dark:text-slate-100"
+    >
       <header className="space-y-2 border-slate-200 border-b bg-slate-50 px-3 py-3 dark:border-slate-800 dark:bg-slate-900">
-        <h1 className="font-bold text-sm">技能记录器</h1>
         <p
           className="truncate text-slate-500 text-xs dark:text-slate-400"
           title={taskName}
         >
           {taskName}
         </p>
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="flex items-center gap-2 font-semibold">
-            <span
-              aria-hidden="true"
-              className={
-                status?.recording
-                  ? 'size-2 rounded-full bg-rose-500'
-                  : 'size-2 rounded-full bg-slate-400'
-              }
-            />
-            {recorderStatusText(status, !!error)}
-          </span>
-          <time className="font-mono tabular-nums">
-            {formatElapsed(
-              status?.startedAt
-                ? Date.now() - status.startedAt
-                : (events?.at(-1)?.t ?? 0),
-            )}
-          </time>
-        </div>
+        <RecorderReadout
+          status={status}
+          pendingAction={pendingAction}
+          submittedAt={command.submittedAt}
+          hasError={!!error}
+        />
         <div className="grid grid-cols-2 gap-2">
           <Button
             type="button"
-            variant="outline"
             size="sm"
-            aria-label="开始录制"
-            title="开始录制"
-            disabled={disabled || !status?.selectedScreen || status.recording}
-            onClick={() =>
-              status?.privacyWarningRequired
-                ? setPrivacyOpen(true)
-                : command.mutate({ action: 'start' })
-            }
+            className="h-[30px] rounded-lg bg-emerald-600 text-white [--ring:#059669] hover:bg-emerald-700 active:scale-95"
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            disabled={disabled || !status}
+            onClick={() => {
+              if (recording) {
+                command.mutate({ action: paused ? 'resume' : 'pause' })
+                return
+              }
+              command.reset()
+              setPrivacyOpen(true)
+            }}
           >
-            {command.isPending && command.variables?.action === 'start' ? (
-              <Loader2 className="animate-spin" />
+            {changingRecording ? (
+              <Loader2 aria-hidden="true" className="animate-spin" />
             ) : (
-              <Circle
-                aria-hidden="true"
-                className="fill-current text-rose-600"
-              />
+              <ToggleIcon aria-hidden="true" className="fill-current" />
             )}
           </Button>
           <Button
             type="button"
-            variant="outline"
             size="sm"
-            aria-label="停止录制"
-            title="停止录制"
-            disabled={command.isPending || !status?.recording}
+            className="h-[30px] rounded-lg bg-rose-600 text-white [--ring:#e11d48] hover:bg-rose-700 active:scale-95"
+            aria-label={stopLabel}
+            title={stopLabel}
+            disabled={command.isPending || saving || !recording}
             onClick={() => command.mutate({ action: 'stop' })}
           >
-            <Square aria-hidden="true" className="fill-current" />
+            {saving ? (
+              <Loader2 aria-hidden="true" className="animate-spin" />
+            ) : (
+              <Square aria-hidden="true" className="fill-current" />
+            )}
           </Button>
         </div>
-        <label className="grid gap-1.5 text-xs">
-          <span>录制屏幕</span>
-          <select
-            value={status?.selectedScreen ?? ''}
-            disabled={!status?.screens.length || disabled || status.recording}
-            onChange={(event) =>
-              command.mutate({
-                action: 'select-screen',
-                sourceId: event.target.value,
-              })
-            }
-            className="h-8 min-w-0 rounded-lg border border-slate-200 bg-white px-2 dark:border-slate-700 dark:bg-slate-950"
-          >
-            {!status?.selectedScreen && <option value="">暂无可用屏幕</option>}
-            {status?.screens.map(({ id, label }) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="space-y-1.5 pt-0.5">
+          {markerActions.map(({ kind, shortcut, label, Icon }) => (
+            <button
+              key={kind}
+              type="button"
+              aria-label={label}
+              aria-keyshortcuts={shortcut}
+              disabled={!canMark}
+              className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-blue-200/80 bg-blue-50/70 px-2.5 py-1.5 text-left text-slate-900 shadow-2xs transition-all hover:border-blue-300 hover:bg-blue-100/80 focus-visible:outline-2 focus-visible:outline-blue-600 active:scale-95 disabled:cursor-default disabled:opacity-60 disabled:active:scale-100 dark:border-blue-900 dark:bg-blue-950/40 dark:text-slate-100 dark:hover:bg-blue-900/40"
+              onClick={() => markPage(kind)}
+            >
+              <kbd className="shrink-0 rounded bg-blue-600 px-1.5 py-0.5 font-bold font-mono text-[10.5px] text-white shadow-2xs">
+                {shortcut}
+              </kbd>
+              <span className="min-w-0 flex-1 font-bold text-xs">{label}</span>
+              <Icon
+                aria-hidden="true"
+                className="size-3.5 shrink-0 text-blue-500"
+              />
+            </button>
+          ))}
+        </div>
         {error && !privacyOpen && (
           <div className="space-y-2">
             <p role="alert" className="wrap-anywhere text-destructive text-xs">
@@ -255,24 +394,25 @@ export function BrowserRecorderPanel({ panelId, taskName }: RecorderTab) {
           <AlertDialogHeader>
             <AlertDialogTitle className="text-sm">录制前须知</AlertDialogTitle>
             <AlertDialogDescription className="text-xs leading-relaxed">
-              技能记录器会采集所选屏幕及系统活动。请勿在录制时展示密码、密钥和其他敏感信息。
+              技能记录器会采集当前浏览器窗口的画面和网页操作。请勿在录制时展示密码、密钥和其他敏感信息。
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {command.error && (
-            <p role="alert" className="wrap-anywhere text-destructive text-xs">
-              {command.error.message}
-            </p>
-          )}
           <AlertDialogFooter className="flex-row justify-end">
-            <AlertDialogCancel disabled={command.isPending}>
+            <AlertDialogCancel
+              className="h-[30px] rounded-lg px-3 text-xs [--ring:#2563eb]"
+              disabled={command.isPending}
+            >
               取消
             </AlertDialogCancel>
             <Button
               type="button"
+              size="sm"
+              className={primaryButtonClass}
               disabled={command.isPending}
-              onClick={() =>
+              onClick={() => {
+                setPrivacyOpen(false)
                 command.mutate({ action: 'start', privacyAcknowledged: true })
-              }
+              }}
             >
               开始录制
             </Button>

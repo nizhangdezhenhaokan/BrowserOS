@@ -1,4 +1,9 @@
 import { openSidePanel } from '@/lib/browseros/toggleSidePanel'
+import {
+  type ReplayMarkerKind,
+  RuntimeMessageType,
+  sendRuntimeMessage,
+} from '@/lib/messaging/runtime/runtimeMessages'
 
 export type RecorderTab = { panelId: string; taskName: string }
 
@@ -14,6 +19,39 @@ export async function getRecorderTab(
 
 export function removeRecorderTab(tabId: number) {
   return chrome.storage.session.remove(storageKey(tabId))
+}
+
+async function focusedRecordingTab(tabId: number) {
+  const tab = await chrome.tabs.get(tabId)
+  const window = await chrome.windows.get(tab.windowId, { populate: true })
+  const activeTab = window.tabs?.find((candidate) => candidate.active)
+  if (!window.focused || !activeTab) {
+    throw new Error('请在要录制的浏览器窗口中重试。')
+  }
+  return activeTab
+}
+
+export async function focusedRecordingWindow(tabId: number) {
+  const tab = await focusedRecordingTab(tabId)
+  const title = tab.title?.trim()
+  if (!title) throw new Error('请等待当前网页加载后再开始录制。')
+  return { id: tab.windowId, title: title.slice(0, 4096) }
+}
+
+export async function markRecordingPage(tabId: number, kind: ReplayMarkerKind) {
+  const tab = await focusedRecordingTab(tabId)
+  if (tab.id === undefined || !/^https?:\/\//.test(tab.url ?? '')) {
+    throw new Error('请在当前浏览器窗口打开要标记的网页。')
+  }
+  const marked = await sendRuntimeMessage(
+    RuntimeMessageType.markRecordingPage,
+    kind,
+    {
+      tabId: tab.id,
+      frameId: 0,
+    },
+  ).catch(() => false)
+  if (!marked) throw new Error('未能保存采集标记，请确认录制仍在进行并重试。')
 }
 
 export async function openRecorderTab(task: { name: string; url?: string }) {

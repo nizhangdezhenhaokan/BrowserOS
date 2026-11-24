@@ -1,8 +1,15 @@
+import type {
+  RecorderPanelAction,
+  RecordingWindow,
+} from '@browseros/shared/schemas/recorded-replay'
 import { z } from 'zod'
 
 const panelStatusSchema = z.object({
   recording: z.boolean(),
+  paused: z.boolean().default(false),
+  saving: z.boolean().default(false),
   startedAt: z.number().nullable(),
+  elapsedMs: z.number().nonnegative().optional(),
   eventCount: z.number().int().nonnegative(),
   processing: z.boolean(),
   canReview: z.boolean(),
@@ -10,27 +17,18 @@ const panelStatusSchema = z.object({
   events: z.array(
     z.object({ seq: z.number(), t: z.number(), type: z.string() }),
   ),
-  screens: z.array(z.object({ id: z.string(), label: z.string() })),
-  selectedScreen: z.string(),
 })
 
 export type RecorderPanelStatus = z.infer<typeof panelStatusSchema>
 
-export type RecorderPanelAction =
-  | 'connect'
-  | 'status'
-  | 'select-screen'
-  | 'start'
-  | 'stop'
-  | 'review'
-  | 'close'
+export type { RecorderPanelAction } from '@browseros/shared/schemas/recorded-replay'
 
 export async function commandRecorderPanel(
   baseUrl: string,
   panelId: string,
   action: RecorderPanelAction,
   options?: {
-    sourceId?: string
+    window?: RecordingWindow
     privacyAcknowledged?: boolean
     signal?: AbortSignal
   },
@@ -44,7 +42,7 @@ export async function commandRecorderPanel(
       body: JSON.stringify({
         panelId,
         action,
-        sourceId: options?.sourceId,
+        window: options?.window,
         privacyAcknowledged: options?.privacyAcknowledged,
       }),
       signal: options?.signal

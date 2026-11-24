@@ -9,7 +9,12 @@ diff --git a/chrome/browser/ui/accelerator_table.cc b/chrome/browser/ui/accelera
  #include "chrome/browser/ui/tabs/features.h"
  #include "chrome/browser/ui/ui_features.h"
  #include "components/lens/buildflags.h"
-@@ -339,6 +340,11 @@
+@@ -140,4 +141,3 @@
+-    {ui::VKEY_F1, ui::EF_NONE, IDC_HELP_PAGE_VIA_KEYBOARD},
+     {ui::VKEY_F3, ui::EF_NONE, IDC_FIND_NEXT},
+     {ui::VKEY_F3, ui::EF_SHIFT_DOWN, IDC_FIND_PREVIOUS},
+     {ui::VKEY_F4, ui::EF_CONTROL_DOWN, IDC_CLOSE_TAB},
+@@ -339,6 +339,11 @@
      }
  #endif
  

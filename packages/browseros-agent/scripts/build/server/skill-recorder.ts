@@ -9,7 +9,9 @@ import { recorderCacheKey, stageCachedRecorder } from './skill-recorder-cache'
 
 // Keep the recorder outside the Bun workspace: its native dependencies, Vite
 // version and reviewed Electron distribution are pinned by its npm lockfile.
-const SOURCE_ENTRIES = [
+const RECORDER_DIRECTORY = 'packages/skill-recorder'
+const SHARED_DIRECTORY = 'packages/shared'
+const RECORDER_SOURCE_ENTRIES = [
   'package.json',
   'package-lock.json',
   'tsconfig.json',
@@ -111,10 +113,14 @@ export async function stageSkillRecorder(context: {
   const npmVersion = execFileSync(node, [npmCli, '--version'], {
     encoding: 'utf8',
   }).trim()
-  const source = resolve(context.sourceRoot, 'packages/skill-recorder')
+  const source = resolve(context.sourceRoot)
+  const sourceEntries = [
+    ...RECORDER_SOURCE_ENTRIES.map((entry) => `${RECORDER_DIRECTORY}/${entry}`),
+    `${SHARED_DIRECTORY}/src/schemas/recorded-replay.ts`,
+  ]
   const key = await recorderCacheKey({
     source,
-    entries: SOURCE_ENTRIES,
+    entries: sourceEntries,
     tools: {
       node: nodeVersion,
       npm: npmVersion,
@@ -138,15 +144,16 @@ export async function stageSkillRecorder(context: {
       await helper.verifyReviewedRuntime(destination)
     },
     build: async (destination) => {
-      const buildRoot = await mkdtemp(
+      const tempRoot = await mkdtemp(
         join(tmpdir(), 'browseros-skill-recorder-'),
       )
-      if (!buildRoot.startsWith(join(tmpdir(), 'browseros-skill-recorder-'))) {
+      if (!tempRoot.startsWith(join(tmpdir(), 'browseros-skill-recorder-'))) {
         throw new Error(
-          `Unexpected skill recorder build directory: ${buildRoot}`,
+          `Unexpected skill recorder build directory: ${tempRoot}`,
         )
       }
-      const runtimeRoot = join(buildRoot, 'runtime')
+      const buildRoot = join(tempRoot, RECORDER_DIRECTORY)
+      const runtimeRoot = join(tempRoot, 'runtime')
       const env = {
         ...process.env,
         PATH: [dirname(node), dirname(npm), process.env.PATH].join(delimiter),
@@ -154,8 +161,10 @@ export async function stageSkillRecorder(context: {
       }
       const runNode = (args: string[]) => runCommand(node, args, env, buildRoot)
       try {
-        for (const entry of SOURCE_ENTRIES) {
-          await cp(join(source, entry), join(buildRoot, entry), {
+        for (const entry of sourceEntries) {
+          const output = join(tempRoot, entry)
+          await mkdir(dirname(output), { recursive: true })
+          await cp(join(source, entry), output, {
             recursive: true,
           })
         }
@@ -174,6 +183,12 @@ export async function stageSkillRecorder(context: {
           '--no-audit',
           '--no-fund',
         ])
+        // The shared schema resolves Zod from the recorder's pinned npm install.
+        const sharedZod = join(tempRoot, SHARED_DIRECTORY, 'node_modules/zod')
+        await mkdir(dirname(sharedZod), { recursive: true })
+        await cp(join(buildRoot, 'node_modules/zod'), sharedZod, {
+          recursive: true,
+        })
         await runNode([npmCli, 'run', 'build'])
         await mkdir(runtimeRoot)
         for (const entry of [
@@ -240,7 +255,7 @@ export async function stageSkillRecorder(context: {
         )
         await copyRecorderRuntime(runtimeRoot, destination)
       } finally {
-        await rm(buildRoot, { recursive: true, force: true })
+        await rm(tempRoot, { recursive: true, force: true })
       }
     },
   })

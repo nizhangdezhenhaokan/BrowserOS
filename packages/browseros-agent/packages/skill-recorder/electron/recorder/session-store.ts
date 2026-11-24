@@ -51,6 +51,8 @@ export class SessionStore {
   readonly dir: string;
   private readonly eventsStream: WriteStream;
   private readonly startMonotonic: number;
+  private pausedAt: number | null = null;
+  private pausedMs = 0;
   private readonly closed: Promise<void>;
   private count = 0;
   private streamError: Error | null = null;
@@ -78,6 +80,27 @@ export class SessionStore {
     return this.count;
   }
 
+  get paused(): boolean {
+    return this.pausedAt !== null;
+  }
+
+  get elapsedMs(): number {
+    return (this.pausedAt ?? performance.now()) - this.startMonotonic - this.pausedMs;
+  }
+
+  get activeStartedAt(): number | null {
+    return this.paused ? null : this.meta.startedAt + this.pausedMs;
+  }
+
+  setPaused(paused: boolean): void {
+    if (paused) {
+      this.pausedAt ??= performance.now();
+    } else if (this.pausedAt !== null) {
+      this.pausedMs += performance.now() - this.pausedAt;
+      this.pausedAt = null;
+    }
+  }
+
   /** The first error the events stream reported, if any. */
   get writeError(): Error | null {
     return this.streamError;
@@ -95,7 +118,7 @@ export class SessionStore {
   append(type: string, source: string, payload: Record<string, unknown> = {}): RecEvent {
     const ev: RecEvent = {
       seq: this.count,
-      t: performance.now() - this.startMonotonic,
+      t: this.elapsedMs,
       epoch: Date.now(),
       type,
       source,
@@ -108,6 +131,7 @@ export class SessionStore {
 
   finalize(stoppedAt: number): void {
     this.meta.stoppedAt = stoppedAt;
+    if (this.paused || this.pausedMs > 0) this.meta.durationMs = Math.round(this.elapsedMs);
     this.writeMeta();
     this.eventsStream.end();
   }

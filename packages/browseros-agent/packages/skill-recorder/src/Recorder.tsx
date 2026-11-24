@@ -405,7 +405,7 @@ export function Recorder() {
       )}
 
       <p className="hint">
-        {TOGGLE_SHORTCUT} 切换录制。录制中在网页按 Alt+1 标记列表，Alt+2 标记详情采集点。
+        {TOGGLE_SHORTCUT} 切换录制。录制中在网页按 F1 标记当前界面采集点，F2 标记列表。
       </p>
 
       {showRecordingWarning && (

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { access, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { FULL_CAPTURE } from "../../../common/config";
+import type { RecEvent, SessionMeta } from "../../../common/types";
 import { RecorderController } from "../../../electron/recorder/controller";
 
 test("录屏保存后完成后处理，不再暴露旁白状态", async () => {
@@ -74,6 +76,128 @@ test("selected screen source is passed to the video recorder", async () => {
     assert.equal(selectedSourceId, "screen:2:0");
     assert.equal(selectedDisplayId, "202");
     assert.equal((await controller.stop()).ok, true);
+  });
+});
+
+test("browser capture uses only the bound native window and browser events", async () => {
+  await withSessionsRoot(async () => {
+    let nativeWindowId: number | undefined;
+    const controller = new RecorderController({
+      resolveConfig: () => ({ ...FULL_CAPTURE }),
+      buildCollectors: (config) => {
+        assert.deepEqual(Object.entries(config).filter(([, enabled]) => enabled), [["video", true]]);
+        return [];
+      },
+      createVideoRecorder: () => ({
+        start: async (_dir, screen, display, windowId) => {
+          assert.equal(screen, undefined);
+          assert.equal(display, undefined);
+          nativeWindowId = windowId;
+        },
+        stop: async () => null,
+      }),
+    });
+    const types: string[] = [];
+    controller.onRecordedEvent((event) => types.push(event.type));
+    assert.equal((await controller.start({ browserWindow: { id: 8, nativeId: 3248 } })).ok, true);
+    assert.equal(nativeWindowId, 3248);
+    assert.equal(controller.activeSession()?.windowId, 8);
+    controller.recordBrowserAction({ action: "click", url: "https://example.test/", tab: 2, selector: "#inside" });
+    assert.equal((await controller.stop()).ok, true);
+    assert.deepEqual(types, ["session.start", "browser.action", "session.stop"]);
+  });
+});
+
+test("browser recording stops counting while the video is being saved", async () => {
+  await withSessionsRoot(async () => {
+    let releaseVideo!: () => void;
+    let finishingVideo!: () => void;
+    const saving = new Promise<void>((resolve) => { finishingVideo = resolve; });
+    const saved = new Promise<void>((resolve) => { releaseVideo = resolve; });
+    const controller = new RecorderController({
+      resolveConfig: () => FULL_CAPTURE,
+      buildCollectors: () => [],
+      createVideoRecorder: () => ({
+        start: async () => undefined,
+        stop: () => {
+          finishingVideo();
+          return saved;
+        },
+      }),
+    });
+    assert.ok((await controller.start({ browserWindow: { id: 8, nativeId: 3248 } })).ok);
+    const stop = controller.stop();
+    await saving;
+    const elapsed = controller.recordingClock()?.elapsedMs;
+    try {
+      assert.ok(elapsed !== undefined);
+      await delay(30);
+      assert.equal(controller.recordingClock()?.elapsedMs, elapsed);
+    } finally {
+      releaseVideo();
+    }
+    const result = await stop;
+    assert.ok(result.ok && result.sessionDir);
+    const meta = JSON.parse(await readFile(path.join(result.sessionDir, "session.json"), "utf8")) as SessionMeta;
+    assert.equal(meta.durationMs, Math.round(elapsed));
+  });
+});
+
+test("pausing freezes browser capture and the clock, and stopping while paused saves the session", async () => {
+  await withSessionsRoot(async () => {
+    const videoCalls: string[] = [];
+    const processed: string[] = [];
+    const controller = new RecorderController({
+      resolveConfig: () => FULL_CAPTURE,
+      buildCollectors: () => [],
+      createVideoRecorder: () => ({
+        start: async () => { videoCalls.push("start"); },
+        setPaused: async (paused) => { videoCalls.push(paused ? "pause" : "resume"); },
+        stop: async () => { videoCalls.push("stop"); },
+      }),
+      postProcess: async (dir) => { processed.push(dir); },
+    });
+    const click = (selector: string) => controller.recordBrowserAction({
+      action: "click", url: "https://example.test/", tab: 2, selector,
+    });
+    const started = await controller.start({ browserWindow: { id: 8, nativeId: 3248 } });
+    assert.ok(started.ok);
+    click("#before");
+
+    assert.deepEqual(await controller.setPaused(true), { ok: true });
+    const firstPause = controller.recordingClock();
+    assert.equal(firstPause?.paused, true);
+    assert.equal(firstPause.startedAt, null);
+    await delay(30);
+    click("#ignored");
+    assert.equal(controller.marker("ignored").ok, false);
+    assert.deepEqual(controller.recordingClock(), firstPause);
+
+    assert.deepEqual(await controller.setPaused(false), { ok: true });
+    const resumed = controller.recordingClock();
+    assert.equal(resumed?.paused, false);
+    assert.ok(resumed.startedAt);
+    assert.ok(resumed.elapsedMs >= firstPause.elapsedMs);
+    assert.equal(controller.activeSession()?.id, started.sessionId);
+    click("#after");
+
+    assert.deepEqual(await controller.setPaused(true), { ok: true });
+    const lastPause = controller.recordingClock();
+    assert.ok(lastPause);
+    await delay(30);
+    const saved = await controller.stop();
+    assert.equal(saved.ok, true);
+    assert.equal(saved.sessionId, started.sessionId);
+    assert.ok(saved.sessionDir);
+    await controller.whenProcessed();
+    assert.deepEqual(processed, [saved.sessionDir]);
+    assert.deepEqual(videoCalls, ["start", "pause", "resume", "pause", "stop"]);
+    const events = (await readFile(path.join(saved.sessionDir, "events.jsonl"), "utf8"))
+      .trim().split("\n").map((line) => JSON.parse(line) as RecEvent);
+    assert.deepEqual(events.filter((event) => event.type === "browser.action").map((event) => event.payload.selector), ["#before", "#after"]);
+    assert.equal(events.at(-1)?.t, lastPause.elapsedMs);
+    const meta = JSON.parse(await readFile(path.join(saved.sessionDir, "session.json"), "utf8")) as SessionMeta;
+    assert.equal(meta.durationMs, Math.round(lastPause.elapsedMs));
   });
 });
 

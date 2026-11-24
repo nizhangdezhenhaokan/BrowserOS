@@ -13,6 +13,7 @@ export const EventType = {
   ClipboardChange: "clipboard.change",
   TerminalCommand: "terminal.command",
   BrowserUrl: "browser.url",
+  BrowserAction: "browser.action",
   VideoStart: "video.start",
   VideoStop: "video.stop",
   FrameCaptured: "frame.captured",
@@ -83,6 +84,7 @@ export interface EventPayloads {
   "clipboard.change": ClipboardChangePayload;
   "terminal.command": TerminalCommandPayload;
   "browser.url": BrowserUrlPayload;
+  "browser.action": { action: string; url: string; selector?: string };
   "video.start": VideoPayload;
   "video.stop": VideoPayload;
   "frame.captured": FrameCapturedPayload;

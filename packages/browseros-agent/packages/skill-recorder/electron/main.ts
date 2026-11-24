@@ -9,6 +9,7 @@ import {
 } from "electron";
 
 import { FULL_CAPTURE } from "../common/config";
+import type { RecordingWindow } from "../../shared/src/schemas/recorded-replay";
 import { IPC, type RecorderStatus, type StartResult } from "../common/ipc";
 import type {
   SupportedShellId,
@@ -96,10 +97,29 @@ async function finishRecordedTerminal(): Promise<void> {
   }
 }
 
+let preparedVideo: VideoRecorder | null = null;
+
+function prepareBrowserCapture(): void {
+  if (preparedVideo) return;
+  const video = new VideoRecorder();
+  preparedVideo = video;
+  setImmediate(() => {
+    if (preparedVideo !== video) return;
+    void video.prepare().catch((error) => {
+      if (preparedVideo === video) preparedVideo = null;
+      log.warn("预加载录制窗口失败，将在开始录制时重试。", error);
+    });
+  });
+}
+
 const recorder = new RecorderController({
   resolveConfig: () => ({ ...FULL_CAPTURE }),
   buildCollectors: createCollectors,
-  createVideoRecorder: () => new VideoRecorder(),
+  createVideoRecorder: () => {
+    const video = preparedVideo ?? new VideoRecorder();
+    preparedVideo = null;
+    return video;
+  },
   terminalBusy: () =>
     terminalSession?.busyDetails() ?? { busy: false, command: null },
   finishTerminal: finishRecordedTerminal,
@@ -121,6 +141,16 @@ async function startRecording(): Promise<StartResult> {
   } finally {
     recordingStartPending = false;
   }
+}
+
+async function startBrowserRecording(window: RecordingWindow): Promise<StartResult> {
+  if (process.platform !== "win32") {
+    return { ok: false, error: "当前系统不支持自动定位浏览器窗口。" };
+  }
+  const { readWindowsBrowserWindowHandle } = await import("./collectors/windows-active-window");
+  const nativeId = readWindowsBrowserWindowHandle(window.title);
+  if (!nativeId) return { ok: false, error: "找不到当前浏览器窗口，请切回该窗口后重试。" };
+  return recorder.start({ browserWindow: { id: window.id, nativeId } });
 }
 
 /** Send an event to every live window (recorder HUD + library, if open). */
@@ -203,6 +233,9 @@ async function openRecordedTerminal(): Promise<TerminalActionResult> {
   const active = recorder.activeSession();
   if (!active) {
     return { ok: false, error: "Open the recorded terminal while a recording is active." };
+  }
+  if (active.windowId !== undefined) {
+    return { ok: false, error: "浏览器窗口录制期间无法打开录制终端。" };
   }
   const win = ensureTerminalWindow();
   if (!terminalSession || terminalSessionId !== active.id) {
@@ -511,10 +544,14 @@ app.whenReady().then(async () => {
   });
   registerBrowserRecorderPanel({
     recorder,
-    screens,
-    privacy: recordingPrivacy,
-    startRecording,
+    startRecording: startBrowserRecording,
     openLibrary,
+    prepareCapture: prepareBrowserCapture,
+    releaseCapture: () => {
+      const video = preparedVideo;
+      preparedVideo = null;
+      video?.releaseWindow();
+    },
     activatePanel: () => {
       browserPanelPresentation = true;
       if (recorderWindow && !recorderWindow.isDestroyed()) recorderWindow.hide();
@@ -529,7 +566,10 @@ app.whenReady().then(async () => {
     });
     registerReplayRecording(recorder);
     const notifyBrowser = () => {
-      if (process.connected) process.send?.({ type: "skill-recorder:ready" }, (error: Error | null) => {
+      if (process.connected) process.send?.({
+        type: "skill-recorder:ready",
+        canPausePanel: true,
+      }, (error: Error | null) => {
         if (error) log.warn("通知浏览器窗口就绪失败", { function: "notifyBrowser", error });
       });
     };

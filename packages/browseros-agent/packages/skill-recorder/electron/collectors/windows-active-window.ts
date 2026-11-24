@@ -16,6 +16,7 @@ const kernel32 = koffi.load("kernel32.dll");
 const dwmapi = koffi.load("dwmapi.dll");
 
 const getForegroundWindow = user32.func("GetForegroundWindow", "void *", []);
+const getClassName = user32.func("GetClassNameW", "int32", ["void *", "void *", "int32"]);
 const getWindow = user32.func("GetWindow", "void *", ["void *", "uint32"]);
 const getWindowThreadProcessId = user32.func(
   "GetWindowThreadProcessId",
@@ -57,6 +58,20 @@ const DISPLAY_NAMES: Record<string, string> = {
   explorer: "File Explorer",
   applicationframehost: "Windows app",
 };
+
+/** Correlate the focused BrowserOS tab with its native top-level window. */
+export function readWindowsBrowserWindowHandle(tabTitle: string): number | undefined {
+  const window = getForegroundWindow();
+  if (!window) return undefined;
+  const className = Buffer.alloc(256);
+  const length = getClassName(window, className, className.length / 2);
+  if (className.subarray(0, length * 2).toString("utf16le") !== "Chrome_WidgetWin_1") return undefined;
+  const executable = path.win32.basename(processPathFor(processIdFor(window))).toLowerCase();
+  if (!["chrome.exe", "browseros.exe", "gensideai.exe"].includes(executable)) return undefined;
+  const title = windowTitle(window).trim();
+  if (title !== tabTitle && !title.startsWith(`${tabTitle} - `)) return undefined;
+  return Number(koffi.address(window));
+}
 
 /** Native Win32 foreground-window lookup with a prebuilt ARM64 N-API FFI. */
 export function readWindowsActiveWindow(): ActiveWindowResult | undefined {

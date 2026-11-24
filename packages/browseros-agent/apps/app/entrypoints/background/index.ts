@@ -53,9 +53,15 @@ const cleanupLegacyToolApprovalStorage = async () => {
 export default defineBackground(() => {
   registerDiagnostics('browseros', getAgentServerUrl)
   let replayQueue = Promise.resolve()
-  onServerMessage('replayRecordingSession', async () => {
+  onServerMessage('replayRecordingSession', async ({ sender }) => {
+    const tab = sender.tab
+    if (
+      !tab?.active ||
+      !(await chrome.windows.get(tab.windowId).catch(() => null))?.focused
+    )
+      return null
     const response = await fetch(
-      `${await getAgentServerUrl()}/skill-recorder/replay`,
+      `${await getAgentServerUrl()}/skill-recorder/replay?windowId=${tab.windowId}`,
       {
         signal: AbortSignal.timeout(2000),
       },
@@ -64,14 +70,22 @@ export default defineBackground(() => {
     const result = await response.json()
     return typeof result.session === 'string' ? result.session : null
   })
-  onServerMessage('recordReplayAction', ({ data, sender }) => {
+  onServerMessage('recordReplayAction', async ({ data, sender }) => {
     // 只信任浏览器给出的标签页及框架地址，按接收顺序提交操作。
-    if (sender.tab?.id === undefined || !sender.tab.url || !sender.url)
+    if (
+      sender.tab?.id === undefined ||
+      !sender.tab.active ||
+      !sender.tab.url ||
+      !sender.url
+    )
       return false
     const url = sender.frameId ? sender.tab.url : sender.url
     const frame = sender.frameId ? sender.url : undefined
     const tab = sender.tab.id
+    const windowId = sender.tab.windowId
     const task = replayQueue.then(async () => {
+      if (!(await chrome.windows.get(windowId).catch(() => null))?.focused)
+        return false
       const response = await fetch(
         `${await getAgentServerUrl()}/skill-recorder/replay`,
         {
@@ -79,6 +93,7 @@ export default defineBackground(() => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             session: data.session,
+            windowId,
             event: { ...data.action, tab, url, frame },
           }),
           signal: AbortSignal.timeout(2500),

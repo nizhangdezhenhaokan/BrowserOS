@@ -1,6 +1,25 @@
 /** 录制和回放共享有限的动作协议，技能包不携带可执行的浏览器表达式。 */
 import { z } from 'zod'
 
+export const recordingWindowIdSchema = z.number().int().nonnegative()
+export const recordingWindowSchema = z.object({
+  id: recordingWindowIdSchema,
+  title: z.string().trim().min(1).max(4096),
+})
+export type RecordingWindow = z.infer<typeof recordingWindowSchema>
+
+export const recorderPanelActionSchema = z.enum([
+  'connect',
+  'status',
+  'start',
+  'pause',
+  'resume',
+  'stop',
+  'review',
+  'close',
+])
+export type RecorderPanelAction = z.infer<typeof recorderPanelActionSchema>
+
 const address = z
   .string()
   .max(4096)

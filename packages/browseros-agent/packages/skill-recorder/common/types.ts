@@ -4,6 +4,7 @@ export interface SessionMeta {
   id: string;
   startedAt: number; // wall-clock epoch ms
   stoppedAt: number | null;
+  durationMs?: number; // active recording time when the session was paused
   platform: NodeJS.Platform;
   appVersion: string;
 }
@@ -15,7 +16,7 @@ export interface SessionMeta {
  */
 export interface RecEvent {
   seq: number; // monotonic per-session index (stable id for correlation)
-  t: number; // ms since session start (monotonic-derived)
+  t: number; // active recording ms since session start (monotonic-derived)
   epoch: number; // wall-clock epoch ms
   type: string; // e.g. "marker", "app.activate", "clipboard.change"
   source: string; // collector name

@@ -143,7 +143,7 @@ async function summarize(root: string, name: string): Promise<SessionSummary | n
     id: meta.id,
     startedAt: meta.startedAt ?? null,
     stoppedAt: meta.stoppedAt ?? null,
-    durationMs: meta.startedAt && meta.stoppedAt ? meta.stoppedAt - meta.startedAt : null,
+    durationMs: meta.durationMs ?? (meta.startedAt && meta.stoppedAt ? meta.stoppedAt - meta.startedAt : null),
     sizeBytes,
     processed,
     hasVideo,

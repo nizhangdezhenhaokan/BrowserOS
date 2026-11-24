@@ -40,6 +40,7 @@ type RedactionInput = RedactionContext | ((signal: AbortSignal) => Promise<Redac
 
 interface VideoMeta {
   startEpoch: number;
+  stopEpoch?: number;
   durationMs: number;
   framesFile?: string;
 }
@@ -341,11 +342,14 @@ function buildExtractor(sessionDir: string): FrameExtractor | null {
   if (!video) return null;
   const capturedFramesPath = video.framesFile && path.join(sessionDir, video.framesFile);
   if (!capturedFramesPath || !existsSync(capturedFramesPath)) return null;
+  const durationMs = video.stopEpoch === undefined
+    ? video.durationMs
+    : video.stopEpoch - video.startEpoch;
   return new FrameExtractor({
     capturedFramesPath,
     framesDir: path.join(sessionDir, "frames"),
     anchorEpochMs: video.startEpoch,
-    durationSec: video.durationMs > 0 ? video.durationMs / 1000 : undefined,
+    durationSec: durationMs > 0 ? durationMs / 1000 : undefined,
   });
 }
 

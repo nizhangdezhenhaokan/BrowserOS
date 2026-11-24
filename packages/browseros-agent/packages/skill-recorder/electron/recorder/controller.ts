@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 
 import { app } from "electron";
+import type { ReplayEvent } from "../../../shared/src/schemas/recorded-replay";
 
 import type { CaptureConfig } from "../../common/config";
 import { EventType } from "../../common/events";
@@ -23,6 +24,19 @@ import { SessionStore } from "./session-store";
 
 const log = createLogger("Recorder");
 
+const BROWSER_WINDOW_CAPTURE: CaptureConfig = {
+  appActivity: false,
+  clipboard: false,
+  windowTitles: false,
+  browserUrls: false,
+  terminal: false,
+  video: true,
+};
+
+type RecorderStartOptions = StartOptions & {
+  browserWindow?: { id: number; nativeId: number };
+};
+
 function makeSessionId(d = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   const stamp =
@@ -37,7 +51,9 @@ export interface SessionVideoRecorder {
     sessionDir: string,
     sourceId?: string,
     displayId?: string,
+    nativeWindowId?: number,
   ): Promise<void>;
+  setPaused?(paused: boolean): Promise<void>;
   stop(): Promise<unknown>;
 }
 
@@ -66,6 +82,7 @@ type FinishResult = StopResult & DiscardResult;
  */
 export class RecorderController {
   private store: SessionStore | null = null;
+  private browserWindowId: number | undefined;
   private readonly listeners = new Set<(status: RecorderStatus) => void>();
   private readonly bus = new EventBus();
   private readonly host: CollectorHost;
@@ -89,6 +106,19 @@ export class RecorderController {
     return this.store ? "recording" : "idle";
   }
 
+  get paused(): boolean {
+    return this.store?.paused ?? false;
+  }
+
+  recordingClock() {
+    const store = this.store;
+    return store ? {
+      paused: store.paused,
+      startedAt: store.activeStartedAt,
+      elapsedMs: store.elapsedMs,
+    } : null;
+  }
+
   onRecordedEvent(listener: EventListener): () => void {
     return this.bus.subscribe(listener);
   }
@@ -98,21 +128,34 @@ export class RecorderController {
     return this.lastCompleted?.dir ?? null;
   }
 
-  activeSession(): { id: string; dir: string; startedAt: number } | null {
+  activeSession(): { id: string; dir: string; startedAt: number; windowId?: number } | null {
     const store = this.store;
     return store
-      ? { id: store.meta.id, dir: store.dir, startedAt: store.meta.startedAt }
+      ? { id: store.meta.id, dir: store.dir, startedAt: store.meta.startedAt, windowId: this.browserWindowId }
       : null;
   }
 
   recordTerminalCommand(payload: TerminalCommandPayload): boolean {
-    if (!this.store) return false;
+    if (!this.store || this.browserWindowId !== undefined) return false;
     this.bus.publish({
       type: EventType.TerminalCommand,
       source: "recorded-terminal",
       payload,
     });
     return true;
+  }
+
+  recordBrowserAction(event: ReplayEvent): void {
+    if (!this.store || this.paused || this.browserWindowId === undefined || this.transition !== "none") return;
+    this.bus.publish({
+      type: EventType.BrowserAction,
+      source: "browser",
+      payload: {
+        action: event.action,
+        url: event.url,
+        ...("selector" in event && { selector: event.selector }),
+      },
+    });
   }
 
   /**
@@ -149,7 +192,7 @@ export class RecorderController {
     };
   }
 
-  start(options?: StartOptions): Promise<StartResult> {
+  start(options?: RecorderStartOptions): Promise<StartResult> {
     return this.enqueue(() =>
       this.shuttingDown
         ? Promise.resolve({ ok: false, error: "Skill Recorder is shutting down." })
@@ -161,13 +204,37 @@ export class RecorderController {
     return this.enqueue(() => this.finish("save", forceTerminal));
   }
 
+  setPaused(paused: boolean): Promise<{ ok: boolean; error?: string }> {
+    return this.enqueue(async () => {
+      const store = this.store;
+      const video = this.video;
+      if (!store || this.browserWindowId === undefined || !video?.setPaused || this.shuttingDown) {
+        return { ok: false, error: "当前没有可暂停或继续的浏览器录制。" };
+      }
+      if (store.paused === paused) return { ok: true };
+      this.transition = paused ? "pausing" : "resuming";
+      this.emit();
+      try {
+        await video.setPaused(paused);
+        store.setPaused(paused);
+        return { ok: true };
+      } catch (error) {
+        this.logFailure("setPaused", error);
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      } finally {
+        this.transition = "none";
+        this.emit();
+      }
+    });
+  }
+
   discard(forceTerminal = false): Promise<DiscardResult> {
     return this.enqueue(() => this.finish("discard", forceTerminal));
   }
 
   // 保留标记事件接口，不依赖任何音频采集。
   marker(note: string): MarkerResult {
-    if (!this.store || this.transition !== "none") {
+    if (!this.store || this.paused || this.transition !== "none") {
       return { ok: false, error: "Not recording" };
     }
     this.bus.publish({ type: EventType.Marker, source: "user", payload: { note } });
@@ -184,7 +251,7 @@ export class RecorderController {
     this.shuttingDown = true;
   }
 
-  private async startInternal(options?: StartOptions): Promise<StartResult> {
+  private async startInternal(options?: RecorderStartOptions): Promise<StartResult> {
     if (this.store) return { ok: false, error: "Already recording" };
     this.transition = "starting";
     this.lastFinish = null;
@@ -210,6 +277,8 @@ export class RecorderController {
       };
     }
 
+    const browserWindow = options?.browserWindow;
+    this.browserWindowId = browserWindow?.id;
     this.store = store;
     this.bus.attach(store);
     this.bus.publish({
@@ -221,7 +290,7 @@ export class RecorderController {
     this.emit();
 
     try {
-      const config = this.deps.resolveConfig();
+      const config = browserWindow ? BROWSER_WINDOW_CAPTURE : this.deps.resolveConfig();
       this.activeCollectors = this.deps.buildCollectors(config);
       await this.host.startAll(this.activeCollectors, store.dir);
 
@@ -233,9 +302,11 @@ export class RecorderController {
             store.dir,
             options?.screenSourceId,
             options?.screenDisplayId,
+            browserWindow?.nativeId,
           );
         } catch (error) {
           this.logFailure("startInternal.startVideo", error);
+          if (browserWindow) throw error;
           this.video = null;
         }
       }
@@ -319,6 +390,10 @@ export class RecorderController {
         };
       }
     }
+    // Browser capture ends when stopping begins. Finishing WebM and flushing
+    // pending writes must not add to the recorded time.
+    const browserStoppedAt = this.browserWindowId !== undefined ? Date.now() : null;
+    if (browserStoppedAt !== null) store.setPaused(true);
     try {
       await this.host.stopAll();
     } catch (error) {
@@ -340,7 +415,7 @@ export class RecorderController {
     // clean idle state below so the recorder can start again.
     let finalizeError: string | null = null;
     try {
-      store.finalize(Date.now());
+      store.finalize(browserStoppedAt ?? Date.now());
       await store.whenClosed();
     } catch (error) {
       finalizeError = error instanceof Error ? error.message : String(error);

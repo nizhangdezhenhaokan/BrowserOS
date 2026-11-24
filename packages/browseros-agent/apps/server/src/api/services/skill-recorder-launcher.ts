@@ -4,7 +4,12 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { ReplayEvent } from '@browseros/shared/schemas/recorded-replay'
+import {
+  type RecorderPanelAction,
+  type RecordingWindow,
+  type ReplayEvent,
+  recordingWindowIdSchema,
+} from '@browseros/shared/schemas/recorded-replay'
 import { logger } from '../../lib/logger'
 import { SkillError } from '../../lib/skills/registry'
 import {
@@ -21,16 +26,9 @@ export type RecorderLaunchResult = {
 }
 
 export type RecorderPanelCommand = {
-  action:
-    | 'connect'
-    | 'status'
-    | 'select-screen'
-    | 'start'
-    | 'stop'
-    | 'review'
-    | 'close'
+  action: RecorderPanelAction
   panelId: string
-  sourceId?: string
+  window?: RecordingWindow
   privacyAcknowledged?: boolean
 }
 
@@ -107,19 +105,28 @@ async function prepareReviewedRuntime(root: string): Promise<Runtime> {
 
 export class SkillRecorderLauncher {
   private child: ChildProcess | null = null
-  private replaySession: string | null = null
+  private childSupportsPanelPause = false
+  private replaySession: { id: string; windowId?: number } | null = null
   private pending: Promise<RecorderLaunchResult> | null = null
 
   constructor(private readonly options: LauncherOptions = {}) {}
 
-  get activeReplaySession(): string | null {
-    return this.child?.connected ? this.replaySession : null
+  activeReplaySessionFor(windowId?: number): string | null {
+    const session = this.replaySession
+    if (!this.child?.connected || !session) return null
+    return session.windowId === undefined || session.windowId === windowId
+      ? session.id
+      : null
   }
 
   /** 只有当前记录器公开的会话可以接收浏览器动作。 */
-  recordReplayAction(session: string, event: ReplayEvent): Promise<boolean> {
+  recordReplayAction(
+    session: string,
+    event: ReplayEvent,
+    windowId?: number,
+  ): Promise<boolean> {
     const child = this.child
-    if (!child?.connected || session !== this.replaySession)
+    if (!child?.connected || session !== this.activeReplaySessionFor(windowId))
       return Promise.resolve(false)
     return new Promise((resolve) => {
       const id = event.action === 'mark' ? randomUUID() : undefined
@@ -188,6 +195,15 @@ export class SkillRecorderLauncher {
     if (!child?.connected || child.killed || child.exitCode !== null) {
       if (command.action === 'close') return { ok: true }
       throw new RecorderLaunchError('录制器连接已断开，请重新打开录制面板。')
+    }
+    if (
+      (command.action === 'pause' || command.action === 'resume') &&
+      !this.childSupportsPanelPause
+    ) {
+      return {
+        ok: false,
+        error: '当前录制器版本不支持暂停和继续，请更新录制器后重新打开侧栏。',
+      }
     }
 
     const id = randomUUID()
@@ -289,6 +305,7 @@ export class SkillRecorderLauncher {
         closeSync(fd)
       }
       this.child = child
+      this.childSupportsPanelPause = false
       const skillStore = new RecorderSkillStore()
       // 密钥不经过浏览器页面或 HTTP 接口；子进程每次执行 AI 任务时按需读取。
       child.on('message', (input: unknown) => {
@@ -301,13 +318,23 @@ export class SkillRecorderLauncher {
           markdown?: unknown
           replay?: unknown
           session?: unknown
+          windowId?: unknown
+          canPausePanel?: unknown
+        }
+        if (message.type === 'skill-recorder:ready' && this.child === child) {
+          this.childSupportsPanelPause = message.canPausePanel === true
         }
         if (
           message.type === 'skill-recorder:replay-session' &&
           this.child === child
         ) {
+          const windowId = recordingWindowIdSchema
+            .optional()
+            .safeParse(message.windowId)
           this.replaySession =
-            typeof message.session === 'string' ? message.session : null
+            typeof message.session === 'string' && windowId.success
+              ? { id: message.session, windowId: windowId.data }
+              : null
           return
         }
         if (typeof message.id !== 'string' || message.id.length > 128) return

@@ -10,7 +10,7 @@ export interface CapturedVideoFrame {
   file: string;
   /** Wall-clock epoch derived from the recorder's monotonic start anchor. */
   tMs: number;
-  /** Monotonic offset from MediaRecorder start. */
+  /** Active recording offset from MediaRecorder start, excluding pauses. */
   offsetMs: number;
   width: number;
   height: number;

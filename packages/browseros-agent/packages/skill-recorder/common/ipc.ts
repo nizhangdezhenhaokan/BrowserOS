@@ -59,7 +59,7 @@ export interface RecorderStatus {
   sessionId: string | null;
   startedAt: number | null;
   eventCount: number;
-  transition: "none" | "starting" | "stopping" | "discarding";
+  transition: "none" | "starting" | "pausing" | "resuming" | "stopping" | "discarding";
   lastFinish: {
     sessionId: string;
     outcome: "saved" | "discarded";

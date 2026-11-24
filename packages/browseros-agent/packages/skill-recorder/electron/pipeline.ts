@@ -49,11 +49,14 @@ async function runFrameStage(sessionDir: string): Promise<CorrelationResult | nu
     return null;
   }
 
+  // Snapshot and event epochs still include the wall time spent paused.
+  const wallDurationMs = video.stopEpoch - video.startEpoch;
+  const durationMs = Number.isFinite(wallDurationMs) ? wallDurationMs : video.durationMs;
   const extractor = new FrameExtractor({
     capturedFramesPath,
     framesDir: path.join(sessionDir, "frames"),
     anchorEpochMs: video.startEpoch,
-    durationSec: video.durationMs > 0 ? video.durationMs / 1000 : undefined,
+    durationSec: durationMs > 0 ? durationMs / 1000 : undefined,
   });
 
   const anchors = readEvents(path.join(sessionDir, "events.jsonl"))

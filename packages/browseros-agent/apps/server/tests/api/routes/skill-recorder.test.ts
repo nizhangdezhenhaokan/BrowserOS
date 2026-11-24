@@ -331,7 +331,10 @@ describe('技能录制入口', () => {
           spawns++
           expect(options?.env?.SKILL_RECORDER_PANEL).toBe('1')
           queueMicrotask(() =>
-            child.emit('message', { type: 'skill-recorder:ready' }),
+            child.emit('message', {
+              type: 'skill-recorder:ready',
+              canPausePanel: true,
+            }),
           )
           return child as unknown as ChildProcess
         }) as typeof spawn,
@@ -341,13 +344,84 @@ describe('技能录制入口', () => {
         launcher.commandPanel({ action: 'close', panelId }),
       ).resolves.toEqual({ ok: true })
       expect(spawns).toBe(0)
-      for (const action of ['connect', 'status', 'close'] as const) {
+      const actions = ['connect', 'status', 'pause', 'resume', 'close'] as const
+      for (const action of actions) {
         await expect(
           launcher.commandPanel({ action, panelId }),
         ).resolves.toEqual({ ok: true, action })
       }
       expect(spawns).toBe(1)
-      expect(child.sent).toHaveLength(3)
+      expect(child.sent).toHaveLength(actions.length)
+
+      child.removeAllListeners('sent')
+      child.emit('message', {
+        type: 'skill-recorder:replay-session',
+        session: 'window-recording',
+        windowId: 12,
+      })
+      const event = {
+        action: 'click' as const,
+        tab: 7,
+        url: 'https://example.test/',
+        selector: '#recorded',
+      }
+      expect(launcher.activeReplaySessionFor(12)).toBe('window-recording')
+      expect(launcher.activeReplaySessionFor(13)).toBeNull()
+      expect(launcher.activeReplaySessionFor()).toBeNull()
+      expect(
+        await launcher.recordReplayAction('window-recording', event, 13),
+      ).toBe(false)
+      expect(await launcher.recordReplayAction('window-recording', event)).toBe(
+        false,
+      )
+      expect(child.sent).toHaveLength(actions.length)
+      expect(
+        await launcher.recordReplayAction('window-recording', event, 12),
+      ).toBe(true)
+      expect(child.sent).toHaveLength(actions.length + 1)
+    })
+  })
+
+  it('旧版录制器立即提示升级，停止指令仍可发送', async () => {
+    await withProject(async (root) => {
+      const child = new FakeChild()
+      const panelId = randomUUID()
+      const launcher = new SkillRecorderLauncher({
+        projectDirectory: root,
+        prepareRuntime: async () => ({
+          executable: 'reviewed-electron',
+          env: {},
+        }),
+        spawnProcess: (() => {
+          queueMicrotask(() =>
+            child.emit('message', { type: 'skill-recorder:ready' }),
+          )
+          return child as unknown as ChildProcess
+        }) as typeof spawn,
+      })
+      child.on('sent', (value) =>
+        queueMicrotask(() =>
+          child.emit('message', {
+            type: 'skill-recorder:panel-response',
+            id: value.id,
+            result: { ok: true },
+          }),
+        ),
+      )
+      await launcher.commandPanel({ action: 'connect', panelId })
+      for (const action of ['pause', 'resume'] as const) {
+        expect(await launcher.commandPanel({ action, panelId })).toEqual({
+          ok: false,
+          error: expect.stringContaining('更新录制器'),
+        })
+      }
+      expect(child.sent).toHaveLength(1)
+      await expect(
+        launcher.commandPanel({ action: 'stop', panelId }),
+      ).resolves.toEqual({
+        ok: true,
+      })
+      expect(child.sent).toHaveLength(2)
     })
   })
 

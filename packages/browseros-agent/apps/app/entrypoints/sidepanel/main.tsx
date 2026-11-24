@@ -23,7 +23,7 @@ async function loadPanel() {
     const { BrowserRecorderPanel } = await import(
       '@/screens/skill-recorder/BrowserRecorderPanel'
     )
-    return <BrowserRecorderPanel {...recorderTab} />
+    return <BrowserRecorderPanel {...recorderTab} tabId={Number(target)} />
   }
   const { App } = await import('./App')
   return <App />

@@ -1,4 +1,5 @@
 import type { ExpertEvidenceFile } from '@browseros/shared/finance-rag/evidence'
+import type { ReplayEvent } from '@browseros/shared/schemas/recorded-replay'
 import { defineExtensionMessaging } from '@webext-core/messaging'
 
 export const RuntimeMessageType = {
@@ -7,7 +8,10 @@ export const RuntimeMessageType = {
   closeExpertEvidence: 'runtime.closeExpertEvidence',
   authSuccess: 'runtime.authSuccess',
   stopAgent: 'runtime.stopAgent',
+  markRecordingPage: 'runtime.markRecordingPage',
 } as const
+
+export type ReplayMarkerKind = Extract<ReplayEvent, { action: 'mark' }>['kind']
 
 export interface RuntimeTabIdResponse {
   tabId?: number
@@ -26,6 +30,7 @@ type RuntimeMessagesProtocol = {
   [RuntimeMessageType.closeExpertEvidence](data: { requestId: string }): void
   [RuntimeMessageType.authSuccess](): void
   [RuntimeMessageType.stopAgent](data: RuntimeStopAgentData): void
+  [RuntimeMessageType.markRecordingPage](kind: ReplayMarkerKind): boolean
 }
 
 const { sendMessage, onMessage } =

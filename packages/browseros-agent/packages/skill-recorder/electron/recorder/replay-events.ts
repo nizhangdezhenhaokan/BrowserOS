@@ -1,4 +1,5 @@
 /** 纯文档录制不落盘浏览器动作；首次标记后保存本会话可回放的步骤。 */
+import { randomUUID } from "node:crypto";
 import { appendFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type ReplayEvent, replayEventSchema } from "../../../shared/src/schemas/recorded-replay";
@@ -10,6 +11,7 @@ const log = createLogger("ReplayRecorder");
 export function registerReplayRecording(recorder: RecorderController): void {
   let session: string | null = null;
   let recordingId: string | null = null;
+  let publishedSession = false;
   let actions: ReplayEvent[] = [];
   let marked = false;
   recorder.onStatusChanged((status) => {
@@ -19,11 +21,16 @@ export function registerReplayRecording(recorder: RecorderController): void {
       recordingId = active;
       actions = [];
       marked = false;
+      publishedSession = false;
     }
-    const next = status.transition === "none" ? active : null;
+    const capturing = active && status.transition === "none" && !recorder.paused;
+    // 继续录制时换一个令牌，让暂停前排队的浏览器事件失效。
+    const next = capturing ? session ?? (publishedSession ? randomUUID() : active) : null;
     if (session === next) return;
     session = next;
-    if (process.connected) process.send?.({ type: "skill-recorder:replay-session", session }, (error) => {
+    if (session) publishedSession = true;
+    const windowId = session ? recorder.activeSession()?.windowId : undefined;
+    if (process.connected) process.send?.({ type: "skill-recorder:replay-session", session, windowId }, (error) => {
       if (error) log.warn("同步浏览器录制状态失败", {
         function: "registerReplayRecording", session, type: error.name, message: error.message, stack: error.stack,
       });
@@ -35,7 +42,7 @@ export function registerReplayRecording(recorder: RecorderController): void {
         input.type !== "skill-recorder:replay-action" || !("event" in input) ||
         !("session" in input) || input.session !== session || !session) return;
     const active = recorder.activeSession();
-    if (active?.id !== session || actions.length >= 1000) return;
+    if (!active || active.id !== recordingId || actions.length >= 1000) return;
     const parsed = replayEventSchema.safeParse(input.event);
     if (!parsed.success) return;
     const event = parsed.data;
@@ -45,6 +52,7 @@ export function registerReplayRecording(recorder: RecorderController): void {
     const file = path.join(active.dir, "replay-events.jsonl");
     actions.push(event);
     try {
+      recorder.recordBrowserAction(event);
       if (marked) appendFileSync(file, JSON.stringify(event) + "\n");
       else if (event.action === "mark") {
         writeFileSync(file, actions.map((entry) => JSON.stringify(entry)).join("\n") + "\n");

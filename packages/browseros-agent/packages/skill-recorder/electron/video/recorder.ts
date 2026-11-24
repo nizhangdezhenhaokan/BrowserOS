@@ -1,5 +1,6 @@
 import { createWriteStream, existsSync, type WriteStream } from "node:fs";
 import { mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { finished } from "node:stream/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,10 +21,10 @@ export const VIDEO_FRAMES_DIR = "video-frames";
 /** Result metadata written alongside the webm as `video.json`. */
 export interface VideoResult {
   file: string;
-  /** Wall-clock epoch (ms) when MediaRecorder actually started — the anchor that
-   *  maps `event_t → video offset` for frame extraction. */
+  /** Wall-clock epoch (ms) when MediaRecorder started, used to match captured snapshots. */
   startEpoch: number;
   stopEpoch: number;
+  /** Active recording duration in milliseconds. */
   durationMs: number;
   bytes: number;
   fps: number;
@@ -44,7 +45,9 @@ const BITS_PER_SECOND = 500_000;
 const MAX_WIDTH = 1280;
 const MAX_HEIGHT = 720;
 const START_TIMEOUT_MS = 10_000;
+const PAUSE_TIMEOUT_MS = 1_500;
 const STOP_TIMEOUT_MS = 10_000;
+const WINDOW_STOP_TIMEOUT_MS = 3_000;
 const MAX_FRAME_BYTES = 5 * 1024 * 1024;
 const FRAME_HEARTBEAT_MS = 5000;
 
@@ -67,12 +70,16 @@ interface FrameMessage {
  */
 export class VideoRecorder {
   private win: BrowserWindow | null = null;
+  private preparation: Promise<void> | null = null;
+  private windowCapture = false;
   private stream: WriteStream | null = null;
   private file = "";
   private dir = "";
   private bytes = 0;
   private startEpoch: number | null = null;
   private stopEpoch: number | null = null;
+  private activeDurationMs: number | null = null;
+  private pauseRequestId = 0;
   private startedResolve: (() => void) | null = null;
   private stoppedResolve: (() => void) | null = null;
   private failed = false;
@@ -135,9 +142,12 @@ export class VideoRecorder {
     if (e.sender === this.win?.webContents) log.warn("snapshot capture unavailable:", message);
   };
 
-  private readonly onStopped = (e: IpcMainEvent, epoch: number) => {
+  private readonly onStopped = (e: IpcMainEvent, epoch: number, durationMs?: number) => {
     if (e.sender !== this.win?.webContents) return;
     this.stopEpoch = Number.isFinite(epoch) ? epoch : Date.now();
+    this.activeDurationMs = typeof durationMs === "number" && Number.isFinite(durationMs)
+      ? Math.max(0, durationMs)
+      : null;
     this.stoppedResolve?.();
   };
 
@@ -147,33 +157,66 @@ export class VideoRecorder {
     log.warn("capture unavailable:", message);
     this.startedResolve?.();
     this.startedResolve = null;
-    // Unblock a pending stop() if the recorder never really started.
-    this.stoppedResolve?.();
   };
 
-  /** Begin capturing into `<sessionDir>/video.webm`. Never throws. */
+  /** Load the hidden page without opening a desktop media stream. */
+  async prepare(): Promise<void> {
+    if (this.preparation && this.win && !this.win.isDestroyed()) return this.preparation;
+    const win = new BrowserWindow({
+      show: false,
+      webPreferences: {
+        preload: path.join(dirname, "video", "capture-preload.cjs"),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+        backgroundThrottling: false,
+      },
+    });
+    this.win = win;
+    this.preparation = win.loadFile(path.join(dirname, "video", "capture.html")).catch((error) => {
+      if (this.win === win) this.releaseWindow();
+      throw error;
+    });
+    return this.preparation;
+  }
+
+  releaseWindow(): void {
+    const win = this.win;
+    this.win = null;
+    this.preparation = null;
+    if (win && !win.isDestroyed()) win.destroy();
+  }
+
+  /** Begin capturing into `<sessionDir>/video.webm`. Window capture requires a working source. */
   async start(
     sessionDir: string,
     sourceId?: string,
     displayId?: string,
+    nativeWindowId?: number,
   ): Promise<void> {
+    const windowCapture = nativeWindowId !== undefined;
+    this.windowCapture = windowCapture;
     try {
-      const sources = await desktopCapturer.getSources({
-        types: ["screen"],
-        thumbnailSize: { width: 0, height: 0 },
-      });
-      if (sources.length === 0) {
-        log.warn("no screen source available; skipping video");
-        return;
-      }
-      const source = displayId
-        ? sources.find((candidate) => candidate.display_id === displayId)
-        : sourceId
-          ? sources.find((candidate) => candidate.id === sourceId)
-          : sources[0];
-      if (!source) {
-        log.warn("selected screen source is unavailable; skipping video");
-        return;
+      let captureSourceId: string;
+      if (windowCapture) {
+        // The foreground-window lookup supplies the validated Windows handle.
+        captureSourceId = `window:${nativeWindowId}:0`;
+      } else {
+        const sources = await desktopCapturer.getSources({
+          types: ["screen"],
+          thumbnailSize: { width: 0, height: 0 },
+        });
+        const source = displayId
+          ? sources.find((candidate) => candidate.display_id === displayId)
+          : sourceId
+            ? sources.find((candidate) => candidate.id === sourceId)
+            : sources[0];
+        if (!source) {
+          log.warn("selected screen source is unavailable; skipping video");
+          this.releaseWindow();
+          return;
+        }
+        captureSourceId = source.id;
       }
 
       this.dir = sessionDir;
@@ -181,12 +224,14 @@ export class VideoRecorder {
       this.bytes = 0;
       this.startEpoch = null;
       this.stopEpoch = null;
+      this.activeDurationMs = null;
       this.failed = false;
       this.frameDir = path.join(sessionDir, VIDEO_FRAMES_DIR);
       this.frameSequence = 0;
       this.capturedFrames.length = 0;
       this.frameWrites.clear();
       await mkdir(this.frameDir, { recursive: true });
+      await this.prepare();
       this.stream = createWriteStream(this.file);
       this.stream.on("error", (err) => {
         this.failed = true;
@@ -200,31 +245,22 @@ export class VideoRecorder {
       ipcMain.on("video:stopped", this.onStopped);
       ipcMain.on("video:error", this.onError);
 
-      this.win = new BrowserWindow({
-        show: false,
-        webPreferences: {
-          preload: path.join(dirname, "video", "capture-preload.cjs"),
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: false,
-          backgroundThrottling: false,
-        },
-      });
-      await this.win.loadFile(path.join(dirname, "video", "capture.html"));
+      if (!this.win || this.win.isDestroyed()) throw new Error("无法加载录制窗口。");
 
       const started = new Promise<void>((resolve) => {
         this.startedResolve = resolve;
       });
       this.win.webContents.send("video:start", {
-        sourceId: source.id,
+        sourceId: captureSourceId,
         fps: FPS,
         bitsPerSecond: BITS_PER_SECOND,
         maxWidth: MAX_WIDTH,
         maxHeight: MAX_HEIGHT,
       });
-      log.info("capture requested for screen source", source.id, "->", this.file);
-      await Promise.race([started, delay(START_TIMEOUT_MS)]);
+      log.info("capture requested for source", captureSourceId, "->", this.file);
+      await completedWithin(started, START_TIMEOUT_MS);
       if (this.startEpoch == null) {
+        if (windowCapture) throw new Error("无法捕获当前浏览器窗口，请重试。");
         log.warn("screen capture did not start; continuing without video");
         await this.teardown();
         await this.removeEmptyArtifacts();
@@ -233,6 +269,32 @@ export class VideoRecorder {
       log.warn("failed to start video:", err instanceof Error ? err.message : err);
       await this.teardown();
       await this.removeEmptyArtifacts();
+      if (windowCapture) throw err;
+    }
+  }
+
+  async setPaused(paused: boolean): Promise<void> {
+    if (!this.win || this.win.isDestroyed() || this.startEpoch === null || this.failed) {
+      throw new Error("当前浏览器窗口已无法录制。");
+    }
+    const contents = this.win.webContents;
+    const id = ++this.pauseRequestId;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let onChanged: ((event: IpcMainEvent, result: { id: number; error?: string }) => void) | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        onChanged = (event, result) => {
+          if (event.sender !== contents || result.id !== id) return;
+          if (result.error) reject(new Error(result.error));
+          else resolve();
+        };
+        ipcMain.on("video:pause-changed", onChanged);
+        timeout = setTimeout(() => reject(new Error("录制器响应超时，请重试。")), PAUSE_TIMEOUT_MS);
+        contents.send("video:set-paused", { id, paused, expiresAt: Date.now() + PAUSE_TIMEOUT_MS });
+      });
+    } finally {
+      clearTimeout(timeout);
+      if (onChanged) ipcMain.removeListener("video:pause-changed", onChanged);
     }
   }
 
@@ -244,21 +306,31 @@ export class VideoRecorder {
       return null;
     }
 
-    const stopped = new Promise<void>((resolve) => {
-      this.stoppedResolve = resolve;
-      this.win?.webContents.send("video:stop");
-    });
-    await Promise.race([stopped, delay(STOP_TIMEOUT_MS)]);
+    if (this.stopEpoch === null) {
+      try {
+        const contents = this.win.webContents;
+        const stopped = new Promise<void>((resolve) => {
+          this.stoppedResolve = resolve;
+          contents.send("video:stop");
+        });
+        const timeout = this.windowCapture ? WINDOW_STOP_TIMEOUT_MS : STOP_TIMEOUT_MS;
+        if (!(await completedWithin(stopped, timeout))) {
+          this.failed = true;
+          log.warn("capture did not finish within", timeout, "ms; preserving data already received");
+        }
+      } catch (error) {
+        this.failed = true;
+        log.warn("could not stop the capture renderer:", error);
+      }
+    }
 
     const stopEpoch = this.stopEpoch ?? Date.now();
-    await this.closeStream();
-    await Promise.allSettled([...this.frameWrites]);
+    await this.teardown();
 
     const bytes = this.bytes;
     const startEpoch = this.startEpoch;
     const file = this.file;
     const failed = this.failed;
-    await this.teardown();
 
     if (bytes === 0 || startEpoch == null) {
       // Remove a useless/empty file so the session folder stays clean.
@@ -274,7 +346,7 @@ export class VideoRecorder {
       file: path.basename(file),
       startEpoch,
       stopEpoch,
-      durationMs: stopEpoch - startEpoch,
+      durationMs: this.activeDurationMs ?? stopEpoch - startEpoch,
       bytes,
       fps: FPS,
       framesVersion: CAPTURED_FRAME_MANIFEST_VERSION,
@@ -316,13 +388,6 @@ export class VideoRecorder {
     return this.dir || path.dirname(file);
   }
 
-  private closeStream(): Promise<void> {
-    return new Promise((resolve) => {
-      if (!this.stream) return resolve();
-      this.stream.end(() => resolve());
-    });
-  }
-
   private async teardown(): Promise<void> {
     ipcMain.removeListener("video:chunk", this.onChunk);
     ipcMain.removeListener("video:frame", this.onFrame);
@@ -332,10 +397,15 @@ export class VideoRecorder {
     ipcMain.removeListener("video:error", this.onError);
     this.stoppedResolve = null;
     this.startedResolve = null;
-    await this.closeStream();
+    this.releaseWindow();
+    const stream = this.stream;
     this.stream = null;
-    if (this.win && !this.win.isDestroyed()) this.win.destroy();
-    this.win = null;
+    if (stream) {
+      const flushed = finished(stream, { cleanup: true }).catch(() => undefined);
+      stream.end();
+      await flushed;
+    }
+    await Promise.allSettled([...this.frameWrites]);
   }
 
   private async removeEmptyArtifacts(): Promise<void> {
@@ -344,8 +414,16 @@ export class VideoRecorder {
   }
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+async function completedWithin(task: Promise<void>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([task.then(() => true), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function validFrameDimension(value: number): boolean {

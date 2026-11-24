@@ -1,6 +1,12 @@
 /** 只在活动录制中记录用户操作；标记保存回放位置，页面数据留到回放时读取。 */
 import type { ReplayEvent } from '@browseros/shared/schemas/recorded-replay'
+import {
+  onRuntimeMessage,
+  type ReplayMarkerKind,
+  RuntimeMessageType,
+} from '@/lib/messaging/runtime/runtimeMessages'
 import { sendServerMessage } from '@/lib/messaging/server/serverMessages'
+import { replayMarkerShortcut } from '@/modules/skill-recorder/markers'
 
 type WithoutLocation<T> = T extends ReplayEvent
   ? Omit<T, 'url' | 'frame' | 'tab'>
@@ -100,24 +106,57 @@ export default defineContentScript({
         updating = false
       }
     }
-    const send = (action: Action) => {
-      if (!session) return
-      void sendServerMessage('recordReplayAction', { session, action }).then(
-        (ok) => {
-          if (action.action === 'mark') showMarker(action.kind, ok)
-        },
-        (error: unknown) => {
-          // biome-ignore lint/suspicious/noConsole: 录制错误仅写本机控制台，避免输出页面值。
-          console.warn(new Date().toISOString(), '提交浏览器录制动作失败', {
-            function: 'sendReplayAction',
-            action: action.action,
-            type: error instanceof Error ? error.name : typeof error,
-            message: error instanceof Error ? error.message : String(error),
-            stack: error instanceof Error ? error.stack : undefined,
-          })
-        },
-      )
+    const send = async (action: Action, currentSession = session) => {
+      if (!currentSession) return false
+      try {
+        return await sendServerMessage('recordReplayAction', {
+          session: currentSession,
+          action,
+        })
+      } catch (error) {
+        // biome-ignore lint/suspicious/noConsole: 录制错误仅写本机控制台，避免输出页面值。
+        console.warn(new Date().toISOString(), '提交浏览器录制动作失败', {
+          function: 'sendReplayAction',
+          action: action.action,
+          type: error instanceof Error ? error.name : typeof error,
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : undefined,
+        })
+        return false
+      }
     }
+    const mark = async (
+      kind: ReplayMarkerKind,
+      target: Element,
+      currentSession = session,
+    ) => {
+      const accepted = await send(
+        {
+          action: 'mark',
+          kind,
+          ...(kind === 'list' && { list: visibleList(target) }),
+        },
+        currentSession,
+      )
+      showMarker(kind, accepted)
+      return accepted
+    }
+    ctx.onInvalidated(
+      onRuntimeMessage(
+        RuntimeMessageType.markRecordingPage,
+        async ({ data }) => {
+          if (document.visibilityState !== 'visible') return false
+          const currentSession = await sendServerMessage(
+            'replayRecordingSession',
+          ).catch(() => null)
+          return mark(
+            data,
+            document.activeElement ?? document.documentElement,
+            currentSession,
+          )
+        },
+      ),
+    )
     const eventTarget = (event: Event) =>
       event
         .composedPath()
@@ -136,7 +175,7 @@ export default defineContentScript({
       const target =
         node.closest('a,button,[role=button],[role=link],input,label') ?? node
       lastFilled = undefined
-      send({
+      void send({
         action: 'click',
         selector: selectorFor(target),
         list: listAnchor(target),
@@ -146,7 +185,7 @@ export default defineContentScript({
       const target = eventTarget(event)
       if (!event.isTrusted || !target || !session) return
       if (target instanceof HTMLSelectElement) {
-        send({
+        void send({
           action: 'select',
           selector: selectorFor(target),
           value: target.value,
@@ -169,28 +208,17 @@ export default defineContentScript({
       )
         return
       lastFilled = target
-      send({ action: 'fill', selector: selectorFor(target) })
+      void send({ action: 'fill', selector: selectorFor(target) })
     })
     listen('keydown', (event) => {
       if (!session || !event.isTrusted || event.isComposing) return
       const target = eventTarget(event)
       if (!target) return
-      if (
-        event.altKey &&
-        !event.ctrlKey &&
-        !event.shiftKey &&
-        !event.metaKey &&
-        (event.code === 'Digit1' || event.code === 'Digit2')
-      ) {
+      const kind = replayMarkerShortcut(event)
+      if (kind) {
         event.preventDefault()
         event.stopImmediatePropagation()
-        if (event.repeat) return
-        const kind = event.code === 'Digit1' ? 'list' : 'detail'
-        send({
-          action: 'mark',
-          kind,
-          ...(kind === 'list' && { list: visibleList(target) }),
-        })
+        if (!event.repeat) void mark(kind, target)
       } else if (
         !event.altKey &&
         !event.ctrlKey &&
@@ -201,7 +229,11 @@ export default defineContentScript({
           event.key === 'ArrowUp')
       ) {
         lastFilled = undefined
-        send({ action: 'press', selector: selectorFor(target), key: event.key })
+        void send({
+          action: 'press',
+          selector: selectorFor(target),
+          key: event.key,
+        })
       }
     })
     const timer = window.setInterval(() => void status(), 500)

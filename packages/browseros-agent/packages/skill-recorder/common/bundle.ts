@@ -233,7 +233,7 @@ export function buildBundle(input: BundleInput): SessionBundle {
       id: meta.id,
       startedAt: meta.startedAt,
       stoppedAt: meta.stoppedAt,
-      durationMs: Math.max(0, stopEpoch - meta.startedAt),
+      durationMs: Math.max(0, meta.durationMs ?? stopEpoch - meta.startedAt),
       platform: String(meta.platform),
       appVersion: meta.appVersion,
     },
