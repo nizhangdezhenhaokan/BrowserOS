@@ -48,14 +48,14 @@ export function MessageAttachmentButtons({ files }: { files: FileUIPart[] }) {
   const viewer = useAttachmentViewer()
   if (!viewer || !files.length) return null
   return (
-    <div className="flex min-w-0 flex-wrap gap-1.5">
+    <div className="flex min-w-0 max-w-full flex-wrap justify-end gap-1.5">
       {attachmentPreviewItems(files).map(({ name, key, index }) => (
         <button
           key={key}
           type="button"
           aria-label={`预览 ${name}`}
           title={name}
-          className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border border-white/35 bg-white/15 px-2 py-1 text-left text-white text-xs transition-colors hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-white"
+          className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-left text-foreground text-xs transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
           onClick={() => viewer.open(files, index)}
         >
           <FileText aria-hidden="true" className="size-3.5 shrink-0" />

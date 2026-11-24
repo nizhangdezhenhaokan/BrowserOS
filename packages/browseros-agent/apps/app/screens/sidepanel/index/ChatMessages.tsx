@@ -31,6 +31,12 @@ import { getMessageSegments } from './getMessageSegments'
 import { ToolBatch } from './ToolBatch'
 import { UserActionMessage } from './UserActionMessage'
 
+const messageContentClasses = {
+  assistant: 'min-w-0 flex-1',
+  system: 'min-w-0',
+  user: 'min-w-0 max-w-full text-[13px] leading-relaxed group-[.is-user]:rounded-2xl group-[.is-user]:py-2.5',
+}
+
 export interface ChatMessagesProps {
   messages: UIMessage[]
   status: 'streaming' | 'submitted' | 'ready' | 'error'
@@ -120,6 +126,12 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
             if (!visible) return null
             const { segments, evidence, messageText, skillMentions, files } =
               visible
+            const isUser = message.role === 'user'
+            const hasUserContent =
+              action ||
+              segments.some(
+                (segment) => segment.type !== 'text' || segment.text.trim(),
+              )
 
             const toolBatches = segments.filter((s) => s.type === 'tool-batch')
             const lastToolBatchKey = toolBatches[toolBatches.length - 1]?.key
@@ -128,6 +140,63 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
             const dislikeAction = (comment?: string) =>
               onClickDislike(message.id, comment)
 
+            const content = (
+              <MessageContent
+                data-user-message-bubble={isUser ? '' : undefined}
+                className={messageContentClasses[message.role]}
+                style={
+                  isUser
+                    ? {
+                        background:
+                          'linear-gradient(135deg, #009D8F 0%, #00B4A0 100%)',
+                        color: '#FFFFFF',
+                        borderBottomRightRadius: '2px',
+                        boxShadow: '0 3px 10px rgba(0, 157, 143, 0.25)',
+                      }
+                    : undefined
+                }
+              >
+                {renderUserContent(action, messageText, skillMentions) ??
+                  segments.map((segment) => {
+                    switch (segment.type) {
+                      case 'text':
+                        return (
+                          <MessageResponse key={segment.key}>
+                            {segment.text}
+                          </MessageResponse>
+                        )
+                      case 'reasoning':
+                        return (
+                          <Reasoning
+                            key={segment.key}
+                            className="w-full"
+                            isStreaming={segment.isStreaming}
+                          >
+                            <ReasoningTrigger />
+                            <ReasoningContent>{segment.text}</ReasoningContent>
+                          </Reasoning>
+                        )
+                      case 'tool-batch':
+                        return (
+                          <ToolBatch
+                            key={segment.key}
+                            tools={segment.tools}
+                            isLastBatch={segment.key === lastToolBatchKey}
+                            isLastMessage={isLastMessage}
+                            isStreaming={isStreaming}
+                          />
+                        )
+                      default:
+                        return null
+                    }
+                  })}
+                {message.role === 'assistant' &&
+                  (!isLastMessage || status === 'ready') && (
+                    <ExpertEvidenceCitations slices={evidence} />
+                  )}
+              </MessageContent>
+            )
+
             return (
               <div key={message.id} className="flex flex-col gap-1">
                 <Message
@@ -135,7 +204,7 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
                   className={
                     message.role === 'assistant'
                       ? 'max-w-full flex-row items-start gap-3'
-                      : message.role === 'user'
+                      : isUser
                         ? 'flex-row items-start gap-3'
                         : undefined
                   }
@@ -151,75 +220,21 @@ export const ChatMessages: FC<ChatMessagesProps> = ({
                       }
                     />
                   )}
-                  <MessageContent
-                    className={
-                      message.role === 'assistant'
-                        ? 'min-w-0 flex-1'
-                        : message.role === 'user'
-                          ? 'min-w-0 max-w-lg text-[13px] leading-relaxed group-[.is-user]:rounded-2xl group-[.is-user]:py-2.5'
-                          : 'min-w-0'
-                    }
-                    style={
-                      message.role === 'user'
-                        ? {
-                            background:
-                              'linear-gradient(135deg, #009D8F 0%, #00B4A0 100%)',
-                            color: '#FFFFFF',
-                            borderBottomRightRadius: '2px',
-                            boxShadow: '0 3px 10px rgba(0, 157, 143, 0.25)',
-                          }
-                        : undefined
-                    }
-                  >
-                    <MessageAttachmentButtons files={files} />
-                    {renderUserContent(action, messageText, skillMentions) ??
-                      segments.map((segment) => {
-                        switch (segment.type) {
-                          case 'text':
-                            return (
-                              <MessageResponse key={segment.key}>
-                                {segment.text}
-                              </MessageResponse>
-                            )
-                          case 'reasoning':
-                            return (
-                              <Reasoning
-                                key={segment.key}
-                                className="w-full"
-                                isStreaming={segment.isStreaming}
-                              >
-                                <ReasoningTrigger />
-                                <ReasoningContent>
-                                  {segment.text}
-                                </ReasoningContent>
-                              </Reasoning>
-                            )
-                          case 'tool-batch':
-                            return (
-                              <ToolBatch
-                                key={segment.key}
-                                tools={segment.tools}
-                                isLastBatch={segment.key === lastToolBatchKey}
-                                isLastMessage={isLastMessage}
-                                isStreaming={isStreaming}
-                              />
-                            )
-                          default:
-                            return null
-                        }
-                      })}
-                    {message.role === 'assistant' &&
-                      (!isLastMessage || status === 'ready') && (
-                        <ExpertEvidenceCitations slices={evidence} />
-                      )}
-                  </MessageContent>
-                  {message.role === 'user' && (
-                    <span
-                      aria-hidden="true"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#00877B] font-bold text-[11px] text-white shadow-2xs"
-                    >
-                      我
-                    </span>
+                  {isUser ? (
+                    <>
+                      <div className="flex min-w-0 max-w-lg flex-col items-end gap-2">
+                        <MessageAttachmentButtons files={files} />
+                        {hasUserContent && content}
+                      </div>
+                      <span
+                        aria-hidden="true"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#00877B] font-bold text-[11px] text-white shadow-2xs"
+                      >
+                        我
+                      </span>
+                    </>
+                  ) : (
+                    content
                   )}
                 </Message>
                 {message.role === 'assistant' &&

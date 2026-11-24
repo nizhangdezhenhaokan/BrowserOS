@@ -330,7 +330,7 @@
   backdrop-filter: blur(12px);
 }
 
-.finance-sidebar-messages [role="log"] .is-user > div {
+.finance-sidebar-messages [role="log"] [data-user-message-bubble] {
   padding: 10px 13px;
   border-radius: 12px 12px 2px 12px;
   color: #fff;
