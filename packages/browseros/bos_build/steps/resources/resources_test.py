@@ -298,6 +298,11 @@ class CopyResourcesTest(unittest.TestCase):
                     )
                     self.assertTrue(copy_resources_impl(ctx))
 
+                    wordmark = (
+                        self.chromium.src
+                        / "chrome/browser/resources/new_tab_page/icons/gensideai_wordmark.png"
+                    )
+                    self.assertEqual(wordmark.read_bytes(), b"wordmark")
                     theme = self.chromium.src / "chrome" / "app" / "theme"
                     self.assertEqual(
                         (theme / "default_200_percent/common/browseros_agent_toolbar.png").read_bytes(),
@@ -614,6 +619,9 @@ class CopyResourcesTest(unittest.TestCase):
             return yaml.safe_load(f)
 
     def _seed_required_resources(self, product: str, architecture: str) -> None:
+        wordmark = self.root.root / "resources/browseros/new_tab_page"
+        wordmark.mkdir(parents=True, exist_ok=True)
+        (wordmark / "gensideai_wordmark.png").write_bytes(b"wordmark")
         family, binary = (
             ("browseros_server", "browseros_server")
             if product == "browseros"

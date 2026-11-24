@@ -30,6 +30,12 @@ copy_operations:
     destination: "chrome/BROWSEROS_VERSION"
     type: "file"
 
+  - name: "GensideAI New Tab Wordmark"
+    source: "resources/browseros/new_tab_page/gensideai_wordmark.png"
+    destination: "chrome/browser/resources/new_tab_page/icons/gensideai_wordmark.png"
+    type: "file"
+    required: true
+
   - name: "BrowserOS Product Logo Icons"
     source: "resources/browseros/icons/*.png"
     destination: "chrome/app/theme/chromium/"

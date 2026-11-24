@@ -105,6 +105,7 @@ features:
       - chrome/browser/resources/new_tab_page/app.css
       - chrome/browser/resources/new_tab_page/app.html
       - chrome/browser/resources/new_tab_page/app.ts
+      - chrome/browser/resources/new_tab_page/icons/BUILD.gn
       - chrome/browser/resources/new_tab_page/ntp_searchbox.css
       - chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts
       - chrome/browser/resources/new_tab_page/ntp_searchbox.ts

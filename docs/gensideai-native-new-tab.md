@@ -18,7 +18,7 @@
 
 ## 资源和补丁
 
-新标签页品牌区仅使用 HTML/CSS 字标和标语，不依赖独立的品牌 PNG 素材。
+默认主题使用双色手写字标和浅青渐变，并提供对应的深色配色。自定义主题和壁纸使用原生主题配色。手写字标素材位于 `packages/browseros/resources/browseros/new_tab_page/gensideai_wordmark.png`，标题文本仍来自 `IDS_PRODUCT_NAME`，其他产品名称直接显示文字标题。
 
 原生代码保存在 `packages/browseros/chromium_patches/`，页面及自定义面板改动由 `.features.yaml` 的 `gensideai-new-tab` 分组管理，共用 `chrome/browser/ui/BUILD.gn` 依赖补丁仍由原分组管理。维护时同时更新仓库补丁和实际 Chromium checkout。
 
