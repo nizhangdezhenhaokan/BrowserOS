@@ -21,9 +21,11 @@ import {
 import { Button } from '@/components/ui/button'
 import { useAgentServerUrl } from '@/modules/browseros/agent-server-url.hooks'
 import {
+  flushRecordingInput,
   focusedRecordingWindow,
   markRecordingPage,
   type RecorderTab,
+  refreshRecordingSession,
 } from '@/modules/skill-recorder/browser-tab'
 import {
   commandRecorderPanel,
@@ -58,8 +60,110 @@ const eventLabels: Record<string, string> = {
   'video.stop': '结束捕获窗口',
   'frame.captured': '记录画面',
   'browser.url': '网页导航',
-  'browser.action': '网页操作',
   marker: '添加标记',
+}
+
+type PanelEvent = RecorderPanelStatus['events'][number]
+const operationLabels: Record<
+  NonNullable<PanelEvent['operation']>['action'],
+  string
+> = {
+  navigate: '访问页面',
+  go_back: '回退',
+  go_forward: '前进',
+  reload: '刷新页面',
+  click: '点击',
+  double_click: '双击',
+  right_click: '右击',
+  hover: '鼠标悬停',
+  scroll: '滚动',
+  drag_and_drop: '拖拽元素',
+  select_text: '选中文本',
+  fill: '填充',
+  clear: '清空输入框',
+  press_key: '按键',
+  select_option: '选择下拉选项',
+  check: '勾选复选框',
+  uncheck: '取消勾选复选框',
+  copy: '复制',
+  cut: '剪切',
+  paste: '粘贴',
+  create_tab: '创建标签页',
+  close_tab: '关闭标签页',
+  switch_tab: '切换标签页',
+  accept_dialog: '确认弹窗',
+  dismiss_dialog: '关闭弹窗',
+  upload_file: '上传文件',
+  download_file: '下载文件',
+  mark: '添加采集标记',
+}
+
+function operationDescription(operation: NonNullable<PanelEvent['operation']>) {
+  if (operation.initial) return `初始页面加载: ${operation.url} -> Page.goto`
+  const { action, details, selector, destination, key, tab, url } = operation
+  const input = details?.input
+  const value =
+    input?.kind === 'protected'
+      ? '••••••'
+      : details?.optionLabel &&
+          input?.kind === 'text' &&
+          input.value !== details.optionLabel
+        ? `「${details.optionLabel}」（${input.value}）`
+        : input?.kind === 'text' && action !== 'clear'
+          ? `「${details?.optionLabel ?? input.value}」`
+          : undefined
+  const label = details?.label
+    ? `${operationLabels[action]}「${details.label}」`
+    : operationLabels[action]
+  const parameters = [
+    value && `= ${value}`,
+    key,
+    details?.scroll && `(x=${details.scroll.x}, y=${details.scroll.y})`,
+    details?.selection &&
+      `范围 ${details.selection.start}–${details.selection.end}`,
+    details?.dialog && `(${details.dialog})`,
+    tab !== undefined && /_tab$/.test(action) && `#${tab}`,
+  ]
+  const target = [
+    selector,
+    destination &&
+      `→ ${details?.destinationLabel ? `「${details.destinationLabel}」 ` : ''}${destination}`,
+    details?.files?.join('、'),
+    /^(navigate|reload|go_back|go_forward|create_tab|switch_tab)$/.test(
+      action,
+    ) && url,
+  ]
+    .filter(Boolean)
+    .join(' ')
+  return [label, ...parameters, target && `-> ${target}`]
+    .filter(Boolean)
+    .join(' ')
+}
+
+function EventLogRow({ event }: { event: PanelEvent }) {
+  const operation = event.operation
+  const tag =
+    operation?.action === 'download_file'
+      ? 'DOWNLOAD'
+      : operation?.action.toUpperCase()
+  return (
+    <li className="flex items-start gap-1.5 rounded px-1 py-0.5 text-slate-300 leading-relaxed hover:bg-slate-900/60">
+      <span aria-hidden="true" className="shrink-0 select-none text-slate-500">
+        $
+      </span>
+      <span className="shrink-0 select-none text-amber-400/90">
+        [{formatElapsed(event.t)}]
+      </span>
+      {operation && (
+        <span className="shrink-0 font-bold text-teal-400">[{tag}]</span>
+      )}
+      <span className="min-w-0 flex-1 whitespace-pre-wrap break-all">
+        {operation
+          ? operationDescription(operation)
+          : (eventLabels[event.type] ?? event.type)}
+      </span>
+    </li>
+  )
 }
 
 const pendingLabels: Partial<Record<RecorderPanelAction, string>> = {
@@ -97,7 +201,7 @@ function recorderStatusText(status?: RecorderPanelStatus, hasError = false) {
   if (status.paused) return '录制已暂停'
   if (status.recording) return '录制中'
   if (status.processing) return '正在处理录制'
-  return status.canReview ? '录制已完成' : '未开始（待命）'
+  return status.canReview ? '录制已完成' : '未开始'
 }
 
 function RecorderReadout({
@@ -146,6 +250,7 @@ function RecorderReadout({
 export function BrowserRecorderPanel({
   panelId,
   taskName,
+  initialUrl,
   tabId,
 }: RecorderTab & { tabId: number }) {
   const { baseUrl, error: serviceError } = useAgentServerUrl(5000)
@@ -162,17 +267,27 @@ export function BrowserRecorderPanel({
     }) => {
       if (!baseUrl) throw new Error('本地服务尚未连接。')
       await client.cancelQueries({ queryKey })
+      if (options.action === 'pause' || options.action === 'stop') {
+        await flushRecordingInput(tabId)
+      }
       const window =
         options.action === 'start'
-          ? await focusedRecordingWindow(tabId)
+          ? await focusedRecordingWindow(tabId, initialUrl)
           : undefined
       return commandRecorderPanel(baseUrl, panelId, options.action, {
         ...options,
         window,
       })
     },
-    onSuccess: (status) => {
+    onSuccess: (status, { action }) => {
       if (status) client.setQueryData(queryKey, status)
+      if (
+        status?.recording &&
+        !status.paused &&
+        (action === 'start' || action === 'resume')
+      ) {
+        void refreshRecordingSession(tabId).catch(() => undefined)
+      }
     },
   })
 
@@ -362,14 +477,7 @@ export function BrowserRecorderPanel({
           className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-xl bg-slate-950 p-2.5 font-mono text-[11px] text-slate-200 dark:border dark:border-slate-800"
         >
           {events?.length ? (
-            events.map((event) => (
-              <li key={event.seq} className="flex gap-2">
-                <span className="shrink-0 text-slate-400">
-                  {formatElapsed(event.t)}
-                </span>
-                <span>{eventLabels[event.type] ?? event.type}</span>
-              </li>
-            ))
+            events.map((event) => <EventLogRow key={event.seq} event={event} />)
           ) : (
             <li className="text-slate-400">暂无录制事件</li>
           )}
@@ -385,7 +493,7 @@ export function BrowserRecorderPanel({
           onClick={() => command.mutate({ action: 'review' })}
         >
           <WandSparkles aria-hidden="true" />
-          查看录制并生成技能
+          生成自动化任务
         </Button>
       </footer>
 

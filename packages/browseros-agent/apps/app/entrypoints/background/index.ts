@@ -29,6 +29,7 @@ import { selectedTextStorage } from '@/lib/selected-text/selectedTextStorage'
 import { sentry } from '@/lib/sentry/sentry'
 import { stopAgentStorage } from '@/lib/stop-agent/stop-agent-storage'
 import { startLocalFirstMigration } from '@/modules/local-first-migration/start-local-first-migration'
+import { registerRecorderBrowserEvents } from '@/modules/skill-recorder/browser-events'
 import {
   getRecorderTab,
   removeRecorderTab,
@@ -53,22 +54,55 @@ const cleanupLegacyToolApprovalStorage = async () => {
 export default defineBackground(() => {
   registerDiagnostics('browseros', getAgentServerUrl)
   let replayQueue = Promise.resolve()
-  onServerMessage('replayRecordingSession', async ({ sender }) => {
-    const tab = sender.tab
-    if (
-      !tab?.active ||
-      !(await chrome.windows.get(tab.windowId).catch(() => null))?.focused
-    )
+  async function recordingSession(windowId: number) {
+    if (!(await chrome.windows.get(windowId).catch(() => null))?.focused)
       return null
     const response = await fetch(
-      `${await getAgentServerUrl()}/skill-recorder/replay?windowId=${tab.windowId}`,
-      {
-        signal: AbortSignal.timeout(2000),
-      },
+      `${await getAgentServerUrl()}/skill-recorder/replay?windowId=${windowId}`,
+      { signal: AbortSignal.timeout(2000) },
     )
     if (!response.ok) return null
     const result = await response.json()
     return typeof result.session === 'string' ? result.session : null
+  }
+
+  function enqueueReplay(submit: () => Promise<boolean>) {
+    const task = replayQueue.then(submit)
+    replayQueue = task.then(
+      () => undefined,
+      () => undefined,
+    )
+    return task
+  }
+
+  async function submitReplay(
+    windowId: number,
+    session: string,
+    event: unknown,
+  ) {
+    const response = await fetch(
+      `${await getAgentServerUrl()}/skill-recorder/replay`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session, windowId, event }),
+        signal: AbortSignal.timeout(2500),
+      },
+    )
+    return response.ok
+  }
+
+  const recordTabRemoval = registerRecorderBrowserEvents((windowId, event) => {
+    const capturedSession = recordingSession(windowId).catch(() => null)
+    return enqueueReplay(async () => {
+      const session = await capturedSession
+      return session ? submitReplay(windowId, session, event) : false
+    })
+  })
+
+  onServerMessage('replayRecordingSession', async ({ sender }) => {
+    const tab = sender.tab
+    return tab?.active ? recordingSession(tab.windowId) : null
   })
   onServerMessage('recordReplayAction', async ({ data, sender }) => {
     // 只信任浏览器给出的标签页及框架地址，按接收顺序提交操作。
@@ -83,29 +117,16 @@ export default defineBackground(() => {
     const frame = sender.frameId ? sender.url : undefined
     const tab = sender.tab.id
     const windowId = sender.tab.windowId
-    const task = replayQueue.then(async () => {
+    return enqueueReplay(async () => {
       if (!(await chrome.windows.get(windowId).catch(() => null))?.focused)
         return false
-      const response = await fetch(
-        `${await getAgentServerUrl()}/skill-recorder/replay`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            session: data.session,
-            windowId,
-            event: { ...data.action, tab, url, frame },
-          }),
-          signal: AbortSignal.timeout(2500),
-        },
-      )
-      return response.ok
+      return submitReplay(windowId, data.session, {
+        ...data.action,
+        tab,
+        url,
+        frame,
+      })
     })
-    replayQueue = task.then(
-      () => undefined,
-      () => undefined,
-    )
-    return task
   })
   const tasks = new BackgroundTaskLifecycle((error, operation) => {
     sentry.captureException(error, { extra: { operation } })
@@ -184,7 +205,13 @@ export default defineBackground(() => {
     })
   }
   chrome.sidePanel.onClosed?.addListener(({ tabId }) => {
-    if (tabId !== undefined) closeRecorderPanel(tabId)
+    if (tabId === undefined) return
+    void chrome.tabs
+      .get(tabId)
+      .then((tab) => {
+        if (tab.active) closeRecorderPanel(tabId)
+      })
+      .catch(() => undefined)
   })
 
   void tasks.run('capabilities:initialize', () => Capabilities.initialize())
@@ -269,8 +296,10 @@ export default defineBackground(() => {
     })
   })
 
-  chrome.tabs.onRemoved.addListener((tabId) => {
-    closeRecorderPanel(tabId, true)
+  chrome.tabs.onRemoved.addListener((tabId, { windowId }) => {
+    void recordTabRemoval(tabId, windowId).finally(() =>
+      closeRecorderPanel(tabId, true),
+    )
     void tasks.run('conversation-panel:remove-tab', () =>
       conversationPanelBroker.removeTab(tabId),
     )

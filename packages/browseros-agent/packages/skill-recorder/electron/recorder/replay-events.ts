@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type ReplayEvent, replayEventSchema } from "../../../shared/src/schemas/recorded-replay";
+import { type ReplayEvent, recordedBrowserEventSchema } from "../../../shared/src/schemas/recorded-replay";
 import { createLogger } from "../logger";
 import type { RecorderController } from "./controller";
 
@@ -42,18 +42,20 @@ export function registerReplayRecording(recorder: RecorderController): void {
         input.type !== "skill-recorder:replay-action" || !("event" in input) ||
         !("session" in input) || input.session !== session || !session) return;
     const active = recorder.activeSession();
-    if (!active || active.id !== recordingId || actions.length >= 1000) return;
-    const parsed = replayEventSchema.safeParse(input.event);
+    if (!active || active.id !== recordingId) return;
+    const parsed = recordedBrowserEventSchema.safeParse(input.event);
     if (!parsed.success) return;
     const event = parsed.data;
+    recorder.recordBrowserAction(event);
+    if ("operation" in event || actions.length >= 1000) return;
+    const { details: _details, ...replayEvent } = event;
     const previous = actions.at(-1);
     if (event.action === "fill" && previous?.action === "fill" &&
         previous.selector === event.selector && previous.tab === event.tab && previous.frame === event.frame) return;
     const file = path.join(active.dir, "replay-events.jsonl");
-    actions.push(event);
+    actions.push(replayEvent);
     try {
-      recorder.recordBrowserAction(event);
-      if (marked) appendFileSync(file, JSON.stringify(event) + "\n");
+      if (marked) appendFileSync(file, JSON.stringify(replayEvent) + "\n");
       else if (event.action === "mark") {
         writeFileSync(file, actions.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
         marked = true;

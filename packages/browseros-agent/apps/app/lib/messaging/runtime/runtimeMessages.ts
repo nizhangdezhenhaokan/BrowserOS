@@ -9,6 +9,8 @@ export const RuntimeMessageType = {
   authSuccess: 'runtime.authSuccess',
   stopAgent: 'runtime.stopAgent',
   markRecordingPage: 'runtime.markRecordingPage',
+  refreshRecordingSession: 'runtime.refreshRecordingSession',
+  flushRecordingInput: 'runtime.flushRecordingInput',
 } as const
 
 export type ReplayMarkerKind = Extract<ReplayEvent, { action: 'mark' }>['kind']
@@ -31,6 +33,8 @@ type RuntimeMessagesProtocol = {
   [RuntimeMessageType.authSuccess](): void
   [RuntimeMessageType.stopAgent](data: RuntimeStopAgentData): void
   [RuntimeMessageType.markRecordingPage](kind: ReplayMarkerKind): boolean
+  [RuntimeMessageType.refreshRecordingSession](): void
+  [RuntimeMessageType.flushRecordingInput](): void
 }
 
 const { sendMessage, onMessage } =

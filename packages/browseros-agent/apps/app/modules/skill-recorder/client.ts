@@ -1,6 +1,8 @@
-import type {
-  RecorderPanelAction,
-  RecordingWindow,
+import {
+  browserOperationDetailsSchema,
+  browserOperationNameSchema,
+  type RecorderPanelAction,
+  type RecordingWindow,
 } from '@browseros/shared/schemas/recorded-replay'
 import { z } from 'zod'
 
@@ -15,7 +17,24 @@ const panelStatusSchema = z.object({
   canReview: z.boolean(),
   privacyWarningRequired: z.boolean(),
   events: z.array(
-    z.object({ seq: z.number(), t: z.number(), type: z.string() }),
+    z.object({
+      seq: z.number(),
+      t: z.number(),
+      type: z.string(),
+      operation: z
+        .object({
+          action: browserOperationNameSchema.or(z.literal('mark')),
+          initial: z.boolean().optional(),
+          kind: z.enum(['list', 'detail']).optional(),
+          url: z.string().optional(),
+          selector: z.string().optional(),
+          destination: z.string().optional(),
+          key: z.string().optional(),
+          tab: z.number().optional(),
+          details: browserOperationDetailsSchema.optional(),
+        })
+        .optional(),
+    }),
   ),
 })
 

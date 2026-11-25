@@ -1,5 +1,5 @@
 /** 只在活动录制中记录用户操作；标记保存回放位置，页面数据留到回放时读取。 */
-import type { ReplayEvent } from '@browseros/shared/schemas/recorded-replay'
+import type { RecordedReplayEvent } from '@browseros/shared/schemas/recorded-replay'
 import {
   onRuntimeMessage,
   type ReplayMarkerKind,
@@ -7,11 +7,20 @@ import {
 } from '@/lib/messaging/runtime/runtimeMessages'
 import { sendServerMessage } from '@/lib/messaging/server/serverMessages'
 import { replayMarkerShortcut } from '@/modules/skill-recorder/markers'
+import {
+  recordedInputDetails,
+  targetOperationDetails,
+} from '@/modules/skill-recorder/operation-details'
+import {
+  operationKey,
+  type PageOperation,
+  registerPageOperations,
+} from '@/modules/skill-recorder/page-operations'
 
-type WithoutLocation<T> = T extends ReplayEvent
+type WithoutLocation<T> = T extends RecordedReplayEvent
   ? Omit<T, 'url' | 'frame' | 'tab'>
   : never
-type Action = WithoutLocation<ReplayEvent>
+type Action = WithoutLocation<RecordedReplayEvent> | PageOperation
 type ListAnchor = { root: string; row: string; open?: string }
 const rowType = 'tr,[role=row],li,[role=listitem],[data-row-key],.list-item'
 
@@ -33,8 +42,11 @@ function selectorFor(element: Element, stop?: Element): string {
         )
       })
       if (unique) {
+        const value = CSS.escape(node.getAttribute(unique) ?? '')
         parts.unshift(
-          `[${unique}=${CSS.escape(node.getAttribute(unique) ?? '')}]`,
+          unique === 'id' && !node.matches('input,select,textarea')
+            ? `${node.localName}#${value}`
+            : `[${unique}=${value}]`,
         )
         break
       }
@@ -92,13 +104,19 @@ export default defineContentScript({
   main(ctx) {
     let session: string | null = null
     let updating = false
-    let lastFilled: Element | undefined
+    let pendingFill:
+      | {
+          action: Extract<Action, { action: 'fill' }> | PageOperation
+          session: string
+        }
+      | undefined
+    let fillTimer: number | undefined
+    let fillWrite: Promise<boolean> | undefined
     const status = async () => {
       if (updating || document.visibilityState !== 'visible') return
       updating = true
       try {
         const next = await sendServerMessage('replayRecordingSession')
-        if (next !== session) lastFilled = undefined
         session = next
       } catch {
         session = null
@@ -106,7 +124,7 @@ export default defineContentScript({
         updating = false
       }
     }
-    const send = async (action: Action, currentSession = session) => {
+    const submit = async (action: Action, currentSession = session) => {
       if (!currentSession) return false
       try {
         return await sendServerMessage('recordReplayAction', {
@@ -117,7 +135,7 @@ export default defineContentScript({
         // biome-ignore lint/suspicious/noConsole: 录制错误仅写本机控制台，避免输出页面值。
         console.warn(new Date().toISOString(), '提交浏览器录制动作失败', {
           function: 'sendReplayAction',
-          action: action.action,
+          action: 'operation' in action ? action.operation : action.action,
           type: error instanceof Error ? error.name : typeof error,
           message: error instanceof Error ? error.message : String(error),
           stack: error instanceof Error ? error.stack : undefined,
@@ -125,6 +143,20 @@ export default defineContentScript({
         return false
       }
     }
+    const flushFill = () => {
+      window.clearTimeout(fillTimer)
+      const pending = pendingFill
+      pendingFill = undefined
+      if (pending && pending.session === session) {
+        fillWrite = submit(pending.action, pending.session)
+      }
+      return fillWrite
+    }
+    const send = (action: Action, currentSession = session) => {
+      void flushFill()
+      return submit(action, currentSession)
+    }
+    ctx.onInvalidated(() => window.clearTimeout(fillTimer))
     const mark = async (
       kind: ReplayMarkerKind,
       target: Element,
@@ -141,6 +173,14 @@ export default defineContentScript({
       showMarker(kind, accepted)
       return accepted
     }
+    ctx.onInvalidated(
+      onRuntimeMessage(RuntimeMessageType.refreshRecordingSession, status),
+    )
+    ctx.onInvalidated(
+      onRuntimeMessage(RuntimeMessageType.flushRecordingInput, async () => {
+        await flushFill()
+      }),
+    )
     ctx.onInvalidated(
       onRuntimeMessage(
         RuntimeMessageType.markRecordingPage,
@@ -168,32 +208,67 @@ export default defineContentScript({
       window.addEventListener(type, listener, true)
       ctx.onInvalidated(() => window.removeEventListener(type, listener, true))
     }
+    registerPageOperations(
+      listen,
+      eventTarget,
+      selectorFor,
+      (operation) => {
+        if (['hover', 'scroll', 'select_text'].includes(operation.operation))
+          void submit(operation)
+        else void send(operation)
+      },
+      () => session,
+      (cleanup) => ctx.onInvalidated(cleanup),
+    )
     listen('focus', status)
     listen('click', (event) => {
       const node = eventTarget(event)
       if (!session || !event.isTrusted || !node || event.button !== 0) return
       const target =
-        node.closest('a,button,[role=button],[role=link],input,label') ?? node
-      lastFilled = undefined
+        node.closest(
+          'a,button,[role=button],[role=link],input,select,textarea,summary,label,[onclick]',
+        ) ?? node
       void send({
         action: 'click',
         selector: selectorFor(target),
         list: listAnchor(target),
+        details: targetOperationDetails(target),
       })
     })
     listen('change', (event) => {
       const target = eventTarget(event)
       if (!event.isTrusted || !target || !session) return
       if (target instanceof HTMLSelectElement) {
+        const details = recordedInputDetails(target)
+        const optionLabel =
+          target.selectedOptions[0]?.label.trim().slice(0, 160) || undefined
+        if (details.input.kind === 'protected' || target.value.length > 512) {
+          void send({
+            operation: 'select_option',
+            selector: selectorFor(target),
+            details:
+              details.input.kind === 'protected'
+                ? details
+                : { ...details, optionLabel },
+          })
+          return
+        }
         void send({
           action: 'select',
           selector: selectorFor(target),
           value: target.value,
+          details: { ...details, optionLabel },
         })
       }
     })
     listen('focusout', () => {
-      lastFilled = undefined
+      void flushFill()
+    })
+    listen('pagehide', () => {
+      void flushFill()
+    })
+    listen('blur', (event) => {
+      if (event.target === window) void flushFill()
     })
     listen('input', (event) => {
       const target = eventTarget(event)
@@ -201,14 +276,22 @@ export default defineContentScript({
         !event.isTrusted ||
         !target ||
         !session ||
-        lastFilled === target ||
         !target.matches(
           'input:not([type=checkbox],[type=radio],[type=file],[type=hidden]),textarea,[contenteditable=true]',
         )
       )
         return
-      lastFilled = target
-      void send({ action: 'fill', selector: selectorFor(target) })
+      if (event instanceof InputEvent && event.isComposing) return
+      const details = recordedInputDetails(target)
+      const selector = selectorFor(target)
+      const action: NonNullable<typeof pendingFill>['action'] =
+        details.input.kind === 'text' && details.input.value === ''
+          ? { operation: 'clear', selector, details }
+          : { action: 'fill', selector, details }
+      if (pendingFill?.action.selector !== selector) void flushFill()
+      pendingFill = { action, session }
+      window.clearTimeout(fillTimer)
+      fillTimer = window.setTimeout(flushFill, 260)
     })
     listen('keydown', (event) => {
       if (!session || !event.isTrusted || event.isComposing) return
@@ -223,17 +306,27 @@ export default defineContentScript({
         !event.altKey &&
         !event.ctrlKey &&
         !event.metaKey &&
+        !event.shiftKey &&
         (event.key === 'Enter' ||
           event.key === 'Escape' ||
           event.key === 'ArrowDown' ||
           event.key === 'ArrowUp')
       ) {
-        lastFilled = undefined
         void send({
           action: 'press',
           selector: selectorFor(target),
           key: event.key,
+          details: targetOperationDetails(target),
         })
+      } else {
+        const key = operationKey(event, target)
+        if (key)
+          void send({
+            operation: 'press_key',
+            selector: selectorFor(target),
+            key,
+            details: targetOperationDetails(target),
+          })
       }
     })
     const timer = window.setInterval(() => void status(), 500)

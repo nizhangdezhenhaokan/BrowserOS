@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { recorderPanelActionSchema, recordingWindowSchema, type RecordingWindow } from "../../shared/src/schemas/recorded-replay";
 import type { StartResult } from "../common/ipc";
+import type { EventPayloads } from "../common/events";
 import type { RecorderController } from "./recorder/controller";
 
 const requestSchema = z.object({
@@ -34,16 +35,16 @@ export function registerBrowserRecorderPanel({
   if (!process.send) return;
   let owner: string | null = null;
   let recording: { panelId: string; eventCount: number; sessionId?: string } | null = null;
-  const events: { seq: number; t: number; type: string }[] = [];
+  const events: { seq: number; t: number; type: string; operation?: EventPayloads["browser.action"] }[] = [];
   let pending = Promise.resolve();
 
-  recorder.onRecordedEvent(({ seq, t, type }) => {
+  recorder.onRecordedEvent(({ seq, t, type, payload }) => {
     if (!owner || recording?.panelId !== owner) return;
     if (recording.sessionId && recorder.activeSession()?.id !== recording.sessionId) return;
-    // The panel needs event labels and timestamps, not captured values or URLs.
+    const operation = type === "browser.action" ? payload as EventPayloads["browser.action"] : undefined;
     recording.eventCount++;
-    events.push({ seq, t, type });
-    if (events.length > 100) events.shift();
+    events.push({ seq, t, type, operation });
+    if (events.length > 100) events.splice(events[0]?.operation?.initial ? 1 : 0, 1);
   });
 
   function snapshot(panelId: string) {

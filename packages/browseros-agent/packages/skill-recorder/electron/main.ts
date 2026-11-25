@@ -150,7 +150,7 @@ async function startBrowserRecording(window: RecordingWindow): Promise<StartResu
   const { readWindowsBrowserWindowHandle } = await import("./collectors/windows-active-window");
   const nativeId = readWindowsBrowserWindowHandle(window.title);
   if (!nativeId) return { ok: false, error: "找不到当前浏览器窗口，请切回该窗口后重试。" };
-  return recorder.start({ browserWindow: { id: window.id, nativeId } });
+  return recorder.start({ browserWindow: { id: window.id, nativeId, initialUrl: window.initialUrl } });
 }
 
 /** Send an event to every live window (recorder HUD + library, if open). */

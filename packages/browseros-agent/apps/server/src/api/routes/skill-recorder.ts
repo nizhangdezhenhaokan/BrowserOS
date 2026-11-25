@@ -1,15 +1,18 @@
 /** 录制器启动属于本地应用操作，沿用可信来源校验，不接受任意命令或路径。 */
 
 import path from 'node:path'
+import type { BrowserSession } from '@browseros/browser-core'
 import {
+  browserOperationInputSchema,
+  recordedReplayEventSchema,
   recorderPanelActionSchema,
   recordingWindowIdSchema,
   recordingWindowSchema,
-  replayEventSchema,
 } from '@browseros/shared/schemas/recorded-replay'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
+import { RecorderPageObserver } from '../services/recorder-page-observer'
 import {
   RecorderLaunchError,
   type RecorderLaunchResult,
@@ -31,7 +34,7 @@ const panelCommandSchema = z
 const replayRequest = z.object({
   session: z.string().max(128),
   windowId: recordingWindowIdSchema.optional(),
-  event: replayEventSchema,
+  event: z.union([recordedReplayEventSchema, browserOperationInputSchema]),
 })
 
 /** 登录地址只保留回放所需的导航信息，常见凭据参数不进入技能包。 */
@@ -57,6 +60,7 @@ export function createSkillRecorderRoutes(
   options: {
     resourcesDir?: string
     executionDir?: string
+    browser?: BrowserSession
     launch?: () => Promise<RecorderLaunchResult>
   } = {},
 ) {
@@ -67,6 +71,9 @@ export function createSkillRecorderRoutes(
       : undefined,
   })
   const launch = options.launch ?? (() => launcher.launch())
+  const observer =
+    options.browser && new RecorderPageObserver(options.browser, launcher)
+  let observedPanelId: string | undefined
   return new Hono<Env>()
     .use('/*', requireTrustedAppOrigin())
     .get('/replay', (c) => {
@@ -91,6 +98,34 @@ export function createSkillRecorderRoutes(
       )
       if (!request.success) return c.json({ error: '录制动作无效' }, 400)
       const { session, event, windowId } = request.data
+      if ('operation' in event) {
+        if (
+          windowId === undefined ||
+          launcher.activeReplaySessionFor(windowId) !== session
+        )
+          return c.json({ accepted: false }, 409)
+        const sanitized = {
+          ...event,
+          ...(event.url && { url: recordedUrl(event.url) }),
+        }
+        const operation = observer
+          ? await observer.classify(windowId, sanitized)
+          : {
+              ...sanitized,
+              operation:
+                sanitized.operation === 'history_traverse'
+                  ? ('navigate' as const)
+                  : sanitized.operation,
+            }
+        const accepted = await launcher.recordReplayAction(
+          session,
+          operation,
+          windowId,
+        )
+        if (accepted && event.operation === 'switch_tab')
+          void observer?.watch(windowId, event.tab)
+        return c.json({ accepted }, accepted ? 200 : 409)
+      }
       const accepted = await launcher.recordReplayAction(
         session,
         {
@@ -130,7 +165,29 @@ export function createSkillRecorderRoutes(
       )
         return c.json({ ok: false, error: '录制面板请求无效。' }, 400)
       try {
-        return c.json(await launcher.commandPanel(command.data))
+        const input = command.data
+        const window = input.window
+        if (window?.initialUrl)
+          window.initialUrl = recordedUrl(window.initialUrl)
+        const result = await launcher.commandPanel(input)
+        if (
+          result.ok &&
+          input.action === 'start' &&
+          window?.tabId !== undefined &&
+          launcher.activeReplaySessionFor(window.id)
+        ) {
+          observedPanelId = input.panelId
+          void observer?.watch(window.id, window.tabId)
+        }
+        if (
+          result.ok &&
+          (input.action === 'stop' || input.action === 'close') &&
+          input.panelId === observedPanelId
+        ) {
+          observer?.clear()
+          observedPanelId = undefined
+        }
+        return c.json(result)
       } catch (error) {
         return c.json(
           {

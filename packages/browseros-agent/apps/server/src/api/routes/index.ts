@@ -94,6 +94,7 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
         createSkillRecorderRoutes({
           resourcesDir,
           executionDir: config.executionDir,
+          browser: browserSession,
         }),
       )
       .route('/oauth', oauthRoutes(tokenManager))

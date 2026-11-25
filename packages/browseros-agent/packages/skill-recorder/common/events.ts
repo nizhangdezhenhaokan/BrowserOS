@@ -1,3 +1,5 @@
+import type { BrowserOperation } from "../../shared/src/schemas/recorded-replay";
+
 // The formal event schema shared by producers (collectors) and consumers
 // (session store, timeline, describer). On disk each event is a `RecEvent`
 // (see types.ts); this module adds the typed `type` -> `payload` contract that
@@ -84,7 +86,11 @@ export interface EventPayloads {
   "clipboard.change": ClipboardChangePayload;
   "terminal.command": TerminalCommandPayload;
   "browser.url": BrowserUrlPayload;
-  "browser.action": { action: string; url: string; selector?: string };
+  "browser.action": Omit<BrowserOperation, "operation"> & {
+    action: BrowserOperation["operation"] | "mark";
+    initial?: boolean;
+    kind?: "list" | "detail";
+  };
   "video.start": VideoPayload;
   "video.stop": VideoPayload;
   "frame.captured": FrameCapturedPayload;

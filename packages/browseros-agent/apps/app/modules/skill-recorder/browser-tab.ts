@@ -5,7 +5,11 @@ import {
   sendRuntimeMessage,
 } from '@/lib/messaging/runtime/runtimeMessages'
 
-export type RecorderTab = { panelId: string; taskName: string }
+export type RecorderTab = {
+  panelId: string
+  taskName: string
+  initialUrl?: string
+}
 
 const storageKey = (tabId: number) => `skill-recorder-tab:${tabId}`
 
@@ -31,11 +35,20 @@ async function focusedRecordingTab(tabId: number) {
   return activeTab
 }
 
-export async function focusedRecordingWindow(tabId: number) {
+export async function focusedRecordingWindow(
+  tabId: number,
+  initialUrl?: string,
+) {
   const tab = await focusedRecordingTab(tabId)
   const title = tab.title?.trim()
   if (!title) throw new Error('请等待当前网页加载后再开始录制。')
-  return { id: tab.windowId, title: title.slice(0, 4096) }
+  const url = initialUrl ?? tab.url
+  return {
+    id: tab.windowId,
+    tabId: tab.id,
+    title: title.slice(0, 4096),
+    initialUrl: url && /^https?:\/\//.test(url) ? url : undefined,
+  }
 }
 
 export async function markRecordingPage(tabId: number, kind: ReplayMarkerKind) {
@@ -54,6 +67,41 @@ export async function markRecordingPage(tabId: number, kind: ReplayMarkerKind) {
   if (!marked) throw new Error('未能保存采集标记，请确认录制仍在进行并重试。')
 }
 
+export async function refreshRecordingSession(tabId: number) {
+  const tab = await focusedRecordingTab(tabId)
+  if (tab.id !== undefined) {
+    await sendRuntimeMessage(
+      RuntimeMessageType.refreshRecordingSession,
+      undefined,
+      { tabId: tab.id },
+    )
+  }
+}
+
+export async function flushRecordingInput(tabId: number) {
+  let timeout: number | undefined
+  try {
+    await Promise.race([
+      focusedRecordingTab(tabId)
+        .then((tab) =>
+          tab.id === undefined
+            ? undefined
+            : sendRuntimeMessage(
+                RuntimeMessageType.flushRecordingInput,
+                undefined,
+                { tabId: tab.id },
+              ),
+        )
+        .catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timeout = window.setTimeout(resolve, 250)
+      }),
+    ])
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
 export async function openRecorderTab(task: { name: string; url?: string }) {
   if (!task.url) throw new Error('请先填写并保存初始 URL。')
   const url = new URL(task.url)
@@ -68,6 +116,7 @@ export async function openRecorderTab(task: { name: string; url?: string }) {
   const context: RecorderTab = {
     panelId: crypto.randomUUID(),
     taskName: task.name,
+    initialUrl: url.href,
   }
   await chrome.storage.session.set({ [storageKey(tab.id)]: context })
   const result = await openSidePanel({ tabId: tab.id, windowId: tab.windowId })

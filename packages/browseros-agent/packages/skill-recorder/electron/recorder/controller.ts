@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 
 import { app } from "electron";
-import type { ReplayEvent } from "../../../shared/src/schemas/recorded-replay";
+import type { RecordedBrowserEvent } from "../../../shared/src/schemas/recorded-replay";
 
 import type { CaptureConfig } from "../../common/config";
 import { EventType } from "../../common/events";
@@ -34,7 +34,7 @@ const BROWSER_WINDOW_CAPTURE: CaptureConfig = {
 };
 
 type RecorderStartOptions = StartOptions & {
-  browserWindow?: { id: number; nativeId: number };
+  browserWindow?: { id: number; nativeId: number; initialUrl?: string };
 };
 
 function makeSessionId(d = new Date()): string {
@@ -145,15 +145,23 @@ export class RecorderController {
     return true;
   }
 
-  recordBrowserAction(event: ReplayEvent): void {
+  recordBrowserAction(event: RecordedBrowserEvent): void {
     if (!this.store || this.paused || this.browserWindowId === undefined || this.transition !== "none") return;
+    if ("operation" in event) {
+      const { operation, ...details } = event;
+      this.bus.publish({ type: EventType.BrowserAction, source: "browser", payload: { action: operation, ...details } });
+      return;
+    }
     this.bus.publish({
       type: EventType.BrowserAction,
       source: "browser",
       payload: {
-        action: event.action,
+        action: event.action === "press" ? "press_key" : event.action === "select" ? "select_option" : event.action,
         url: event.url,
         ...("selector" in event && { selector: event.selector }),
+        ...(event.action === "press" && { key: event.key }),
+        ...(event.action === "mark" && { kind: event.kind }),
+        ...(event.details && { details: event.details }),
       },
     });
   }
@@ -281,6 +289,13 @@ export class RecorderController {
     this.browserWindowId = browserWindow?.id;
     this.store = store;
     this.bus.attach(store);
+    if (browserWindow?.initialUrl) {
+      this.bus.publish({
+        type: EventType.BrowserAction,
+        source: "browser",
+        payload: { action: "navigate", url: browserWindow.initialUrl, initial: true },
+      });
+    }
     this.bus.publish({
       type: EventType.SessionStart,
       source: "recorder",

@@ -5,9 +5,9 @@ import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
+  type RecordedBrowserEvent,
   type RecorderPanelAction,
   type RecordingWindow,
-  type ReplayEvent,
   recordingWindowIdSchema,
 } from '@browseros/shared/schemas/recorded-replay'
 import { logger } from '../../lib/logger'
@@ -122,14 +122,15 @@ export class SkillRecorderLauncher {
   /** 只有当前记录器公开的会话可以接收浏览器动作。 */
   recordReplayAction(
     session: string,
-    event: ReplayEvent,
+    event: RecordedBrowserEvent,
     windowId?: number,
   ): Promise<boolean> {
     const child = this.child
     if (!child?.connected || session !== this.activeReplaySessionFor(windowId))
       return Promise.resolve(false)
     return new Promise((resolve) => {
-      const id = event.action === 'mark' ? randomUUID() : undefined
+      const action = 'operation' in event ? event.operation : event.action
+      const id = action === 'mark' ? randomUUID() : undefined
       const finish = (accepted: boolean) => {
         if (timer) clearTimeout(timer)
         child.off('message', receive)
@@ -158,7 +159,7 @@ export class SkillRecorderLauncher {
             logger.warn('转发技能录制动作失败', {
               function: 'recordReplayAction',
               session,
-              action: event.action,
+              action,
               exceptionType: error.name,
               message: error.message,
               stack: error.stack,
