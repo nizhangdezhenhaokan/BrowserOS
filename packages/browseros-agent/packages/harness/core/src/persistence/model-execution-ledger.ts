@@ -1,31 +1,39 @@
 /** 将单次模型监督接入原请求和结算事务，并从持久事实读取内部历史。 */
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
+import type { TurnExecutionContext } from '@browseros/harness-core-api/execution-context'
 import {
   type ContextHistorySnapshot,
   type ContextHistoryUnit,
   MODEL_HISTORY_PROJECTOR_VERSION,
 } from '@browseros/harness-core-api/ports/context'
+import {
+  checkpointHistoryUnit,
+  effectiveHistoryRevision,
+} from '@browseros/harness-core-api/ports/context-data'
 import type {
   ModelCallIdentity,
   ModelMessage,
   ModelPrepareRequest,
+  ModelRequestSnapshot,
   ModelService,
 } from '@browseros/harness-core-api/ports/model'
 import { modelCount } from '@browseros/harness-core-api/ports/model-data'
 import type {
   HarnessPersistence,
-  ModelAttemptSettlement,
   ModelAttemptTarget,
   PersistedModelHistoryFacts,
   PersistenceOperationOptions,
+  PersistenceReadView,
   PersistenceScope,
   PersistenceTransaction,
   PersistenceWriteResult,
 } from '@browseros/harness-core-api/ports/persistence'
 import { captureExecution, capturePrincipal } from '../access/execution-data'
 import type { CoreClock } from '../core-dependencies'
+import { createModelAttemptBudget } from '../loop/model-attempt-budget'
 import {
+  type ModelAttemptReport,
   type ModelRunOptions,
   superviseModelRun,
 } from '../loop/model-run-supervisor'
@@ -35,13 +43,28 @@ type WriteStatus = PersistenceWriteResult<boolean>['status']
 type HistoryAttempt = PersistedModelHistoryFacts['attempts'][number]
 type HistoryTool = PersistedModelHistoryFacts['tools'][number]
 
+type LedgerRunOptions = Omit<ModelRunOptions, 'recordRequest'> & {
+  /** 组装完成后提供这份完整输入的 token 上界。 */
+  readonly inputUpperBoundTokens?: (request: ModelRequestSnapshot) => number
+  /** 可信预算检查与首次接纳共用写事务，拒绝时一起回滚。 */
+  readonly authorizeAttempt?: (
+    tx: PersistenceTransaction,
+    request: ModelRequestSnapshot,
+  ) => Promise<boolean>
+}
+
+/** 有效历史的提交前试算与持久重放使用同一 revision 编码。 */
+export function historyDigest(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex')
+}
+
 function attemptKey(turnId: string, call: ModelCallIdentity) {
   return JSON.stringify([turnId, call.modelRequestId, call.attempt])
 }
 
 /** 截断结果保留在账本，正常停止或完整工具提议才可进入下一步。 */
 function usableResponse(
-  observation: Pick<ModelAttemptSettlement, 'status' | 'result'> | null,
+  observation: Pick<ModelAttemptReport, 'status' | 'result'> | null,
 ) {
   const result = observation?.result
   return observation?.status === 'completed' &&
@@ -49,6 +72,31 @@ function usableResponse(
     (result.finishReason === 'stop' || result.finishReason === 'tool-calls')
     ? result
     : null
+}
+
+/** 普通步骤和压缩都须在原接纳的 running 槽位上继续。 */
+export async function isActiveModelExecution(
+  view: PersistenceReadView,
+  context: TurnExecutionContext,
+): Promise<boolean> {
+  const { threadId, turnId } = context.execution
+  const current = await view.turns.read(threadId, turnId)
+  if (current?.turn.status !== 'running') return false
+  const admission = await view.admissions.find(
+    threadId,
+    current.turn.clientRequestId,
+  )
+  const original = admission?.context
+  return (
+    original !== undefined &&
+    original.hostEpoch === context.hostEpoch &&
+    isDeepStrictEqual(original.principal, context.principal) &&
+    isDeepStrictEqual(original.execution, context.execution) &&
+    isDeepStrictEqual(original.lineage, context.lineage) &&
+    isDeepStrictEqual(original.authorization, context.authorization) &&
+    isDeepStrictEqual(original.budget, context.budget) &&
+    original.deadlineAt === context.deadlineAt
+  )
 }
 
 /** 只有完成的普通 step 可进入历史，所有工具提议都须配到原调用的已落盘反馈。 */
@@ -110,6 +158,31 @@ function modelUnit(
   }
 }
 
+/** 未配对的尝试只有账本位置，缺少其他可见单元须拒绝整份历史。 */
+function orderHistoryUnits(
+  byId: Map<string, ContextHistoryUnit>,
+  order: readonly string[],
+  deferred: readonly HistoryAttempt[],
+): ContextHistoryUnit[] {
+  const pending = new Set(
+    deferred.map(
+      (attempt) => `model:${attemptKey(attempt.turnId, attempt.call)}`,
+    ),
+  )
+  const units: ContextHistoryUnit[] = []
+  for (const id of order) {
+    const unit = byId.get(id)
+    if (unit === undefined) {
+      if (!pending.delete(id)) throw new Error('内部历史位置缺少有效单元')
+      continue
+    }
+    units.push(unit)
+    byId.delete(id)
+  }
+  if (byId.size) throw new Error('内部历史单元缺少原始顺序')
+  return units
+}
+
 function projectHistory(
   facts: PersistedModelHistoryFacts,
   profileId: string,
@@ -122,20 +195,30 @@ function projectHistory(
     if (bucket === undefined) tools.set(key, [tool])
     else bucket.push(tool)
   }
-  const steps = new Map<string, { step: number; unit: ContextHistoryUnit }[]>()
+  const byId = new Map<string, ContextHistoryUnit>()
+  const deferred: HistoryAttempt[] = []
+  const steps = new Map<string, { step: number; id: string }[]>()
   for (const attempt of facts.attempts) {
-    const unit = modelUnit(
-      attempt,
-      tools.get(attemptKey(attempt.turnId, attempt.call)) ?? [],
-      facts.activeTurnId,
-    )
-    if (unit === null || attempt.call.purpose.type !== 'step') continue
-    const row = { step: attempt.call.purpose.step, unit }
-    const bucket = steps.get(attempt.turnId)
-    if (bucket === undefined) steps.set(attempt.turnId, [row])
-    else bucket.push(row)
+    if (attempt.call.purpose.type !== 'step') continue
+    const key = attemptKey(attempt.turnId, attempt.call)
+    const paired = tools.get(key) ?? []
+    const unit = modelUnit(attempt, paired, facts.activeTurnId)
+    if (unit === null) {
+      deferred.push(attempt)
+      continue
+    }
+    tools.delete(key)
+    byId.set(unit.unitId, unit)
+    const bucket = steps.get(attempt.turnId) ?? []
+    bucket.push({ step: attempt.call.purpose.step, id: unit.unitId })
+    steps.set(attempt.turnId, bucket)
   }
-  const units: ContextHistoryUnit[] = []
+  for (const bucket of steps.values()) {
+    bucket.sort((a, b) => a.step - b.step)
+    if (bucket.some((row, i) => row.step === bucket[i - 1]?.step))
+      throw new Error('内部历史同一步有多个成功响应')
+  }
+  const originalOrder: string[] = []
   let activeInput: ContextHistorySnapshot['activeInput'] = null
   for (const input of facts.inputs) {
     if (input.seq > facts.throughSeq)
@@ -143,7 +226,7 @@ function projectHistory(
     const unitId = `input:${input.seq}`
     if (facts.activeTurnId === input.turnId)
       activeInput = { turnId: input.turnId, unitId }
-    units.push({
+    byId.set(unitId, {
       unitId,
       retention:
         facts.activeTurnId === input.turnId ? 'required' : 'compactable',
@@ -152,31 +235,52 @@ function projectHistory(
       ],
       messages: [{ role: 'user', content: input.content }],
     })
-    const turnSteps = steps.get(input.turnId) ?? []
-    turnSteps.sort((left, right) => left.step - right.step)
-    let lastStep = 0
-    for (const { step, unit } of turnSteps) {
-      if (step === lastStep) throw new Error('内部历史同一步有多个成功响应')
-      lastStep = step
-      units.push(unit)
-    }
-    steps.delete(input.turnId)
+    originalOrder.push(unitId)
+    for (const row of steps.get(input.turnId) ?? []) originalOrder.push(row.id)
   }
-  if (steps.size !== 0) throw new Error('内部历史模型响应缺少原接纳输入')
+  for (const checkpoint of facts.effective?.checkpoints ?? []) {
+    const unit = checkpointHistoryUnit(checkpoint)
+    byId.set(unit.unitId, unit)
+  }
+  const units = orderHistoryUnits(
+    byId,
+    facts.effective?.order ?? originalOrder,
+    deferred,
+  )
+  const evidence = historyDigest({
+    throughSeq: facts.throughSeq,
+    activeTurnId: facts.activeTurnId,
+    deferred,
+    tools: [...tools.values()],
+  })
+
   return {
     boundary: {
       profileId,
       threadId,
       throughSeq: facts.throughSeq,
       projectorVersion: MODEL_HISTORY_PROJECTOR_VERSION,
-      // 私有步骤或工具更新可能没有推进公共事件序号。
-      revision: createHash('sha256')
-        .update(JSON.stringify(facts))
-        .digest('hex'),
+      // 普通步骤与工具事实可推进 revision，辅助摘要尝试保留在独立账本点查。
+      revision: effectiveHistoryRevision(evidence, units, historyDigest),
     },
     activeInput,
     units,
   }
+}
+
+/** 在同一授权事务中将有效摘要和未覆盖的原事实投影为模型上下文。 */
+export async function readModelHistory(
+  view: PersistenceReadView,
+  profileId: string,
+  threadId: string,
+  maxRecords: number,
+): Promise<ContextHistorySnapshot | null> {
+  const facts = await view.modelAttempts.history(
+    threadId,
+    maxRecords,
+    'effective',
+  )
+  return facts && projectHistory(facts, profileId, threadId)
 }
 
 export function createModelExecutionLedger(
@@ -191,19 +295,18 @@ export function createModelExecutionLedger(
       options?: PersistenceOperationOptions,
     ) {
       const profileId = scope.principal.profileId
-      const facts = await persistence.read(
+      return persistence.read(
         scope,
-        (view) => view.modelAttempts.history(threadId, maxRecords),
+        (view) => readModelHistory(view, profileId, threadId, maxRecords),
         options,
       )
-      return facts === null ? null : projectHistory(facts, profileId, threadId)
     },
 
     async run(
       inputScope: WriteScope,
       service: ModelService,
       prepare: ModelPrepareRequest,
-      options: Omit<ModelRunOptions, 'recordRequest'>,
+      { authorizeAttempt, inputUpperBoundTokens, ...options }: LedgerRunOptions,
     ) {
       const { context } = prepare
       const execution = captureExecution(context.execution)
@@ -224,6 +327,7 @@ export function createModelExecutionLedger(
         authorization: { scopeId, policyRevision },
       }
       const signal = AbortSignal.any([context.signal, prepare.signal])
+      const admit = createModelAttemptBudget(context)
       const record: { status: WriteStatus | null; at: number | null } = {
         status: null,
         at: null,
@@ -253,8 +357,17 @@ export function createModelExecutionLedger(
         ...options,
         async recordRequest(request) {
           const recordedAt = modelCount(clock.now())
+          const upperBound = inputUpperBoundTokens?.(request)
           record.status = await write(
-            (tx) => tx.modelAttempts.admit({ execution, recordedAt, request }),
+            async (tx) => {
+              if (
+                authorizeAttempt &&
+                (await authorizeAttempt(tx, request)) !== true
+              )
+                return false
+              if (signal.aborted) return false
+              return admit(tx, { execution, recordedAt, request }, upperBound)
+            },
             { signal },
           )
           if (record.status !== 'committed')
@@ -263,14 +376,15 @@ export function createModelExecutionLedger(
         },
       })
       const target: ModelAttemptTarget = { execution, call: report.call }
+      const { status } = report
       // 独立于已取消的执行信号，保存已观察的结果和用量。
       const settlement =
-        record.at === null
+        record.at === null || status === 'skipped'
           ? null
           : await write((tx) =>
               tx.modelAttempts.settle(target, {
                 settledAt: Math.max(modelCount(clock.now()), record.at ?? 0),
-                status: report.status,
+                status,
                 result: report.result,
               }),
             )

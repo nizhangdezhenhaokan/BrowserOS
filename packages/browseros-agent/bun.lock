@@ -270,6 +270,10 @@
         "@browseros/browser-core": "workspace:*",
         "@browseros/browser-mcp": "workspace:*",
         "@browseros/cdp-protocol": "workspace:*",
+        "@browseros/harness-app-server": "workspace:*",
+        "@browseros/harness-boot": "workspace:*",
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
         "@browseros/shared": "workspace:*",
         "@hono/zod-validator": "^0.9.0",
         "@modelcontextprotocol/client": "^2.0.0",
@@ -401,6 +405,14 @@
         "react": "^19.2.8",
       },
     },
+    "packages/harness/app-server": {
+      "name": "@browseros/harness-app-server",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
+      },
+    },
     "packages/harness/boot": {
       "name": "@browseros/harness-boot",
       "version": "0.1.0",
@@ -409,6 +421,14 @@
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
         "@browseros/harness-storage": "workspace:*",
+      },
+    },
+    "packages/harness/compaction": {
+      "name": "@browseros/harness-compaction",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-context": "workspace:*",
+        "@browseros/harness-core-api": "workspace:*",
       },
     },
     "packages/harness/context": {
@@ -445,6 +465,7 @@
       "name": "@browseros/harness-storage",
       "version": "0.1.0",
       "dependencies": {
+        "@browseros/harness-context": "workspace:*",
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
       },
@@ -748,7 +769,11 @@
 
     "@browseros/diagnostics": ["@browseros/diagnostics@workspace:packages/diagnostics"],
 
+    "@browseros/harness-app-server": ["@browseros/harness-app-server@workspace:packages/harness/app-server"],
+
     "@browseros/harness-boot": ["@browseros/harness-boot@workspace:packages/harness/boot"],
+
+    "@browseros/harness-compaction": ["@browseros/harness-compaction@workspace:packages/harness/compaction"],
 
     "@browseros/harness-context": ["@browseros/harness-context@workspace:packages/harness/context"],
 

@@ -226,6 +226,7 @@ export function requireSqliteAdmissionInputFact(
     (fact) =>
       fact.profileId === context.principal.profileId &&
       fact.threadId === request.threadId &&
+      'turnId' in fact &&
       fact.turnId === receipt.turnId,
   )
   const created = facts.find((fact) => fact.seq === receipt.acceptedSeq)

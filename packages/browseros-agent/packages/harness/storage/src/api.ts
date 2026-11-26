@@ -9,6 +9,7 @@ import type {
 } from '@browseros/harness-core-api/ports/persistence'
 import type { ThreadItem } from '@browseros/harness-protocol/app/item'
 import type { Thread } from '@browseros/harness-protocol/app/thread'
+import type { Turn } from '@browseros/harness-protocol/app/turn'
 import type {
   ItemCompletedEvent,
   ItemCreatedEvent,
@@ -65,7 +66,8 @@ type ItemProjectionFact = Extract<
 
 /**
  * 由 boot 注入同一版本的纯同步 Core 投影函数。
- * 函数保留输入并拒绝非法或缺序事实，Storage 核对输出的形状和边界。
+ * 历史回放与完整检查点使用全量投影。常规提交只传本批涉及的行及活跃 Turn，
+ * Storage 通过唯一索引和外键核对跨行约束。函数保留输入并拒绝非法或缺序事实。
  */
 export interface StorageProjector {
   /** 正安全整数，独立于数据库迁移、事件格式和分页游标版本。 */
@@ -112,8 +114,32 @@ export interface SqliteStorageOptions {
   readonly nextEventId: () => PersistenceEventPosition['eventId']
 }
 
+/** 当前数据库中非终态 Turn 的定位。原请求、主体及权限从受控仓储读取。 */
+export interface StartupTurnTarget {
+  readonly profileId: Thread['profileId']
+  readonly threadId: Thread['threadId']
+  readonly turnId: Turn['turnId']
+  readonly clientRequestId: Turn['clientRequestId']
+}
+
+export type StartupTurnCursor = Pick<
+  StartupTurnTarget,
+  'profileId' | 'threadId'
+>
+
+/** Boot 在打开门面前分页发现当前 SQLite 文件中的所有非终态 Turn。 */
+export type ScanStartupTurns = (
+  input: { readonly after?: StartupTurnCursor; readonly limit: number },
+  options?: Pick<PersistenceOperationOptions, 'signal'>,
+) => Promise<{
+  readonly targets: readonly StartupTurnTarget[]
+  readonly next: StartupTurnCursor | null
+}>
+
 /** 仅 boot 持有的关闭权；关闭数据库不承担停止 Core 或取消已接纳 Turn 的职责。 */
 export interface StorageOwner {
+  /** 依赖已获得的 Host 资格，跨 Profile 只返回定位键。 */
+  readonly scanStartupTurns: ScanStartupTurns
   /**
    * 调用即停止接纳新 read/write，并使排队操作明确失败；等待当前租约及事务收尾后，
    * 释放本实例实际持有的 Host 资格并关闭自有连接。并发/重复调用合并同一次关闭。

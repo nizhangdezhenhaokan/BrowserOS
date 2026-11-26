@@ -530,6 +530,39 @@ test('每种容量上限都独立生效，包括来源计量', async () => {
     ).toMatchObject({ status: 'blocked', reason: 'capacity' })
 })
 
+test('被必保留工具单元分隔的区间各自占用一条摘要消息', async () => {
+  const { request } = fixture()
+  const history = {
+    ...request.history,
+    units: [
+      userUnit('old-1', 2, '早期一'),
+      userUnit('old-2', 4, '早期二'),
+      toolUnit('indeterminate'),
+      userUnit('old-3', 8, '稍晚'),
+      active,
+    ],
+  }
+  const context = create()
+
+  expect(
+    await context.assemble({
+      ...request,
+      history,
+      limits: { ...request.limits, maxMessages: 4 },
+    }),
+  ).toMatchObject({ status: 'blocked', reason: 'capacity' })
+  expect(
+    await context.assemble({
+      ...request,
+      history,
+      limits: { ...request.limits, maxMessages: 5 },
+    }),
+  ).toMatchObject({
+    status: 'compaction-required',
+    plan: { unitIds: ['old-1', 'old-2'] },
+  })
+})
+
 test('已压缩用户摘要保留原检查点来源，并拒绝重复保留覆盖单元', async () => {
   const { request } = fixture()
   const summary = { role: 'user', content: content('早期摘要') } as const

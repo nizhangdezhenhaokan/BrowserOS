@@ -15,6 +15,7 @@ import {
 } from './sqlite/host-ownership'
 import { migrateSqliteStorage } from './sqlite/migrate'
 import { captureSqliteCheckpointProjector } from './sqlite/repositories/checkpoint-repository'
+import { scanSqliteStartupTurns } from './sqlite/repositories/turn-repository'
 import { createSqliteRepositoryViews } from './sqlite/repository-views'
 import { createSqliteUnitOfWork } from './sqlite/unit-of-work'
 import { createSqliteCommitValidator } from './sqlite/validate-commit'
@@ -93,7 +94,12 @@ export async function createSqliteStorage(
   let host: SqliteHostOwnership | undefined
   try {
     migrateSqliteStorage(connection)
-    host = await acquireSqliteHostOwnership(connection, hostEpoch, verify)
+    const ownership = await acquireSqliteHostOwnership(
+      connection,
+      hostEpoch,
+      verify,
+    )
+    host = ownership
     connection.applyJournalMode()
     const lease = createConnectionLease(connection, limits.maxPendingOperations)
     const persistence = createSqliteUnitOfWork({
@@ -103,7 +109,30 @@ export async function createSqliteStorage(
       ...views,
     })
     let closing: Promise<void> | undefined
-    const owner = Object.freeze({
+    const owner = Object.freeze<SqliteStorage['owner']>({
+      async scanStartupTurns({ after, limit }, options) {
+        const pageSize = Math.min(
+          PaginationLimitSchema.parse(limit),
+          limits.maxPageSize,
+        )
+        const cursor = after && {
+          profileId: after.profileId,
+          threadId: after.threadId,
+        }
+        const signal = options?.signal
+        return lease.run(
+          (db) => {
+            // 短事务内核对本次 Host 授予与定位页，释放后才交给 Boot 解析授权。
+            ownership.beginWrite(db, { access: 'write', hostEpoch })
+            try {
+              return scanSqliteStartupTurns(db, cursor, pageSize)
+            } finally {
+              db.query('ROLLBACK').run()
+            }
+          },
+          signal ? { signal } : undefined,
+        )
+      },
       close() {
         // 同步停止接纳；并发调用共享排空、释放和关闭的同一结果。
         closing ??= lease

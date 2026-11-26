@@ -15,6 +15,12 @@
 
 调用 `assemble()` 前，Core 先准备模型并读取内部历史。历史的 `activeInput` 锁定当前 Turn 和原用户输入单元。组装核对 Profile、Thread、Turn、历史投影版本和已接纳模型，保留历史原序。助手工具提议必须在同一单元找到对应模型 call ID、原 Turn 和实际 invocationId 的终态反馈。未知工具结果与活跃 Turn 的输入和步骤必须保留。已压缩摘要以带原检查点的用户消息入模，摘要覆盖单元不可在同一份有效历史重复出现。
 
+Compaction 从 `@browseros/harness-context/history` 直接复用 `captureHistory()`，根据快照核对历史单元、来源、保留标记和工具配对。Context 组装调用时还提供执行目标和步骤上界，核对当前 Profile、Thread、Turn 及允许使用的历史步骤。 [Compaction 计划校验](../compaction/README.md#计划校验)
+
+摘要策略从 `@browseros/harness-context/data` 复用纯 JSON 捕获和冻结。 [Compaction 摘要策略](../compaction/README.md#摘要策略)
+
+检查点构造与 SQLite 私有仓储通过同一数据子入口复用 `contextCheckpointRevision()`。仓储用现有 `parseContextCompactionCheckpoint()` 校验摘要 digest，并按共享编码复核检查点 revision。 [私有检查点仓储](../storage/README.md#私有上下文压缩检查点)
+
 组装规则 `context-v1` 保留调用方提供的可信指令与工具顺序。动态资源与运行事实在历史前成为独立 user 数据消息，来源标签与原文一同计量。v1 使用原紧凑 JSON 的 UTF-8 SHA-256 摘要，保留字段与数组顺序。指令和动态事实的摘要覆盖文本数组，工具摘要覆盖完整描述，摘要检查点覆盖完整 user 摘要消息。当前注册及数据读取权限由可信贡献方提供。
 
 每个最终指令块、消息和工具位置都有来源。估算器读取独立冻结的请求，包含 Schema、来源包装和全部历史。组装使用完整紧凑 JSON 计量输入及来源元数据，并分别限制消息、工具、指令数量。token 限额取请求有效上限、Turn 输入预算与已知模型窗口扣除输出预留后的最小值。
@@ -22,7 +28,7 @@
 ## 结果与退出
 
 - `ready` 提供冻结的 `ContextSnapshot` 和可验证 token 上界，交给 Core 记录并派发。
-- `compaction-required` 提供原历史边界、连续可压缩单元和目标 token 限额。候选便于 Core 选择摘要区间，实际摘要提交后仍须重新组装和计量。
+- `compaction-required` 提供原历史边界、连续可压缩单元、目标 token 限额和原计量。需要分段压缩时，容量下限为每段独立区间至少预留一条摘要消息。Core 在提交前试算实际摘要，提交后重新组装和计量。
 - `blocked` 表示历史或配置无效、可信上界缺失，或当前容量无法由安全候选释放。
 
 任一执行信号取消或期限到达时，组装通知原估算任务并等它退出，再以 `AbortError` 结束。Context 负责组装及压缩候选。摘要生成、检查点提交、实际预算消费与模型派发由对应服务接线。
@@ -33,6 +39,10 @@
 
 ## 验证与变更
 
-在 browseros-agent 根目录执行 `bun run --filter @browseros/harness-context test`。19 项 Context 单测和真实 SQLite 组合验证已通过，二者共用现有 CI 套件。
+在 browseros-agent 根目录执行 `bun run --filter @browseros/harness-context test`。20 项 Context 单测和真实 SQLite 组合验证已通过，二者共用现有 CI 套件。
 
 - 2026-11-23 实现固定历史、贡献和来源核对、冻结请求、容量计量、压缩候选及取消收尾。真实 SQLite 集成读回原接纳、模型提议和已结算工具反馈，再通过 Context、单次模型监督和 FakeModel 验证同一输入落盘与派发。 [SQLite 组合测试](../storage/tests/integration/model-attempt-sqlite.test.ts)
+- 2026-11-23 将现有历史校验开放给 Compaction。共享入口接受 `activeInput: null` 的可信快照，Context 组装继续按原执行目标和步骤检查。19 项 Context 单测通过。
+- 2026-11-23 导出现有 JSON 数据辅助函数，供 Compaction 冻结摘要输入和捕获模型结果。
+- 2026-11-23 共用检查点解析和 revision 编码，支持 SQLite 仓储校验原摘要与来源关联。
+- 2026-11-24 修复多区间压缩的容量下限。回归覆盖未知工具反馈隔开两个区间时，消息上限为 4 则阻断，为 5 则允许提出候选。 [Context 测试](tests/service.test.ts)

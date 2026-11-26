@@ -1,0 +1,17 @@
+﻿{
+  "name": "@browseros/harness-app-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "exports": {
+    "./server": "./src/server.ts"
+  },
+  "dependencies": {
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-protocol": "workspace:*"
+  }
+}

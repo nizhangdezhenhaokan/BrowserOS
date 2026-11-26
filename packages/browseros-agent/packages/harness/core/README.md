@@ -8,7 +8,7 @@ PR-05 已实现单次模型调用监督及 SQLite 模型账本。FakeModel 验�
 
 ## 职责与依赖
 
-Core 的目标职责包括 Thread/Turn 接纳、互斥、取消、执行监督、终态提交、公共投影、恢复和统一工具执行。具体领域能力经窄端口协作，boot 创建具体服务并持有生命周期 owner，App Server 取得 facade。NativeLoopDriver 和产品侧工具接线随对应调用链建设。
+Core 负责 Thread/Turn 接纳、互斥、取消、执行监督、终态提交、公共投影、恢复和统一工具执行。NativeLoopDriver 通过窄端口运行已接纳的普通 Turn。Boot 创建具体服务并持有生命周期 owner，App Server 取得 facade。
 
 依赖方向为 `core → core-api → protocol`，Core 也直接复用 protocol 的公共 DTO、状态、事件及 Schema。统一入口消费 core-api 的 ThreadProjectionCheckpoint，基础依赖复用 HarnessPersistence、Observability、ExecutionDriver 与可信身份类型。Core 模型监督通过 `ports/model-data` 与 SQLite 共用运行时数据校验。Thread 投影器复用既有 Turn 投影器与槽位判断，统一入口协调三个投影器。
 
@@ -56,6 +56,7 @@ Core 不依赖 Cordis、WebSocket、SQLite 驱动、模型 SDK、Chromium 实现
 | [src/loop/model-run-supervisor.ts](src/loop/model-run-supervisor.ts) | 冻结单次请求、等待记录确认、派发并监督原请求的退出和准备句柄释放 |
 | [src/loop/model-run-events.ts](src/loop/model-run-events.ts) | 有界消费、重建块、核对唯一结算与累计用量 |
 | [src/persistence/model-execution-ledger.ts](src/persistence/model-execution-ledger.ts) | 持久化单次模型请求与结果，并从原输入、模型记录和工具反馈重建 Context 历史 |
+| [src/drivers/native-loop-driver.ts](src/drivers/native-loop-driver.ts) | 逐步运行普通 Turn，输出助手进展，精确取消并等待原模型和工具清理 |
 | [tests/loop/model-run-supervisor.test.ts](tests/loop/model-run-supervisor.test.ts) | FakeModel 覆盖请求冻结、流背压、失败、取消、晚到事实和清理竞态 |
 | [src/persistence/commit-reconciliation.ts](src/persistence/commit-reconciliation.ts) | 已实现 root 接纳记录、当前投影和接纳事实的同快照只读核对；不把缺失当回滚，也不恢复执行 |
 | [src/state/turn-state.ts](src/state/turn-state.ts) | 已实现两个纯规则函数，其他真实运行条件由 Controller 核对 |
@@ -144,7 +145,8 @@ src/
 ├── recovery/
 │   └── startup-recovery.ts             # 已实现：可信旧接纳核对、原子中断及原批次未决保留
 ├── drivers/
-│   └── driver-registry.ts              # 已实现：静态注册、能力核对与窄执行面借用
+│   ├── driver-registry.ts              # 已实现：静态注册、能力核对与窄执行面借用
+│   └── native-loop-driver.ts           # 已实现：模型与工具步进、精确取消及退出确认
 ├── tools/
 │   ├── tool-registry.ts                # 已实现：静态注册、固定引用与撤销
 │   ├── tool-dispatch.ts                # 已实现：占用确认、最终复核及单次调用
@@ -221,7 +223,7 @@ tests/
 
 当前 Core 有三十五个运行时源码文件，`core-dependencies.ts` 提供类型与编译消费者。
 
-package.json 公开 `./state/turn-state`、`./events/projectors/turn-projector`、`./events/projectors/thread-projector`、`./events/projectors/item-projector`、`./events/project-event`、`./core-dependencies`、`./access/caller-access`、`./access/admission-resolver`、`./drivers/driver-registry`、`./runtime/thread-service`、`./runtime/turn-admission`、`./persistence/commit-reconciliation`、`./runtime/driver-run-supervisor`、`./runtime/turn-controller`、`./runtime/turn-settlement`、`./core-owner`、`./create-harness-core`、`./recovery/startup-recovery` 、`./history/history-service` 、`./runtime/runtime-facade` 和 `./runtime/control-mailbox` 二十一个窄子入口；其中 core-dependencies 只有类型，运行时导出为空。没有根 barrel。内部 service-boundary 不增加独立入口。实施方案第 15 节的完整目录和第 16.1 节的构造示意仍属于设计资料；实际构造参数见下文与源码。
+Core 使用 package.json 中的窄子入口。Driver 注册使用 `./drivers/driver-registry`，普通模型循环使用 `./drivers/native-loop-driver`，`./core-dependencies` 只导出类型。实施方案第 15 节与第 16.1 节记录设计示意，实际装配以工厂源码为准。 [全部导出入口](package.json)
 
 首期范围包括公共历史读取、静态工具注册与统一工具执行。工具策略与审批服务、私有账本、预算、Loop、共享 scope 和实时事件交接随对应调用链建设。`runtime-facade.ts` 组合已实现的七方法。
 
@@ -250,13 +252,13 @@ observability 在基础集合中只声明已有观察面，Host 单独持有 Obs
 
 ## Core 静态装配、启动与入口排空
 
-源码：[create-harness-core.ts](src/create-harness-core.ts)，窄入口 `@browseros/harness-core/create-harness-core`，运行时仅导出 createHarnessCore。返回冻结的 `{ facade, owner, start }`：调用层只取得 facade，boot 保留启动与 owner。构造同步完成，不执行数据库操作、配置查询、Clock/IDs、Driver 或启动检查，不取得借用后端的关闭权。
+源码：[create-harness-core.ts](src/create-harness-core.ts)，窄入口 `@browseros/harness-core/create-harness-core`，运行时仅导出 createHarnessCore。返回冻结的 `{ facade, owner, start, driverDescriptors }`。Boot 使用实际注册表捕获的只读描述公告能力，业务调用层取得 facade。构造同步完成，不执行数据库操作、配置查询、Clock/IDs、Driver 或启动检查，不取得借用后端的关闭权。
 
 | 类型/入口 | 当前已实现职责 |
 | --- | --- |
 | `HarnessCoreDependencies` | 基础集合中的 hostEpoch/callerAccess/persistence/clock/ids/drivers，可信 Thread 绑定和接纳方案，以及 Controller 实际消费的收尾范围、派发/结算核对、可选等待证明、期限和 limits；另要求 checkStartup、historyLimits、maxFacadeCalls、maxShutdownWaiters |
 | `HarnessCoreStartupContext` / `HarnessCoreStartupCheck` | 当前 Host 与独立启动 signal；必需的有限可信检查，Promise<void> 完成前须清理本次准备资源，不移交长寿资源 |
-| `HarnessCoreFacade` | 直接复用 RuntimeFacade 的 createThread/readThread/listThreads/startTurn/readTurn/interruptTurn/readHistory 七方法；未声明 resume、审批或原子事件流 |
+| `HarnessCoreFacade` | 复用 RuntimeFacade 的 Thread 创建、读取与列表、Turn 接纳、读取与中断、历史读取、事件页与事件流。审批由 Boot 提供 |
 | `HarnessCoreOwner` | 复用 CoreOwner 的 stop/inspect/shutdown，另提供只读 pendingThreadCreations() 定位及 startupUnconfirmed()；没有 Storage/Driver dispose 或重试副作用入口 |
 | `HarnessCore` / `createHarnessCore` | 捕获稳定窄端口、装配已有组件、一次启动门禁及在途调用排空；不读取服务容器或动态构造领域服务 |
 
@@ -279,7 +281,7 @@ observability 在基础集合中只声明已有观察面，Host 单独持有 Obs
 
 源码：[runtime-facade.ts](src/runtime/runtime-facade.ts)。窄入口 `@browseros/harness-core/runtime/runtime-facade`，运行时仅导出 createRuntimeFacade。直接提取原工厂 enter/waitCalls、方法分发和未知创建保留，不引入第二套授权、状态机或通用容器。
 
-CoreRuntimeFacade 精确 Pick core-api RuntimeFacade 的七个已实现方法；RuntimeFacadeDependencies 仅借用 Thread 三方法、Turn 三方法、History 单方法、正安全整数 maxCalls 和同步 onUnconfirmedThread。构造只捕获原数据方法，保留 this，拒绝 getter；不调用服务、不取得资源或关闭权。返回 { facade, owner }，App Server 只接收 facade。原服务继续在首次 await 前捕获 Caller/DTO 并执行当前授权；门面同步进入服务，不复制公共 DTO 或用 Promise 延后捕获。
+CoreRuntimeFacade 从 core-api RuntimeFacade 派生九个已实现方法。RuntimeFacadeDependencies 借用 Thread、Turn、History 和事件服务的窄入口，使用正安全整数 maxCalls 和同步 onUnconfirmedThread。构造只捕获原数据方法并保留 this。App Server 取得 facade。原服务在首次 await 前捕获 Caller 和 DTO 并执行当前授权。
 
 RuntimeFacadeOwner 的 open 仅允许初始封门态开放一次，由工厂可信启动检查完成后调用；stop 幂等封门，不能重新打开。未开放、已停止和容量满时返回 HOST_UNAVAILABLE/retryable=false，不进入原服务。所有七方法共用容量，finally 在成功、业务拒绝、同步抛错及异步 reject 后归还。wait 必须先 stop，多个等待者共用同一个屏障，只等待原调用真正退出，不取消查询、Turn 或借用后端。挂起调用不被超时观察或连接释放遗弃；完整 Core owner 继续先等启动，再等门面，最后监督 Controller 和未决事实。
 
@@ -289,7 +291,7 @@ RuntimeFacadeOwner 的 open 仅允许初始封门态开放一次，由工厂可�
 
 实际阅读 [Codex thread_read/thread_turns_list](../../../../../../codex/codex-rs/app-server/src/request_processors/thread_processor.rs) 和 [SessionServices](../../../../../../codex/codex-rs/core/src/state/service.rs)：采纳薄方法分发、明确服务依赖和实例 ownership。实际阅读 [DeepSeek closeInitiators/disposeInitiators/runWithInitiator](../../../../../../deepseek-harness/packages/core/agent/src/index.ts)：采纳先封闭入口、追踪返回 Promise、退出后归还活动计数与共享排空。其 Rust/Tokio、Cordis/AsyncLocalStorage 归因与重入排空豁免不适合本项目显式 Caller 和完整关闭屏障，因此直接复用的是本项目工厂已有代码，未搬入上游运行模块。
 
-验证见 [门面专项测试](tests/runtime/runtime-facade.test.ts)、[仅编译消费者](tests/runtime/runtime-facade.types.ts) 和 [工厂组合测试](tests/create-harness-core.test.ts)：参数透传、七方法面、封门/重开拒绝、容量、同步/异步失败、共享等待、未知定位/通知失败、getter/this，以及真实 HistoryService 固定边界和取消后等待原读取退出。底层 Storage 仍为替身；恢复资源、审批、事件页和原子事件流不属于当前七方法能力。
+专项测试覆盖调用透传、启动与关闭门禁、容量、失败、共享等待和未知创建定位。已授权事件页和事件流另用真实 WebSocket 与 SQLite 验证。 [门面测试](tests/runtime/runtime-facade.test.ts) · [工厂测试](tests/create-harness-core.test.ts) · [C5 闭环](../storage/tests/integration/native-loop-sqlite.test.ts)
 
 
 ## Core 执行面的关闭协调
@@ -375,7 +377,7 @@ options 复用 RuntimeReadOptions，只捕获原生 AbortSignal，不把句柄�
 
 计划通过严格捕获固定配置 revision、AgentDefinition/revision、Driver/capabilities，以及 native-loop 的 Provider/revision/model 或 ACP 的独立 Agent/revision。Profile、AgentDefinition 与 Driver 必须和可信主体/Thread 绑定一致；没有运行中读取最新默认值、模型回退、凭据或服务实例。公共文本 turn/start 不能合成 tool-task 的确定性任务输入，遇到该 Driver 明确返回 CAPABILITY_UNSUPPORTED；未来工具任务使用独立输入入口。真实版本可用性、Driver 注册和能力匹配须由对应 owner/Registry 在接纳/执行点核对，结构校验并不能证明后端已存在。
 
-有效预算的八项字段全部显式存在，null 表示本层无上限；非 null 数值复用 protocol 的预算 Schema。服务端/Agent、请求和父执行的上限逐项求最小，0 保持有效，原请求和原 budget 不改写。子执行必须沿用父 accountId，不能开新账户重置额度。此处只合并静态上限，共享账户已用量、并行预留、父剩余额度和消费必须由后续同事务私有账本强制执行；未新建第二套账本，也不以公共 Item 代替预算记录。
+有效预算的八项字段全部显式存在，null 表示本层无上限。非 null 数值复用 protocol 的预算 Schema。服务端/Agent、请求和父执行的上限逐项求最小，0 保持有效。子执行必须沿用父 accountId。接纳负责固定静态上限，模型账本在原写事务核对共享账户的累计模型额度。 [模型调用账本](#sqlite-模型调用账本与内部历史)
 
 根 Thread 不能附带父关联；委派 Thread 必须提供同 Host/Profile 的真实父上下文，父子 Thread/Turn/AgentInstance 独立，并核对父 Item 的 Profile/Thread/Turn、工具类型、delegationId、childThreadId/childTurnId。lineage 的 parentTurnId、parentItemId、parentInvocationId 从实际关联推导，不用 RPC ID 或模型 call ID 替代；父子 seq 不比较，主体不强制相同。子执行的 readOnly 不能解除父只读约束。范围 ID 是不透明引用，无法从字符串计算授权交集，可信计划 owner 必须保证子范围受父最大授权约束，并在实际接纳/派发点核对私有委派记录、父执行存活、层级/串行限制及撤权；公共导航摘要不能证明这些权限。
 
@@ -602,7 +604,7 @@ readThread/listThreads 每次授权后各进入一个 persistence.read 快照。
 
 读取不晚于当前水位的同版本检查点，并在同一写事务回放固定 `(afterSeq, throughSeq]` 后缀；没有检查点则从 thread/created 回放。逐页核对 Profile/Thread、固定上界、连续序号、跨页 eventId 及推进游标，拒绝缺尾/漏序/坏页；重建 Thread 快照必须与事务读取值完全一致。完整 Turn/Item 关联继续交给 projectEvent 校验，不要求 Storage 每次提交都有恰好位于当前头的检查点，也不以公共摘要补造完整模型历史。
 
-在原日志头追加 turn/created，再追加包含原始输入的 user_message Item；复用 projectEvent 连续生成投影。同事务插入 created Turn、公共 Item、完整 PersistedTurnAdmission，按旧投影水位保存 Thread 并插入检查点。receipt.acceptedSeq 指向 turn/created，最终 Thread.throughSeq 还包含之后的 Item；两者不能混用。写工厂/事务回调都禁止重跑，分配位置及 append 回传事实须原样一致；提交前复核执行取消和固定期限，不能延长准备时算出的 deadline。
+在原日志头追加 turn/created，再追加包含原始输入的 user_message Item；复用 projectEvent 连续生成投影。同事务插入 created Turn、公共 Item、完整 PersistedTurnAdmission，按旧投影水位保存 Thread。SQLite 在提交时依事件间隔生成完整检查点。receipt.acceptedSeq 指向 turn/created，最终 Thread.throughSeq 还包含之后的 Item；两者不能混用。写工厂/事务回调都禁止重跑，分配位置及 append 回传事实须原样一致；提交前复核执行取消和固定期限，不能延长准备时算出的 deadline。
 
 **明确区分提交与执行。** accepted 只在确认 committed 后返回不可变接纳记录和当前上下文，不携带 DriverRun；replayed 仅返回原凭据；rejected 携带明确业务错误。confirmed failed 抛出原 cause 供未来入口隔离；indeterminate 或写端口意外 reject 返回 unconfirmed、RESULT_INDETERMINATE、retryable=false 和核对定位，不提供执行上下文、不假定回滚、不自动重做。拟分配 Turn ID 不是胜出证明，owner 须按完整原幂等键核对实际记录；一次查询 null 也不能自行证明旧事务已最终回滚。已新增下节的只读核对服务，但 TurnAdmission 本身只返回定位，没有自动调用它；Controller 已持有本进程未决定位并提供显式核对；跨进程接续与恢复 owner 尚未实现。
 
@@ -681,9 +683,51 @@ stream 和 exit 分别在各自结束时提供报告；fault 在首项异常出�
 
 `createModelExecutionLedger(persistence, clock).run()` 在真实 Turn 的写范围内借用单次监督。先提交同一份冻结请求，再派发。结算使用独立于原取消信号的短写事务保存监督状态、完整规范结果和用量。报告分别给出首次记录和结算的提交状态。只有正常停止或完整工具提议、结算已确认且当前信号未取消时才返回 `canContinue: true`。记录或结算确认丢失时，使用原执行、请求 ID、用途及 attempt 点查；同一请求不会因核对再次派发。 [模型账本](src/persistence/model-execution-ledger.ts) · [SQLite 仓储](../storage/README.md#私有模型调用仓储)
 
-`readHistory(scope, threadId, maxRecords)` 从同一读快照取得原接纳输入、私有模型结果、实际工具账本和事件水位，输出 `ContextHistorySnapshot`。用户原文按接纳顺序出现一次。正常回复按 step 排列，工具反馈按模型提议顺序成组，保留实际 invocationId、完整 `modelContent` 和 `indeterminate` 状态。缺少真实终态反馈时整组等待配对；相应原结果仍可点查。当前 Turn 和未知工具反馈单元为 required。截断、失败、取消和辅助压缩结果可从账本读取，历史读取只投影可消费的普通 step。原始记录改变时，即使公共事件水位相同，内部历史 revision 也会变化。超过总记录上限时明确失败。 [Context 历史契约](../core-api/src/ports/context.ts) · [SQLite 组合测试](../storage/tests/integration/model-attempt-sqlite.test.ts)
+`createModelAttemptBudget()` 捕获已接纳执行的有效预算。普通 step 和辅助摘要共用该入口。账本在完整组装后取得输入 token 上界，再在原写事务中核对预算归属和累计模型次数、输入与输出额度，原请求与预留一起登记。辅助压缩继续在同一事务复核历史及调用方授权。拒绝时回滚，模型零派发。 [预算入口](src/loop/model-attempt-budget.ts) · [辅助请求](src/loop/run-compaction.ts)
 
-监督器、SQLite 和 Context 直接复用同一套模型数据校验。Core 重建完整配对和保留标记，Context 核对历史边界再组装。真实组合测试通过 FakeModel、Core、SQLite、Context 和统一 ToolExecutor 验证。压缩检查点、模型预算扣减和 NativeLoopDriver 随运行接线。 [共用校验](../core-api/src/ports/model-data.ts) · [Context 模块](../context/README.md)
+`readHistory(scope, threadId, maxRecords)` 从同一授权快照取得仍生效的摘要、未覆盖的接纳输入、普通模型步骤、工具反馈和事件水位。工具反馈与原提议成组，保留实际 invocationId、完整 `modelContent` 和 `indeterminate` 状态。缺少真实终态反馈时整组等待配对。当前 Turn 和未知工具反馈单元为 required。每个摘要占用其首个来源的位置。每条有效摘要和未覆盖的输入、模型尝试、工具记录各占一个读取名额。普通模型和工具记录可以在水位相同时推进 revision，辅助压缩尝试保留在原账本点查中，检查点在提交后才推进有效历史 revision。超出读取上限时明确失败。 [Context 历史契约](../core-api/src/ports/context.ts) · [SQLite 组合测试](../storage/tests/integration/model-attempt-sqlite.test.ts)
+
+监督器、SQLite 和 Context 直接复用同一套模型数据校验。Core 重建完整配对和保留标记，Context 核对历史边界再组装。真实组合测试通过 FakeModel、Core、SQLite、Context 和统一 ToolExecutor 验证。 [共用校验](../core-api/src/ports/model-data.ts) · [Context 模块](../context/README.md)
+
+## Core 上下文压缩
+
+[`runCompaction()`](src/loop/run-compaction.ts) 消费当前 step 的固定组装输入，以及 Context 返回的原计划和完整计量。Compaction 通过单次 Core 回调提交无工具的摘要输入。Core 按准备后的模型配置核对输入 token 上界、输出预留和模型容量。可信预算决策与模型尝试接纳共享写事务，拒绝时回滚。辅助请求使用独立逻辑 ID 和 `purpose: compaction`，复用原授权范围、单次模型监督和账本。原请求提交后才派发。结算确认且正常停止才可使用摘要，取消后已观察的用量仍入原账本。
+
+写入前按持久重放规则替换原区间，用 Context 试算完整请求。新旧 token 上界须出自同一估算器版本，替换后上界不得增加。若仍需压缩，至少一项超限量须缩小，且其他容量限制不得出现或加重超限。试算无法证明容量进展时返回 `ineffective`，保留原有效历史和已结算的辅助用量。
+
+检查点写事务在同一快照复核原接纳、当前运行状态、完整历史边界与覆盖单元。历史过期返回 `stale`。提交确认丢失时按原 ID、revision 和来源边界独立点查，未观察到同一记录就保留 `indeterminate`。确认提交后读取最新有效历史，用新逻辑请求 ID 和原 step 序号重新组装及计量。取消或后续组装失败仍保留 `committed`，此时 `assembly` 为 `null`。Context 返回的容量结果原样交回调用者，一次调用只尝试一次压缩。
+
+直接复用 Core 的模型监督、账本、SQLite 范围与事务、已有 Context 组装。候选构造与提交前试算校验覆盖区间。试算与持久读取共用摘要单元和 revision 的生成规则。DeepSeek `47f943859b` 在写入前比较带包装摘要与原区间的 token，然后在替换后重新计量。这里沿用检查时机，以 Context 的完整主请求计量替换 Session token meter。Codex `67f0994b53` 在安装替换历史后重新计量，替换前核对历史代次与授权 owner。本项目用已接纳 Turn、SQLite 同事务复核和独立 attempt 适配。 [DeepSeek 写入前检查](../../../../../../deepseek-harness/packages/compaction/compaction-basic/src/region.ts#L373) · [DeepSeek 复测](../../../../../../deepseek-harness/packages/compaction/compaction-basic/src/index.ts#L318) · [Codex 替换与复测](../../../../../../codex/codex-rs/core/src/compact.rs#L425) · [Codex 替换检查](../../../../../../codex/codex-rs/core/src/session/mod.rs#L4540)
+
+真实 SQLite 与 FakeModel 验证 Core 压缩入口、原请求与用量、事务竞争及重新组装，以及辅助摘要和普通步骤共用累计模型预算。NativeLoopDriver 通过 `runModelStep()` 消费压缩结果。 [真实 SQLite 集成](../storage/tests/integration/context-compaction-sqlite.test.ts)
+
+## 普通模型步骤
+
+`runModelStep()` 在同一读事务取得已接纳 Turn 的有效历史和模型预算余额。它用余额收紧 Context 输入上限与模型准备时的输出上限，并用同一个已准备配置组装请求。对于 `ready`，写事务再次核对原执行、完整历史边界和累计额度，使用 Context 计量的上界预留，再依照模型账本规则派发与结算。返回的原报告保留接纳、结算与 `canContinue`，供 Driver 判断可否使用模型输出。 [单步实现](src/loop/run-model-step.ts) · [模型账本](#sqlite-模型调用账本与内部历史)
+
+组装得到 `compaction-required` 时，监督器等原准备句柄释放后报告 `skipped`，该次预检无持久模型尝试。配置开启压缩时，Core 将原计划和计量交给 `runCompaction()`。确认检查点并完成重放后，为同一个 step 分配新请求身份，通过新准备句柄及压缩后余额重新组装。每个 step 的压缩次数由 `maxCompactions` 限制。无进展、历史已变或检查点提交未确认时结束本次步骤。 [模型监督](src/loop/model-run-supervisor.ts) · [压缩执行](src/loop/run-compaction.ts)
+
+参考 Codex `67f0994b53` 的 `run_turn()` 固定 step 上下文、采样前压缩和压缩后重读历史，以及 DeepSeek Harness `47f943859b` 的 `buildRequest()` 绑定准备配置、`step()` 消费当前会话历史和有界压缩后的复测。Codex 使用 Rust Session 与 Provider 客户端，DeepSeek 依赖 Cordis、Session surface 和 `PreparedLlmCall`。GensideAI 的现有 Context、模型监督、持久压缩入口和 SQLite 账本已提供这些职责的兼容执行面。本次直接调用这些模块，并让 SQLite 写入复用原账户的扣减逻辑。 [Codex 固定步骤](../../../../../../codex/codex-rs/core/src/session/turn.rs#L525) · [Codex 采样前压缩](../../../../../../codex/codex-rs/core/src/session/turn.rs#L1457) · [DeepSeek 请求准备](../../../../../../deepseek-harness/packages/core/agent-loop/src/agent.ts#L407) · [DeepSeek 有界压缩](../../../../../../deepseek-harness/packages/compaction/compaction-basic/src/index.ts#L319)
+
+## 普通步骤的工具执行
+
+`runStepTools()` 从 SQLite 核对当前 Turn、原普通模型请求和完整结算，再解析 `tool-calls` 中的提议。批次开始前核对模型请求中确实公开的工具、Context 的工具来源版本、组装时固定的注册引用以及提议 ID 的唯一性。空参数使用空对象。非法 JSON、重复提议或超出原工具可见范围的提议使整批停止。通过 JSON 解析的参数继续由统一 ToolExecutor 负责容量、Schema、Policy、Approval 和派发权威核验。 [工具步骤实现](src/loop/run-step-tools.ts) · [统一 ToolExecutor](#统一工具执行)
+
+按模型原顺序串行借用 ToolExecutor。每次调用使用原模型身份和来源，采用由原提议派生的稳定 invocationId，并另行分配展示 Item ID。重复进入沿用原 invocationId，由 Executor 和账本拒绝重复派发。每次同时读取事件直至 EOF，并观察原 `finished`。只有结果确认提交且本地收尾成功才启动下一条。取消保留已启动调用的原观察，停止新调用。结算未确认或任一通道异常时，保留结果和原收尾错误供 Turn owner 核对。 [调用与收尾契约](../core-api/src/ports/tool-executor.ts) · [模型历史](#sqlite-模型调用账本与内部历史)
+
+已提交的 `indeterminate` 也是原工具事实，可进入下一步历史。若初次确认结果先于本地收尾，收尾后只读原 invocationId 以取得已提交的迟到结算。组装继续从 SQLite 取得真实反馈。 [步骤工具集成测试](../storage/tests/integration/model-attempt-sqlite.test.ts)
+
+DeepSeek Harness `47f943859b` 的 `tool-calls.ts` 提供可直接复用的 JSON 解码与空参数分支。这里以 protocol 校验有限 JSON，拒绝把非法原文作为字符串参数派发。其并行调度依赖 Cordis、分阶段 ToolRuntime 与 Session 日志。Codex `67f0994b53` 的 `handle_output_item_done()` 先记录提议，再将已启动调用交由 `drain_in_flight()` 按顺序收尾，依赖 Rust Session 和 FuturesOrdered。本仓库复用统一 ToolExecutor 的事务回执、退出观察和持久历史投影，按已定的串行执行策略衔接这些边界。 [DeepSeek 调度和解析](../../../../../../deepseek-harness/packages/core/agent-loop/src/tool-calls.ts#L59) · [DeepSeek Runtime](../../../../../../deepseek-harness/packages/core/tools/src/index.ts#L1532) · [Codex 提议接纳](../../../../../../codex/codex-rs/core/src/stream_events_utils.rs#L316) · [Codex 收尾](../../../../../../codex/codex-rs/core/src/session/turn.rs#L2676)
+
+## NativeLoopDriver
+
+从 `@browseros/harness-core/drivers/native-loop-driver` 导入 `createNativeLoopDriver()`。每轮使用已接纳的执行上下文和固定配置，装配方通过 `resolveTurnSetup` 提供模型设置、Context 贡献、限制及工具注册引用。Driver 从第一步开始，直接调用 `runModelStep()` 组装 Context、按需压缩并受监督地派发普通模型请求，普通请求和辅助摘要共用累计模型预算。模型提出工具调用时直接调用 `runStepTools()`，等工具结果确认落盘与活动退出后才开始下一步。下一步从 SQLite 重建真实工具反馈。普通步骤受 `maxSteps` 限制，每次模型派发的接纳仍由持久账本决定。 [Driver](src/drivers/native-loop-driver.ts) · [普通模型步骤](#普通模型步骤) · [工具执行](#普通步骤的工具执行)
+
+Driver 将普通模型步骤首个文本块的稳定前缀送入 Controller，等待每笔提交后继续拉取。交错的后续文本块在模型 settled 核对后按块顺序补齐。单条持久正文增量最多 2048 个 UTF-16 代码单元，最终助手状态及工具执行仍等待模型退出和账本确认。取消保留已提交的部分正文。模型推理保留在内部执行记录。中断按 Host、Profile、主体及实际 Thread/Turn/AgentInstance 精确定位，发出取消后继续等待原活动。模型退出、准备句柄释放或工具清理失败的原证据经 `DriverRun.finished` 交给 Core。Core 持久化公共进展与 Turn 终态，并按原工具调用核对未知事实。 [Driver 契约](../core-api/src/execution-driver.ts) · [Core 运行控制](#root-turn-的运行控制)
+
+Codex `67f0994b53` 的 `run_turn()`、`drain_in_flight()` 和任务取消/退出路径依赖 Rust Session、FuturesOrdered 与 CancellationToken。DeepSeek Harness `47f943859b` 的 Agent、`executeToolCalls()` 和 AgentLoop 生命周期依赖 Cordis、Session 日志与其模型和工具运行时。本实现采纳两套源码中的采样、工具收尾、继续采样顺序，以及独立的取消与退出确认。逐步编排和结果映射适配本仓库的 Driver 契约，实际模型与工具执行直接复用 Core 已有步骤。 `runStepTools()` 沿用已提取的 DeepSeek JSON 参数解析及空参数分支。 [Codex Turn 循环](../../../../../../codex/codex-rs/core/src/session/turn.rs#L490) · [Codex 工具收尾](../../../../../../codex/codex-rs/core/src/session/turn.rs#L2676) · [Codex 执行任务](../../../../../../codex/codex-rs/core/src/tasks/mod.rs#L325) · [DeepSeek Agent](../../../../../../deepseek-harness/packages/core/agent-loop/src/agent.ts#L246) · [DeepSeek 工具调度](../../../../../../deepseek-harness/packages/core/agent-loop/src/tool-calls.ts#L59) · [DeepSeek 活动退出](../../../../../../deepseek-harness/packages/core/agent-loop/src/index.ts#L405)
+
+集成测试通过 Boot、Core 门面、真实 SQLite 和统一 ToolExecutor 运行 FakeModel 与测试工具。确认三次派发前已落盘的完整请求与实际派发一致，两次工具反馈各自进入下一步，另覆盖步骤上限、精确取消和迟到退出。 [Native Loop 集成测试](../storage/tests/integration/native-loop-sqlite.test.ts) · [辅助摘要释放失败测试](../storage/tests/integration/context-compaction-sqlite.test.ts)
 
 ## root Turn 的运行控制
 
@@ -705,7 +749,7 @@ stream 和 exit 分别在各自结束时提供报告；fault 在首项异常出�
 
 **控制竞争。** 读取和中断仍经当前 CallerAccess，核对原主体/请求及同快照 Thread/Turn 水位、槽位。只取消完整 Host/主体/Thread/Turn/AgentInstance，旧目标不能控制后继执行；无本地 owner 的活跃 Turn 留给恢复处理。取消同步 abort 派发资格，再合并短事务保存 cancelling，精确 interrupt 独立监督。requested、unsupported、not-active 都不是退出证明。终态以事务前态及 CAS 为准；cancelling 占槽位，已提交终态不重开，停止期间晚到的接纳仍须收尾。
 
-**进展和投影。** 一个 execute 只有一个监督器，并行消费 events/finished。进展回调只等有限核对和短事务，不等 EOF/退出。助手新身份、数量、开放状态、完整文本及累计 UTF-16 容量逐次检查，offset/previousSeq 从事务前态计算；等待及恢复 running 必须有 verifyWait 的真实依据，缺少接线明确拒绝。事实、Turn/Item/Thread 差量与检查点同事务保存，继续复用严格 Schema/统一 projector。completed 若仍有开放助手就保留部分文本并中断；取消/异常把未收敛助手标为 interrupted。公共摘要不充当内部历史或工具账本。
+**进展和投影。** 一个 execute 只有一个监督器，并行消费 events/finished。进展回调只等有限核对和短事务，不等 EOF/退出。助手新身份、数量、开放状态、完整文本及累计 UTF-16 容量逐次检查，offset/previousSeq 从事务前态计算；等待及恢复 running 必须有 verifyWait 的真实依据，缺少接线明确拒绝。事实与 Turn/Item/Thread 差量同事务保存。SQLite 从当前事务读取目标 Turn 的 Item 和所需 Turn 行。保存时按本批 Item 事件的身份写入最终投影，复用已有 Schema 和 projector。completed 若仍有开放助手就保留部分文本并中断；取消/异常把未收敛助手标为 interrupted。公共摘要不充当内部历史或工具账本。
 
 **可信收尾。** 同轮并发 retrySettlement、原 launch 结算及确认后收尾共用完整任务，失败后仅显式新核对；核对回调不得反向等待其所属结算或 Core 关闭。resolveOwnerScope 每次解析当前 Host/同 Profile 的写范围，可由获准清理主体记账；不用已取消的 Turn signal、Client 中断权限或工具 Policy 代替。verifySettlement 为必需接线，须确认全部活动/资源收尾及私有事实保存；未知操作按真实 invocation 记账，空引用列表不是完整证明，未知也不自动推导失败。Fake 测试显式声明无额外资源/活动，没有默认放行 Policy、Model/Context/Executor 或通用容器；真实领域核对后端尚未接入。
 
@@ -809,7 +853,7 @@ replay-only 是 Core 内部接纳方法的可选第四参数，原三参数消�
 
 **只恢复中断边界。** 原 Turn 已是四终态时仍须通过可信检查，然后返回 unchanged，保留原完成/失败/取消事实。五种非终态均选择 interrupted；cancelling 不凭空推定取消已完成。写事务重新核对完整 Thread 前态水位、当前 Turn 仓储行和固定后缀重放结果，前态推进主动回滚为 stale-snapshot。直接调用 planTurnSettlement，report=null 表示没有本轮监督报告，隔离/真实退出许可来自外部可信检查；只消费它的事实工厂，不把候选结果中的空未知列表当作领域证据。开放助手先以原文本/身份收敛为 interrupted，再追加唯一 turn/settled；原用户输入及工具/审批等卡片不被编造结果。Clock 倒退按既有字段下界收紧，事件位置/时间由 Storage 分配。
 
-恢复通过 appendLifecycleFact、projectEvent 和共用 saveTurnProjection，在同一事务保存事实、Turn/Item/Thread 投影及检查点；只有 confirmed committed 返回 recovered。事实数超限时不追加，主动回滚。回调与同步工厂不能重跑，任何写失败由 Storage 完整回滚。此处复用现有状态规则和投影，没有第二个 Loop、执行 owner、SQL/KV 接口或默认工具 Policy。
+恢复通过 appendLifecycleFact、projectEvent 和共用 saveTurnProjection，在同一事务保存事实和 Turn/Item/Thread 投影，检查点按后端策略生成；只有 confirmed committed 返回 recovered。事实数超限时不追加，主动回滚。回调与同步工厂不能重跑，任何写失败由 Storage 完整回滚。此处复用现有状态规则和投影，没有第二个 Loop、执行 owner、SQL/KV 接口或默认工具 Policy。
 
 **原批次未决与有限 ownership。** 提交 indeterminate、意外 reject、确认标签矛盾或畸形确认对象均保留原定位、已生成事实及完整性；getter 不执行，明确 failed 的 cause 保持不透明。未决占用 maxOwnedRecoveries，与正在准备的恢复共用名额；同目标并发返回 busy，未决后重复 recoverTurn 直接交回原未决，不重查或重写。pending() 是冻结观察，不能删除登记当作提交已确认；进程内资料不能充当独立权威账本。
 
@@ -1041,7 +1085,7 @@ node node_modules/@biomejs/biome/bin/biome check packages/harness/core
 git -c core.whitespace=cr-at-eol diff --check
 ```
 
-Core 共通过 1368 项测试，Context 通过 19 项，Storage 通过 142 项，Boot 通过 49 项。Harness TypeScript 与 Biome 检查通过。`*.types.ts` 只参与 TypeScript 编译。
+Core 共通过 1368 项测试，Context 通过 19 项，Compaction 通过 36 项，Storage 通过 157 项，Boot 通过 49 项。Harness TypeScript 与改动范围 Biome 检查通过。`*.types.ts` 只参与 TypeScript 编译。
 
 统一执行组合测试覆盖变换后重判和审批绑定、权限拒绝和撤销零调用、重复接纳、取消收尾、提交未确认与观察者失败隔离。真实 Executor 和 SQLite 组合另验证审批事务、占用、结算、效果留存及两个跨进程退出窗口。资源点授权和资源退出随产品领域服务验证。
 
@@ -1057,11 +1101,22 @@ TurnController 在最终授权通过后、调用 Driver 前同步登记作用域
 
 PR-04 已将统一 Executor 接到 SQLite 私有调用和审批账本，并通过 Boot 接入由 Host 注入的准备与派发权威读面。Boot 提供 SQLite 审批等待、根 Turn 派发预算核验和启动恢复编排。产品 Host 提供经过鉴权的通知路由及完整可信恢复工作集。独立 MCP 的无 Thread 授权范围、Thread 创建未知的可信交接及完整 Host 退出顺序随对应入口接线。 [Boot 审批等待](../boot/README.md#审批通知与等待) · [Boot 启动恢复](../boot/README.md#启动恢复)
 
-Boot 已接入普通根 Turn 的 SQLite 派发归属和 `maxToolCalls` 核验。模型账本保存 attempt、完整请求与输出、usage，并向 Context 提供同一快照的内部历史。Context 已能组装和计量冻结请求，并返回压缩候选。下一批接入压缩执行、检查点、模型预算和 NativeLoopDriver，通过统一 ToolExecutor 验证三步模型、两次工具闭环。 [模型调用账本](#sqlite-模型调用账本与内部历史) · [Context](../context/README.md)
+Boot 已接入普通根 Turn 的 SQLite 派发归属和 `maxToolCalls` 核验。NativeLoopDriver 已串接普通模型步骤和工具批次，真实 SQLite 闭环通过 FakeModel 与测试工具验证。真实 Provider、产品工具与 App Server 传输随产品装配接线。 [NativeLoopDriver](#nativeloopdriver) · [Boot 静态装配](../boot/README.md#core-启停装配)
 
 Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟/调度后端、完整 Host 关闭接口和后续注册句柄继续随消费者落实；不为早期 FakeDriver 强制构造 Model/Context/Executor 或默认放行 Policy。取消信号、DriverResult 与提交确认各有独立含义，恢复只核对/中断，不复活旧 owner 或重做副作用。详见 [core-api 组合审查](../core-api/AUDIT_2026-11-06.md)。
 
+## 持久事件查询与实时接续
+
+`thread-events.ts` 接入门面的 `readEvents` 和 `openThreadEvents`，与既有七个方法共用 Core 接纳门禁。每次读取用当前 CallerAccess 取得授权，在一个一致读事务内核对 Thread 水位和固定事件窗口。流打开时捕获回补水位。SQLite 保留已提交的连续日志，迭代每次最多读取 32 条并受 Storage 页上限约束，逐条投递并推进游标。每页重新授权，页间让出事件循环。追平后 SQLite 按 Thread 的提交提示唤醒读取。采用其他适配器且缺少提示能力时沿用定时读取。句柄释放取消原读取和等待，Core 关闭会等原在途读取真正退出。
+
+审批答复由 Boot 复用工具账本和既有等待器。连接订阅身份及响应与通知的顺序由 App Server 管理。 [事件服务](src/events/thread-events.ts) · [App Server](../app-server/README.md)
+
 ## 变更记录
+
+### 2026-11-25 持久事件门面和 WebSocket 接线
+
+- 新增两项已授权事件读取，复用 SQLite 事件窗口和公共 Schema。App Server 的真实 WebSocket 测试验证回补到实时的接续、断线完成和再次回补。
+- 工具账本对已确认回滚的审批答复区分过期、冲突与失效，供 Boot 映射现有业务错误。
 
 ### 2026-11-07：建立 Core 最小包配置
 
@@ -1400,3 +1455,54 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 ### 2026-11-23 接入 Context 上下文组装
 
 - 内部历史标记当前 Turn 的接纳输入，并通过共享版本约束历史生产与消费。真实 SQLite 组合测试经过 Context 组装、单次监督、模型账本和 FakeModel 派发，核对实际保存和派发的请求。 [Context 服务](../context/README.md)
+
+### 2026-11-23 实现 Compaction 计划校验
+
+- Compaction 复用 Context 的历史捕获和工具配对校验。当前校验为同步数据操作，后续由 Core 接入受监督摘要调用及检查点提交时的历史版本复核。 [计划校验与验证](../compaction/README.md)
+
+### 2026-11-23 压缩检查点仓储就绪
+
+- SQLite 私有检查点接入统一读写视图，真实文件库验证候选落盘和原身份核对。Core 测试夹具补齐事务视图签名，1368 项 Core 测试通过。压缩执行编排随后接入既有模型账本。 [仓储与验证](../storage/README.md#私有上下文压缩检查点)
+
+### 2026-11-24 接入 Core 压缩执行与重放
+
+- `runCompaction()` 复用模型监督、原 attempt 账本和 Context 组装。提交前核对当前授权执行与原历史，提交未知只按原身份核对。确认提交后读取重放后的有效历史，重新计量普通 step。
+- 新增 8 项真实文件库组合测试，使用 FakeModel 覆盖请求与用量、容量和预算拒绝、同水位 revision 竞争、未知提交及提交前后取消。回归覆盖多检查点顺序与文件重开。Storage 157 项、Core 1368 项、Boot 49 项、Context 19 项和 Compaction 36 项通过。 [压缩集成测试](../storage/tests/integration/context-compaction-sqlite.test.ts)
+
+### 2026-11-24 修复压缩容量判定
+
+- 复用 Context 组装和持久重放规则，在写入前试算摘要的真实替换。真实 SQLite 回归覆盖摘要扩大输入时保留原有效历史及辅助用量，以及部分释放容量时提交后复测并返回后续计划。 [压缩集成测试](../storage/tests/integration/context-compaction-sqlite.test.ts)
+
+### 2026-11-24 接入累计模型预算
+
+- 复用原接纳预算捕获、模型账本和 SQLite 工具派发同事务核验方式。Codex 采样收尾和 DeepSeek 普通步骤、摘要策略各自记录 Provider 用量，通过各自的 Session 协议交接。这里沿用可验证用量的计量口径，在现有 SQLite 模型账本按原预算账户统计占用。 [Codex 采样收尾](../../../../../../codex/codex-rs/core/src/session/turn.rs#L3335) · [DeepSeek 普通步骤](../../../../../../deepseek-harness/packages/core/agent-loop/src/agent.ts#L379) · [DeepSeek 摘要](../../../../../../deepseek-harness/packages/compaction/compaction-basic/src/summarizer.ts#L180)
+- 真实 SQLite 验证原输入预留、已知用量替换、在途及未知用量、辅助摘要耗尽普通步骤额度和拒绝零派发。 [模型预算集成测试](../storage/tests/integration/model-attempt-sqlite.test.ts) · [辅助摘要集成测试](../storage/tests/integration/context-compaction-sqlite.test.ts)
+- Harness 全部 3241 项测试通过。包级 TypeScript、改动范围 Biome 和 Git 差异检查通过。
+
+### 2026-11-24 接入普通模型步骤
+
+- 复用 Context、持久模型账本和 Core 压缩执行。模型监督支持无派发的组装预检。普通步骤和辅助摘要共用历史资格检查、已持久预算与写事务核验。
+- 真实 SQLite 验证工具反馈进入普通请求、派发与落盘快照一致、原准备句柄释放后才开始摘要、压缩后刷新额度、有界压缩和同水位历史变更时的零派发。 [普通步骤集成](../storage/tests/integration/model-attempt-sqlite.test.ts) · [压缩步骤集成](../storage/tests/integration/context-compaction-sqlite.test.ts)
+- Harness 全部 3244 项测试通过。包级 TypeScript、改动范围 Biome 和 Git 差异检查通过。
+
+### 2026-11-24 接入普通步骤的工具执行
+
+- 复用 DeepSeek 的 JSON 参数解析分支和本仓库的工具上下文捕获、ToolExecutor、退出观察及持久历史。以原模型结算、已公开工具版本和固定注册引用约束实际调用。
+- 真实 SQLite 验证工具反馈进入下一步、重复进入零重派发、串行等待收尾、取消与退出失败停止启动、结果提交未确认，以及已提交的未知结果进入历史。 [步骤工具集成测试](../storage/tests/integration/model-attempt-sqlite.test.ts)
+- Harness 全部 3250 项测试通过。包级 TypeScript、改动范围 Biome 和 Git 差异检查通过。
+
+### 2026-11-25 接入 NativeLoopDriver
+
+- 按本地 Codex 和 DeepSeek Harness 的实际执行与收尾路径核对行为。复用已有模型步骤、工具步骤和执行上下文捕获，新增固定设置、循环控制、助手进展和精确取消接线。普通模型与辅助摘要都向原 Turn 监督保留退出和准备句柄释放失败。 [复用来源与适配](#nativeloopdriver)
+- Boot 将同一 SQLite 持久化端口与统一 ToolExecutor 借给 Driver。真实 SQLite、FakeModel 和测试工具验证三步模型与两次工具、原请求快照、真实反馈递进、步骤上限及取消期间的原活动退出。另验证取消摘要时保留准备句柄释放失败。 [Native Loop 集成测试](../storage/tests/integration/native-loop-sqlite.test.ts) · [压缩集成测试](../storage/tests/integration/context-compaction-sqlite.test.ts)
+- Harness 全部 3255 项测试通过。包级 TypeScript、改动范围 Biome 和 Git 差异检查通过。
+
+- 2026-11-25 普通模型步骤按有效历史读取上限派发。真实 SQLite 用例覆盖 4 条原始输入压缩到 2 条有效记录及未覆盖工具反馈的顺序。 [压缩回归](../storage/tests/integration/context-compaction-sqlite.test.ts) · [工具回归](../storage/tests/integration/native-loop-sqlite.test.ts)
+
+- 2026-11-25 接纳、Controller、工具与恢复的 SQLite 写路径按目标 Turn 演算，按本批事实保存变更 Item。继续复用现有 `projectEvent`、事务及固定水位回放。旧适配器继续使用完整前态。 [投影读写](src/persistence/projection-transaction.ts) · [16 轮文件库验证](../storage/tests/integration/core-sqlite.test.ts)
+
+- 2026-11-25 Native Loop 复用事件监督器的块校验和 Controller 提交背压，首段可在模型退出前到达客户端。参考 DeepSeek 的按块增量映射及 Codex 的按序合并正文，本地继续使用现有 DriverEvent 与持久 Item。 [DeepSeek 增量映射](../../../../../../deepseek-harness/packages/llm/llm-deepseek/src/translate.ts) · [Codex 正文合并](../../../../../../codex/codex-rs/core/src/stream_events_utils.rs) · [集成回归](../storage/tests/integration/native-loop-sqlite.test.ts)
+
+- 2026-11-25 Core 门面为取消预留一笔调用，取消目标读取及收尾提交和审批账本使用控制调度。订阅复用授权事件页和固定水位，在回补与实时接续交界主动补查一次。Codex 的 Thread watcher 提供变更等待参考，DeepSeek 的持久快照刷新边界提供提交后观察的参考。本实现沿用本地 SQLite 事务确认和现有事件页。 [订阅读取](src/events/thread-events.ts) · [Codex Thread watcher](../../../../../../codex/codex-rs/app-server/src/thread_state.rs#L475) · [DeepSeek 持久快照](../../../../../../deepseek-harness/packages/session/session-persistence/src/coordinator.ts#L973)
+
+- 2026-11-26 Core 从实际 Driver 注册表暴露冻结描述，Boot 与 WebSocket 握手消费同一来源。真实 Native Loop 集成核对 `approvalBridge=false` 及独立平台审批答复。 [Core 工厂](src/create-harness-core.ts) · [WebSocket 验证](../storage/tests/integration/native-loop-sqlite.test.ts)

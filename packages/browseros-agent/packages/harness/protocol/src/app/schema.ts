@@ -159,7 +159,11 @@ function createKnownMessageSchema<
   schemas: Readonly<Record<string, z.ZodType<TMessage>>>,
 ): z.ZodType<TMessage> {
   return envelopeSchema.transform((message, context) => {
-    if (!Object.hasOwn(schemas, message.method)) {
+    // 严格索引检查也只允许读取自有方法。
+    const schema = Object.hasOwn(schemas, message.method)
+      ? schemas[message.method]
+      : undefined
+    if (!schema) {
       context.addIssue({
         code: 'custom',
         path: ['method'],
@@ -167,7 +171,7 @@ function createKnownMessageSchema<
       })
       return z.NEVER
     }
-    const parsed = schemas[message.method].safeParse(message)
+    const parsed = schema.safeParse(message)
     if (!parsed.success) {
       // 不吞掉具体参数、事件或历史投影的原始校验位置。
       for (const issue of parsed.error.issues) context.addIssue({ ...issue })

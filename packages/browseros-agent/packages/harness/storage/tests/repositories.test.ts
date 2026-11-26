@@ -1564,7 +1564,7 @@ test('Core 保存完整 ACP 接纳，重开 SQLite 并更换 Host 后取回原�
       )
       let state = before
       for (const fact of page.events) state = projectEvent(state, fact)
-      // 真实 Core 接纳自行保存事件水位 3 的检查点。
+      // 接纳先保存事件和增量行，首份检查点保持在 Thread 创建水位。
       expect(
         await storage.read(readScope, ({ checkpoints }) =>
           checkpoints.latest(
@@ -1573,7 +1573,7 @@ test('Core 保存完整 ACP 接纳，重开 SQLite 并更换 Host 后取回原�
             state.projectorVersion,
           ),
         ),
-      ).toEqual(state)
+      ).toEqual(before)
       const turn = state.turns[0]
       if (!turn) throw new Error('缺少已接纳 Turn')
       await advanceTurn(
@@ -2439,6 +2439,45 @@ test('提交检查按各自事件水位核对同批及历史检查点', async ()
       events: [],
     })
     expect(await readCheckpoint(storage, value.threadId, 2)).toEqual(history)
+  } finally {
+    await storage.close()
+  }
+})
+
+test('一个事件批次跨过两个检查点边界，未保存最后的 Item 时连同中间快照回滚', async () => {
+  const storage = await openStorage({
+    validateCommits: true,
+    maxEventsPerWrite: 70,
+  })
+  try {
+    const value = thread('batch-checkpoint')
+    const first = await seed(storage, value)
+    const run = (skipLast: boolean) =>
+      storage.write(writeScope, async (tx) => {
+        let state = first
+        for (let i = 1; i <= 65; i++) {
+          const fact = await appendCreatedItem(
+            tx,
+            state,
+            { type: 'artifact_reference', artifactId: 'a', label: '附件' },
+            null,
+            `item-${i}`,
+          )
+          state = projectEvent(state, fact)
+          if (!(skipLast && i === 65)) await tx.items.insert(fact.payload.item)
+        }
+        await tx.threads.save(state.snapshot, first.snapshot.throughSeq)
+        return { action: 'commit', value: state.snapshot.throughSeq }
+      })
+    expect(await run(true)).toMatchObject({ status: 'failed' })
+    expect(await readCheckpoint(storage, value.threadId, 66)).toEqual(first)
+    expect(await run(false)).toMatchObject({ status: 'committed', value: 66 })
+    for (const seq of [33, 65]) {
+      const snapshot = await readCheckpoint(storage, value.threadId, seq)
+      expect(snapshot?.snapshot.throughSeq).toBe(seq)
+      expect(snapshot?.items).toHaveLength(seq - 1)
+      expect(snapshot?.items.at(-1)?.lastSeq).toBe(seq)
+    }
   } finally {
     await storage.close()
   }

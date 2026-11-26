@@ -45,7 +45,7 @@ const itemSelection = `SELECT profile_id, thread_id, item_id, turn_id,
          created_seq, last_seq, item_json FROM harness_items`
 
 /** 从授权复合键读取当前投影，索引列须与已校验的 JSON 一致。 */
-function findItem(
+export function findItem(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
   threadId: string,
@@ -77,18 +77,22 @@ function decodeItem(row: ItemRow): ThreadItem {
   return item
 }
 
-/** 提交检查读取完整 Item 投影，沿用点查的行校验。 */
+/** 按创建顺序读取指定 Turn 或完整 Thread，沿用点查的行校验。 */
 export function readSqliteItems(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
   threadId: string,
+  turnId?: string,
 ): readonly ThreadItem[] {
   const filter = scope.whereThread(threadId)
   return db
     .query<ItemRow, string[]>(
-      `${itemSelection} WHERE ${filter.sql} ORDER BY created_seq`,
+      `${itemSelection} WHERE ${filter.sql} ${turnId === undefined ? '' : 'AND turn_id = ?'} ORDER BY created_seq`,
     )
-    .all(...filter.bindings)
+    .all(
+      ...filter.bindings,
+      ...(turnId === undefined ? [] : [sqliteIdentity(turnId)]),
+    )
     .map(decodeItem)
 }
 
@@ -117,12 +121,12 @@ function assertProjection(
   const afterSeq = previous?.lastSeq ?? item.createdSeq - 1
   for (const fact of appendedEvents()) {
     if (
+      !isItemFact(fact) ||
       fact.profileId !== item.profileId ||
       fact.threadId !== item.threadId ||
       fact.itemId !== item.itemId ||
       fact.seq <= afterSeq ||
-      fact.seq > item.lastSeq ||
-      !isItemFact(fact)
+      fact.seq > item.lastSeq
     )
       continue
     if ((fact.turnId ?? null) !== item.turnId)
@@ -189,7 +193,7 @@ export function createSqliteItemRepository(
         }
         const json = JSON.stringify(item)
         assertProjection(options, null, item, json)
-        context.recordWrite(item.threadId)
+        context.recordRows(item.threadId, item.turnId, item.itemId)
         db.query(
           `INSERT INTO harness_items
           (profile_id, thread_id, item_id, turn_id, created_seq, last_seq, item_json)
@@ -223,7 +227,7 @@ export function createSqliteItemRepository(
         const json = JSON.stringify(item)
         assertProjection(options, previous, item, json)
         const filter = scope.whereThread(item.threadId)
-        context.recordWrite(item.threadId)
+        context.recordRows(item.threadId, item.turnId, item.itemId)
         const { changes } = db
           .query(
             `UPDATE harness_items SET last_seq = ?, item_json = ?

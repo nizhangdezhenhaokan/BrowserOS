@@ -225,7 +225,8 @@ function fixture({
       admissions: { find: unused },
       checkpoints: { latest: unused },
       // 本用例不访问私有模型记录。
-      modelAttempts: { read: unused, history: unused },
+      modelAttempts: { read: unused, history: unused, remainingBudget: unused },
+      contextCompactions: { read: unused, list: unused },
       toolInvocations: { read: snapshotRead, evidence: readEvidence },
       toolApprovals: { read: approvalRead },
     })

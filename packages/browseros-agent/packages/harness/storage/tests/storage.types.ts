@@ -23,7 +23,7 @@ export type StorageContractCoverage = [
   Assert<Same<SqliteStorage['persistence'], HarnessPersistence>>,
   Assert<Same<SqliteStorage['owner'], StorageOwner>>,
   Assert<Same<keyof SqliteStorage, 'persistence' | 'owner'>>,
-  Assert<Same<keyof StorageOwner, 'close'>>,
+  Assert<Same<keyof StorageOwner, 'close' | 'scanStartupTurns'>>,
   Assert<Same<ReturnType<StorageOwner['close']>, Promise<void>>>,
   Assert<Same<StorageProjector['projectEvent'], typeof projectEvent>>,
   Assert<Same<StorageProjector['projectItemEvent'], typeof projectItemEvent>>,

@@ -1,4 +1,4 @@
-/** 首期 Core 装配：可信启动检查后开放含历史查询的七方法门面。 */
+/** 可信启动检查后开放命令、查询和持久事件读取。 */
 import {
   type AdmissionPlanResolver,
   createAdmissionResolver,
@@ -11,7 +11,11 @@ import {
   createCoreOwner,
 } from './core-owner'
 import { readDependencyMember } from './dependency-member'
-import { createDriverRegistry } from './drivers/driver-registry'
+import {
+  createDriverRegistry,
+  type DriverRegistry,
+} from './drivers/driver-registry'
+import { createThreadEvents } from './events/thread-events'
 import {
   createHistoryService,
   type HistoryServiceDependencies,
@@ -70,13 +74,13 @@ export type HarnessCoreDependencies = Pick<
     /** 内部统一用同一 CallerAccess 构造 AdmissionResolver，不接受另一实例混接。 */
     readonly resolveAdmissionPlan: AdmissionPlanResolver
     readonly checkStartup: HarnessCoreStartupCheck
-    /** 历史读取已接入七方法门面，必须显式提供页大小与上限。 */
+    /** 公共历史查询的页大小与上限。 */
     readonly historyLimits: HistoryServiceDependencies['limits']
     readonly maxFacadeCalls: number
     readonly maxShutdownWaiters: CoreOwnerDependencies['maxShutdownWaiters']
   }
 
-/** 直接复用运行时七方法门面，不声明尚未实现的恢复资源、审批或事件流。 */
+/** 直接复用运行门面，审批由 Boot 提供。 */
 export type HarnessCoreFacade = CoreRuntimeFacade
 
 /** 未确认的 Thread 创建只有定位信息；核对时仍须重新解析当前可信访问范围。 */
@@ -88,6 +92,8 @@ export interface HarnessCoreOwner extends CoreOwner {
 
 /** 只将 facade 注入调用层；启动与关闭能力由 boot/Host 保留。 */
 export interface HarnessCore {
+  /** Host 公告使用注册时捕获的描述，不取得 Driver 执行句柄。 */
+  readonly driverDescriptors: DriverRegistry['descriptors']
   readonly facade: HarnessCoreFacade
   readonly owner: HarnessCoreOwner
   /** 启动检查至多一次；失败、停止后的实例不能再次开启。 */
@@ -192,6 +198,11 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
       persistenceSource,
       'read',
     ),
+    ...('watchThreadCommits' in persistenceSource && {
+      watchThreadCommits: method<
+        NonNullable<CoreDependencies['persistence']['watchThreadCommits']>
+      >(persistenceSource, 'watchThreadCommits'),
+    }),
     write: method<CoreDependencies['persistence']['write']>(
       persistenceSource,
       'write',
@@ -304,10 +315,12 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
       persistence,
       limits: values.historyLimits as HistoryServiceDependencies['limits'],
     })
+    const events = createThreadEvents(common, startup.signal)
     const runtimeHandle = createRuntimeFacade({
       threads,
       turns: turns.facade,
       history,
+      events: events.facade,
       maxCalls,
       onUnconfirmedThread: () => owner.stop(),
     })
@@ -333,6 +346,7 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
           // 不以 Promise.race 丢弃启动检查；失败只关闭入口，收尾仍等原检查实际退出。
           if (startTask) await startTask.catch(() => {})
           await runtimeHandle.owner.wait()
+          await events.wait()
           const report = await turns.owner.wait()
           if (startupReturns.length) throw new Error('启动检查收尾尚未确认')
           // ThreadService 没有负面提交证明；保留定位并拒绝“已关闭”，不借用 Turn 未决表。
@@ -396,7 +410,12 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
       pendingThreadCreations: runtimeHandle.owner.pendingThreadCreations,
       startupUnconfirmed: () => startupReturns.length > 0,
     })
-    return Object.freeze({ facade, owner: lifecycle, start })
+    return Object.freeze({
+      facade,
+      owner: lifecycle,
+      start,
+      driverDescriptors: registry.descriptors,
+    })
   } catch (cause) {
     gate = 'closed'
     runtime?.owner.stop()

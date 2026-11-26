@@ -344,16 +344,15 @@ function fits(
   packed: Packed,
   measurement: ContextMeasurement,
   target: number,
-  reserveSummary = false,
+  summaries = 0,
 ) {
   const { limits } = assembly
-  const padding = reserveSummary ? 1 : 0
   return (
-    packed.request.input.messages.length + padding <= limits.maxMessages &&
-    measurement.inputBytes + padding <= limits.maxInputBytes &&
-    measurement.metadataBytes + padding <= limits.maxMetadataBytes &&
+    packed.request.input.messages.length + summaries <= limits.maxMessages &&
+    measurement.inputBytes + summaries <= limits.maxInputBytes &&
+    measurement.metadataBytes + summaries <= limits.maxMetadataBytes &&
     measurement.tokens.upperBoundTokens !== null &&
-    measurement.tokens.upperBoundTokens + padding <= target
+    measurement.tokens.upperBoundTokens + summaries <= target
   )
 }
 
@@ -369,7 +368,8 @@ async function chooseRegion(
   measure: Measure,
 ) {
   let useful: readonly ContextHistoryUnit[] | undefined
-  for (const [start, end] of compactableRegions(history.units)) {
+  const regions = [...compactableRegions(history.units)]
+  for (const [start, end] of regions) {
     const remaining = pack(assembly, [
       ...history.units.slice(0, start),
       ...history.units.slice(end),
@@ -396,7 +396,7 @@ async function chooseRegion(
         floor.tokens.upperBoundTokens < measurement.tokens.upperBoundTokens)
     if (!improves) continue
     const units = history.units.slice(start, end)
-    if (fits(assembly, remaining, floor, target, true)) return units
+    if (fits(assembly, remaining, floor, target, 1)) return units
     useful ??= units
   }
   if (!useful) return undefined
@@ -405,10 +405,11 @@ async function chooseRegion(
     history.units.filter((unit) => unit.retention === 'required'),
   )
   const floor = await measure(required)
+  // 必保留单元隔开的连续区间，每段至少留下自己的摘要消息。
   return floor &&
     floor.tokens.estimatorId === measurement.tokens.estimatorId &&
     floor.tokens.estimatorRevision === measurement.tokens.estimatorRevision &&
-    fits(assembly, required, floor, target, true)
+    fits(assembly, required, floor, target, regions.length)
     ? useful
     : undefined
 }

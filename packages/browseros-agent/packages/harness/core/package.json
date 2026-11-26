@@ -22,6 +22,7 @@
     "./access/caller-access": "./src/access/caller-access.ts",
     "./access/admission-resolver": "./src/access/admission-resolver.ts",
     "./drivers/driver-registry": "./src/drivers/driver-registry.ts",
+    "./drivers/native-loop-driver": "./src/drivers/native-loop-driver.ts",
     "./scopes/scope-registry": "./src/scopes/scope-registry.ts",
     "./tools/tool-registry": "./src/tools/tool-registry.ts",
     "./tools/tool-executor": "./src/tools/tool-executor.ts",

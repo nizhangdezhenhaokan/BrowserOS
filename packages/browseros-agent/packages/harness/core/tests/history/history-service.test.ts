@@ -177,7 +177,8 @@ function harness() {
     turns: { read: unused },
     admissions: { find: unused },
     // 本用例不访问私有模型记录。
-    modelAttempts: { read: unused, history: unused },
+    modelAttempts: { read: unused, history: unused, remainingBudget: unused },
+    contextCompactions: { read: unused, list: unused },
     toolInvocations: { read: unused, evidence: unused },
     toolApprovals: { read: unused },
     checkpoints: { latest: unused },

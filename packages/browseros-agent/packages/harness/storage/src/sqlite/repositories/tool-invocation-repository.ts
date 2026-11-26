@@ -270,22 +270,34 @@ export function readSqliteModelInvocations(
   scope: SqliteAccessScope,
   threadId: string,
   limit: bigint,
+  coveredModels: string,
 ): PersistedModelHistoryFacts['tools'] {
   const filter = scope.whereThread(threadId, 'i')
   return db
-    .query<InvocationRow & { invocation_id: string }, (string | bigint)[]>(
-      `SELECT i.invocation_id, i.thread_id, i.turn_id, i.host_epoch, i.snapshot_json, i.dispatch_claimed
-       FROM harness_tool_invocations AS i
-       WHERE ${filter.sql} AND i.subject_id COLLATE BINARY = ?
-         AND json_extract(i.snapshot_json, '$.origin.source') = 'model'
-       ORDER BY i.invocation_id LIMIT ?`,
+    .query<
+      InvocationRow & { invocation_id: string; covered: bigint },
+      (string | bigint)[]
+    >(
+      `WITH model_tools AS (
+         SELECT i.invocation_id, i.thread_id, i.turn_id, i.host_epoch, i.snapshot_json, i.dispatch_claimed,
+                json_array(i.turn_id, json_extract(i.snapshot_json, '$.origin.call.modelRequestId'),
+                           json_extract(i.snapshot_json, '$.origin.call.attempt'))
+                    IN (SELECT value FROM json_each(?)) AS covered
+         FROM harness_tool_invocations AS i
+         WHERE ${filter.sql} AND i.subject_id COLLATE BINARY = ?
+           AND json_extract(i.snapshot_json, '$.origin.source') = 'model'
+       )
+       SELECT * FROM model_tools WHERE covered = 0 OR json_extract(snapshot_json, '$.status') = 'indeterminate'
+       ORDER BY invocation_id LIMIT ?`,
     )
     .all(
+      coveredModels,
       ...filter.bindings,
       sqliteIdentity(scope.scope.principal.subjectId),
       limit,
     )
     .map((row) => {
+      if (row.covered) throw new Error('压缩检查点覆盖了结果未知的工具调用')
       const snapshot = decodeRow(row, row.invocation_id)
       if (snapshot.origin.source !== 'model')
         throw new Error('SQLite 模型历史工具来源不一致')

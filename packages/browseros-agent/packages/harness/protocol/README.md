@@ -380,7 +380,7 @@ const invalidMessage = parseJsonRpcMessage(
 
 目标握手流程：Host 先完成认证与身份绑定，Client 发送 `initialize` 请求，Host 校验版本并返回成功结果，Client 确认支持后发送 `initialized` 通知。该通知只包含 jsonrpc/method，不携带 id 或 params。
 
-本次实现的是协议与校验。认证、Origin 检查、身份真实性、重复 initialize 拒绝、握手超时、版本错误映射及业务调用准入由后续 Host/app-server 实现。Schema 校验成功不等于连接已认证，也不会自动启动 Turn 或恢复执行。
+Host 提供认证身份和 Origin 检查。App Server 用同一套 Schema 校验协议版本，并在收到合法的 `initialized` 确认后开放业务请求。 [握手实现](../app-server/src/server.ts)
 
 使用示例：
 
@@ -433,6 +433,9 @@ const initializedNotification = InitializedNotificationSchema.parse({
 Driver 的字段对应方案第 5.1 节；contextInspection 为 full/partial/opaque。Driver 的 resume 描述驱动自身恢复能力，不表示 `thread/resume` 会自动重做历史执行。驱动列表允许为空，以便控制面先就绪；同一 kind 重复出现会被拒绝。
 
 传输 kind 为 websocket 或 stdio，表示当前 App 控制面连接。`maxMessageBytes` 要求正安全整数；支持订阅时 `maxSubscriptionsPerConnection` 必须为正安全整数，不支持时必须为 0。私有 Chromium 通道仍有独立的认证和方法白名单。
+
+WebSocket 下行短消息为单条 JSON 文本。超限消息依次发送连续的二进制 UTF-8 分片，再以单字节文本换行结束。同一连接的消息保持串行，每片均满足 `maxMessageBytes`。客户端为每条连接设置 `socket.binaryType = 'arraybuffer'`，从 `@browseros/harness-protocol/rpc/websocket-framing` 导入 `createWebSocketMessageDecoder(maxBytes)`，传入本地允许重组的最大消息字节数。将每个 `message.data` 交给同一个解码器，返回字符串后按原 JSON-RPC Schema 校验。返回 null 时等待后续分片。断线后丢弃该解码器，用最后完整应用的事件 seq 重新订阅。 [传输编解码](src/rpc/websocket-framing.ts)
+
 
 客户端 capabilities 可整体省略；提供时三个功能字段必须明确为 boolean。能力描述和功能声明用于协商，实际权限与限制由 Host/Core 执行。
 
@@ -1408,6 +1411,8 @@ Schema 不假设 seq 必须连续相邻，也不能证明数据库已完整扫�
 
 服务端必须先发成功响应，再发该 subscriptionId 的第一条通知。EventStore 原子衔接从 afterSeq 之后到 throughSeq 的回补和更高序号的实时事实，并按提交顺序投递。throughSeq 是交接水位，**不代表客户端已收到或应用到这里**；仅收到订阅成功响应不能更新已应用游标。需要确定窗口已完整恢复时，使用 events/read 的完成窗口或后续一致性恢复机制。
 
+C5 的 Core 和 SQLite 使用已提交且保留的日志完成上述接续。WebSocket 实例为每条连接分配订阅身份，并等待发送成功响应后启动通知。 [事件服务](../core/src/events/thread-events.ts) · [App Server](../app-server/README.md)
+
 取消订阅只检查当前连接的 threadId + subscriptionId；旧 ID、已取消 ID 或其他连接的 ID 均不能释放新绑定，不存在时返回 not_found，不执行全局订阅搜索。重复取消可安全得到 not_found。取消成功后仍可能有已发送的旧通知，Client 根据当前绑定身份忽略。断线和取消订阅都不取消 Turn；执行中断仍使用 `turn/interrupt`。
 
 初始化的 `transport.subscriptions` 和 `maxSubscriptionsPerConnection` 描述可用性与限额，Client 的 threadEvents 声明不赋予访问权限。服务端仍须验证当前 Profile/主体的 Thread 访问权限、撤权和每连接活动绑定数量。协议不接受客户端指定 profileId、subjectId 或 connectionId。
@@ -2069,6 +2074,8 @@ RPC 运行时校验已采用 Zod `4.5.2`；后续应用与事件 Schema 随对�
 
 ## 变更记录
 
+- 2026-11-25 `app/schema.ts` 显式检查动态方法索引。线程及执行级事件通过严格对象拒绝各自不允许的关联字段，供 App Server 在产品 Host 的 TypeScript 配置下直接消费。协议版本和 JSON 格式保持一致。 [事件 Schema](src/events/lifecycle.ts) · [App Server](../app-server/README.md)
+
 | 日期 | 修改或新增内容 | 协议兼容性影响 | 验证 |
 | --- | --- | --- | --- |
 | 2026-11-01 | 初始化 README：记录模块定位、源码参考、GensideAI 协议选择、首轮范围、完成标准及每次变更同步维护 README 的约定 | 仅新增文档，尚未发布协议 | 核对本地源码参考；检查文档内容、相对链接和差异格式；未运行代码测试 |
@@ -2095,3 +2102,5 @@ RPC 运行时校验已采用 Zod `4.5.2`；后续应用与事件 Schema 随对�
 | 2026-11-02 | 完成 app/schema.ts：15 个请求/成功响应的只读校验表、两个通知方向入口、方法名校验、泛型响应工厂及请求文本解析，共 14 个导出；新增公开入口、125 项测试、20 类文本错误 fixtures 与 5 个编译期负向样例；附中文注释、源码参考及完整 README | 新增统一校验 API，复用既有 DTO/Schema，不改 wire 或依赖；按自身键选择方法，响应依原请求选择，文本解析区分语法/外层/未知方法/参数错误；实际分发、鉴权和等待表后续实现 | 1513 项测试、2586 次断言、包级 TypeScript、全模块 Biome、公开入口及消息组合冒烟通过；README 示例编译运行及消费者检查通过，300 个 app/events 导出、78 处本地链接与空白格式检查通过 |
 | 2026-11-02 | 完整复核 app 的 12 个文件，修复 Thread 零事件活跃引用、Turn 状态与快照进度、公共创建错误来源、列表重复 ID/混合 Profile、审批决定因果顺序共 6 类缺口；新增 25 项回归及审计 fixtures，补充中文注释、逐文件结论和运行时待办 | 收紧异常记录校验；字段、方法、导出与依赖保持现状；真实授权、资源限制、状态事务/幂等和订阅交接仍由后续服务实现 | 1538 项测试、2632 次断言、包级 TypeScript、全模块 Biome、公开入口/组合回归通过；12 个 app README 示例编译运行通过，300 个 app/events 导出、80 处本地链接与空白格式检查通过 |
 | 2026-11-03 | 复核 events 与 app DTO、关联、序号及版本；修复 Thread 创建序号被其他事实/引用占用、子结算边界不足和 UTF-16 文本结束位置溢出，新增 67 项跨入口审计回归、fixtures 与中文注释，同步正文及目录 | 收紧异常事件校验；未新增 wire 字段、方法、依赖、公共导出或版本；父子事件流仍独立，真实状态机、事务与重放去重后续验证 | 1605 项测试、2918 次断言、包级 TypeScript、全模块 Biome、公开入口/组合回归通过；14 个 app/events README 示例编译运行通过，300 个公共导出、82 处本地链接与空白格式检查通过 |
+
+- 2026-11-25 增加下行 WebSocket 消息分片和有界重组，保留完整事件身份、RPC 内容和持久游标。真实传输测试覆盖超限完成事件中途断线后的重放。

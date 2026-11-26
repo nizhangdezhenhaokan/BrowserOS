@@ -30,7 +30,7 @@
 
 从 `@browseros/harness-boot/core-bootstrap` 导入 `createCoreBootstrap()`。工厂取得 SQLite 写入资格并使用 Core 的公共投影版本。Core、PolicyService 和工具账本借用同一个持久化实例，准备、派发和事件时间共用 Host 时钟。
 
-基础装配直接提供 Driver 列表。启用工具时，Host 提供 Registry、`readCurrent`、工具资源及动作解析、`notifyApproval`、账本访问范围和占用事务内的 owner 与预算校验。Boot 将统一 Executor 交给 `createDrivers`。Driver 在 `DriverRun.finished` 确认其工具活动退出。Host 可继续使用既有的 `waitForApproval` 注入服务。
+基础装配直接提供实际 Driver 列表。Core 注册表校验并捕获描述，Boot 将描述随就绪服务提供给 WebSocket。启用工具时，Host 提供 Registry、`readCurrent`、工具资源及动作解析、`notifyApproval`、账本访问范围和占用事务内的 owner 与预算校验。Boot 向 `createDrivers(executor, persistence)` 提供统一 ToolExecutor 和同一 SQLite 持久化端口。NativeLoopDriver 借用这两个端口，Host 注入 Model、Context、可选的 Compaction 及每轮固定设置。Driver 在 `DriverRun.finished` 确认本轮模型和工具活动退出。SQLite 的关闭权由 Boot 持有。Host 可使用既有的 `waitForApproval` 注入服务。 [NativeLoopDriver](../core/README.md#nativeloopdriver)
 
 工厂返回后，由 Host 调用 `start()`。可信启动检查借用同一 SQLite 端口，验证资格和恢复工作完成后开放 Core 门面。构造失败时工厂关闭已取得的 SQLite。启动检查失败时，Core 停止其入口，Host 通过原句柄调用 `shutdown()` 完成收尾。关闭期限约束 Core 的本次排空等待。未确认排空时保留原 SQLite 实例与写入资格，可再次调用关闭。确认排空后由 Storage 等待自身事务退出并释放写入资格。
 
@@ -46,13 +46,13 @@ Host 可按本次 hostEpoch 创建 ScopeRegistry，将它传给 `core.scopeRegis
 
 `shutdown({ signal, deadlineAt })` 同步撤销就绪并请求 Core 停止，然后通知挂载取消。它等待原挂载退出，再关闭传输并等在途请求退出。传输的 `close()` 支持回收部分挂载和重试失败的关闭。Host 调用原 Boot 的 `shutdown()` 核对 Core 排空，随后由 Storage 排空事务并释放 SQLite 写入资格。传输和 Core 等待接受每次调用的独立取消与期限。等待未完成时保留原资源，再次调用 `shutdown()` 可以继续核对。
 
-启动失败使用从失败时开始计算的 `startupRollbackTimeoutMs` 执行同一关闭顺序。回滚成功时 `start()` 抛出原错误，回滚未确认时同时保留启动与回滚问题。已停止的 Host 重新启动需要创建新实例。真实产品传输和既有健康路由的接线由 App Server 阶段消费该入口。
+启动失败使用从失败时开始计算的 `startupRollbackTimeoutMs` 执行同一关闭顺序。回滚成功时 `start()` 抛出原错误，回滚未确认时同时保留启动与回滚问题。已停止的 Host 重新启动需要创建新实例。独立 Bun WebSocket 绑定已通过该入口接线。 [App Server](../app-server/README.md)
 
 ## 启动恢复
 
-Host 从 `@browseros/harness-boot/lifecycle/startup-recovery` 导入 `createBootStartupRecovery()`，将返回句柄的 `checkStartup` 传给 `core.checkStartup`，并保留该句柄供核对。Boot 取得 SQLite 写入资格后，`loadTargets(context, persistence)` 从可信来源提供完整获准的根 Turn 工作集，每个目标带当前写范围和旧接纳定位。Host 在 `verifyRecovery` 确认旧写入者已隔离、旧执行资源已退出，以及工具等领域的原证据已保存。
+Host 从 `@browseros/harness-boot/lifecycle/startup-recovery` 导入 `createBootStartupRecovery()`，将返回句柄的 `checkStartup` 传给 `core.checkStartup`，并保留该句柄供核对。Boot 取得 SQLite 写入资格后，通过 `scanStartupTurns` 按页发现数据库内的非终态 Turn。定位包含 Profile、Thread、Turn 和原 clientRequestId。Host 用 `resolveScope(target, context)` 解析每项的当前写权限。Boot 通过授权仓储读取原接纳并校对 Turn，Host 在 `verifyRecovery` 确认旧执行与外部资源已经退出，以及工具等领域的原证据已保存。Host 交接仍由 Storage 的 `verifyPreviousHost` 核验。
 
-启动检查捕获有界工作集，并用 Core 的单目标恢复顺序核对。成功恢复或已终态的目标允许继续。受阻时启动失败。恢复提交未确认时，门面保持关闭，启动任务持有 Core 的 `wait()` 屏障。Host 用 `pending()` 找到原批次，携带新授权范围及独立信号调用 `reconcile()`。确认原批次后，原启动尝试以失败结束，Host 在新实例中重新核对启动资格。停止会结束后续目标处理，原写入和核对继续由当前 owner 等待完成。原工具占用、私有调用和观察记录继续供授权查询，恢复只写入原 Turn 的中断事实。
+启动检查先分页捕获最多 `maxTargets` 个定位，超限时停止启动并保留原事实。Boot 使用 Core 的单目标恢复顺序核对。自定义检查返回后，Bootstrap 也检查库内是否仍有非终态 Turn，有遗漏即拒绝开放门面。现有 Core 恢复核对支持根 Turn。扫描会发现其他非终态记录，须由对应恢复能力处理后才可开放。成功恢复或已终态的目标允许继续。受阻时启动失败。恢复提交未确认时，门面保持关闭，启动任务持有 Core 的 `wait()` 屏障。Host 用 `pending()` 找到原批次，携带新授权范围及独立信号调用 `reconcile()`。确认原批次后，原启动尝试以失败结束，Host 在新实例中重新核对启动资格。停止会结束后续目标处理，原写入和核对继续由当前 owner 等待完成。原工具占用、私有调用和观察记录继续供授权查询，恢复只写入原 Turn 的中断事实。
 
 ## 派发占用核验
 
@@ -62,7 +62,7 @@ SQLite 按 Profile 与原预算账户统计持久占用，统计包含本次暂�
 
 ## 审批通知与等待
 
-配置 `tools.notifyApproval(pending)` 时，Boot 使用同一 SQLite 账本装配等待和答复。Host 在启动后将 `boot.approvals.respondApproval()` 接到经过鉴权的答复入口，并在关闭前停止接纳。通知回调按 Profile 和 Thread 路由脱敏的 `PendingApproval`，同步完成入队并返回 `undefined`。发送和连接管理归通知端。已提交的审批请求也可从持久事件查询。
+配置 `tools.notifyApproval(pending)` 时，Boot 使用同一 SQLite 账本装配等待和答复。通知回调按 Profile 和 Thread 路由脱敏的 `PendingApproval`，同步完成入队并返回 `undefined`。App Server 通过持久事件接收待审请求。Host 就绪后发布类型化的 `respondApproval`，先经 CallerAccess 逐次授权，再调用原审批等待器及账本。账本在确认回滚后提供审批过期、目标已失效或与首个决定冲突的原因。同答案重发返回原凭据。提交不确定按现有业务错误报告。
 
 Executor 确认审批请求提交后，把原意图绑定的内部主体和取消信号交给等待服务。等待服务先登记唤醒句柄，再读 SQLite。若账本已有决定，直接核对并返回。若仍待审，通知一次。答复提交、幂等读到原答复或提交确认丢失时，只唤醒原等待者重新读账本。等待服务在取消或到期时清理登记，等待已经开始的账本读取退出。Executor 继续在事务内消费一次性批准，并在派发前复核策略。
 
@@ -133,6 +133,8 @@ Host 生命周期用例使用测试传输与真实 Core、SQLite，覆盖启动�
 
 ## 变更记录
 
+- 2026-11-25 向 WebSocket Host 发布类型化审批答复，复用现有 SQLite 提交收据、CallerAccess 和等待器唤醒。真实联调覆盖授权拒绝、批准、幂等和冲突。 [C5 验证](../app-server/README.md#变更记录)
+
 - 2026-11-21 建立 Boot 包、静态装配入口、权威策略来源和对应测试的文件骨架。
 - 2026-11-21 实现权威策略读取适配器，复用 Core 策略捕获，补齐执行与祖先绑定、撤权、过期和资源授予核验。新增 12 项 Boot 测试。
 - 2026-11-21 实现 Core 静态装配与启停，复用同一 SQLite 工厂、投影和工具账本。新增 9 项真实 SQLite 装配测试。
@@ -144,3 +146,8 @@ Host 生命周期用例使用测试传输与真实 Core、SQLite，覆盖启动�
 - 2026-11-22 实现根 Turn 的派发占用核验。真实 SQLite 测试覆盖额度耗尽、并发争用、原版本重放、预算账户失配和作用域撤销。
 - 2026-11-22 将可信恢复工作集接到 Boot 启动门禁。复用独立进程崩溃夹具，验证旧工具占用保留、旧 Turn 中断、资源核验拒绝和原恢复提交丢失确认后的排空。
 - 2026-11-22 实现产品 Host 启停与就绪管理。恢复及控制面挂载完成后开放入口，停止时撤销接纳并排空传输与 Core，SQLite 最后释放。验证部分挂载失败回滚及未确认关闭后的重试。
+- 2026-11-25 将同一 SQLite 持久化端口和统一 ToolExecutor 借给静态 Driver 构造。通过 Boot 和 Core 门面验证 NativeLoopDriver 的三步模型、两次工具，以及取消后的原活动排空。 [真实 SQLite 装配测试](../storage/tests/integration/native-loop-sqlite.test.ts)
+
+- 2026-11-25 启动恢复从 SQLite 分页发现定位，由 Host 提供当前授权和隔离证明。复用 Core 单目标核对和已有 Boot 门禁，并在开门前检查遗漏。Codex 从交接文件读取候选，DeepSeek 校验原 Session revision 后提交收尾。本实现从数据库部分索引发现候选，继续对同一原接纳和事务水位核对。新进程集成测试覆盖三个遗留 Turn，Boot 测试覆盖拒绝和遗漏。 [候选发现](src/lifecycle/startup-recovery.ts) · [硬退出回归](../storage/tests/integration/crash-recovery.test.ts)
+
+- 2026-11-26 Host 控制面读取 Boot 装配的 Driver 描述，WebSocket 配置从实际注册派生能力。 [Host 服务](src/lifecycle/host-lifecycle.ts)

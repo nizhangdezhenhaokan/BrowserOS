@@ -315,9 +315,15 @@ interface ExecutionDriver {
 
 ### 5.2 统一入口的含义
 
-UI、调度器、本地委派服务和未来其他触发器调用同一 `startTurn` 服务；MCP 是工具协议，不能被误当成另一个对话运行管理器。
+UI 通过公开 `startTurn` 接纳根文本 Turn。内部定时任务和本地委派通过 Core 的相应接纳命令复用身份、预算、事务和监督规则。无 Thread 的外部 MCP 调用进入同一 ToolExecutor，持久化到私有工具账本。
 
-外部 MCP 单次调用没有用户 Thread 时，创建 `source=external-mcp` 的 ToolInvocation 和审计关联，使用调用方独立的权限主体。不要为每次 tabs/list 强制建立一个 Agent Turn，也不能借用交互 Agent 的活跃租约。
+#### 5.2.1 无 Thread 的外部 MCP 调用
+
+- **身份。** MCP 入口从已认证连接绑定 `profileId`、`subjectId` 和 `clientId`。可信入口为每次接纳分配持久 `invocationId` 和 `auditId`，并保存原 `hostEpoch`。复用 `ToolInvocationOrigin` 的 `external-mcp` 分支。调用由全库唯一的 `invocationId` 定位，审计引用按 `(profileId, auditId)` 唯一并绑定原主体和客户端。RPC id 只关联本连接的响应。独立调用具备自己的预算账户、期限、取消信号和原生资源授权。
+- **数据模型。** 共用 `harness_tool_invocations` 与按 `(invocationId, revision)` 定位的效果证据。工具行增加持久来源分支，`model` 和 `tool-task` 要求非空 `thread_id/turn_id` 及真实复合外键。只有 `external-mcp` 允许两列均为 NULL，且必须有 `client_id/audit_id`。SQL 约束与仓储同时核对来源索引和原快照。外部调用只进入私有审计查询，以当前主体、客户端及明确的审计授权解析引用。普通 Thread 读范围仅覆盖关联 Turn 的记录，独立审计不生成 Thread 事件，按调用主体和私有保留策略管理。迁移后保留既有 invocationId、占用标记、审批和效果证据的外键，按原快照回填来源并校验完整性。
+- **派发与恢复。** 扩展 `InitialToolInvocation` 接纳独立来源，复用原准备、授权、排他占用、派发和结算约束。原始记录与写入资格确认后才可派发。在同一占用事务中按可信账户核验调用预算，外部账户按独立授权解析。首期需要人工审批的独立调用在派发前拒绝，待审计身份绑定的审批契约落地后再开放。重复原调用身份只核对已存记录，对已占用或提交未知的调用只回读原 `invocationId/auditId`。旧 Host 已退出后，无法证实结果的派发保留其证据和 `indeterminate` 状态。
+
+当前来源类型已声明，`InitialToolInvocation`、工具账本和 SQLite 仍要求真实 Turn。上述来源约束、独立审计授权与占用预算要先实现，再接入外部 MCP 适配器。 [来源类型](packages/harness/core-api/src/ports/tool-executor.ts#L86) · [工具账本](packages/harness/core/src/persistence/tool-execution-ledger.ts#L76) · [现行迁移](packages/harness/storage/src/migrations/0003-tool-invocations.sql)
 
 <a id="chapter-6"></a>
 
@@ -488,9 +494,10 @@ Codex App Server 提供 Thread/Turn/Item、运行中事件、审批和中断等�
 | --- | --- | --- |
 | `initialize` / `initialized` | 版本、客户端身份、权限主体、Driver/传输能力协商 | 必需 |
 | `health/ping` / `capabilities/read` | 活性与可用能力 | 必需 |
-| `thread/create`、`thread/read`、`thread/list`、`thread/resume` | 持久会话读写与加载 | 必需 |
+| `thread/create`、`thread/read`、`thread/list` | 持久会话创建、快照与列表 | 已装配 |
+| `thread/resume` | 恢复 Thread 对应的运行资源 | 协议已声明。当前 Boot 未注入恢复服务，分派返回 `CAPABILITY_UNSUPPORTED`。已保存会话通过查询及事件游标恢复读取 |
 | `turn/start`、`turn/read`、`turn/interrupt` | 接纳、查询与显式取消 | 必需 |
-| `approval/respond` | 对已持久化审批作一次性决定 | 必需；用独立请求提交，避免长期挂起 RPC |
+| `approval/respond` | 对已持久化审批作一次性决定 | Boot 装配审批账本与答复服务时可用，使用独立请求提交 |
 | `events/read` | 从持久游标读取事件 | 必需 |
 | `thread/subscribe`、`thread/unsubscribe` | 按 threadId/afterSeq 接续或停止当前连接的事件订阅 | WebSocket 必需；经鉴权并限制每连接订阅数 |
 | `history/read` | 分页读取会话 transcript；列表与搜索复用 `thread/list` 的过滤/游标 | 基础历史查询随 CoreReady 接入；不返回内部模型请求或调试原文 |
@@ -502,7 +509,9 @@ Codex App Server 提供 Thread/Turn/Item、运行中事件、审批和中断等�
 | `plugins/snapshot`、`ui/contributions/read` | 读取当前 Profile 的能力与展示目录及 revision | CoreReady 后的可选扩展；缺失 Client renderer 时仍有通用展示 |
 | `turn/steer`、通用 pause、fork | 高级运行控制 | 后续协商，不假实现 |
 
-新 UI 主通道使用 `ws://127.0.0.1:<port>/harness/ws` 的 JSON-RPC 2.0。每个 WebSocket 文本消息承载一个完整 request、response 或 notification；首期不支持 JSON-RPC batch，保留标准 `"jsonrpc":"2.0"` 字段。请求/响应与事件通知共用连接，订阅事件以 `thread/event` notification 携带下述 HarnessEvent；请求得到响应不等于 Turn 已结束。
+能力公告的 Driver 列表来自 Core 注册表，由 Boot 交给控制面。`initialize` 与 `capabilities/read` 返回同一份描述。Driver 的 `resume`、`approvalBridge` 表示驱动层能力。Native Loop 当前的 `approvalBridge=false`，平台审批由 Boot 单独装配。连接能力只说明当前接线，方法访问仍须按请求鉴权。 [Driver 注册表](packages/harness/core/src/drivers/driver-registry.ts) · [WebSocket 公告](apps/server/src/harness/websocket.ts) · [RPC 分派](packages/harness/app-server/src/rpc/dispatch-request.ts)
+
+新 UI 主通道使用 `ws://127.0.0.1:<port>/harness/ws` 的 JSON-RPC 2.0。上行请求使用完整文本消息，下行按 §8.2 的有界传输规则交付完整逻辑消息。首期不支持 JSON-RPC batch，保留标准 `"jsonrpc":"2.0"` 字段。请求/响应与事件通知共用连接，订阅事件以 `thread/event` notification 携带下述 HarnessEvent；请求得到响应不等于 Turn 已结束。
 
 宿主传输适配器负责 WebSocket upgrade、网络收发和必要 HTTP，app-server 负责协议分发，Core/领域服务负责执行与业务。Hono/Bun 可作为适配器选型，但不依赖旧 Server 路由实现。健康、OAuth、artifact 下载和 MCP 使用各自协议；第 8.3 节只在调用方确有需要时提供兼容。如需 HTTP RPC/SSE 降级，必须复用同一 Dispatcher/门面。
 
@@ -550,6 +559,12 @@ interface HarnessEvent {
 - approvalId 绑定 Profile、Thread、Turn、invocationId、规范化参数摘要、资源范围、策略版本和有效期。重复同一决定可幂等返回；修改参数、过期、撤权或已结束 Turn 必须重新判定。
 - 鉴权、重复 initialize、未知方法、错包、超限、超时、协议版本不匹配有明确错误类型；RPC id 只关联请求响应，不承担 start 幂等。
 
+**验收条件**
+
+1. 通过真实 Native Loop、SQLite 和 WebSocket 订阅运行普通模型步骤。模型发出首段正文后暂停事件流与执行退出。客户端须在放行前收到首个 `item/text_delta`，且独立数据库连接在同一 seq 读到相同事件。
+2. 生成序列化后超过单帧上限的回答，包含多字节字符。实时订阅、历史响应及重连回补的每个传输分片都须满足字节上限。若在完成事件的分片中途断连，从最后已应用 seq 重连后须恢复完整事件，增量拼接、最终 Item 和历史读取的正文逐字一致。
+3. 在真实 WebSocket 和 SQLite 下打开三个并发订阅，追平后闲置时不再轮询。同一连接以四个普通历史请求占满容量，验证取消在 1 秒内返回已持久化的 `cancelling`，订阅随后收到状态变化。另验证审批在普通名额占满时仍可提交，以及积压事件按固定水位分批回补。
+
 错误使用 JSON-RPC 标准错误码表示协议错误，业务错误在 error.data 中带稳定 domain code、retryable 及必要关联 ID。至少区分 `TURN_ALREADY_ACTIVE`、`REQUEST_ID_CONFLICT`、`CAPABILITY_UNSUPPORTED`、`PERMISSION_DENIED`、`APPROVAL_EXPIRED`、`STALE_RESOURCE`、`HOST_UNAVAILABLE`、`RESULT_INDETERMINATE`、`CURSOR_EXPIRED`；后者返回所需 snapshot 游标。业务 retryable 不能直接解释为允许重做副作用工具。
 
 ### 8.3 现有接口的迁移映射
@@ -586,8 +601,8 @@ interface HarnessEvent {
 | `harness_turns` | id、thread_id、client_request_id、status、driver、config_revision、预算及时间；Thread/clientRequestId 唯一 |
 | `harness_events` | event_id、thread_id、seq、schema_version、type、payload；Thread/seq 唯一 |
 | `harness_items` | Item 当前投影、最后应用 seq；可由事件重建 |
-| `harness_tool_invocations` | invocation_id、Turn/Item、参数摘要、effect 分类、授权版本、状态、结果引用 |
-| `harness_approvals` | approval_id、invocation_id、审批范围、有效期、决定及消费状态 |
+| `harness_tool_invocations` | invocation_id、Profile/主体、来源、参数摘要、授权版本、占用和结果。Turn 来源使用复合外键，规划中的独立 MCP 来源使用审计键，见 §5.2.1 |
+| `harness_tool_approvals` | approval_id、invocation_id、审批范围、有效期、决定及消费状态。现有审批依赖真实 Thread 和 Turn |
 | `harness_checkpoints` | thread_id、through_seq、projector_version、投影快照 |
 | `harness_schedule_occurrences` | schedule_id、计划时间/人工触发键、状态、job_run_id/turn_id；时间槽去重 |
 | `harness_driver_sessions` | Profile/Thread/Agent 对应的外部 session reference、配置指纹、恢复能力 |
@@ -638,7 +653,7 @@ PREPARED -> AUTHORIZED -> DISPATCHED -> SUCCEEDED | FAILED | CANCELLED
 
 网关可对 invocationId 在当前 browserEpoch 内缓存状态/结果，避免重传重复执行；浏览器重启后不承诺这份缓存仍在。首期不自动重试写操作，不承诺跨进程 exactly-once。
 
-Host 重启后先标记遗留非终态 Turn 为 INTERRUPTED，恢复可读历史和待核对调用，再开放 admission。Thread/resume 不自动重发模型工具链；A2A 远端已接收任务只查询，不再次 send。
+Host 重启并取得 SQLite 写入资格后，在开放 admission 前分页扫描库内非终态 Turn。Boot 以定位键逐项解析当前授权并读取原接纳。Host 确认原执行与外部资源已退出后，Core 按原证据将相应 Turn 收敛为 INTERRUPTED，保留可读历史和待核对调用。候选超限、核验失败或开门前仍有遗留 Turn 时，启动保持关闭。Thread/resume 不自动重发模型工具链；A2A 远端已接收任务只查询，不再次 send。
 
 ### 9.6 State 与 Thread Store：同一事务中的不同职责
 
@@ -646,21 +661,40 @@ Host 重启后先标记遗留非终态 Turn 为 INTERRUPTED，恢复可读历史
 
 core-api 定义持久化端口，Core 定义状态/Thread 规则；HarnessPersistence 聚合同一事务作用域下的 EventStore、仓储及检查点访问，`packages/harness/storage/src/sqlite` 实现新表及事务。一次命令通过同一个 SQLite transaction 完成事件追加、仓储更新及必需投影；不能先写 EventStore，再独立提交 ThreadStore 或状态文件。内部仓储不作为任意插件可写的通用 KV 服务公开，领域变更必须经对应命令服务校验。
 
-可重建状态记录 projectorVersion/throughSeq；恢复时只应用检查点之后的事件，并校验检查点版本及事件区间。Provider 凭据、宿主授权和原生 grants 有各自权威来源，不能因为重放旧事件就重新赋予权限。此层的持久状态也不等于模型的上下文窗口。
+公共投影记录 `projectorVersion` 和 `throughSeq`。回放从同版本检查点和连续事件后缀重建展示，恢复执行还要按原身份核对私有记录，范围见 §9.7。Provider 凭据、宿主授权和原生 grants 有各自权威来源，不能因为重放旧事件就重新赋予权限。此层的持久状态也不等于模型的上下文窗口。
 
 ### 9.7 Rollout：权威执行日志与只读回放
 
-本平台的 rollout 就是同一 EventStore 中按 Thread seq 排列的已提交执行事实，包含输入、Turn/Item 变化、模型 attempt 元数据、工具 intent/result、审批与委派关联。`packages/harness/core/src/rollout` 提供读取、检查点选择、投影回放及导出编排；事件追加仍走统一 EventStore 事务入口，Core events 模块负责投影及提交后的投递。
+SQLite 是执行事实的权威存储。公开 EventStore 与私有类型化账本共用事务设施。一次提交可以同时更新两者，也可以只登记私有尝试或完成私有结算。公开事实由 Thread `seq` 排序。公开在本节指经授权可由事件、订阅或历史接口读取的视图。
 
-首期 SQLite 是唯一权威存储，不同时维护一个必须双写成功的 `rollout.jsonl`。JSONL 仅为显式导出格式，包含 manifest、schemaVersion、throughSeq、必要配置版本及 artifact 引用的可用状态；导出失败不回滚 Turn，导出文件也不会被启动流程当成待执行队列。
+#### 事实归属与可重建范围
 
-ReplayReader 只接受事件/检查点读取与投影接口，不注入 ModelAdapter、ToolExecutor 或 Native Gateway。它重建 transcript、状态与诊断时间线，不能重做网页动作、远端任务或 Hook。需要重新执行时必须显式创建新 Turn，重新组装上下文、检查权限并获得新的调用身份。
+| 事实 | 权威记录与关联 | 读取或重建的范围 |
+| --- | --- | --- |
+| Thread、Turn 和会话 transcript | `harness_events` 按 `(profileId, threadId, seq)` 排列，包含已接纳用户消息、助手文本增量、Item 完成和 Turn 状态。公共检查点按同一范围、投影版本和水位保存 | 以不晚于目标水位的同版本检查点和连续事件后缀重建 Thread 元数据、Turn 状态和展示 Item。无检查点时读保留的事件前缀 |
+| 幂等接纳 | `harness_admissions` 按 `(profileId, threadId, clientRequestId)` 关联原 Turn 和 `acceptedSeq` | 核对完整请求、原接纳凭据、绑定的配置版本、实际执行身份、预算与历史授权引用。公开的 `turn/created` 和用户消息只提供其中的展示事实 |
+| 模型请求、结算和用量 | `harness_model_attempts` 按 `(profileId, threadId, turnId, modelRequestId, attempt)` 保存记录，点查另核对原执行实例和调用用途 | 查询已记录的请求、输入预留、结算状态、可用的 Provider 结果及用量。普通 step 和辅助压缩尝试都在账本中。缺少结算时保留未知，派发或计费可能已发生 |
+| 工具与审批 | 公开 Tool/Approval Item 和审批事件通过 `invocationId`、`approvalId`、`itemId` 关联私有调用、观察及审批账本 | 公开视图重建展示状态、摘要和已公开决定。私有账本核对 intent、授权、排他派发占用、结果、已保留的效果证据与审批一次性消费。证据不足时保留原未知状态 |
+| 上下文压缩 | 私有 `harness_context_compactions` 按 `compactionId`、检查点 `revision` 和来源边界定位，引用被覆盖单元 | 结合未覆盖的输入、模型响应和工具反馈重建有效上下文。公开压缩卡片如有发布，仅承担展示。被覆盖的原记录继续用于私有核对 |
+| 委派和附件 | 公开协议允许按 `delegationId`、`artifactId` 等标识关联领域状态或内容 | 回放提供已记录的关联和展示进展。子执行细节按所属 Thread 和领域权限读取。附件内容及可用性由对应领域核验 |
+
+公开 `throughSeq` 固定一个 Thread 的展示视图。模型结算、用量和有效历史可在相同水位变化。内部 `ContextHistoryBoundary` 还包含模型历史投影版本和 `revision`，用于组装与压缩时核对有效历史。完整执行审计需另行固定所纳入的私有事实。现有账本支持核对已记录的结算、快照和证据。逐次状态变更或跨账本的全序时间线需要相应的持久变更记录，不能由最新快照或墙钟推断。当前模型历史 `revision` 的覆盖范围是有效上下文相关事实，辅助压缩调用仍按原身份点查。
+
+关联使用持久领域身份。可复用已公开的 `turnId`、`itemId`、`invocationId` 和 `approvalId`，并在获准读取的私有调用中核对模型来源。若后续公开事件需要直接关联模型尝试，可在事件协议中添加经过审查的稳定引用。该引用只能定位记录，解析仍须核对当前 Profile、主体、Thread 和私有读取权限。完整模型请求、推理、工具参数与结果继续留在私有账本。
+
+#### 导出、恢复与删除
+
+- **导出。** 规划的 `rollout/export` 默认导出授权的公开日志。JSONL manifest 记录事件格式、公共投影版本、Profile/Thread 范围、`throughSeq`、必要配置版本、脱敏范围与附件可用状态。私有审计导出需单独授权并明确选取账本及字段。在同一 SQLite 读快照中固定公开水位和所选私有记录的内容，再用导出标识绑定生成的清单和文件。清单标明记录身份、所含字段及已知缺口，并在授权范围内区分未结算、记录不可用和字段已脱敏。若未来要按过去水位精确查询当时的私有状态，须先保留可定位的私有版本或变更记录。导出失败只影响导出结果，JSONL 仅用于只读查看或交换。
+- **恢复。** 当前公开历史查询从公共检查点和事件后缀重建展示。Boot 从 SQLite 分页发现非终态 Turn。Core 核对原接纳、当前投影和已提交事实，并将符合条件的遗留执行收敛为 `interrupted`。所需的模型尝试、工具或审批证据须从各自账本按原身份核对。缺失证据继续保持未知。只读回放编排仅依赖授权的读取与投影接口。显式重新执行使用新 Turn、当前授权及新调用身份。
+- **删除。** 规划的 `thread/delete` 先禁止目标 Thread 的新执行与读取，并按归属处理原活动执行和子 Thread。SQLite 内用 Profile/Thread/Turn 与领域身份定位清理范围，在同一写事务按外键顺序处理公开事件及检查点、投影和私有接纳、模型尝试、上下文检查点、工具与审批账本。文件、索引、trace 和受管理导出按同一归属清单清理，跨介质步骤使用可重试任务。共享附件只移除属于目标的引用，实体按其剩余归属与保留规则处理。清理期间保持删除边界，阻止后台投影或索引重新生成数据。已下载的外部副本由其持有人另行处理。
+
+当前已接入授权事件读取、公共投影重建、私有账本点查和原执行核对。组合审计导出、公开模型尝试引用与 Thread 删除清理仍是上述实施契约。 [公共事件类型](packages/harness/protocol/src/events/lifecycle.ts)、[模型结算](packages/harness/core/src/persistence/model-execution-ledger.ts#L381)、[同水位历史变化测试](packages/harness/storage/tests/integration/context-compaction-sqlite.test.ts#L737)、[启动恢复集成测试](packages/harness/storage/tests/integration/crash-recovery.test.ts)及[当前 RPC 方法表](packages/harness/protocol/src/app/methods.ts)。
 
 ### 9.8 History：面向使用者的查询与管理
 
 `packages/harness/core/src/history` 的 HistoryService 从授权 Thread/Item 投影提供分页列表、搜索、transcript 和根会话/子委派导航。默认列表排除内部子 Thread；搜索先限制 Profile/授权范围，再执行查询和分页，结果不能靠 UI 再过滤。首期实现标题/文本查询，全文索引按规模引入且必须可由日志投影重建。
 
-重命名、归档、删除是 Thread 命令，由 ThreadService 验证并产生事实；HistoryService 不允许直接覆盖历史消息。显示标题、摘要、最后活动时间和搜索索引使用有版本的读模型，异步索引应报告已应用游标，不承诺领先于事实。恢复 Thread 只恢复可读会话，不自动继续旧 Turn。
+重命名、归档和删除按规划由 ThreadService 验证。重命名和归档可产生元数据事实，删除按 §9.7 协调公开事实、私有账本和受管理副本的清理。显示标题、摘要、最后活动时间和搜索索引使用有版本的读模型，异步索引应报告已应用游标，不承诺领先于事实。恢复 Thread 只恢复可读会话，不自动继续旧 Turn。
 
 这里的 history 是 Agent 会话历史，不是 Chromium 的网页浏览历史，也不是模型专用上下文。CLI 输入历史如有需求单独定义；本方案不默认记录浏览器全部输入或网页访问。旧 ConversationStore/history-list 仅供功能核对或按需导入，新客户端读取新的 HistoryService。
 
@@ -670,7 +704,7 @@ ReplayReader 只接受事件/检查点读取与投影接口，不注入 ModelAda
 
 一条执行追踪应能定位 admission、上下文组装、模型请求/重试、审批等待、工具派发、浏览器 IPC、远端专家等待和终态提交的耗时及错误来源。本地父子委派保留父子关联与 span link；ACP/A2A 只记录平台可见的调用及更新，不虚构远端内部步骤。外部 trace context 只作关联输入，不能授予权限或允许任意写入日志属性。
 
-基础诊断时间线从 rollout/领域事实及关联重建；细粒度 spans、调试日志由 `packages/harness/observability/src/rollout-trace` 写入有界本地 sink。后者可采样、轮转或因容量丢弃，必须标记不完整并报告 dropped 数量，不是恢复 Turn 的数据源。影响状态、审批、usage 结算或副作用核对的信息必须正常持久化，不能只写入可丢弃 trace。
+基础诊断时间线使用授权范围内的公开事件和可关联的私有事实。细粒度 spans、调试日志由 `packages/harness/observability/src/rollout-trace` 写入有界本地 sink。后者可采样、轮转或因容量丢弃，必须标记不完整并报告 dropped 数量，不是恢复 Turn 的数据源。影响状态、审批、usage 结算或副作用核对的信息必须正常持久化，不能只写入可丢弃 trace。
 
 故障定位通过关联 ID 合并事件时间线、可用 spans、错误摘要及系统版本快照。默认不复制原始 prompt、DOM、截图、完整工具参数/结果或网络 headers；确有内容调试需求时使用单独授权、受保留策略管理的 artifact，而不是打开“记录全部参数”的日志开关。
 
@@ -684,9 +718,9 @@ observability 的新 logger 可选 Pino 等结构化后端，在进入日志/tra
 
 本地 trace、导出文件和诊断包分别设置容量、保留期和删除规则；磁盘满、sink 报错、exporter 离线、队列溢出及限时 flush 失败只降低诊断能力，不能阻塞 Turn 或改变已提交结果。相反，EventStore 或关键状态事务失败必须停止相关执行/接纳，不能按遥测失败忽略。关闭时先完成必要事实提交，再在期限内 flush 诊断与 exporter，超时记录缺失并退出。
 
-`rollout/export` 导出会话日志；`diagnostics/export` 导出脱敏诊断包，二者权限和数据范围分开。返回受授权的 ArtifactRef，下载复用已有 HTTP 文件通道，不向 UI 暴露任意本地路径。诊断包使用独立版本的 manifest，可复用现有 DiagnosticsSnapshot 的系统信息，不能将会话正文塞进系统 diagnostics v1 契约。
+按规划，`rollout/export` 默认导出公开会话日志，纳入私有账本时使用 §9.7 的独立授权和读快照。`diagnostics/export` 按独立权限导出脱敏诊断包。返回受授权的 ArtifactRef，下载复用已有 HTTP 文件通道，不向 UI 暴露任意本地路径。诊断包使用独立版本的 manifest，可复用现有 DiagnosticsSnapshot 的系统信息，不能将会话正文塞进系统 diagnostics v1 契约。
 
-远端遥测默认关闭，启用时显式声明 endpoint、数据字段、采样与保留策略，遵守产品及 Profile 设置；不得因注册专家或启用业务插件自动上传。删除会话同步清理本地相关 trace、索引和受管理导出，异步清理有可重试状态且不能被后台 projector 再生；已由用户下载或明确导出到外部系统的数据需另行处理，不能承诺本地删除即可撤回所有副本。
+远端遥测默认关闭，启用时显式声明 endpoint、数据字段、采样与保留策略，遵守产品及 Profile 设置；不得因注册专家或启用业务插件自动上传。删除会话时，本地 trace、索引与受管理导出遵循 §9.7 的归属和清理边界。跨介质清理状态可重试，已下载的外部副本另行处理。
 
 <a id="chapter-10"></a>
 
@@ -989,7 +1023,7 @@ Orchestrator 父 Thread / Turn
   -> delegate_agent 工具 Item / invocationId
   -> LocalDelegationService
   -> Browser 子 Thread / AgentInstance
-  -> 同一个 TurnController.startTurn
+  -> Core 内部命令 admitLocalDelegation
   -> NativeLoopDriver -> ToolExecutor -> Chromium Gateway
   -> 子 Turn 结算 -> 父工具结果 -> Orchestrator 继续推理
 ```
@@ -997,9 +1031,9 @@ Orchestrator 父 Thread / Turn
 委派服务按顺序完成：
 
 1. 从可信上下文核实父 Turn 仍活跃，解析 Browser 定义/版本，校验目标、深度、串行限制和剩余预算。
-2. 以父 invocationId 查找或建立唯一 delegationId。同一调用重复到达时返回/等待已有委派，不再创建子实例；同一 ID 携带不同输入返回冲突。
-3. 在同一个 Profile 中分配子 Thread/Turn/AgentInstance 身份，记录父 Thread/Turn/Item/invocationId、输入摘要、定义版本及预算分配，再通过 TurnController 接纳子输入。关联和子 Turn 的 CREATED 事实须在同一事务中建立，执行始于提交之后。
-4. 创建子 Thread/Agent scope 和受限资源租约，注入任务及必要业务事实，启动独立 NativeLoopDriver。平台可以传递明确的浏览器资源引用，不复制父 Agent 的完整对话、系统提示词和凭据。
+2. 以原父 invocationId 发起接纳。已有同一委派时使用原关联等待或查询，输入冲突时返回错误。
+3. 调用 Core 的内部命令 `admitLocalDelegation` 原子接纳子 Turn，持久化父子关联、子输入和共享预算预留，取得可核对的原接纳凭据。
+4. 在确认新子接纳提交后，为已保存的子 Thread 安装 Agent scope 和受限资源租约，注入任务及必要业务事实，启动独立 NativeLoopDriver。平台可以传递明确的浏览器资源引用，不复制父 Agent 的完整对话、系统提示词和凭据。
 5. 跟随子事件，统一展示审批、工具及进度；根据明确子终态生成父工具结果。
 6. 结算预算及委派状态，释放实例、连接和租约；持久历史与 artifact 按归属及保留策略处理。
 
@@ -1008,6 +1042,21 @@ Orchestrator 父 Thread / Turn
 子 Thread 在核心 ScopeRegistry 中仍位于 Profile 下，与父 Thread 分别拥有 scope；接入 Cordis 后映射相同层次。“父子”关系由持久委派图及监督逻辑表达，不能仅靠 ctx 嵌套隐式传播权限。一个 Thread 仍只有一个非终态 Turn，不在父 Thread 中并行启动第二个 Driver。
 
 首期每次委派建立独立子 Thread 和实例；若未来需要连续交互，可显式设计复用子 Thread，但不得默认复用其他用户任务的上下文或活动租约。
+
+#### 14.4.1 Core 原子接纳命令
+
+`admitLocalDelegation` 由 Core 拥有，供已通过统一 ToolExecutor 派发的本地委派调用。输入包含可信父执行定位、原工具调用及其固定版本、规范化任务输入和目标 Agent 引用。Core 在事务前固定身份和数据并完成外部准备。子 Thread、Turn、AgentInstance、delegationId 和子接纳键由 Core 分配。结果沿用接纳的 `accepted`、`replayed`、`rejected`、`unconfirmed` 四种语义。前两者返回原 `delegationId`、子执行定位及 `CREATED` 接纳凭据，只有确认新接纳的 `accepted` 可移交子执行 owner。未确认结果保留同一定位供只读核对。
+
+同一 SQLite 写事务内依次完成以下核对与写入：
+
+1. 按当前父 Thread 授权，以 `(profileId, parentInvocationId)` 查原委派，核对父执行和规范输入。原请求一致时，在核对原子 Thread 的访问授权后返回原凭据。改变任务、目标或输入时返回冲突。重试以原接纳固定的配置版本为准。
+2. 新接纳的写入范围须覆盖父 Thread 及 Core 分配的同 Profile 子 Thread。复核父 Turn 占有活跃槽位且仍可委派、父 Item 指向该调用、调用为原授权版本且已取得排他派发占用。核对同一存活条件、深度、权限、期限及共享预算余额。用原预算账户预留子额度并绑定 delegationId。
+3. 暂存子 Thread 和其 `thread/created`，追加子 `turn/created` 和原输入 Item，保存子接纳凭据、投影及活跃槽位。写入具有真实父子外键的 `harness_delegations` 行。父 invocationId 只能关联一份委派，子执行可由同一复合定位查回父调用。
+4. 在父流追加 `delegation/created`，并用 `item/updated` 将委派引用写入原工具卡片，保存对应 Item/Thread 投影。提交端核对父事件与私有关联和子接纳一致。两个 Thread 按各自日志头分配 `seq`，返回并发布同一次确认提交的事实。
+
+父取消先提交时拒绝新子接纳。子接纳先提交时，后续父取消从已提交关联找到子 Turn。子 Driver 取得派发资格前继续核对同一父 owner、持久关联及撤销状态。事务回滚同时撤销关联、预留和公开事实。提交未确认时按原身份只读核对，保留待恢复证据。Boot 发现遗留父子 Turn 后须核对关联及外部资源退出，再写入中断状态。
+
+实现时，从现有根接纳提取能在调用方已持有事务内保存接纳的部分，复用事件分配、投影、提交确认和监督。当前 `startTurn` 处理根文本 Turn 并开启自己的事务，公开委派事件已声明，Core 子接纳命令和私有委派仓储仍待实现。Codex 的独立内部会话入口和 DeepSeek 的会话事实原子提交可作职责参考。本项目的父子双流与共享预算需在本地事务中核对。 [现有接纳](packages/harness/core/src/runtime/turn-admission.ts#L381) · [委派事件](packages/harness/protocol/src/events/lifecycle.ts#L385) · [Codex 内部会话](../../../codex/codex-rs/core/src/thread_manager.rs#L1242) · [DeepSeek 批次提交](../../../deepseek-harness/packages/session/session-persistence-sqlite/src/index.ts#L284)
 
 ### 14.5 权限、预算、取消与恢复
 
@@ -1205,7 +1254,7 @@ packages/browseros-agent/
     │       ├── thread-store/             # Thread 仓储端口、绑定和元数据规则
     │       ├── persistence/              # HarnessPersistence/事务端口；不含 SQL
     │       ├── events/                   # 持久事件提交、projectors、投递与背压
-    │       ├── rollout/                  # 权威日志读取、检查点和只读回放/导出
+    │       ├── rollout/                  # 规划中的公开回放与授权审计导出编排
     │       ├── history/                  # 授权列表、搜索、transcript、父子导航
     │       ├── hooks/                    # 类型化扩展点、顺序、超时、错误语义
     │       ├── scopes/                   # owner/scope/disposer 和注册撤销
@@ -1591,7 +1640,7 @@ Context/Compaction、Sandbox/Subprocess/FS、Credentials/模型与协议连接�
 | --- | --- | --- | --- |
 | state | core/src/state、core-api/src/ports | storage/src/sqlite 的类型化仓储 | 与事实同事务；不是可任意改写的 KV |
 | thread-store | core/src/thread-store 与 RuntimeFacade | storage/src/sqlite 的 ThreadRepository | 按 Profile 授权，运行 owner 仍是 TurnController |
-| rollout | core/src/rollout、core/src/events、持久化端口 | storage/src/sqlite 的 EventStore/Checkpoint | SQLite 唯一事实源，JSONL 只作导出，回放不执行 |
+| rollout | core/src/events、持久化端口、规划中的 core/src/rollout | SQLite 公开 EventStore/Checkpoint 与私有账本 | 公开 throughSeq 固定展示，私有审计有独立快照范围。JSONL 用于只读导出 |
 | rollout-trace | core-api/src/ports 的观察契约/TraceContext | observability/src/rollout-trace、diagnostics | 可采样的详细诊断，不决定终态或执行恢复 |
 | history | core/src/history | storage/src/sqlite 查询/索引与 client-ui 历史视图 | 同源读模型；重命名/删除经 Thread 命令 |
 | otel | core-api/src/ports 的 Tracer/MetricRecorder | observability/src/otel | 可选外发实现，不承担预算/计费事实 |
@@ -1607,7 +1656,7 @@ Context/Compaction、Sandbox/Subprocess/FS、Credentials/模型与协议连接�
     ├── workspaces/                       # 按授权管理的工作区
     ├── artifacts/                        # 大输出、截图、下载和受控文件
     ├── traces/                           # 脱敏、限额、轮转的详细追踪
-    ├── exports/                          # 按 throughSeq 导出的日志，限时保留
+    ├── exports/                          # 公开水位与授权审计快照的导出，限时保留
     └── diagnostics/                      # 脱敏诊断包和版本 manifest
 ```
 
@@ -1767,11 +1816,19 @@ Thread/Turn 身份、持久事件写入口、实际工具派发和预算账本�
 | P3：稳定 Harness App Server | 全新 app-server/client/Host、WebSocket RPC、基础历史/交互/诊断、静态 boot；核心生命周期与编译验证 | 第 16.2 节 CoreReady 全部通过；不依赖旧 Server、Cordis、Collector、ACP、A2A 或真实 Chromium |
 | P4：Cordis 接入 | CoreReady 后执行 POC，桥接同一批服务及 HookRegistry，转移注册和资源 ownership | 静态/Cordis 同契约；协议/数据/执行一致，Hook 顺序/错误和 dispose/失败回滚通过 |
 | P5：完整领域服务 | sandbox/subprocess/fs/credentials、models/context/compaction/interaction、Skills/MCP/专家/subagent/preset、Jobs/Workflow/Goal/Plan 及诊断导出 | 服务实现及行为测试齐备，统一权限/预算/事件；Fake/测试后端不替代 P6 真实隔离与浏览器验收 |
-| P6：原生与实际隔离 | manager/launcher 接入新 Host、Profile grants、网关、真实 OS sandbox/进程/文件后端及旁路收口 | Windows Orchestrator -> Browser 任务和 OS 隔离/撤权通过，ToolTask/进程取消及未知结果正确 |
+| P6：原生与实际隔离 | manager/launcher 接入新 Host、Profile grants、网关、真实 OS sandbox/进程/文件后端及旁路收口 | 真实扩展完成 Profile 绑定，Windows Orchestrator -> Browser 任务和 OS 隔离/撤权通过，ToolTask/进程取消及未知结果正确 |
 | P7：调度与完整 Client | Schedule -> Jobs -> Workflow/Core，client-ui 全部能力视图、Slots/专家与诊断；可选 OTel | 18 类能力端到端矩阵通过，触发/任务唯一 owner，UI 可恢复及配置/版本/降级成立 |
 | P8：发行切换与清理 | 资源/签名/安装/升级、协议兼容、功能开关、数据回退；移除旧编排实现 | 干净 Windows 安装和升级均通过；旧循环禁用后的完整功能矩阵成立 |
 
 CoreReady 是开始 P4 的门槛，CordisReady 表示插件装配成立；P6 是原生/OS 隔离门槛，P8 的 PlatformReady 包含全部 18 类能力和发行验收。不能以稳定核心或插件加载成功替代完整平台完成。
+
+**独立记录的验收证据**
+
+| 证据 | 验收标准 | 当前源码与证据 |
+| --- | --- | --- |
+| 独立 Host 源码联调 | 实际静态 Boot、Native Loop、SQLite 与 WebSocket 完成握手、查询、持久事件和关闭。公告与已注册 Driver 一致 | 已有 Bun 客户端注入测试身份的集成测试。 [真实传输测试](packages/harness/storage/tests/integration/native-loop-sqlite.test.ts) |
+| 编译后的独立 Host 可握手 | P3 / C6 记录独立 Harness 入口、构建命令、产物和版本。运行该产物并验证 `initialize`、`initialized`、`health/ping`、实际能力公告和干净关闭 | 待验。当前产品构建从 `compiled-bootstrap.ts` 转入 `index.ts` 并启动现有 `Application`。 [构建入口](scripts/build/server/descriptor.ts) · [产品启动](apps/server/src/index.ts) |
+| 真实扩展完成 Profile 绑定 | P6 用实际 Chromium 扩展、宿主凭据和允许的 Origin 连接产品 Host。核对初始化返回的 Profile/主体，验证未认证、错误 Origin、跨 Profile 访问及重连重新绑定 | 待验。现有集成测试由 Bun 客户端添加 Authorization 请求头，使用测试凭据。 [连接夹具](packages/harness/storage/tests/integration/native-loop-sqlite.test.ts) |
 
 ### 16.1 第一阶段：不依赖 Cordis 的核心闭环如何施工
 
@@ -1854,7 +1911,7 @@ App Server 的核心测试必须能在没有 CDP、ACP 和 A2A 的情况下用�
 
 CoreReady 表示契约和执行行为已形成稳定基线，不要求冻结未来所有功能，但不能只凭类型检查或 Mock 方法存在即通过：
 
-1. protocol/core-api/core 不导入 Cordis 或领域实现；静态 boot 即可启动/关闭新 Host，编译产物能完成核心握手/查询。
+1. protocol/core-api/core 不导入 Cordis 或领域实现。静态 Boot 启停通过，并记录本节路线图中的独立 Host 编译产物握手与查询证据。
 2. 真实 WebSocket JSON-RPC + SQLite 跑通初始化、创建 Thread、启动 Turn、至少三次模型请求和两次工具执行、文本/Item 事件、明确终态；FakeModel/Tool 是可控依赖，App Server、TurnController、Loop、Executor、Store 和传输不能被 Mock 掉。未认证/跨 Profile/错误 Origin/超限连接被拒绝，HTTP 兼容路径另有回归。
 3. 相同 clientRequestId 只接纳一次，不同输入冲突；并发启动只产生一个活跃 Turn；完成与 interrupt 竞态只形成一个合法终态；命令过载明确拒绝，interrupt 不被长模型/工具请求阻塞；新 Turn 不受旧 signal 或旧租约影响。
 4. 只读拒绝、参数错误、审批批准/拒绝/过期、模型失败、工具失败、step/token/time 预算耗尽均有明确事件与结果；拒绝执行时 Fake Tool 的副作用计数保持为零。
@@ -1865,7 +1922,21 @@ CoreReady 表示契约和执行行为已形成稳定基线，不要求冻结未�
 9. State/ThreadRepository 与事件原子提交；删除可重建投影后可从保留日志/检查点恢复基础历史，并验证 Profile 过滤、分页/游标及内部子 Thread 的默认隐藏。回放不触发模型、工具或业务 Hook。
 10. 模型/工具/Turn 具有关联字段；关闭 exporter、sink 抛错或缓冲溢出不改变 Turn 结果，EventStore 失败不能按诊断失败忽略。基础日志无凭据或默认原文，stdio 日志隔离在 P6 另做真实二进制验收。
 
-必备确定性用例使用 FakeModel/Tool、测试时钟和可控 ID 源，真实运行应用核心；涉及硬退出的场景使用独立进程，不能只用内存对象重建模拟进程死亡。另对现有真实 Provider 做受控冒烟，验证规范模型 delta 和工具输入转换；缺少真实配置时保留“Provider 集成待验”，不得把 Fake 测试当作生产模型已通过。
+**CoreReady 的 CI 门禁**
+
+受影响矩阵的 `harness-storage` 套件与本地根测试均调用 `bun run test:harness`。命令先运行 8 个 Harness 包的类型检查，再通过逐文件隔离的 Bun runner 递归执行整个 Harness 的运行时测试。验收至少包含以下已落地回归。 [CI 套件](ci/affected-suites.ts) · [根测试入口](scripts/run-test-suite.ts)
+
+- **长会话。** 原始历史超过记录上限时，下一模型步骤只用有效摘要和未覆盖记录继续派发。 [压缩回归](packages/harness/storage/tests/integration/context-compaction-sqlite.test.ts)
+- **首段流式。** 模型仍在运行时，客户端收到 SQLite 已提交的首段正文。超限长回答分片，断线后从最后应用的持久游标恢复。 [传输回归](packages/harness/storage/tests/integration/native-loop-sqlite.test.ts)
+- **过载取消。** 三个并发订阅加四个挂起历史请求下，取消在 1 秒验收阈值内返回已提交的 `cancelling`，审批可使用独立容量。 [容量回归](packages/harness/storage/tests/integration/native-loop-sqlite.test.ts)
+- **自主恢复。** 硬退出后新 Host 仅凭数据库和自身身份分页发现多个遗留执行，核验原 owner 并释放活跃槽位。 [硬退出回归](packages/harness/storage/tests/integration/crash-recovery.test.ts)
+
+必备确定性用例使用 FakeModel/Tool、测试时钟和可控 ID 源，真实运行应用核心。涉及硬退出的场景使用独立进程，不能只用内存对象重建模拟进程死亡。另对现有真实 Provider 做受控冒烟，验证规范模型 delta 和工具输入转换；缺少真实配置时保留“Provider 集成待验”，不得把 Fake 测试当作生产模型已通过。
+
+外部 MCP 和本地委派的 Core API 冻结前，用真实 SQLite 和可控执行器验证以下契约：
+
+- 独立 MCP 调用无 Thread 仍可写审计、占用和结算。旧 Turn 工具记录迁移后可按原身份回读。跨 Profile、主体或客户端读取被拒绝，普通 Thread 查询读不到独立记录。硬退出后按原审计定位查询未知结果，原调用最多派发一次。
+- 本地委派并发重复接纳只产生一份关联、子 Turn 和预算预留。篡改输入返回冲突，父取消先提交时无子接纳。分别在提交前故障和提交确认丢失两处验证完整回滚或按原身份核对，重开数据库可关联父子事件，重复请求无第二次派发。
 
 产出一份 CoreReady 记录：协议/事件 Schema 版本、数据库迁移版本、核心服务接口、通过的场景及测试命令、编译验证和未关闭风险。只有上述核心项全部通过，才开始 P4 的 Cordis 包接入与插件装配改造；真实 Native 能力仍留待 P6。
 
@@ -1956,7 +2027,7 @@ CordisReady 的证据是“同一套核心实现由插件装配且原契约继�
 | History | 授权后分页/搜索、内部子 Thread 默认隐藏、重命名/归档不改正文、投影重建、删除与持久清理重试、不被异步索引重新生成 |
 | Trace / 日志 / OTel | 父子/attempt/invocation/Native 关联、缺口标记、采样不影响 usage 预算、脱敏、容量/磁盘满/离线故障、限时 flush、默认关闭外发、stdio 无日志污染 |
 | Hooks | 稳定顺序、scope/owner 隔离、参数变换重授权、变换失败阻断、观察失败隔离、只读结果、超时/撤销、运行中卸载、历史回放不重触发 |
-| 恢复 | intent 前/后、派发前/后、结果落库前硬崩溃；未知副作用不重做；非终态标为 INTERRUPTED |
+| 恢复 | 验证 intent、派发和结果提交的硬退出边界。新进程仅凭数据库路径和自身 Host 身份分页找到多个遗留 Turn。通过旧执行核验后标为 INTERRUPTED 并释放活跃槽位，未知副作用等待核对 |
 | 模型/上下文 | 多轮工具、attempt 重试、Provider 切换、固定 vLLM、凭据隐藏、超大结果、压缩保留工具配对 |
 | ACP | 持久会话、恢复失败、busy、权限桥、拒绝受限模式、不重复 prompt、interrupt 与子进程回收 |
 | A2A/MCP | 现有专家注册/刷新、revision 隔离、跨会话任务拒绝、SSE 中断、显式远端取消、网络策略、MCP 双版本传输 |

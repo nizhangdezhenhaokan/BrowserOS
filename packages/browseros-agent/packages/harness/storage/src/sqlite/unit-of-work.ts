@@ -20,6 +20,11 @@ import {
   withSqliteTransactionContext,
 } from './transaction-context'
 
+type CommitEvents = Extract<
+  PersistenceWriteResult<unknown>,
+  { status: 'committed' }
+>
+
 type CreateView<T> = (
   db: LeasedDatabase,
   scope: SqliteAccessScope,
@@ -29,10 +34,7 @@ type CreateView<T> = (
 interface SqliteWriteView {
   readonly transaction: PersistenceTransaction
   /** 排空后直接用同一连接核对暂存记录，返回本次实际追加的事实。 */
-  readonly validateCommit: () => Extract<
-    PersistenceWriteResult<unknown>,
-    { status: 'committed' }
-  >['events']
+  readonly validateCommit: () => CommitEvents['events']
 }
 
 /** 仓储方法用 context.run 包住完整操作，并在其同步部分完成 SQLite 访问。 */
@@ -85,6 +87,14 @@ function captureDecision<T>(
   return { action: action.value, value: value.value }
 }
 
+/** 只捕获取得租约前就已确定的调度和取消信息。 */
+function captureOperation(options: PersistenceOperationOptions | undefined) {
+  const signal = options?.signal
+  if (options?.priority === 'control')
+    return { priority: 'control' as const, ...(signal && { signal }) }
+  return signal ? { signal } : undefined
+}
+
 /** 在共享租约内实现 Core 端口，数据库和事务收尾能力由 Storage 保管。 */
 export function createSqliteUnitOfWork({
   lease,
@@ -93,10 +103,44 @@ export function createSqliteUnitOfWork({
   createReadView,
   createWriteView,
 }: SqliteUnitOfWorkDependencies): HarnessPersistence {
+  const watchers = new Map<string, Set<() => void>>()
+  const threadKey = (profileId: string, threadId: string) =>
+    JSON.stringify([profileId, threadId])
+
+  const watchThreadCommits: NonNullable<
+    HarnessPersistence['watchThreadCommits']
+  > = (profileId, threadId, wake) => {
+    const key = threadKey(profileId, threadId)
+    const group = watchers.get(key) ?? new Set<() => void>()
+    const notify = () => wake()
+    watchers.set(key, group)
+    group.add(notify)
+    return () => {
+      if (group.delete(notify) && group.size === 0) watchers.delete(key)
+    }
+  }
+
+  /** 信号只提示读取，监听失败不能改变提交结果。 */
+  function wakeThreads(events: CommitEvents['events']) {
+    if (watchers.size === 0) return
+    const keys = new Set(
+      events.map((event) => threadKey(event.profileId, event.threadId)),
+    )
+    for (const key of keys) {
+      for (const notify of [...(watchers.get(key) ?? [])]) {
+        try {
+          notify()
+        } catch {
+          // 订阅读取仍须从最后应用的游标重新校验。
+        }
+      }
+    }
+  }
+
   const read: HarnessPersistence['read'] = async (input, work, options) => {
     const request = captureSqliteScope(input)
-    const signal = options?.signal
-    const operation = signal === undefined ? undefined : { signal }
+    const operation = captureOperation(options)
+    const signal = operation?.signal
     return lease.run(async (db) => {
       const scope = await resolveSqliteAccessScope(
         resolveAccess,
@@ -136,8 +180,9 @@ export function createSqliteUnitOfWork({
       const request = captureSqliteScope(input)
       if (request.access !== 'write')
         throw new Error('SQLite 写事务需要写入范围')
-      const signal = options?.signal
-      const operation = signal === undefined ? undefined : { signal }
+      const operation = captureOperation(options)
+      const signal = operation?.signal
+      let events: CommitEvents['events'] = []
       return await lease.run<PersistenceWriteResult<T>>(async (db) => {
         const scope = await resolveSqliteAccessScope(
           resolveAccess,
@@ -166,7 +211,7 @@ export function createSqliteUnitOfWork({
           }
 
           signal?.throwIfAborted()
-          const events = Object.freeze([...validateCommit()])
+          events = Object.freeze([...validateCommit()])
           assertInTransaction(db)
           signal?.throwIfAborted()
           // 成功结果在 COMMIT 前物化。收到 SQLite 确认后直接返回。
@@ -174,6 +219,7 @@ export function createSqliteUnitOfWork({
           commitAttempted = true
           db.query('COMMIT').run()
           if (db.inTransaction) throw new Error('SQLite 未确认事务已提交')
+          wakeThreads(events)
           return result
         } catch (cause) {
           // 提交报错且已退出事务时，连接状态无法区分已提交与自动回滚。
@@ -189,6 +235,7 @@ export function createSqliteUnitOfWork({
               ),
             }
           }
+          if (lostCommitConfirmation) wakeThreads(events)
           return lostCommitConfirmation
             ? { status: 'indeterminate', cause }
             : { status: 'failed', cause }
@@ -201,5 +248,5 @@ export function createSqliteUnitOfWork({
     }
   }
 
-  return Object.freeze({ read, write })
+  return Object.freeze({ read, write, watchThreadCommits })
 }

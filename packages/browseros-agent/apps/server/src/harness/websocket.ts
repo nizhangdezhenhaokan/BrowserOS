@@ -1,0 +1,240 @@
+import { randomUUID } from 'node:crypto'
+import {
+  createHarnessAppServer,
+  type HarnessAppConnection,
+  type HarnessAppPeer,
+  type HarnessAppServerOptions,
+  RESERVED_CONTROL_REQUESTS,
+} from '@browseros/harness-app-server/server'
+import type {
+  HostControlPlane,
+  HostControlPlaneContext,
+} from '@browseros/harness-boot/lifecycle/host-lifecycle'
+import type { ExecutionPrincipal } from '@browseros/harness-core-api/execution-context'
+import { TransportCapabilitiesSchema } from '@browseros/harness-protocol/app/capabilities'
+import {
+  type InitializeSession,
+  InitializeSessionSchema,
+} from '@browseros/harness-protocol/app/initialize'
+import { websocketFrames } from '@browseros/harness-protocol/rpc/websocket-framing'
+
+export interface HarnessWebSocketOptions
+  extends Pick<
+    HarnessAppServerOptions,
+    'hostEpoch' | 'serverInfo' | 'maxPendingRequests'
+  > {
+  readonly port: number
+  readonly allowedOrigins: readonly string[]
+  /** 宿主验证凭据并绑定 Profile；没有凭据或无权访问时返回 null。 */
+  readonly authenticate: (request: Request) => ExecutionPrincipal | null
+  readonly maxConnections: number
+  readonly maxMessageBytes: number
+  readonly maxSubscriptionsPerConnection: number
+  readonly maxBufferedBytes: number
+}
+
+interface SocketData {
+  readonly session: InitializeSession
+  drained?: () => void
+  connection?: HarnessAppConnection
+}
+
+/** 同一套接字一次发送一条逻辑消息。每个在途 RPC 和订阅最多占一个发送位置。 */
+function socketWriter(
+  ws: Bun.ServerWebSocket<SocketData>,
+  frameBytes: number,
+  capacity: number,
+): HarnessAppPeer['send'] {
+  let tail = Promise.resolve(true)
+  let pending = 0
+  return (message) => {
+    if (pending >= capacity) return false
+    pending++
+    tail = tail
+      .then(async (previous) => {
+        if (!previous || ws.readyState !== 1) return false
+        for (const frame of websocketFrames(
+          JSON.stringify(message),
+          frameBytes,
+        )) {
+          const sent =
+            typeof frame === 'string'
+              ? ws.sendText(frame)
+              : ws.sendBinary(frame)
+          if (sent === 0) return false
+          // Bun 已接受产生背压的帧，下一帧等 drain。断线也须唤醒等待者。
+          if (sent < 0) {
+            await new Promise<void>((resolve) => {
+              ws.data.drained = resolve
+            })
+            if (ws.readyState !== 1) return false
+          }
+        }
+        return true
+      })
+      .finally(() => {
+        pending--
+      })
+    return tail
+  }
+}
+
+/** 独立的 loopback Host 控制面，由 Boot 管理启动、接纳门禁和关闭顺序。 */
+export function createHarnessWebSocket(
+  options: HarnessWebSocketOptions,
+): HostControlPlane & {
+  readonly url: () => URL | null
+} {
+  const origins = new Set(options.allowedOrigins)
+  const transport = TransportCapabilitiesSchema.parse({
+    kind: 'websocket',
+    subscriptions: true,
+    maxMessageBytes: options.maxMessageBytes,
+    maxSubscriptionsPerConnection: options.maxSubscriptionsPerConnection,
+  })
+  for (const limit of [
+    options.maxConnections,
+    options.maxBufferedBytes,
+    options.maxPendingRequests,
+  ]) {
+    if (!Number.isSafeInteger(limit) || limit < 1)
+      throw new Error('Host 容量必须是正安全整数')
+  }
+  const sockets = new Set<SocketData>()
+  let server: Bun.Server<SocketData> | undefined
+  let app: ReturnType<typeof createHarnessAppServer> | undefined
+  let closing: Promise<void> | undefined
+
+  function authenticate(request: Request): InitializeSession | null {
+    try {
+      const identity = options.authenticate(request)
+      if (!identity) return null
+      const session = InitializeSessionSchema.safeParse({
+        connectionId: randomUUID(),
+        profileId: identity.profileId,
+        subjectId: identity.subjectId,
+      })
+      return session.success ? session.data : null
+    } catch {
+      // Host 认证失败统一拒绝，避免泄漏凭据或原始异常。
+      return null
+    }
+  }
+
+  function mount({ getServices, signal }: HostControlPlaneContext) {
+    signal.throwIfAborted()
+    if (server || closing) throw new Error('Harness WebSocket 已启动或关闭')
+    server = Bun.serve<SocketData>({
+      hostname: '127.0.0.1',
+      port: options.port,
+      fetch(request, listener) {
+        if (new URL(request.url).pathname !== '/harness/ws')
+          return new Response(null, { status: 404 })
+        if (
+          request.method !== 'GET' ||
+          request.headers.get('upgrade')?.toLowerCase() !== 'websocket'
+        )
+          return new Response(null, { status: 426 })
+        const origin = request.headers.get('origin')
+        if (!origin || !origins.has(origin))
+          return new Response(null, { status: 403 })
+        const services = closing || signal.aborted ? null : getServices()
+        if (!services) return new Response(null, { status: 503 })
+        const session = authenticate(request)
+        if (!session) return new Response(null, { status: 401 })
+        if (sockets.size >= options.maxConnections)
+          return new Response(null, { status: 429 })
+
+        app ??= createHarnessAppServer({
+          hostEpoch: options.hostEpoch,
+          serverInfo: options.serverInfo,
+          maxPendingRequests: options.maxPendingRequests,
+          drivers: services.driverDescriptors,
+          runtime: {
+            ...services.facade,
+            ...(services.respondApproval && {
+              respondApproval: services.respondApproval,
+            }),
+          },
+        })
+        const data: SocketData = { session }
+        sockets.add(data)
+        if (listener.upgrade(request, { data })) return undefined
+        sockets.delete(data)
+        return new Response(null, { status: 400 })
+      },
+      websocket: {
+        maxPayloadLength: transport.maxMessageBytes,
+        backpressureLimit: options.maxBufferedBytes,
+        closeOnBackpressureLimit: true,
+        open(ws) {
+          if (!app || signal.aborted || closing || !getServices()) {
+            ws.close(1001)
+            return
+          }
+          try {
+            ws.data.connection = app.connect({
+              session: ws.data.session,
+              transport,
+              send: socketWriter(
+                ws,
+                Math.min(transport.maxMessageBytes, options.maxBufferedBytes),
+                options.maxPendingRequests +
+                  RESERVED_CONTROL_REQUESTS +
+                  transport.maxSubscriptionsPerConnection +
+                  1,
+              ),
+              close() {
+                ws.close(1001)
+              },
+            })
+          } catch {
+            ws.close(1011)
+          }
+        },
+        message(ws, text) {
+          if (signal.aborted || closing || !getServices()) {
+            ws.close(1001)
+          } else if (typeof text !== 'string') {
+            ws.close(1003)
+          } else {
+            void ws.data.connection?.receive(text).catch(() => ws.close(1011))
+          }
+        },
+        drain(ws) {
+          ws.data.drained?.()
+          delete ws.data.drained
+        },
+        close(ws) {
+          ws.data.drained?.()
+          delete ws.data.drained
+          const done = ws.data.connection?.disconnect()
+          if (done) {
+            // 归还前等待正在退出的 RPC 和订阅，重连无法扩大容量。
+            void done.then(
+              () => sockets.delete(ws.data),
+              () => {},
+            )
+          } else sockets.delete(ws.data)
+        },
+      },
+    })
+  }
+
+  return Object.freeze({
+    async start(context: HostControlPlaneContext) {
+      mount(context)
+    },
+    url() {
+      if (!server || closing) return null
+      return new URL('/harness/ws', server.url.href.replace(/^http/, 'ws'))
+    },
+    close() {
+      closing ??= Promise.resolve().then(async () => {
+        await Promise.all([app?.close(), server?.stop(true)])
+        sockets.clear()
+      })
+      return closing
+    },
+  })
+}

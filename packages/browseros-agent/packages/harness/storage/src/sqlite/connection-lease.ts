@@ -3,6 +3,9 @@ import type { PersistenceOperationOptions } from '@browseros/harness-core-api/po
 import type { SqliteStorageLimits } from '../api'
 import type { SqliteConnection } from './connection'
 
+const CONTROL_QUEUE_CAPACITY = 2
+const MAX_CONSECUTIVE_CONTROL = 4
+
 /** 只表示回调尚未执行时的调度拒绝，由事务入口映射为持久化结果。 */
 export class SqliteLeaseRejectedError extends Error {
   constructor(readonly reason: 'capacity' | 'closed') {
@@ -23,7 +26,7 @@ export type LeasedDatabase = Pick<
 
 export interface SqliteConnectionLease {
   /**
-   * 按 FIFO 借用一条连接。work 必须等待事务和已发起的操作收尾，且不得再次等待本租用器。
+   * 按同类 FIFO 借用一条连接。取消和审批优先，连续处理四笔控制后让普通队列继续。work 必须等待事务和已发起的操作收尾，且不得再次等待本租用器。
    * 排队可取消。work 开始后，其结果与事务的取消点由调用方负责。
    */
   readonly run: <T>(
@@ -54,20 +57,29 @@ export function createConnectionLease(
   checkPendingCapacity(maxPendingOperations)
 
   const pending = new Set<Waiter>()
+  const control = new Set<Waiter>()
+  let controlBurst = 0
   const borrower = new AsyncLocalStorage<symbol>()
   let activeBorrower: symbol | undefined
   let reserved = false
   let draining: Promise<void> | undefined
   let finishDrain: (() => void) | undefined
 
-  function acquire(signal: AbortSignal | undefined): Promise<void> {
+  function acquire(
+    signal: AbortSignal | undefined,
+    priority: boolean,
+  ): Promise<void> {
     if (draining) throw new SqliteLeaseRejectedError('closed')
     signal?.throwIfAborted()
     if (!reserved) {
       reserved = true
       return Promise.resolve()
     }
-    if (pending.size >= maxPendingOperations)
+    // 普通队列已满时，保留两笔控制操作的等待位置。
+    const queue = priority ? control : pending
+    if (
+      queue.size >= (priority ? CONTROL_QUEUE_CAPACITY : maxPendingOperations)
+    )
       throw new SqliteLeaseRejectedError('capacity')
 
     return new Promise((resolve, reject) => {
@@ -84,9 +96,9 @@ export function createConnectionLease(
         },
       }
       function onAbort() {
-        if (pending.delete(waiter)) waiter.reject(queuedSignal?.reason)
+        if (queue.delete(waiter)) waiter.reject(queuedSignal?.reason)
       }
-      pending.add(waiter)
+      queue.add(waiter)
       queuedSignal?.addEventListener('abort', onAbort, { once: true })
       if (queuedSignal?.aborted) onAbort()
     })
@@ -94,12 +106,18 @@ export function createConnectionLease(
 
   /** 直接转交预留名额，新请求不能越过排队者。 */
   function release(): void {
-    const first = pending.values().next()
+    const preferred =
+      control.size > 0 &&
+      (!pending.size || controlBurst < MAX_CONSECUTIVE_CONTROL)
+    const queue = preferred ? control : pending
+    const first = queue.values().next()
     if (!first.done) {
-      pending.delete(first.value)
+      controlBurst = preferred && pending.size > 0 ? controlBurst + 1 : 0
+      queue.delete(first.value)
       first.value.grant()
       return
     }
+    controlBurst = 0
     reserved = false
     finishDrain?.()
     finishDrain = undefined
@@ -113,7 +131,7 @@ export function createConnectionLease(
     // 同一异步调用链不能排队等待自己；已归还的旧租约不会妨碍后续任务。
     if (activeBorrower !== undefined && borrower.getStore() === activeBorrower)
       throw new Error('SQLite 连接租用不能重入')
-    await acquire(signal)
+    await acquire(signal, options?.priority === 'control')
     try {
       // 预留和开始回调之间有微任务窗口，两项资格都须复查。
       if (draining) throw new SqliteLeaseRejectedError('closed')
@@ -134,9 +152,11 @@ export function createConnectionLease(
           finishDrain = resolve
         })
       : Promise.resolve()
-    for (const waiter of pending)
-      waiter.reject(new SqliteLeaseRejectedError('closed'))
-    pending.clear()
+    for (const queue of [pending, control]) {
+      for (const waiter of queue)
+        waiter.reject(new SqliteLeaseRejectedError('closed'))
+      queue.clear()
+    }
     return draining
   }
 

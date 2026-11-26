@@ -18,8 +18,13 @@ import {
   createSqliteCheckpointRepository,
 } from './repositories/checkpoint-repository'
 import {
+  createSqliteContextCompactionReader,
+  createSqliteContextCompactionRepository,
+} from './repositories/context-compaction-repository'
+import {
   createSqliteItemReader,
   createSqliteItemRepository,
+  readSqliteItems,
 } from './repositories/item-repository'
 import {
   createSqliteModelAttemptReader,
@@ -28,6 +33,7 @@ import {
 import {
   createSqliteThreadReader,
   createSqliteThreadRepository,
+  readSqliteThreadSnapshot,
 } from './repositories/thread-repository'
 import {
   createSqliteToolInvocationReader,
@@ -36,6 +42,7 @@ import {
 import {
   createSqliteTurnReader,
   createSqliteTurnRepository,
+  readSqliteTurn,
 } from './repositories/turn-repository'
 import type { createSqliteUnitOfWork } from './unit-of-work'
 import type { createSqliteCommitValidator } from './validate-commit'
@@ -79,6 +86,11 @@ export function createSqliteRepositoryViews(
       },
       admissions: createSqliteAdmissionReader(db, scope, context),
       modelAttempts: createSqliteModelAttemptReader(db, scope, context),
+      contextCompactions: createSqliteContextCompactionReader(
+        db,
+        scope,
+        context,
+      ),
       // 私有账本与现有仓储共用快照和已解析的访问范围。
       toolInvocations: createSqliteToolInvocationReader(db, scope, context),
       toolApprovals: createSqliteApprovalReader(db, scope, context),
@@ -101,6 +113,20 @@ export function createSqliteRepositoryViews(
       )
       return {
         transaction: {
+          readTurnProjection: (threadId, turnId) =>
+            context.run(() => {
+              const snapshot = readSqliteThreadSnapshot(db, scope, threadId)
+              if (!snapshot) throw new Error('SQLite 写入投影缺少 Thread')
+              const ids = new Set([turnId])
+              if (snapshot.activeTurnId !== null) ids.add(snapshot.activeTurnId)
+              const turns = [...ids].flatMap(
+                (id) => readSqliteTurn(db, scope, threadId, id) ?? [],
+              )
+              return {
+                turns,
+                items: readSqliteItems(db, scope, threadId, turnId),
+              }
+            }),
           projectorVersion: projector.version,
           events,
           threads: createSqliteThreadRepository(
@@ -130,6 +156,11 @@ export function createSqliteRepositoryViews(
           ),
           // 模型记录共用原连接和访问范围，保持私有写入独立于公共投影。
           modelAttempts: createSqliteModelAttemptRepository(
+            db,
+            scope,
+            writeContext,
+          ),
+          contextCompactions: createSqliteContextCompactionRepository(
             db,
             scope,
             writeContext,

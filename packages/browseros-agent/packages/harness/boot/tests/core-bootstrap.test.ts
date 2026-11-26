@@ -401,7 +401,13 @@ const toolCrashChild = fileURLToPath(
   ),
 )
 
-test.each(['after-claim', 'before-result', 'refused', 'unconfirmed'] as const)(
+test.each([
+  'after-claim',
+  'before-result',
+  'refused',
+  'unconfirmed',
+  'omitted',
+] as const)(
   'Boot 启动通过同一 SQLite 核对旧工具调用：%s',
   async (scenario) => {
     await withSqliteFile(async (path) => {
@@ -417,12 +423,40 @@ test.each(['after-claim', 'before-result', 'refused', 'unconfirmed'] as const)(
       const execute = mock(() => {
         throw new Error('恢复不能派发旧执行')
       })
+      let recoveryPersistence: HarnessPersistence | undefined
       let verifyToolEvidence: (() => Promise<void>) | undefined
       const verifyRecovery = mock<StartupRecoveryVerifier>(
         async (check, signal) => {
           signal.throwIfAborted()
           expect(check.admission.hostEpoch).toBe(crashedToolHost)
-          if (!verifyToolEvidence) throw new Error('缺少原工具证据')
+          const persistence = recoveryPersistence
+          if (!persistence) throw new Error('缺少启动恢复的持久化端口')
+          const readTool = () =>
+            persistence.read(read, async (view) => {
+              const snapshot =
+                await view.toolInvocations.read(crashedInvocationId)
+              expect(snapshot?.status).toBe(
+                boundary === 'after-claim' ? 'authorized' : 'dispatched',
+              )
+              if (!snapshot || snapshot.origin.source === 'external-mcp')
+                throw new Error('缺少原工具调用')
+              expect(snapshot.origin.turn).toMatchObject({
+                threadId: check.admission.proposedExecution.threadId,
+                turnId: check.admission.proposedExecution.turnId,
+              })
+              const evidence = await view.toolInvocations.evidence(
+                crashedInvocationId,
+                snapshot.revision,
+              )
+              expect(evidence).toEqual({ claimed: true, observation: null })
+              return { snapshot, evidence }
+            })
+          const original = await readTool()
+          verifyToolEvidence = async () => {
+            expect(await readTool()).toEqual(original)
+          }
+          loaded.resolve()
+          await allowVerification.promise
           await verifyToolEvidence()
           if (scenario === 'refused')
             return {
@@ -440,57 +474,8 @@ test.each(['after-claim', 'before-result', 'refused', 'unconfirmed'] as const)(
         maxTargets: 2,
         maxRecoveryFacts: 4,
         verifyRecovery,
-        async loadTargets({ signal }, persistence) {
-          const { admission, snapshot, evidence } = await persistence.read(
-            read,
-            async (view) => {
-              const snapshot =
-                await view.toolInvocations.read(crashedInvocationId)
-              expect(snapshot?.status).toBe(
-                boundary === 'after-claim' ? 'authorized' : 'dispatched',
-              )
-              if (!snapshot || snapshot.origin.source === 'external-mcp')
-                throw new Error('缺少原工具调用')
-              const admission = await view.admissions.find(
-                snapshot.origin.turn.threadId,
-                'tool-turn-request',
-              )
-              if (!admission) throw new Error('缺少原接纳')
-              const evidence = await view.toolInvocations.evidence(
-                crashedInvocationId,
-                snapshot.revision,
-              )
-              expect(evidence).toEqual({ claimed: true, observation: null })
-              return { admission, snapshot, evidence }
-            },
-            { signal },
-          )
-          verifyToolEvidence = async () => {
-            await persistence.read(read, async (view) => {
-              expect(
-                await view.toolInvocations.read(crashedInvocationId),
-              ).toEqual(snapshot)
-              expect(
-                await view.toolInvocations.evidence(
-                  crashedInvocationId,
-                  snapshot.revision,
-                ),
-              ).toEqual(evidence)
-            })
-          }
-          loaded.resolve()
-          await allowVerification.promise
-          return [
-            {
-              scope: write,
-              admission: {
-                hostEpoch: admission.context.hostEpoch,
-                principal: admission.context.principal,
-                request: admission.request,
-                proposedExecution: admission.context.execution,
-              },
-            },
-          ]
+        async resolveScope() {
+          return write
         },
       })
       const boot = await createCoreBootstrap({
@@ -503,9 +488,15 @@ test.each(['after-claim', 'before-result', 'refused', 'unconfirmed'] as const)(
         },
         core: {
           ...config.core,
-          checkStartup(context, persistence) {
+          async checkStartup(context, persistence, scanStartupTurns) {
+            if (scenario === 'omitted') return
+            recoveryPersistence = persistence
             if (scenario !== 'unconfirmed')
-              return recovery.checkStartup(context, persistence)
+              return recovery.checkStartup(
+                context,
+                persistence,
+                scanStartupTurns,
+              )
             // 确认丢失发生在真实提交之后。恢复实例只读核对原写入。
             const injected: HarnessPersistence = {
               read: persistence.read,
@@ -519,7 +510,7 @@ test.each(['after-claim', 'before-result', 'refused', 'unconfirmed'] as const)(
                 }
               },
             }
-            return recovery.checkStartup(context, injected)
+            return recovery.checkStartup(context, injected, scanStartupTurns)
           },
         },
         drivers: [
@@ -532,6 +523,15 @@ test.each(['after-claim', 'before-result', 'refused', 'unconfirmed'] as const)(
         turnId: `${crashedToolHost}-turn-1`,
       }
       try {
+        if (scenario === 'omitted') {
+          await expect(start).rejects.toThrow('仍有非终态 Turn')
+          expect(
+            await boot.facade.readTurn(caller(hostEpoch), where),
+          ).toMatchObject(unavailable)
+          expect(verifyRecovery).not.toHaveBeenCalled()
+          expect(execute).not.toHaveBeenCalled()
+          return
+        }
         await Promise.race([loaded.promise, start])
         expect(
           await boot.facade.readTurn(caller(hostEpoch), where),

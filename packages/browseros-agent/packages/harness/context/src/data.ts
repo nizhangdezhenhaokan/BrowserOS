@@ -68,7 +68,29 @@ function requireStrings(
   for (const key of keys) modelString(data[key])
 }
 
-function parseCheckpoint(raw: JsonValue): ContextCompactionCheckpoint {
+/** 检查点生产者和私有仓储共用当前 revision 编码。 */
+export function contextCheckpointRevision({
+  compactionId,
+  source,
+  coveredUnitIds,
+  strategyId,
+  strategyRevision,
+  digest,
+}: Omit<ContextCompactionCheckpoint, 'revision' | 'summary'>): string {
+  return contextDigest({
+    compactionId,
+    source,
+    coveredUnitIds,
+    strategyId,
+    strategyRevision,
+    digest,
+  })
+}
+
+/** 解析检查点结构，并核对完整摘要消息的内容摘要。 */
+export function parseContextCompactionCheckpoint(
+  raw: JsonValue,
+): ContextCompactionCheckpoint {
   const data = modelFields(raw, [
     'compactionId',
     'revision',
@@ -188,7 +210,9 @@ export function parseSource(raw: JsonValue): ContextSource {
       )
       break
     case 'compaction':
-      parseCheckpoint(modelFields(source, ['type', 'checkpoint']).checkpoint)
+      parseContextCompactionCheckpoint(
+        modelFields(source, ['type', 'checkpoint']).checkpoint,
+      )
       break
     default:
       throw new Error('未知上下文来源')

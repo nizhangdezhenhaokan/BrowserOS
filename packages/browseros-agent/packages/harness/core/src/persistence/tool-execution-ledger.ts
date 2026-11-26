@@ -4,6 +4,7 @@ import type {
 } from '@browseros/harness-core-api/execution-context'
 import type {
   HarnessPersistence,
+  PersistedToolApproval,
   PersistenceDecision,
   PersistenceEventPosition,
   PersistenceScope,
@@ -21,6 +22,7 @@ import {
 } from '@browseros/harness-protocol/app/approval'
 import type { ItemPayload } from '@browseros/harness-protocol/app/item'
 import type { HarnessLifecycleEvent } from '@browseros/harness-protocol/events/lifecycle'
+import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import {
   captureAuthorization,
   capturePrincipal,
@@ -34,7 +36,7 @@ import { sameToolData } from '../tools/tool-json'
 import { captureToolInvocationSnapshot } from '../tools/tool-result'
 import {
   appendLifecycleFact,
-  loadProjection,
+  loadTurnProjection,
   saveTurnProjection,
 } from './projection-transaction'
 
@@ -44,6 +46,10 @@ type TurnOrigin = Exclude<
   { source: 'external-mcp' }
 >
 type Authorized = Parameters<ToolExecutionLedger['claimDispatch']>[0]
+export type ApprovalRejection =
+  | typeof HARNESS_ERROR_CODES.STALE_RESOURCE
+  | typeof HARNESS_ERROR_CODES.APPROVAL_EXPIRED
+  | typeof HARNESS_ERROR_CODES.REQUEST_ID_CONFLICT
 type AccessRequest =
   | { readonly method: 'tool/read'; readonly invocationId: string }
   | {
@@ -95,15 +101,33 @@ function decide<T>(ok: boolean, value: T): PersistenceDecision<T> {
   return { action: ok ? 'commit' : 'rollback', value }
 }
 
+/** 使用本次事务的记录和当前策略区分审批过期与原绑定失效。 */
+function pendingApprovalRejection(
+  approval: PersistedToolApproval,
+  at: number,
+  policyRevision: string,
+) {
+  if (approval.closed === 'expired' || at >= approval.request.expiresAt)
+    return HARNESS_ERROR_CODES.APPROVAL_EXPIRED
+  if (
+    approval.closed ||
+    at < approval.request.requestedAt ||
+    policyRevision !== approval.request.policyRevision
+  )
+    return HARNESS_ERROR_CODES.STALE_RESOURCE
+  return null
+}
+
 /** 使用既有事件追加、投影及前态核对，私有仓储和展示由同一写事务提交。 */
 async function bindThread(tx: PersistenceTransaction, origin: TurnOrigin) {
   const { threadId, turnId } = origin.turn
   const found = await tx.threads.read(threadId)
   if (!found) throw new Error('工具账本缺少所属 Thread')
   const thread = found
-  const before = await loadProjection(tx, thread, () => {})
+  const before = await loadTurnProjection(tx, thread, turnId, () => {})
   const turn = before.turns.find((turn) => turn.turnId === turnId)
   if (!turn) throw new Error('工具账本缺少所属 Turn')
+  const events: HarnessLifecycleEvent[] = []
   let current = before
 
   async function append(
@@ -115,6 +139,7 @@ async function bindThread(tx: PersistenceTransaction, origin: TurnOrigin) {
       current.snapshot.throughSeq,
       create,
     )
+    events.push(fact)
     current = projectEvent(current, fact)
     return fact
   }
@@ -191,7 +216,7 @@ async function bindThread(tx: PersistenceTransaction, origin: TurnOrigin) {
     turn,
     async save() {
       if (current !== before)
-        await saveTurnProjection(tx, before, current, turn, turn)
+        await saveTurnProjection(tx, before, current, turn, turn, events)
     },
   }
 }
@@ -462,7 +487,7 @@ export function createToolExecutionLedger({
       return persistence.read(
         scope,
         (view) => view.toolApprovals.read(invocationId),
-        { signal },
+        { signal, priority: 'control' },
       )
     },
     /** 真实答复生成持久决定和公共事实，重复同答复保留第一份凭据。 */
@@ -470,6 +495,7 @@ export function createToolExecutionLedger({
       caller: CallerContext,
       input: Readonly<ApprovalRespondParams>,
       signal: AbortSignal,
+      onRejected?: (code: ApprovalRejection) => void,
     ) {
       const params = Object.freeze(ApprovalRespondParamsSchema.parse(input))
       const scope = await access(
@@ -478,7 +504,11 @@ export function createToolExecutionLedger({
         signal,
       )
       if (scope.access !== 'write') throw new Error('审批答复需要写范围')
-      return persistence.write<ApprovalRespondResult | null>(
+      const { STALE_RESOURCE, APPROVAL_EXPIRED, REQUEST_ID_CONFLICT } =
+        HARNESS_ERROR_CODES
+      const receipt = await persistence.write<
+        ApprovalRespondResult | ApprovalRejection
+      >(
         scope,
         async (tx) => {
           const approval = await tx.toolApprovals.read(params.invocationId)
@@ -488,35 +518,33 @@ export function createToolExecutionLedger({
             approval.request.threadId !== params.threadId ||
             approval.request.turnId !== params.turnId
           )
-            return decide(false, null)
+            return decide(false, STALE_RESOURCE)
           if (approval.decision)
             return decide(
               false,
               approval.decision.decision === params.decision
                 ? approval.decision
-                : null,
+                : REQUEST_ID_CONFLICT,
             )
           const at = timestamp(now())
-          if (
-            approval.closed ||
-            at < approval.request.requestedAt ||
-            at >= approval.request.expiresAt ||
-            scope.authorization.policyRevision !==
-              approval.request.policyRevision
+          const rejection = pendingApprovalRejection(
+            approval,
+            at,
+            scope.authorization.policyRevision,
           )
-            return decide(false, null)
+          if (rejection) return decide(false, rejection)
           const snapshot = await tx.toolInvocations.read(params.invocationId)
           if (
             snapshot?.status !== 'prepared' ||
             snapshot.intent?.revision !== approval.intentRevision
           )
-            return decide(false, null)
+            return decide(false, STALE_RESOURCE)
           const projection = await bindThread(tx, turnOrigin(snapshot))
           if (
             projection.turn.status !== 'running' &&
             projection.turn.status !== 'waiting_approval'
           )
-            return decide(false, null)
+            return decide(false, STALE_RESOURCE)
           const fact = await projection.append((position) => ({
             ...position,
             type: 'approval/decided',
@@ -547,10 +575,24 @@ export function createToolExecutionLedger({
           await tx.toolApprovals.decide(decision)
           await projection.save()
           const stillValid = timestamp(now()) < approval.request.expiresAt
-          return decide(stillValid, stillValid ? decision : null)
+          return decide(stillValid, stillValid ? decision : APPROVAL_EXPIRED)
         },
-        { signal },
+        { signal, priority: 'control' },
       )
+      // 仅在确认回滚后报告拒绝原因，保留现有调用方的原提交收据形状。
+      if (
+        receipt.status === 'rolled-back' &&
+        typeof receipt.value === 'string'
+      ) {
+        onRejected?.(receipt.value)
+        return { ...receipt, value: null }
+      }
+      if (receipt.status === 'committed' || receipt.status === 'rolled-back') {
+        if (typeof receipt.value === 'string')
+          throw new Error('审批提交携带拒绝原因')
+        return { ...receipt, value: receipt.value }
+      }
+      return receipt
     },
   })
 }

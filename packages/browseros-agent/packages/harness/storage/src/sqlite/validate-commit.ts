@@ -19,16 +19,19 @@ import {
 } from './repositories/admission-repository'
 import { readSqliteToolApproval } from './repositories/approval-repository'
 import {
-  captureSqliteCheckpoint,
+  CHECKPOINT_INTERVAL,
   captureSqliteCheckpointProjector,
   findLatestSqliteCheckpoint,
+  lastCheckpointSeq,
   projectSqliteCheckpoint,
+  pruneSqliteCheckpoints,
   type SqliteCheckpointProjector,
+  storeSqliteCheckpoint,
 } from './repositories/checkpoint-repository'
-import { readSqliteItems } from './repositories/item-repository'
+import { findItem, readSqliteItems } from './repositories/item-repository'
 import { readSqliteThreadSnapshot } from './repositories/thread-repository'
 import { readSqliteToolInvocation } from './repositories/tool-invocation-repository'
-import { readSqliteTurns } from './repositories/turn-repository'
+import { readSqliteTurn, readSqliteTurns } from './repositories/turn-repository'
 import type {
   SqliteTransactionContext,
   SqliteWriteTransactionContext,
@@ -68,30 +71,28 @@ function requireApprovalFact(
   }
 }
 
+type StoredTurn = NonNullable<ReturnType<typeof readSqliteTurn>>
+type StoredItem = NonNullable<ReturnType<typeof findItem>>
 interface ThreadWrite {
-  readonly before: ThreadProjectionCheckpoint | null
+  readonly snapshot: ThreadProjectionCheckpoint['snapshot'] | null
+  readonly turns: Map<string, StoredTurn | null>
+  readonly items: Map<string, StoredItem | null>
   readonly checkpoints: Set<number>
   readonly invocations: Set<string>
 }
 
-/** 前态取自实际落盘的投影行，并与写入前的日志头核对。 */
-function readProjection(
+/** 首次写入和提交时都核对同一连接的事件头与 Thread 水位。 */
+function snapshotAt(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
   threadId: string,
-  projectorVersion: number,
   head: number,
-): ThreadProjectionCheckpoint | null {
+) {
   const snapshot = readSqliteThreadSnapshot(db, scope, threadId)
   if (snapshot === null && head === 0) return null
   if (snapshot === null || head === 0 || snapshot.throughSeq !== head)
     throw new Error('SQLite Thread 投影水位与事件日志头不一致')
-  return captureSqliteCheckpoint({
-    projectorVersion,
-    snapshot,
-    turns: readSqliteTurns(db, scope, threadId),
-    items: readSqliteItems(db, scope, threadId),
-  })
+  return snapshot
 }
 
 /** 每笔写事务装配一次，登记首次写入及检查点边界，收尾时复核同一连接内的记录。 */
@@ -113,22 +114,51 @@ export function createSqliteCommitValidator(
     if (entry === undefined) {
       const head = readSqliteEventHead(db, scope.whereThread(threadId))
       entry = {
-        before: readProjection(db, scope, threadId, version, head),
+        snapshot: snapshotAt(db, scope, threadId, head),
+        turns: new Map(),
+        items: new Map(),
         checkpoints: new Set(),
         invocations: new Set(),
       }
+      const active = entry.snapshot?.activeTurnId
+      if (active)
+        entry.turns.set(active, readSqliteTurn(db, scope, threadId, active))
       touched.set(threadId, entry)
     }
     return entry
   }
 
+  function recordRows(
+    threadId: string,
+    turnId?: string | null,
+    itemId?: string,
+  ) {
+    const entry = threadWrite(threadId)
+    if (itemId && !entry.items.has(itemId)) {
+      const original = findItem(db, scope, threadId, itemId)
+      entry.items.set(itemId, original)
+      if (original?.turnId && original.turnId !== turnId)
+        recordRows(threadId, original.turnId)
+    }
+    if (turnId && !entry.turns.has(turnId))
+      entry.turns.set(turnId, readSqliteTurn(db, scope, threadId, turnId))
+  }
+
   const writeContext: SqliteWriteTransactionContext = Object.freeze({
     run: context.run,
+    recordRows,
     recordWrite(threadId: string, checkpointSeq?: number) {
       const entry = threadWrite(threadId)
       if (checkpointSeq !== undefined) entry.checkpoints.add(checkpointSeq)
     },
     recordToolInvocation(threadId: string, invocationId: string) {
+      const original = readSqliteToolInvocation(db, scope, invocationId)
+      if (original && original.origin.source !== 'external-mcp')
+        recordRows(
+          threadId,
+          original.origin.turn.turnId,
+          original.origin.itemId,
+        )
       threadWrite(threadId).invocations.add(invocationId)
     },
   })
@@ -269,12 +299,74 @@ export function createSqliteCommitValidator(
     }
   }
 
+  /** 按事实序号选取边界，长批次跨过间隔时也在准确的中间位置保存。 */
+  function dueCheckpoints(
+    threadId: string,
+    beforeSeq: number,
+    appended: readonly StoredFact[],
+    explicit: ReadonlySet<number>,
+  ) {
+    const due = new Set<number>()
+    if (!appended.length) return due
+    let last = lastCheckpointSeq(db, scope, threadId, version, beforeSeq)
+    for (const fact of appended) {
+      if (explicit.has(fact.seq)) last = fact.seq
+      else if (fact.seq - last >= CHECKPOINT_INTERVAL) {
+        due.add(fact.seq)
+        last = fact.seq
+      }
+    }
+    return due
+  }
+
+  /** 完整快照才合并未触及的行。覆盖首个前像即可还原同批中间水位。 */
+  function readBatchProjections(
+    threadId: string,
+    entry: ThreadWrite,
+    head: number,
+    complete: boolean,
+  ) {
+    const snapshot = snapshotAt(db, scope, threadId, head)
+    if (!snapshot) throw new Error('SQLite Thread 提交缺少创建事实')
+    const actual = {
+      projectorVersion: version,
+      snapshot,
+      turns: complete
+        ? readSqliteTurns(db, scope, threadId)
+        : [...entry.turns.keys()]
+            .flatMap((id) => readSqliteTurn(db, scope, threadId, id) ?? [])
+            .sort((a, b) => a.acceptedSeq - b.acceptedSeq),
+      items: complete
+        ? readSqliteItems(db, scope, threadId)
+        : [...entry.items.keys()]
+            .flatMap((id) => findItem(db, scope, threadId, id) ?? [])
+            .sort((a, b) => a.createdSeq - b.createdSeq),
+    }
+    const before: ThreadProjectionCheckpoint | null =
+      entry.snapshot === null
+        ? null
+        : {
+            projectorVersion: version,
+            snapshot: entry.snapshot,
+            turns: [
+              ...actual.turns.filter((row) => !entry.turns.has(row.turnId)),
+              ...[...entry.turns.values()].filter((row) => row !== null),
+            ].sort((a, b) => a.acceptedSeq - b.acceptedSeq),
+            items: [
+              ...actual.items.filter((row) => !entry.items.has(row.itemId)),
+              ...[...entry.items.values()].filter((row) => row !== null),
+            ].sort((a, b) => a.createdSeq - b.createdSeq),
+          }
+    return { actual, before }
+  }
+
   function validateThread(
     threadId: string,
-    { before, checkpoints, invocations }: ThreadWrite,
+    entry: ThreadWrite,
     appended: readonly StoredFact[],
   ): void {
-    const beforeSeq = before?.snapshot.throughSeq ?? 0
+    const { checkpoints, invocations } = entry
+    const beforeSeq = entry.snapshot?.throughSeq ?? 0
     const stored = readSqliteEventPage(
       db,
       scope,
@@ -293,25 +385,27 @@ export function createSqliteCommitValidator(
       beforeSeq,
       stored.throughSeq,
     )
+    // 显式历史检查点需要整线程对照。普通追加只取受影响行的前像和当前行。
+    if (entry.snapshot === null && !appended.length)
+      throw new Error('SQLite Thread 提交缺少创建事实')
+    const due = dueCheckpoints(threadId, beforeSeq, appended, checkpoints)
+    const complete = checkpoints.size > 0 || due.size > 0
+    const { actual, before } = readBatchProjections(
+      threadId,
+      entry,
+      stored.throughSeq,
+      complete,
+    )
     let expected = before
     if (expected !== null) checkWrittenCheckpoint(expected, checkpoints)
     for (const fact of appended) {
       expected = projectSqliteCheckpoint(projector, expected, fact)
       checkWrittenCheckpoint(expected, checkpoints)
+      if (due.has(fact.seq)) storeSqliteCheckpoint(db, scope, expected)
     }
     if (expected === null) throw new Error('SQLite Thread 提交缺少创建事实')
 
-    const actual = readProjection(
-      db,
-      scope,
-      threadId,
-      version,
-      stored.throughSeq,
-    )
-    if (
-      actual === null ||
-      !isDeepStrictEqual(actual.snapshot, expected.snapshot)
-    )
+    if (!isDeepStrictEqual(actual.snapshot, expected.snapshot))
       throw new Error('SQLite Thread 投影或活跃槽位与事件不一致')
     if (!isDeepStrictEqual(actual.turns, expected.turns))
       throw new Error('SQLite Turn 投影与事件不一致')
@@ -321,6 +415,7 @@ export function createSqliteCommitValidator(
     validateAdmissions(expected.snapshot.thread, appended)
     validateToolInvocations(expected, invocations)
     validateApprovalFacts(expected, appended)
+    if (complete) pruneSqliteCheckpoints(db, scope, threadId, version)
   }
 
   function validateCommit(

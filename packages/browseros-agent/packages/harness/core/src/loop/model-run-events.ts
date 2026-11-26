@@ -31,11 +31,73 @@ export async function drainModelEvents(
   maxBytes: number,
   maxParts: number,
   onFault: (source: 'protocol' | 'stream', cause: unknown) => void,
+  onText?: (delta: string) => Promise<void>,
 ): Promise<ModelResult | null> {
   let result: ModelResult | null = null
   let remainingBytes = maxBytes
   let invalid = false
   const parts: OpenPart[] = []
+  // 模型允许交错追加。只有首个 text 块始终是最终文本的稳定前缀。
+  let firstTextIndex: number | undefined
+  // 后续 text 块到 settled 才有稳定顺序。先补齐正文，完成状态仍等待账本结算。
+  async function publishSuffix(settled: ModelResult) {
+    if (
+      onText &&
+      settled.status === 'completed' &&
+      (settled.finishReason === 'stop' || settled.finishReason === 'tool-calls')
+    ) {
+      for (const [index, part] of settled.response.content.entries()) {
+        if (part.type === 'text' && index !== firstTextIndex && part.text)
+          await onText(part.text)
+      }
+    }
+  }
+
+  async function accept(raw: unknown) {
+    if (result !== null) throw new Error('模型 settled 之后还有事件')
+    const captured = captureToolJson(raw, remainingBytes)
+    if (captured.status !== 'captured' || captured.bytes === null)
+      throw new Error('模型事件不是有效的有限 JSON')
+    remainingBytes -= captured.bytes
+    const event = modelRecord(captured.value)
+    switch (event.type) {
+      case 'part/started': {
+        keys(event, ['type', 'index', 'part'])
+        if (parts.length >= maxParts || event.index !== parts.length)
+          throw new Error('模型块序号或数量无效')
+        const part = parseModelPart(event.part)
+        parts.push({ part, chunks: [] })
+        if (part.type === 'text' && firstTextIndex === undefined) {
+          firstTextIndex = parts.length - 1
+          if (part.text) await onText?.(part.text)
+        }
+        break
+      }
+      case 'part/delta': {
+        keys(event, ['type', 'index', 'delta'])
+        const open = parts[modelCount(event.index)]
+        if (open === undefined) throw new Error('模型增量引用了未开始的块')
+        const delta = modelString(event.delta)
+        open.chunks.push(delta)
+        if (event.index === firstTextIndex) await onText?.(delta)
+        break
+      }
+      case 'settled': {
+        keys(event, ['type', 'result'])
+        // SQLite 与监督器校验同一结果结构，此处另核对流中的原始内容。
+        const settled = parseModelResult(event.result)
+        if (!sameToolData(parts.map(closePart), settled.response.content))
+          throw new Error('模型最终回复与事件流不一致')
+        result = settled
+        await publishSuffix(settled)
+        parts.length = 0
+        break
+      }
+      default:
+        throw new Error('未知模型事件')
+    }
+  }
+
   try {
     const events = run.events
     const iterator = events[Symbol.asyncIterator]
@@ -44,39 +106,7 @@ export async function drainModelEvents(
     }) {
       if (invalid) continue
       try {
-        if (result !== null) throw new Error('模型 settled 之后还有事件')
-        const captured = captureToolJson(raw, remainingBytes)
-        if (captured.status !== 'captured' || captured.bytes === null)
-          throw new Error('模型事件不是有效的有限 JSON')
-        remainingBytes -= captured.bytes
-        const event = modelRecord(captured.value)
-        switch (event.type) {
-          case 'part/started':
-            keys(event, ['type', 'index', 'part'])
-            if (parts.length >= maxParts || event.index !== parts.length)
-              throw new Error('模型块序号或数量无效')
-            parts.push({ part: parseModelPart(event.part), chunks: [] })
-            break
-          case 'part/delta': {
-            keys(event, ['type', 'index', 'delta'])
-            const open = parts[modelCount(event.index)]
-            if (open === undefined) throw new Error('模型增量引用了未开始的块')
-            open.chunks.push(modelString(event.delta))
-            break
-          }
-          case 'settled': {
-            keys(event, ['type', 'result'])
-            // SQLite 与监督器校验同一结果结构，此处另核对流中的原始内容。
-            const settled = parseModelResult(event.result)
-            if (!sameToolData(parts.map(closePart), settled.response.content))
-              throw new Error('模型最终回复与事件流不一致')
-            result = settled
-            parts.length = 0
-            break
-          }
-          default:
-            throw new Error('未知模型事件')
-        }
+        await accept(raw)
       } catch (cause) {
         invalid = true
         parts.length = 0

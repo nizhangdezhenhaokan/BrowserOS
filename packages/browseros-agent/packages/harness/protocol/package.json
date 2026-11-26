@@ -11,6 +11,7 @@
     "zod": "4.5.2"
   },
   "exports": {
+    "./rpc/websocket-framing": "./src/rpc/websocket-framing.ts",
     "./rpc/types": "./src/rpc/types.ts",
     "./rpc/version": "./src/rpc/version.ts",
     "./rpc/errors": "./src/rpc/errors.ts",

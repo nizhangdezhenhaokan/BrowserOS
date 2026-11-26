@@ -8,6 +8,16 @@ import toolDispatchBudgetIndex from './0005-tool-dispatch-budget-index.sql' with
   type: 'text',
 }
 import modelAttempts from './0006-model-attempts.sql' with { type: 'text' }
+import contextCompactions from './0007-context-compactions.sql' with {
+  type: 'text',
+}
+import modelAttemptBudget from './0008-model-attempt-budget.sql' with {
+  type: 'text',
+}
+
+import projectionIndexes from './0009-projection-indexes.sql' with {
+  type: 'text',
+}
 
 /** Bun 将 SQL 内联到构建产物。数组位置从 1 起对应 user_version，只在末尾增加迁移。 */
 export const harnessMigrations = Object.freeze([
@@ -17,4 +27,7 @@ export const harnessMigrations = Object.freeze([
   toolApprovals,
   toolDispatchBudgetIndex,
   modelAttempts,
+  contextCompactions,
+  modelAttemptBudget,
+  projectionIndexes,
 ])

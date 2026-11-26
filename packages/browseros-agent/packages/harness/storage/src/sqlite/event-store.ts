@@ -231,6 +231,11 @@ export function createSqliteEventStore(
           throw new Error('SQLite 事件工厂不能改写已分配的位置')
         if (!db.inTransaction) throw new Error('SQLite 事件写事务已提前结束')
 
+        context.recordRows(
+          threadId,
+          'turnId' in event ? event.turnId : undefined,
+          'itemId' in event ? event.itemId : undefined,
+        )
         freezeEvent(event)
         db.query(
           `INSERT INTO harness_events

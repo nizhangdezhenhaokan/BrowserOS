@@ -10,6 +10,7 @@ import {
   TurnStatusSchema,
 } from '@browseros/harness-protocol/app/turn'
 import { TurnCreatedEventSchema } from '@browseros/harness-protocol/events/lifecycle'
+import type { StartupTurnCursor, StartupTurnTarget } from '../../api'
 import { type SqliteAccessScope, sqliteIdentity } from '../access-scope'
 import type { LeasedDatabase } from '../connection-lease'
 import type {
@@ -32,6 +33,30 @@ const turnSelection = `SELECT u.thread_id, u.turn_id, u.client_request_id,
   FROM harness_turns AS u
   LEFT JOIN harness_threads AS t
     ON t.profile_id = u.profile_id AND t.thread_id = u.thread_id`
+
+/** 复用每个 Profile/Thread 至多一条非终态 Turn 的部分索引。 */
+export function scanSqliteStartupTurns(
+  db: LeasedDatabase,
+  after: StartupTurnCursor | undefined,
+  limit: number,
+) {
+  const position = after
+    ? [sqliteIdentity(after.profileId), sqliteIdentity(after.threadId)]
+    : []
+  const rows = db
+    .query<StartupTurnTarget, (string | bigint)[]>(`
+    SELECT profile_id AS profileId, thread_id AS threadId, turn_id AS turnId, client_request_id AS clientRequestId
+    FROM harness_turns
+    WHERE status IN ('created', 'running', 'waiting_approval', 'waiting_remote', 'cancelling')
+    ${after ? 'AND (profile_id, thread_id) > (?, ?)' : ''}
+    ORDER BY profile_id, thread_id LIMIT ?`)
+    .all(...position, BigInt(limit) + 1n)
+  const last = rows.length > limit ? rows[limit - 1] : undefined
+  return {
+    targets: rows.slice(0, limit),
+    next: last ? { profileId: last.profileId, threadId: last.threadId } : null,
+  }
+}
 
 /** 用现有范围绑定精确定位 Turn，同时取得所属 Thread 的投影水位。 */
 function findTurn(
@@ -64,6 +89,17 @@ function decodeTurn(row: TurnRow): Turn {
   if (turn.acceptedSeq < 2)
     throw new Error('SQLite Turn 接纳不能占用 Thread 创建序号')
   return turn
+}
+
+/** 提交检查只取事件或仓储写入涉及的 Turn 行。 */
+export function readSqliteTurn(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  threadId: string,
+  turnId: string,
+) {
+  const row = findTurn(db, scope, threadId, turnId)
+  return row === null ? null : decodeTurn(row)
 }
 
 /** 提交检查读取同一 Thread 的完整 Turn 投影，按接纳位置恢复其顺序。 */
@@ -148,7 +184,7 @@ export function createSqliteTurnRepository(
         const requestId = sqliteIdentity(turn.clientRequestId)
         const json = JSON.stringify(turn)
         assertCreatedFact(db, scope, turn, json)
-        context.recordWrite(turn.threadId)
+        context.recordRows(turn.threadId, turn.turnId)
         db.query(
           `INSERT INTO harness_turns
             (profile_id, thread_id, turn_id, client_request_id, accepted_seq, status, turn_json)
@@ -184,7 +220,7 @@ export function createSqliteTurnRepository(
 
         // 沿用 Codex 的旧状态写入门槛，身份和接纳位置不参与更新。
         const filter = scope.whereThread(turn.threadId)
-        context.recordWrite(turn.threadId)
+        context.recordRows(turn.threadId, turn.turnId)
         const { changes } = db
           .query(
             `UPDATE harness_turns SET status = ?, turn_json = ?

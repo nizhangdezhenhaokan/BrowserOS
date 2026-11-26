@@ -16,6 +16,8 @@ export type CoreRuntimeFacade = Pick<
   | 'readTurn'
   | 'interruptTurn'
   | 'readHistory'
+  | 'readEvents'
+  | 'openThreadEvents'
 >
 
 /** 显式窄服务与同步停止通知；不取得 Storage、Driver 或生命周期后端。 */
@@ -29,6 +31,7 @@ export interface RuntimeFacadeDependencies {
     'startTurn' | 'readTurn' | 'interruptTurn'
   >
   readonly history: Pick<CoreRuntimeFacade, 'readHistory'>
+  readonly events: Pick<CoreRuntimeFacade, 'readEvents' | 'openThreadEvents'>
   readonly maxCalls: number
   /** 未确认创建已保留定位、封门后通知完整 Core owner 停止。 */
   readonly onUnconfirmedThread: () => void
@@ -94,6 +97,10 @@ export function createRuntimeFacade(
     input,
     'history',
   ) as RuntimeFacadeDependencies['history']
+  const events = readDependencyMember(
+    input,
+    'events',
+  ) as RuntimeFacadeDependencies['events']
   const createThread = method<CoreRuntimeFacade['createThread']>(
     threads,
     'createThread',
@@ -116,11 +123,20 @@ export function createRuntimeFacade(
     history,
     'readHistory',
   )
+  const readEvents = method<CoreRuntimeFacade['readEvents']>(
+    events,
+    'readEvents',
+  )
+  const openThreadEvents = method<CoreRuntimeFacade['openThreadEvents']>(
+    events,
+    'openThreadEvents',
+  )
   const onUnconfirmed = method<
     RuntimeFacadeDependencies['onUnconfirmedThread']
   >(input, 'onUnconfirmedThread')
   let gate: 'created' | 'running' | 'closed' = 'created'
   let calls = 0
+  let cancelling = false
   let idle: { promise: Promise<void>; resolve: () => void } | null = null
   const pendingThreads: string[] = []
   let waitTask: Promise<void> | null = null
@@ -128,14 +144,18 @@ export function createRuntimeFacade(
   /** 同步进入原方法，确保原服务首次 await 前捕获 Caller/DTO；finally 归还容量。 */
   async function enter<T>(
     invoke: () => Promise<RuntimeResult<T>>,
+    control = false,
   ): Promise<RuntimeResult<T>> {
-    if (gate !== 'running' || calls >= maxCalls) return unavailable()
-    calls++
+    if (gate !== 'running' || (control ? cancelling : calls >= maxCalls))
+      return unavailable()
+    if (control) cancelling = true
+    else calls++
     try {
       return await invoke()
     } finally {
-      calls--
-      if (calls === 0 && idle) {
+      if (control) cancelling = false
+      else calls--
+      if (calls === 0 && !cancelling && idle) {
         const complete = idle
         idle = null
         complete.resolve()
@@ -171,9 +191,13 @@ export function createRuntimeFacade(
     readTurn: (caller, params, options) =>
       enter(() => readTurn(caller, params, options)),
     interruptTurn: (caller, params) =>
-      enter(() => interruptTurn(caller, params)),
+      enter(() => interruptTurn(caller, params), true),
     readHistory: (caller, params, options) =>
       enter(() => readHistory(caller, params, options)),
+    readEvents: (caller, params, options) =>
+      enter(() => readEvents(caller, params, options)),
+    openThreadEvents: (caller, params, options) =>
+      enter(() => openThreadEvents(caller, params, options)),
   })
   // 违约缺失定位时同样保留监督事实，不能把排空误报为可安全关闭。
   let unlocated = false
@@ -189,7 +213,7 @@ export function createRuntimeFacade(
       if (gate !== 'closed')
         return Promise.reject(new Error('门面排空前必须停止接纳'))
       if (waitTask) return waitTask
-      if (calls !== 0 && !idle) {
+      if ((calls !== 0 || cancelling) && !idle) {
         let resolve!: () => void
         const promise = new Promise<void>((done) => {
           resolve = done

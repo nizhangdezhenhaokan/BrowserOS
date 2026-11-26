@@ -21,12 +21,19 @@ export type Coverage = [
       | 'readTurn'
       | 'interruptTurn'
       | 'readHistory'
+      | 'readEvents'
+      | 'openThreadEvents'
     >
   >,
   Assert<
     Same<
       keyof RuntimeFacadeDependencies,
-      'threads' | 'turns' | 'history' | 'maxCalls' | 'onUnconfirmedThread'
+      | 'threads'
+      | 'turns'
+      | 'history'
+      | 'events'
+      | 'maxCalls'
+      | 'onUnconfirmedThread'
     >
   >,
 ]
@@ -37,8 +44,6 @@ export function consume(input: RuntimeFacadeDependencies) {
   runtime.facade.open()
   // @ts-expect-error 调用面没有停止权。
   runtime.facade.stop()
-  // @ts-expect-error 原子事件流尚未实现。
-  runtime.facade.openThreadEvents()
   // @ts-expect-error 不用空方法补齐完整门面。
   const full: RuntimeFacade = runtime.facade
   void full
@@ -46,6 +51,7 @@ export function consume(input: RuntimeFacadeDependencies) {
   createRuntimeFacade({
     threads: input.threads,
     turns: input.turns,
+    events: input.events,
     maxCalls: 1,
     onUnconfirmedThread: () => {},
   })

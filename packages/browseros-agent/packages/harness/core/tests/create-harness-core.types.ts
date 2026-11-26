@@ -32,6 +32,8 @@ export type HarnessCoreCoverage = [
         | 'readTurn'
         | 'interruptTurn'
         | 'readHistory'
+        | 'readEvents'
+        | 'openThreadEvents'
       >
     >
   >,
@@ -93,14 +95,14 @@ export function rejectInvalidAssembly(
   createHarnessCore({ ...dependencies, observability: {} })
   // @ts-expect-error 不能另接第二个、可能绕过方法访问的 AdmissionResolver。
   createHarnessCore({ ...dependencies, admissionResolver: {} })
-  // @ts-expect-error 七方法还不是完整 RuntimeFacade。
+  // @ts-expect-error 运行门面仍不包含 Boot 审批或资源恢复。
   const full: RuntimeFacade = core.facade
   void full
   // @ts-expect-error facade 不公开启动。
   core.facade.start()
   // @ts-expect-error facade 不公开停止。
   core.facade.owner.stop()
-  // @ts-expect-error 审批尚未实现，历史已由第七方法接入。
+  // @ts-expect-error 审批由 Boot 提供，不在 Core 门面上。
   core.facade.respondApproval()
   // @ts-expect-error 当前启动检查不移交资源对象。
   const check: HarnessCoreStartupCheck = async () => ({ dispose() {} })

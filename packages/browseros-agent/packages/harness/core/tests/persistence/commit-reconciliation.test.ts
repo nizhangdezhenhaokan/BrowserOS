@@ -356,7 +356,8 @@ function harness(status: TurnStatus = 'created') {
       },
       items: { read: unused, history: unused },
       // 本用例不访问私有模型记录。
-      modelAttempts: { read: unused, history: unused },
+      modelAttempts: { read: unused, history: unused, remainingBudget: unused },
+      contextCompactions: { read: unused, list: unused },
       toolInvocations: { read: unused, evidence: unused },
       toolApprovals: { read: unused },
       checkpoints: { latest: unused },
@@ -875,7 +876,12 @@ describe('严格捕获、当前权限与独立查询取消', () => {
         items: { read: unused, history: unused },
         events: { read: unused },
         // 本用例不访问私有模型记录。
-        modelAttempts: { read: unused, history: unused },
+        modelAttempts: {
+          read: unused,
+          history: unused,
+          remainingBudget: unused,
+        },
+        contextCompactions: { read: unused, list: unused },
         toolInvocations: { read: unused, evidence: unused },
         toolApprovals: { read: unused },
         checkpoints: { latest: unused },

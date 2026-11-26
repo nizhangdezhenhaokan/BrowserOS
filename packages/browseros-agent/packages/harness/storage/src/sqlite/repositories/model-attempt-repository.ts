@@ -13,8 +13,10 @@ import type {
   ModelAttemptTarget,
   PersistedModelAttempt,
   PersistedModelHistoryFacts,
+  PersistedTurnAdmission,
   PersistenceReadView,
   PersistenceTransaction,
+  RemainingModelBudget,
 } from '@browseros/harness-core-api/ports/persistence'
 import { ItemCreatedEventSchema } from '@browseros/harness-protocol/events/lifecycle'
 import { JsonValueSchema } from '@browseros/harness-protocol/rpc/schema'
@@ -22,6 +24,7 @@ import { type SqliteAccessScope, sqliteIdentity } from '../access-scope'
 import type { LeasedDatabase } from '../connection-lease'
 import type { SqliteTransactionContext } from '../transaction-context'
 import { readSqliteAdmission } from './admission-repository'
+import { readHistoryCoverage } from './history-coverage'
 import { readSqliteThreadSnapshot } from './thread-repository'
 import { readSqliteModelInvocations } from './tool-invocation-repository'
 
@@ -37,6 +40,7 @@ interface AttemptRow {
   readonly recorded_at: bigint
   readonly request_json: string
   readonly settlement_json: string | null
+  readonly input_upper_bound_tokens: bigint | null
 }
 
 /** 结算保留原始观察及其状态，未知用量或未知结果保持 null。 */
@@ -112,6 +116,10 @@ function decodeAttempt(row: AttemptRow): PersistedModelAttempt {
     },
     recordedAt: modelCount(Number(row.recorded_at)),
     request,
+    inputUpperBoundTokens:
+      row.input_upper_bound_tokens === null
+        ? null
+        : modelCount(Number(row.input_upper_bound_tokens)),
     settlement: decodeSettlement(row),
   }
 }
@@ -167,6 +175,7 @@ function readInputs(
   scope: SqliteAccessScope,
   threadId: string,
   limit: bigint,
+  coveredInputs: string,
 ) {
   const filter = scope.whereThread(threadId, 'u')
   const subjectId = sqliteIdentity(scope.scope.principal.subjectId)
@@ -192,9 +201,10 @@ function readInputs(
          )
        WHERE ${filter.sql}
          AND json_extract(a.admission_json, '$.context.principal.subjectId') COLLATE BINARY = ?
+         AND (e.seq IS NULL OR e.seq NOT IN (SELECT value FROM json_each(?)))
        ORDER BY u.accepted_seq LIMIT ?`,
     )
-    .all(...filter.bindings, subjectId, limit)
+    .all(...filter.bindings, subjectId, coveredInputs, limit)
     .map((row) => {
       const admission = readSqliteAdmission(
         db,
@@ -225,6 +235,7 @@ function readHistory(
   scope: SqliteAccessScope,
   threadId: string,
   maxRecords: number,
+  mode?: 'effective',
 ): PersistedModelHistoryFacts | null {
   let remaining = modelCount(maxRecords, 1)
   const filter = scope.whereThread(threadId, 'm')
@@ -234,9 +245,27 @@ function readHistory(
     remaining -= count
     if (remaining < 0) throw new Error('SQLite 内部模型历史超过完整读取上限')
   }
-  const inputs = readInputs(db, scope, threadId, BigInt(remaining) + 1n)
+  const coverage =
+    mode &&
+    readHistoryCoverage(
+      db,
+      scope,
+      threadId,
+      thread.activeTurnId,
+      thread.throughSeq,
+    )
+  const coveredInputs = JSON.stringify(coverage?.inputs ?? [])
+  const coveredModels = JSON.stringify(coverage?.models ?? [])
+  use(coverage?.effective.checkpoints.length ?? 0)
+  const inputs = readInputs(
+    db,
+    scope,
+    threadId,
+    BigInt(remaining) + 1n,
+    coveredInputs,
+  )
   use(inputs.length)
-  // 组装历史只需调用关联及结果，完整请求由点查读取。
+  // 组装只读取普通步骤，辅助摘要仍可凭原调用关联点查。
   const attempts = db
     .query<
       Pick<
@@ -253,11 +282,14 @@ function readHistory(
          json_extract(m.request_json, '$.call') AS call_json
        FROM harness_model_attempts AS m
        WHERE ${filter.sql} AND m.subject_id COLLATE BINARY = ?
+         AND json_extract(m.request_json, '$.call.purpose.type') IS NOT 'compaction'
+         AND json_array(m.turn_id, m.model_request_id, m.attempt) NOT IN (SELECT value FROM json_each(?))
        ORDER BY m.turn_id, m.model_request_id, m.attempt LIMIT ?`,
     )
     .all(
       ...filter.bindings,
       sqliteIdentity(scope.scope.principal.subjectId),
+      coveredModels,
       BigInt(remaining) + 1n,
     )
     .map((row) => {
@@ -273,9 +305,11 @@ function readHistory(
     scope,
     threadId,
     BigInt(remaining) + 1n,
+    coveredModels,
   )
   use(tools.length)
   return {
+    ...(coverage && { effective: coverage.effective }),
     throughSeq: thread.throughSeq,
     activeTurnId: thread.activeTurnId,
     inputs,
@@ -291,12 +325,28 @@ export function createSqliteModelAttemptReader(
 ): PersistenceReadView['modelAttempts'] {
   return Object.freeze<PersistenceReadView['modelAttempts']>({
     read: (target) => context.run(() => readAttempt(db, scope, target)),
-    history: (threadId, maxRecords) =>
-      context.run(() => readHistory(db, scope, threadId, maxRecords)),
+    history: (threadId, maxRecords, mode) =>
+      context.run(() => readHistory(db, scope, threadId, maxRecords, mode)),
+    remainingBudget: (target) =>
+      context.run(() => {
+        const admission = requireActiveAdmission(
+          db,
+          scope,
+          captureExecution(target),
+        )
+        if (admission?.configuration.driver.kind !== 'native-loop') return null
+        const remaining = modelBudgetBalance(db, admission)
+        // 对预读呈现零余额。写入时仍能区分超额或旧用量未知。
+        return {
+          maxModelAttempts: usableBalance(remaining.maxModelAttempts),
+          maxInputTokens: usableBalance(remaining.maxInputTokens),
+          maxOutputTokens: usableBalance(remaining.maxOutputTokens),
+        }
+      }),
   })
 }
 
-/** 核对真实接纳实例与活跃槽位，返回用于本次写入的原接纳配置。 */
+/** 从当前授权的活跃槽位查找原接纳配置。 */
 function requireActiveAdmission(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
@@ -304,7 +354,6 @@ function requireActiveAdmission(
 ) {
   const { principal, hostEpoch, authorization } = scope.scope
   const { threadId, turnId } = execution
-  scope.assertThreadWrite(principal.profileId, threadId)
   const filter = scope.whereThread(threadId, 'u')
   const turn = db
     .query<{ client_request_id: string }, string[]>(
@@ -334,6 +383,111 @@ function requireActiveAdmission(
   return admission
 }
 
+function usableBalance(balance: number | null): number | null {
+  return balance === null ? null : Math.max(0, balance)
+}
+
+/** 负余额表示超额，或有限额度下存在无法计量的原尝试。 */
+function debitModelBudget(
+  balance: number | null,
+  used: bigint | null,
+): number | null {
+  if (balance === null || balance < 0) return balance
+  if (typeof used !== 'bigint' || used < 0n || used > BigInt(balance)) return -1
+  return balance - Number(used)
+}
+
+/** 预读与写事务复核共用逐笔扣减，避免求和溢出。 */
+function modelBudgetBalance(
+  db: LeasedDatabase,
+  admission: PersistedTurnAdmission,
+): RemainingModelBudget {
+  const { principal, budget } = admission.context
+  let { maxModelAttempts, maxInputTokens, maxOutputTokens } = budget.limits
+  if (
+    maxModelAttempts === null &&
+    maxInputTokens === null &&
+    maxOutputTokens === null
+  )
+    return { maxModelAttempts, maxInputTokens, maxOutputTokens }
+
+  // 旧尝试从原 Turn 接纳记录关联账户，已知用量逐项替换预留。
+  const statement = db.prepare<
+    { input_tokens: bigint | null; output_tokens: bigint | null },
+    [string, string]
+  >(
+    `SELECT
+         COALESCE(json_extract(m.settlement_json, '$.result.usage.inputTokens'),
+                  m.input_upper_bound_tokens) AS input_tokens,
+         COALESCE(json_extract(m.settlement_json, '$.result.usage.outputTokens'),
+                  json_extract(m.request_json, '$.configuration.settings.maxOutputTokens')) AS output_tokens
+       FROM harness_admissions AS a
+       JOIN harness_turns AS u USING (profile_id, thread_id, client_request_id)
+       JOIN harness_model_attempts AS m USING (profile_id, thread_id, turn_id)
+       WHERE a.profile_id = ? AND json_extract(a.admission_json, '$.context.budget.accountId') = ?`,
+  )
+  try {
+    const rows = statement.iterate(
+      principal.profileId,
+      sqliteIdentity(budget.accountId),
+    )
+    for (const { input_tokens, output_tokens } of rows) {
+      maxModelAttempts = debitModelBudget(maxModelAttempts, 1n)
+      maxInputTokens = debitModelBudget(maxInputTokens, input_tokens)
+      maxOutputTokens = debitModelBudget(maxOutputTokens, output_tokens)
+    }
+    return { maxModelAttempts, maxInputTokens, maxOutputTokens }
+  } finally {
+    // 本次事务结束前释放局部查询。
+    statement.finalize()
+  }
+}
+
+function withinModelAttemptBudget(
+  db: LeasedDatabase,
+  admission: PersistedTurnAdmission,
+  inputUpperBoundTokens: number | null,
+  outputReservation: number,
+): boolean {
+  const { maxModelAttempts, maxInputTokens, maxOutputTokens } =
+    modelBudgetBalance(db, admission)
+  return (
+    (maxModelAttempts === null || maxModelAttempts > 0) &&
+    (maxInputTokens === null ||
+      (inputUpperBoundTokens !== null &&
+        inputUpperBoundTokens <= maxInputTokens)) &&
+    (maxOutputTokens === null || outputReservation <= maxOutputTokens)
+  )
+}
+
+/** 重试只接续同一逻辑请求的可重试结算，沿用原用途、配置和输入。 */
+function followsPreviousAttempt(
+  previous: PersistedModelAttempt | null,
+  execution: ModelAttemptTarget['execution'],
+  hostEpoch: PersistedModelAttempt['hostEpoch'],
+  request: PersistedModelAttempt['request'],
+): boolean {
+  const { call } = request
+  if (previous === null) return call.attempt === 1
+  const { settlement } = previous
+  if (
+    settlement === null ||
+    (settlement.status === 'completed' &&
+      settlement.result?.status === 'completed' &&
+      (settlement.result.finishReason === 'stop' ||
+        settlement.result.finishReason === 'tool-calls'))
+  )
+    return false
+  return (
+    call.attempt === previous.request.call.attempt + 1 &&
+    previous.hostEpoch === hostEpoch &&
+    isDeepStrictEqual(execution, previous.execution) &&
+    isDeepStrictEqual(call.purpose, previous.request.call.purpose) &&
+    isDeepStrictEqual(request.configuration, previous.request.configuration) &&
+    isDeepStrictEqual(request.input, previous.request.input)
+  )
+}
+
 export function createSqliteModelAttemptRepository(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
@@ -342,7 +496,7 @@ export function createSqliteModelAttemptRepository(
   const { principal, hostEpoch } = scope.scope
   return Object.freeze<PersistenceTransaction['modelAttempts']>({
     ...createSqliteModelAttemptReader(db, scope, context),
-    admit: (input) =>
+    admit: (input, budget) =>
       context.run(() => {
         const data = modelFields(JsonValueSchema.parse(input), [
           'execution',
@@ -354,11 +508,21 @@ export function createSqliteModelAttemptRepository(
         const requestJson = JSON.stringify(data.request)
         const request = parseModelRequest(JSON.parse(requestJson))
         const recordedAt = modelCount(data.recordedAt)
+        const reservedInput = budget?.inputUpperBoundTokens ?? null
+        const upperBound =
+          reservedInput === null ? null : modelCount(reservedInput)
         const { call } = request
+        scope.assertThreadWrite(principal.profileId, execution.threadId)
         const admission = requireActiveAdmission(db, scope, execution)
-        const driver = admission?.configuration.driver
+        if (!admission) return false
+        const driver = admission.configuration.driver
         if (
-          driver?.kind !== 'native-loop' ||
+          driver.kind !== 'native-loop' ||
+          (budget !== undefined &&
+            !isDeepStrictEqual(
+              admission.context.budget,
+              budget.expectedBudget,
+            )) ||
           (call.purpose.type === 'step' &&
             !isDeepStrictEqual(driver.model, request.configuration.model))
         )
@@ -371,26 +535,8 @@ export function createSqliteModelAttemptRepository(
           )
           .get(...filter.bindings)
         const previous = previousRow && decodeAttempt(previousRow)
-        if (previous === null) {
-          if (call.attempt !== 1) return false
-        } else if (
-          call.attempt !== previous.request.call.attempt + 1 ||
-          previous.settlement === null ||
-          (previous.settlement.status === 'completed' &&
-            previous.settlement.result?.status === 'completed' &&
-            (previous.settlement.result.finishReason === 'stop' ||
-              previous.settlement.result.finishReason === 'tool-calls')) ||
-          previous.hostEpoch !== hostEpoch ||
-          !isDeepStrictEqual(execution, previous.execution) ||
-          !isDeepStrictEqual(call.purpose, previous.request.call.purpose) ||
-          !isDeepStrictEqual(
-            request.configuration,
-            previous.request.configuration,
-          ) ||
-          !isDeepStrictEqual(request.input, previous.request.input)
-        ) {
+        if (!followsPreviousAttempt(previous, execution, hostEpoch, request))
           return false
-        }
 
         // 同一普通 step 串行登记。已有可进入历史的结果时不能再次生成该 step。
         if (call.purpose.type === 'step') {
@@ -415,12 +561,23 @@ export function createSqliteModelAttemptRepository(
             )
           if (taken !== null) return false
         }
+        if (
+          !withinModelAttemptBudget(
+            db,
+            admission,
+            upperBound,
+            request.configuration.settings.maxOutputTokens,
+          )
+        )
+          return false
+
+        // 预留和原请求共用一行与同一写事务。
         const inserted = db
           .query(
             `INSERT INTO harness_model_attempts
            (profile_id, thread_id, turn_id, model_request_id, attempt, subject_id,
-            host_epoch, agent_instance_id, recorded_at, request_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            host_epoch, agent_instance_id, recorded_at, request_json, input_upper_bound_tokens)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (profile_id, thread_id, turn_id, model_request_id, attempt) DO NOTHING`,
           )
           .run(
@@ -434,6 +591,7 @@ export function createSqliteModelAttemptRepository(
             execution.agentInstanceId,
             recordedAt,
             requestJson,
+            upperBound,
           )
         return inserted.changes === 1
       }),

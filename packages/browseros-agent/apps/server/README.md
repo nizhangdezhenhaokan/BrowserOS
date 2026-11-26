@@ -4,6 +4,16 @@
 
 > **运行时：** [Bun](https://bun.sh) · **框架：** [Hono](https://hono.dev) · **AI：** [Vercel AI SDK](https://sdk.vercel.ai) · **许可证：** [AGPL-3.0](../../../../LICENSE)
 
+## Harness WebSocket
+
+`@browseros/server/harness/websocket` 导出 `createHarnessWebSocket()`。将它作为 `createHostLifecycle()` 的 `controlPlane`，并在同一装配中提供 Core Bootstrap、精确 Origin 白名单和可信认证函数。入口在 `127.0.0.1` 的独立端口监听 `/harness/ws`，支持显式设置连接、消息、普通待处理请求和订阅容量。每条连接为取消和审批各保留一个请求名额，发送队列计入这两个名额。关闭时先停止接纳并释放套接字和订阅，再由 Boot 排空 Core 与 SQLite。
+
+2026-11-25 接入独立 WebSocket Host，使用测试身份和真实 SQLite 验证启动、关闭和断线接续。生产凭据与 Profile 认证待实际扩展握手验收。Driver 能力从 Boot 的注册结果派生。当前编译入口启动现有 `Application`，独立 Harness 产物握手在 CoreReady 路线图单列。 [App Server](../../packages/harness/app-server/README.md) · [真实传输测试](../../packages/harness/storage/tests/integration/native-loop-sqlite.test.ts)
+
+下行短消息保持单条 JSON 文本。长消息按实际 UTF-8 字节拆分，收到完整消息后才应用原事件游标。客户端接入方式见 [Harness WebSocket 编解码](../../packages/harness/protocol/src/rpc/websocket-framing.ts)。
+
+2026-11-25 下行分片共用每连接的有序写入和 drain 背压，覆盖长回答的完成事件、历史响应及中途断线回补。
+
 ## 架构
 
 ```text

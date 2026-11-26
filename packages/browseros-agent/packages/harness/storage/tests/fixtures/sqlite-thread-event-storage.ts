@@ -69,6 +69,7 @@ export async function openThreadEventStorage({
             context: {
               run: context.run,
               recordWrite: () => {},
+              recordRows: () => {},
               recordToolInvocation: () => {},
             },
             validateCommit: (batch) => batch,

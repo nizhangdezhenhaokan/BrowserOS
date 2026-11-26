@@ -319,14 +319,28 @@ test('取消历史查询后关闭仍等待原读取释放，不提前返回 stop
 })
 
 describe('Core 静态装配与显式启动', () => {
-  test('构造不做 I/O 或启动工作，只公开七方法、启动与 owner', async () => {
+  test('构造不做 I/O 或启动工作，公开实际 Driver 描述和九方法', async () => {
     const h = harness(),
       core = h.create()
-    expect(Object.keys(core).sort()).toEqual(['facade', 'owner', 'start'])
+    expect(Object.keys(core).sort()).toEqual([
+      'driverDescriptors',
+      'facade',
+      'owner',
+      'start',
+    ])
+    expect(core.driverDescriptors).toEqual(
+      h.dependencies.drivers.map(({ kind, capabilities }) => ({
+        kind,
+        capabilities,
+      })),
+    )
+    expect(Object.isFrozen(core.driverDescriptors)).toBe(true)
     expect(Object.keys(core.facade).sort()).toEqual([
       'createThread',
       'interruptTurn',
       'listThreads',
+      'openThreadEvents',
+      'readEvents',
       'readHistory',
       'readThread',
       'readTurn',

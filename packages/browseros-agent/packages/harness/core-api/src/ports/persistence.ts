@@ -38,9 +38,11 @@ import type {
 import type { HarnessLifecycleEvent } from '@browseros/harness-protocol/events/lifecycle'
 import type { TurnConfigurationSnapshot } from '../configuration'
 import type {
+  ExecutionBudgetLimits,
   ExecutionContext,
   TurnExecutionContext,
 } from '../execution-context'
+import type { ContextCompactionCheckpoint } from './context'
 import type {
   ModelCallIdentity,
   ModelRequestSnapshot,
@@ -84,8 +86,11 @@ export type PersistenceScope = Readonly<
       }
   )
 
-/** 单次数据库操作的取消信号，不保存到记录，也不直接取消已接纳 Turn。 */
+/** 单次数据库操作的取消和调度选项。 */
 export interface PersistenceOperationOptions {
+  /** 可信取消或审批操作可使用后端的保留名额。授权及事务规则仍按原 scope 核对。 */
+  readonly priority?: 'control'
+
   /** 提交已确认后触发取消也不能把结果改成回滚；未知提交结果必须另行核对。 */
   readonly signal?: AbortSignal
 }
@@ -164,6 +169,12 @@ export interface ModelAttemptTarget {
   readonly call: ModelCallIdentity
 }
 
+/** 当前执行原账户的可用模型余额。null 表示该项无上限。 */
+export type RemainingModelBudget = Pick<
+  ExecutionBudgetLimits,
+  'maxModelAttempts' | 'maxInputTokens' | 'maxOutputTokens'
+>
+
 /** 保留监督结果和独立的 Provider 观察，取消后仍可有已知用量。 */
 export interface ModelAttemptSettlement {
   readonly settledAt: number
@@ -176,12 +187,19 @@ export interface PersistedModelAttempt {
   readonly execution: ModelAttemptTarget['execution']
   readonly recordedAt: number
   readonly request: ModelRequestSnapshot
+  /** 完整输入的预留上界。旧记录或未计量记录保留 null。 */
+  readonly inputUpperBoundTokens: number | null
   /** null 表示原结算尚未记录，重启后派发与计费仍可能未知。 */
   readonly settlement: ModelAttemptSettlement | null
 }
 
 /** 同一次读取事务中的历史事实，Core 从完整输入、结果和工具反馈重建模型消息。 */
 export interface PersistedModelHistoryFacts {
+  /** 有效历史的顺序索引只带身份，摘要正文来自已校验的检查点。 */
+  readonly effective?: {
+    readonly order: readonly string[]
+    readonly checkpoints: readonly ContextCompactionCheckpoint[]
+  }
   readonly throughSeq: ThreadEventCursor
   readonly activeTurnId: ThreadSnapshot['activeTurnId']
   readonly inputs: readonly {
@@ -189,6 +207,7 @@ export interface PersistedModelHistoryFacts {
     readonly seq: ThreadEventCursor
     readonly content: readonly ModelTextPart[]
   }[]
+  /** 普通 step 的投影事实，辅助压缩尝试按原调用身份点查。 */
   readonly attempts: readonly {
     readonly turnId: Turn['turnId']
     readonly call: ModelCallIdentity
@@ -270,11 +289,31 @@ export interface PersistenceReadView {
     readonly read: (
       target: ModelAttemptTarget,
     ) => Promise<PersistedModelAttempt | null>
-    /** 读取同一授权 Thread 的完整事实。超过总记录上限时失败，不返回截断历史。 */
+    /** 默认读取原始记录。effective 仅对仍生效的检查点和未覆盖记录计数，超限时整次读取失败。 */
     readonly history: (
       threadId: Thread['threadId'],
       maxRecords: number,
+      mode?: 'effective',
     ) => Promise<PersistedModelHistoryFacts | null>
+    /** 只读取真实活跃执行的剩余额度。首次接纳在写事务中重新核对。 */
+    readonly remainingBudget: (
+      execution: ModelAttemptTarget['execution'],
+    ) => Promise<RemainingModelBudget | null>
+  }
+  /** 同一事务快照内当前主体的私有上下文压缩检查点。 */
+  readonly contextCompactions: {
+    /** 按首次写入的 ID、检查点 revision 和完整来源边界核对提交。 */
+    readonly read: (
+      target: Pick<
+        ContextCompactionCheckpoint,
+        'compactionId' | 'revision' | 'source'
+      >,
+    ) => Promise<ContextCompactionCheckpoint | null>
+    /** 按持久写入顺序返回同一 Thread 的检查点，超过上限时拒绝。 */
+    readonly list: (
+      threadId: Thread['threadId'],
+      maxRecords: number,
+    ) => Promise<readonly ContextCompactionCheckpoint[]>
   }
   /** 私有调用按当前 Profile、主体和原调用所属 Thread 的授权范围点查。 */
   readonly toolInvocations: {
@@ -314,6 +353,13 @@ export interface PersistenceReadView {
  * 回调内可见自己的暂存写入；只有提交前校验完成的投影才可对外发布。
  */
 export interface PersistenceTransaction extends PersistenceReadView {
+  /** 支持增量投影的后端按提交水位维护完整检查点。只返回目标 Turn 的 Item、
+   * 目标和活跃 Turn 的行，供本次写事务演算，不可将此工作集作为完整检查点保存。 */
+  readonly readTurnProjection?: (
+    threadId: string,
+    turnId: string,
+  ) => Promise<Pick<ThreadProjectionCheckpoint, 'turns' | 'items'>>
+
   /** 事件唯一追加入口，不允许覆盖/删除已提交事实或直接传入陌生事件名。 */
   readonly events: PersistenceReadView['events'] & {
     /**
@@ -366,17 +412,29 @@ export interface PersistenceTransaction extends PersistenceReadView {
     readonly insert: (admission: PersistedTurnAdmission) => Promise<void>
   }
   readonly modelAttempts: PersistenceReadView['modelAttempts'] & {
-    /** 暂存原请求。重复或非当前执行返回 false，调用方只有确认首次提交才可派发。 */
+    /** 按原接纳预算核对累计额度并暂存原请求。只有确认首次提交才可派发。 */
     readonly admit: (
       attempt: Pick<
         PersistedModelAttempt,
         'execution' | 'recordedAt' | 'request'
       >,
+      budget?: {
+        /** Core 捕获的原预算，与事务内接纳事实一致才可登记。 */
+        readonly expectedBudget: TurnExecutionContext['budget']
+        /** 同一完整请求的输入上界。有限输入额度要求此值已知。 */
+        readonly inputUpperBoundTokens: PersistedModelAttempt['inputUpperBoundTokens']
+      },
     ) => Promise<boolean>
     /** 只结算原未结算尝试。返回 false 时按原身份只读核对，不能重发模型请求。 */
     readonly settle: (
       target: ModelAttemptTarget,
       settlement: ModelAttemptSettlement,
+    ) => Promise<boolean>
+  }
+  readonly contextCompactions: PersistenceReadView['contextCompactions'] & {
+    /** Core 先复核完整历史；过期水位、重复身份或已使用的来源版本返回 false。 */
+    readonly insert: (
+      checkpoint: ContextCompactionCheckpoint,
     ) => Promise<boolean>
   }
   /** 首次接纳由全库唯一 invocationId 保护，记录归属从可信写范围取得。 */
@@ -467,6 +525,14 @@ export type PersistenceWriteResult<TValue> =
  * 不公开手动 commit/rollback/close，也不自动重试已经开始的回调、模型或工具副作用。
  */
 export interface HarnessPersistence {
+  /** 观察指定 Thread 的提交提示，由 Core 在授权后使用。提示可能合并、重复或来自未确认提交，
+   * 消费者须重新授权并从持久游标回读。同步返回释放函数。 */
+  readonly watchThreadCommits?: (
+    profileId: Thread['profileId'],
+    threadId: Thread['threadId'],
+    wake: () => void,
+  ) => () => void
+
   /**
    * 在单次一致数据库快照中执行有限读取，结束即释放；失败 reject，不修复或启动执行。
    * 分页请求可使用不同读事务，但固定窗口/cursor 的历史边界必须保持一致。

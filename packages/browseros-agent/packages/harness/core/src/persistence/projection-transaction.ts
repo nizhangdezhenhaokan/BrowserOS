@@ -182,6 +182,27 @@ export async function loadProjection(
   return state
 }
 
+/** 常规写入只演算目标 Turn。旧持久化适配器仍可从完整检查点回放。 */
+export async function loadTurnProjection(
+  tx: PersistenceTransaction,
+  thread: ReadonlyData<ThreadSnapshot>,
+  turnId: string,
+  checkOwner: () => void,
+): Promise<ThreadProjectionCheckpoint> {
+  if (!tx.readTurnProjection) return loadProjection(tx, thread, checkOwner)
+  const { turns, items } = await tx.readTurnProjection(
+    thread.thread.threadId,
+    turnId,
+  )
+  checkOwner()
+  return {
+    projectorVersion: CORE_PROJECTOR_VERSION,
+    snapshot: thread,
+    turns,
+    items,
+  }
+}
+
 /** 核对每个 append 的分配位置与原样回传；同步工厂最多执行一次。 */
 export async function appendLifecycleFact(
   transaction: PersistenceTransaction,
@@ -235,15 +256,24 @@ export async function saveTurnProjection(
   state: ThreadProjectionCheckpoint,
   original: Readonly<Turn>,
   updated: Readonly<Turn>,
+  events: readonly ReadonlyData<HarnessLifecycleEvent>[],
 ) {
   if (!same(original, updated)) await tx.turns.save(updated, original.status)
-  for (const item of state.items) {
-    const old = before.items.find((value) => value.itemId === item.itemId)
-    if (!old) await tx.items.insert(item)
-    else if (!same(old, item)) await tx.items.save(item, old.lastSeq)
+  // 同一 Item 可在批次内多次变动，只写入一次最终投影。
+  const changed = new Set(
+    events.flatMap((event) =>
+      'itemId' in event && event.type.startsWith('item/') ? [event.itemId] : [],
+    ),
+  )
+  for (const itemId of changed) {
+    const item = state.items.find((value) => value.itemId === itemId)
+    if (!item) throw new Error('追加的 Item 事实缺少最终投影')
+    const old = before.items.find((value) => value.itemId === itemId)
+    if (old) await tx.items.save(item, old.lastSeq)
+    else await tx.items.insert(item)
   }
   await tx.threads.save(state.snapshot, before.snapshot.throughSeq)
-  await tx.checkpoints.insert(state)
+  if (!tx.readTurnProjection) await tx.checkpoints.insert(state)
 }
 
 /** 原 Controller 的固定批次读取；现在恢复核对也实际消费，不以空观察证明回滚。 */

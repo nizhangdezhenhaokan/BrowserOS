@@ -12,11 +12,12 @@ GensideAI Native Harness 的进程内契约包，定义执行内核、App Server
 - [ports/persistence.ts](src/ports/persistence.ts) 已声明持久化访问范围、Turn 接纳记录、模型尝试与内部历史事实、工具调用和审批账本、公共检查点及统一读写视图。
 - [ports/model.ts](src/ports/model.ts) 已声明单次模型请求的消息、配置、attempt、准备句柄、完整快照、用量、结果与退出屏障，共 20 个类型或接口，均附简短中文注释。
 - [ports/context.ts](src/ports/context.ts) 已声明固定模型历史、内容来源、指令/数据/工具贡献、完整请求与容量计量、压缩需求及组装端口，共 17 个类型或接口，均附简短中文注释。
+- Compaction 端口声明单次受监督摘要回调、固定输入和待提交候选。 [ports/compaction.ts](src/ports/compaction.ts)
 - [ports/tool-executor.ts](src/ports/tool-executor.ts) 已声明工具描述/固定注册、三类真实来源、执行请求/规范 intent、审批消费/派发授权、操作观察/持久快照/提交确认、单次事件/退出及只读核对端口，共 19 个类型或接口，均附简短中文注释。
 - [ports/policy.ts](src/ports/policy.ts) 已声明审批要求、明确拒绝、带阶段的评估回执、三类来源请求、准备决定与派发复核及强制策略端口，共 8 个类型或接口，均附简短中文注释。
 - [ports/observability.ts](src/ports/observability.ts) 已声明固定操作、显式追踪关联/单 span、低基数指标、诊断白名单/本地投递、累计缺口及 Host 限时收尾控制器，共 19 个类型或接口，均附简短中文注释。
 - 公开的模型数据窄入口为 `@browseros/harness-core-api/ports/model-data`。Core 监督和 SQLite 仓储在各自捕获有限 JSON 后共用此校验。 [model-data.ts](src/ports/model-data.ts)
-- 根 workspace 已有 `packages/harness/*` 配置；初次建包时已补充 bun.lock 的 workspace 和包名解析条目，观察子入口已在首期加入。本轮只修复内部契约、消费者和文档，没有修改包配置、依赖或锁文件。
+- 根 workspace 已有 `packages/harness/*` 配置。包的 `exports` 包含 `./ports/compaction` 子入口，继续使用现有依赖声明和锁文件条目。
 - [执行上下文消费者](tests/execution-context.types.ts)、[配置消费者](tests/configuration.types.ts)、[驱动消费者](tests/execution-driver.types.ts)、[门面消费者](tests/runtime-facade.types.ts)、[持久化消费者](tests/persistence.types.ts)、[模型消费者](tests/model.types.ts)、[上下文消费者](tests/context.types.ts)、[工具消费者](tests/tool-executor.types.ts)、[策略消费者](tests/policy.types.ts)与[观察消费者](tests/observability.types.ts)覆盖正常组合及不应通过编译的用法；验证范围见下文。
 - 2026-11-06 组合审查发现的三处类型契约问题已修复并补回归；四组实现前接线事项仍待实现，详见下文组合审查，不将首期声明齐全当作已通过运行时验收。
 - 本包尚未实现认证、授权、预算治理、取消传播、资源释放、持久化或任何具体 Driver。声明接口不代表这些行为已经运行或通过验收。
@@ -81,7 +82,7 @@ Observability 是注入 Core/领域服务的窄观察面；boot/Host 单独持�
 
 `ExecutionBudgetLimits` 通过映射类型复用 protocol 的八个预算字段，并要求全部显式填写。每项为原协议的数值类型或 null；null 仅表示本层未设置该项上限，不取消根账户、Host、模型、工具或父执行的其他限制。它没有默认额度；请求中省略字段的可选 `TurnBudgetLimits` 不能直接充当有效上限。
 
-`accountId` 定位运行时的权威预算账本。本地子委派沿用根任务账户，并以更严格的本轮上限约束自己；子执行不能借新账户重置根额度。预留、消费、归还与并发检查尚未实现。远端未报告的 token 不能从类型中推断为已精确计量。
+`accountId` 定位运行时的权威预算账本。本地子委派沿用根任务账户，并以更严格的本轮上限约束自己。SQLite 模型账本核对累计次数和 token 预留，结算有已知用量时用实际值更新占用。子委派运行接线随对应入口建设。 [SQLite 模型仓储](../storage/README.md#私有模型调用仓储)
 
 `deadlineAt` 使用 Unix 毫秒安全整数或 null。Turn 的有效截止时间须由接纳时间、timeoutMs、父 deadline 和适用资源有效期收紧；审批和远端等待计入 protocol 定义的墙钟预算。null 仅表示本层无截止时间。安全整数、数值范围以及 deadline/timeout/父执行之间的关系由运行时校验，本文件不计算时间或创建计时器。
 
@@ -263,14 +264,15 @@ Core 须保证队列有界、等待期间可取消、当前权限变更会停止
 | 导出 | 用途 |
 | --- | --- |
 | `PersistenceScope` | 绑定 Host、主体、持久化授权关联和独立的 read/write 访问类型 |
-| `PersistenceOperationOptions` | 单次数据库操作的可选取消信号，不进入持久记录 |
+| `PersistenceOperationOptions` | 单次数据库操作的取消和控制调度选项 |
 | `PersistenceEventPosition` | 存储在事务内分配的事件格式、身份、范围、序号和时间 |
 | `PersistedTurnAdmission` | 公共 turn/start 的完整原请求、原凭据、配置及无运行句柄的执行快照 |
 | `InitialToolInvocation` | 已有 Turn 内可首次接纳的 `prepared` 工具快照 |
 | `PersistedToolApproval` | 原请求、事件位置、第一份决定及一次性消费 |
 | `PersistedToolObservation` | 规范输出缺失时保留的原派发状态、错误和效果 |
 | `ModelAttemptTarget` | 原执行实例与逻辑模型请求、attempt 和用途的点查关联 |
-| `PersistedModelAttempt` / `ModelAttemptSettlement` | 原 Host、完整冻结请求、监督状态以及原规范结果和累计用量 |
+| `RemainingModelBudget` | 原账户当前可用的模型次数和输入、输出 token 额度 |
+| `PersistedModelAttempt` / `ModelAttemptSettlement` | 原 Host、完整冻结请求、输入 token 预留、监督状态以及原规范结果和累计用量 |
 | `PersistedModelHistoryFacts` | 同一快照的事件水位、原输入、私有模型记录和实际工具反馈 |
 | `ThreadProjectionCheckpoint` | 有版本的完整公共 Thread/Turn/Item 投影检查点 |
 | `PersistenceReadView` | 同一读取快照中的受控只读仓储 |
@@ -290,6 +292,8 @@ read 回调在一次一致数据库快照中读取，结束后释放视图；查
 写回调最多执行一次，只允许有限的数据库工作，不在其中调用模型、工具、网络、插件 Hook 或广播，也不嵌套事务。只在进入回调前、尚无事务工作开始的安全边界处理写入竞争，不能隐式重跑已经开始的回调。Storage 须跟踪所有已开始操作并完成收尾，任何仓储操作失败都会使事务不可提交，即使调用方捕获异常也不能留下部分成功。回调完成后的新操作须被拒绝。
 
 PersistenceOperationOptions.signal 只控制当前数据库操作；尚未开始时已取消不得调用回调，提交前取消须尝试完整回滚，已确认提交后取消不能改写结果。它不进入记录，也不直接取消已接纳 Turn。read 的失败可以 reject；write 的已观察结果必须按下述四种状态分类，意外 reject 也不能被解释为安全回滚。
+
+可信取消与审批可通过 `priority: 'control'` 使用后端的保留队列。支持 `watchThreadCommits` 的持久化适配器提供 Profile 和 Thread 范围内的提交提示。Core 按原订阅授权从持久游标读取事件，提示本身可以合并，也可能来自需要核对的提交。
 
 ### 仓储与事实
 
@@ -313,11 +317,19 @@ threads.insert 可在事务内暂存 throughSeq=0、无活跃 Turn 的新行，�
 
 Core 计算状态与投影，Storage 在提交前保证事实、Thread/Turn/Item 必需投影、接纳记录和活跃槽位一起一致落库；缺少事实、投影滞后、错误外键或无关联写入不能形成部分提交。写回调中可以读到自己的暂存变更，不代表这些中间值已成为可发布的公共快照。端口没有手动 commit/rollback/close、底层连接、通用 KV、事件覆盖/删除或任意 SQL 入口。
 
+写事务可提供 `readTurnProjection(threadId, turnId)`，返回指定 Turn 的 Item 以及指定和活跃 Turn 的行。支持此入口的后端负责按水位生成、校验和轮转完整公共检查点。Core 继续为使用完整检查点接口的其他适配器保存完整前态。 [事务契约](src/ports/persistence.ts)
+
 ### 接纳、历史与检查点
 
 PersistedTurnAdmission 保存完整已解析 TurnStartParams，包括原请求预算，以及原 created 凭据、固定配置和实际执行身份/父子关联、有效预算、期限、历史授权关联。Core 比较完整请求，不能只比较文本，也不能用最新默认配置重新解释原请求；相同请求返回原凭据，冲突不得覆盖记录。记录与 created Turn、输入所需公共事实及接纳事件同事务存在，在约定重试窗口内不得因清理内存或 Turn 结束而丢失。
 
-模型尝试须在派发前取得首次提交确认。结算可保留取消后收到的规范回复与用量，监督状态单独表达。结算缺失时保留原请求，派发和计费可能仍未知。读取历史事实时以同一快照的事件水位和当前授权主体归属为界，超过总记录限制明确失败。Core 将这些事实投影为 `ContextHistorySnapshot`。 [SQLite 模型仓储](../storage/README.md#私有模型调用仓储)
+模型尝试须在派发前取得首次提交确认。结算可保留取消后收到的规范回复与用量，监督状态单独表达。结算缺失时保留原请求，派发和计费可能仍未知。读取历史事实时以同一快照的事件水位和当前授权主体归属为界。`modelAttempts.history(threadId, maxRecords, 'effective')` 返回仍生效的检查点及未覆盖记录，二者合计超限时失败。省略第三个参数时按原始记录计数。Core 将这些事实投影为 `ContextHistorySnapshot`。 [SQLite 模型仓储](../storage/README.md#私有模型调用仓储)
+
+`modelAttempts.admit()` 在原写事务中读取当前 Turn 的持久预算，累计普通 step 和辅助摘要的用量，并暂存新请求及完整输入上界。Core 提供的预算快照用于核对原接纳归属，有限输入额度要求可验证的上界。首次点查中的 `inputUpperBoundTokens` 允许为 null，用于保留缺少原预留的记录。 [模型接纳端口](src/ports/persistence.ts)
+
+`modelAttempts.remainingBudget()` 按当前授权和实际执行身份读取原账户余额，可与有效历史在同一读事务获取。各额度保留 `null` 表示无上限，已耗尽的额度返回 `0`。外层 `null` 表示没有匹配的活跃执行。派发资格仍由接纳时的写事务核验。 [余额端口](src/ports/persistence.ts)
+
+`contextCompactions` 与模型账本共用事务视图，直接使用 `ContextCompactionCheckpoint`。`read` 按原检查点身份、revision 及完整来源边界确认一条记录。`list` 按持久写入顺序提供完整且有界的结果。写事务的 `insert` 只接受首次暂存，Core 在同一事务中复核完整有效历史及覆盖范围后决定提交。 [SQLite 压缩检查点仓储](../storage/README.md#私有上下文压缩检查点)
 
 `InitialToolInvocation` 从统一工具快照收窄到已有 Turn 下的首次准备记录，`intent` 和 `authorization` 为 `null`。`admit` 返回 `true` 表示在写事务中已暂存，重复 ID 返回 `false` 并由调用方决定回滚。点查按当前授权读取，可返回原 Host 的历史快照及占用证据。`advance` 比较当前快照，授权推进与必要的审批消费在同一事务提交。
 
@@ -406,7 +418,7 @@ events、唯一明确结果、EOF 和 finished 含义不同。Core 必须并行�
 | 导出 | 用途 |
 | --- | --- |
 | `ContextHistoryBoundary` | 同一 Profile/Thread 的事件水位、内部投影版本和历史 revision |
-| `ContextCompactionCheckpoint` | 已提交的完整压缩摘要、原覆盖单元、来源边界及策略版本 |
+| `ContextCompactionCheckpoint` | 完整压缩摘要、原覆盖单元、来源边界及策略版本。正式入历史前须确认提交 |
 | `ContextSource` | 事件、原 Turn 模型/工具、指令、技能、资源、运行事实、工具描述与压缩来源 |
 | `ContextHistoryUnit` | 保持调用/反馈配对的不可拆分历史单元及保留要求 |
 | `ContextHistorySnapshot` | 固定逻辑观察点的全部有效内部历史 |
@@ -449,7 +461,7 @@ ContextTokenEstimate 明确区分 estimatedTokens 与可保证的 upperBoundToke
 
 本期把压缩需求显式交还 Core，由其协调 compaction 领域服务；压缩如需模型，通过独立 modelRequestId/attempt、同一预算/授权/取消监督执行。组装端口没有可调用模型句柄、CompactionService 实现或自动循环。候选不保证摘要会变小，Core 必须限制重试/无进展次数；压缩提交前按原 Profile/Thread/revision/覆盖单元检查，不能只比较 seq，也不能在 Context 内删除原事实。摘要仅在提交后作为带来源的 user 数据重新投影，保留策略版本、完整摘要和覆盖单元，不把公开 context_compaction.summary 当内部摘要。
 
-压缩后重新取得有效历史 revision、重新组装及完整计量；输入语义改变时新建逻辑模型请求，不能在已固定 modelRequestId 下偷偷替换输入。普通模型重试沿用固定输入/来源，使用新 attempt，不重新采样 live 页面或时间。具体压缩策略、辅助请求格式、检查点同事务仓储及安全反馈裁剪仍属于后续领域/Core 实现，类型不代表这些行为已完成。
+压缩后重新取得有效历史 revision、重新组装及完整计量。输入语义改变时新建逻辑模型请求。普通模型重试沿用固定输入和来源，使用新 attempt。候选构造与持久读取通过 `ports/context-data` 共用摘要单元和有效历史 revision 的生成规则。 [共享数据规则](src/ports/context-data.ts)
 
 ### 取消、稳定结果与实现范围
 
@@ -457,7 +469,24 @@ ContextTokenEstimate 明确区分 estimatedTokens 与可保证的 upperBoundToke
 
 readonly 不自动复制/冻结，来源和数值类型也不会证明数据库归属或真实上界。可信入口须先物化稳定历史/贡献，所有变换结束后再校验完整请求、来源和容量；跨等待前处理严格 JSON、getter/隐藏属性/非法原型/循环等问题，实际记录和派发必须使用同一份最终数据，不能在检查后改读可变别名。已识别问题用 blocked 的内部分类与脱敏 TurnError 摘要表示，没有新增公共 RPC 错误码；授权/取消及意外实现错误仍可 reject，不能原样暴露异常或 AbortSignal.reason。
 
-`@browseros/harness-context/service` 已实现固定快照、配对与来源校验、容量计量、候选压缩及取消等待。真实 SQLite 与 FakeModel 的组合验证覆盖实际请求落盘和派发。生产 tokenizer、压缩策略、检查点提交和运行接线各自沿用对应端口。 [Context 实现](../context/README.md)
+`@browseros/harness-context/service` 已实现固定快照、配对与来源校验、容量计量、候选压缩及取消等待。真实 SQLite 与 FakeModel 的组合验证覆盖实际请求落盘和派发。生产 tokenizer、压缩策略及运行接线各自沿用对应端口。 [Context 实现](../context/README.md) · [压缩端口](#portscompactionts)
+
+## ports/compaction.ts
+
+| 导出 | 用途 |
+| --- | --- |
+| `CompactionModelInput` | 复用 `ModelInput`，固定空工具列表与 `toolChoice: 'none'` |
+| `CompactionRequest` | 原计划、原快照、固定检查点身份、合并的取消信号及 Core 摘要回调 |
+| `CompactionResult` | 复用检查点和有效历史类型，承载待提交的冻结候选 |
+| `CompactionService` | 一次候选校验、摘要请求和检查点构造 |
+
+Core 核对计划与本次执行的归属，物化同一边界下的历史，并合并 Turn、单次操作和期限信号。Compaction 核对完整原边界与覆盖单元，校验通过后至多调用一次 `runModel(input, signal)`。该回调只接收规范模型数据和本次信号。Core 捕获原 Turn 的授权、预算及模型配置，分配辅助 `compaction` attempt，在派发前记录请求并确认本次收尾及结果、用量结算后交回 `completed`。取消、故障和未确认的 attempt 通过拒绝结束。完成原因和摘要文本仍由策略校验。
+
+调用开始前及回调收尾后检查取消。构造成功时返回的 `checkpoint` 和 `effectiveHistory` 是待提交数据。Core 负责在写事务中再次核对原 Profile、Thread、事件水位、投影版本、历史 revision 和覆盖区间。提交未知时沿用原身份核对。确认提交后重新组装并对完整输入计量。
+
+Compaction 已实现 `compact()` 的候选编排。Core 的 `runCompaction()` 提供受监督回调、事务内复核以及确认提交后的重新计量。真实 SQLite 集成使用 FakeModel 验证调用与结算。 [服务实现](../compaction/README.md#服务入口) · [Core 压缩](../core/README.md#core-上下文压缩)
+
+DeepSeek Harness `47f943859b` 的 `RegionDependencies.summarize` 将区间组装和摘要执行分开，但输入和执行关联基于 Agent 与 Session，`CompactionEngine` 持有 Cordis 服务与历史替换职责。Codex `67f0994b53` 由 `run_auto_compact()` 选择压缩实现，局部实现收齐完整输出并记录用量。这里复用本项目 Context 与 Model 数据类型，采用单次 Core 回调和候选提交流程。 [DeepSeek 回调](../../../../../../deepseek-harness/packages/compaction/compaction-basic/src/region.ts#L27) · [DeepSeek 服务](../../../../../../deepseek-harness/packages/compaction/compaction/src/index.ts#L96) · [Codex 调度](../../../../../../codex/codex-rs/core/src/session/turn.rs#L1592) · [Codex 结果收尾](../../../../../../codex/codex-rs/core/src/compact.rs#L825)
 
 ## ports/tool-executor.ts
 
@@ -831,3 +860,34 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 ### 2026-11-23 标记活跃历史输入并复用模型消息校验
 
 - 内部历史增加 `activeInput` 和共享投影版本，供 Context 核对当前 Turn 的接纳输入。提取同一个规范消息校验供最终模型请求和历史消费。 [Context 端口](src/ports/context.ts) · [模型数据校验](src/ports/model-data.ts)
+
+### 2026-11-23 声明 Compaction 协作端口
+
+- 新增 `ports/compaction` 包子入口，固定单次 Core 回调的输入、完成结果和取消边界。摘要策略及检查点构造已使用共享类型，服务编排、模型调用和事务提交随对应实现接线。 [端口](src/ports/compaction.ts) · [编译期消费者](tests/compaction.types.ts)
+- Harness 类型检查通过，覆盖有工具输入、普通 step 关联、取消结果和越权提交的拒绝样例。29 项 Compaction、19 项 Context、7 项真实 SQLite 模型账本回归及 Biome 检查通过。真实压缩回调与提交待运行时接线验证。
+
+### 2026-11-23 Compaction 服务消费协作端口
+
+- Compaction 已通过现有端口编排校验、单次摘要回调和候选构造。7 项服务测试验证回调调用范围和取消等待，类型检查通过。 [服务编排](../compaction/README.md#服务入口)
+
+### 2026-11-23 接入私有压缩检查点事务视图
+
+- 统一读写视图新增 `contextCompactions`，复用既有检查点类型。真实 SQLite 集成覆盖按原身份核对、范围隔离和回滚，编译检查覆盖所有事务视图消费者。 [仓储](../storage/README.md#私有上下文压缩检查点)
+
+### 2026-11-24 共用压缩替换规则
+
+- `ports/context-data` 提取已用的区间定位、身份和替换算法，由 Compaction 构造和 Core 重放共同消费。模型历史事实只包含普通步骤，辅助 attempt 继续通过原账本关联点查。Harness 编译检查通过。 [共享规则](src/ports/context-data.ts)
+
+### 2026-11-24 模型接纳携带预算和输入上界
+
+- 模型接纳和点查复用原尝试身份，增加预算核对和输入预留。真实 SQLite 集成验证累计次数、用量缺失、结算差额和拒绝零派发。 [预算实现](../core/src/loop/model-attempt-budget.ts)
+
+### 2026-11-24 暴露普通步骤的模型余额
+
+- 复用原有效预算字段声明 `RemainingModelBudget`，供普通步骤与历史同事务预读。真实 SQLite 验证结算与摘要之后的新余额，以及写事务的重新核验。 [普通模型步骤](../core/README.md#普通模型步骤)
+
+- 2026-11-25 新增有效历史读取模式，原始读取调用保持兼容。普通模型步骤的文件库集成验证了两种模式在同一记录上限下的行为。 [回归测试](../storage/tests/integration/context-compaction-sqlite.test.ts)
+
+- 2026-11-25 写事务增加可选的单轮投影读取入口，支持后端定期生成完整公共检查点。SQLite 集成验证短回复多轮写入和重开回放。 [回归测试](../storage/tests/integration/core-sqlite.test.ts)
+
+- 2026-11-25 持久化端口增加可选的控制调度和提交提示，保持授权事件窗口与事务确认规则。 [契约](src/ports/persistence.ts)

@@ -44,12 +44,15 @@ function setup(maxCalls = 1) {
     readTurn: invoke,
     interruptTurn: invoke,
     readHistory: invoke,
+    readEvents: invoke,
+    openThreadEvents: invoke,
   }
   let notifications = 0
   const input = {
     threads: services,
     turns: services,
     history: services,
+    events: services,
     maxCalls,
     onUnconfirmedThread: () => {
       notifications++
@@ -64,7 +67,7 @@ function setup(maxCalls = 1) {
   }
 }
 
-test('七方法均透传原参数和选项，不暴露 owner，构造不调用服务', async () => {
+test('九方法均透传原参数和选项，不暴露 owner，构造不调用服务', async () => {
   const h = setup(),
     runtime = h.create()
   expect(h.calls).toHaveLength(0)
@@ -88,7 +91,13 @@ test('七方法均透传原参数和选项，不暴露 owner，构造不调用�
   expect(await runtime.facade.readHistory(caller, params, options)).toBe(
     refusal,
   )
-  expect(h.calls).toHaveLength(7)
+  await runtime.facade.readEvents(caller, { ...params, afterSeq: 0 }, options)
+  await runtime.facade.openThreadEvents(
+    caller,
+    { ...params, afterSeq: 0 },
+    options,
+  )
+  expect(h.calls).toHaveLength(9)
   expect(h.calls[6]?.[0]).toBe(caller)
   expect(h.calls[6]?.[1]).toBe(params)
   expect(h.calls[6]?.[2]).toBe(options)

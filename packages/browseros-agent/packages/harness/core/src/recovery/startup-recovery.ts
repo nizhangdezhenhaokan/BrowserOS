@@ -30,6 +30,7 @@ import {
   appendLifecycleFact,
   captureWriteConfirmation,
   loadProjection,
+  loadTurnProjection,
   readLifecycleBatch,
   saveTurnProjection,
 } from '../persistence/projection-transaction'
@@ -407,8 +408,11 @@ export function createStartupRecovery(
           signal.throwIfAborted()
           if (!same(current, evidence.turn))
             throw new Error('恢复原 Turn 仓储行与核对快照不一致')
-          const before = await loadProjection(tx, thread, () =>
-            signal.throwIfAborted(),
+          const before = await loadTurnProjection(
+            tx,
+            thread,
+            admission.proposedExecution.turnId,
+            () => signal.throwIfAborted(),
           )
           const original = before.turns.find(
             (turn) => turn.turnId === admission.proposedExecution.turnId,
@@ -457,7 +461,14 @@ export function createStartupRecovery(
           })
           if (!original || !updated || updated.status !== 'interrupted')
             throw new Error('恢复只能保存中断事实')
-          await saveTurnProjection(tx, before, state, original, updated)
+          await saveTurnProjection(
+            tx,
+            before,
+            state,
+            original,
+            updated,
+            batch.events,
+          )
           signal.throwIfAborted()
           action = 'commit'
           captured = freeze({

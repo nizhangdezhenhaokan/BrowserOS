@@ -40,7 +40,7 @@ export interface ContextHistoryBoundary {
   readonly revision: string
 }
 
-/** 已提交的内部压缩检查点，不等于公开 context_compaction Item 的展示说明。 */
+/** 内部压缩检查点数据，正式作为历史来源前须确认提交。 */
 export interface ContextCompactionCheckpoint {
   /** Core/压缩服务分配的持久身份，不使用 RPC 或本次模型请求身份替代。 */
   readonly compactionId: string

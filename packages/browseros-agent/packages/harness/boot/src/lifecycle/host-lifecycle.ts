@@ -17,7 +17,10 @@ export type HostPhase =
   | 'stopped'
 
 export type HostControlPlaneServices = Readonly<
-  Pick<CoreBootstrap, 'facade' | 'approvals'>
+  Pick<
+    CoreBootstrap,
+    'facade' | 'approvals' | 'respondApproval' | 'driverDescriptors'
+  >
 >
 
 export interface HostControlPlaneContext {
@@ -84,7 +87,9 @@ export async function createHostLifecycle({
   const boot = await createCoreBootstrap(bootstrap)
   const services = Object.freeze({
     facade: boot.facade,
+    driverDescriptors: boot.driverDescriptors,
     approvals: boot.approvals,
+    respondApproval: boot.respondApproval,
   })
   const startup = new AbortController()
   const context = Object.freeze<HostControlPlaneContext>({

@@ -221,6 +221,80 @@ export function createSqliteCheckpointReader(
   })
 }
 
+/** 当前头最多回放 31 条事件。每个版本独立保留最近三份完整投影。 */
+export const CHECKPOINT_INTERVAL = 32
+export const CHECKPOINT_RETENTION = 3
+
+/** 检查点已通过投影校验，复用同键幂等及内容冲突检查。 */
+export function storeSqliteCheckpoint(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  checkpoint: ThreadProjectionCheckpoint,
+) {
+  const {
+    projectorVersion,
+    snapshot: {
+      thread: { profileId, threadId },
+      throughSeq,
+    },
+  } = checkpoint
+  const json = JSON.stringify(checkpoint)
+  const { changes } = db
+    .query(
+      `INSERT INTO harness_checkpoints
+       (profile_id, thread_id, projector_version, through_seq, checkpoint_json)
+     VALUES (?, ?, ?, ?, ?) ON CONFLICT(profile_id, thread_id, projector_version, through_seq) DO NOTHING`,
+    )
+    .run(profileId, threadId, projectorVersion, throughSeq, json)
+  if (changes === 1) return
+  const previous = findLatestSqliteCheckpoint(
+    db,
+    scope,
+    threadId,
+    throughSeq,
+    projectorVersion,
+  )
+  if (JSON.stringify(previous) !== json)
+    throw new Error('SQLite 同版本、同边界检查点内容冲突')
+}
+
+/** 查到上一水位即可决定间隔，常规事务不取检查点正文。 */
+export function lastCheckpointSeq(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  threadId: string,
+  version: number,
+  throughSeq: number,
+) {
+  const filter = scope.whereThread(threadId)
+  const row = db
+    .query<{ through_seq: bigint }, (string | number)[]>(
+      `SELECT through_seq FROM harness_checkpoints WHERE ${filter.sql} AND projector_version = ?
+     AND through_seq <= ? ORDER BY through_seq DESC LIMIT 1`,
+    )
+    .get(...filter.bindings, version, throughSeq)
+  return Number(row?.through_seq ?? 0)
+}
+
+/** 所有同批检查点核对成功后，按同一 Thread 与版本进行轮转。 */
+export function pruneSqliteCheckpoints(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  threadId: string,
+  version: number,
+) {
+  const filter = scope.whereThread(threadId)
+  db.query(`DELETE FROM harness_checkpoints WHERE ${filter.sql} AND projector_version = ?
+    AND through_seq < (SELECT through_seq FROM harness_checkpoints WHERE ${filter.sql} AND projector_version = ?
+      ORDER BY through_seq DESC LIMIT 1 OFFSET ?)`).run(
+    ...filter.bindings,
+    version,
+    ...filter.bindings,
+    version,
+    CHECKPOINT_RETENTION - 1,
+  )
+}
+
 /** 写入仅接受当前投影版本，事件外键随同一写事务生效。 */
 export function createSqliteCheckpointRepository(
   db: LeasedDatabase,
@@ -243,27 +317,8 @@ export function createSqliteCheckpointRepository(
         if (projectorVersion !== currentVersion)
           throw new Error('SQLite 检查点与当前写入投影版本不一致')
 
-        const json = JSON.stringify(checkpoint)
         context.recordWrite(threadId, throughSeq)
-        // 适配 Codex 的冲突保留写法，再比较物化内容以区分幂等与冲突。
-        const { changes } = db
-          .query(
-            `INSERT INTO harness_checkpoints
-            (profile_id, thread_id, projector_version, through_seq, checkpoint_json)
-           VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(profile_id, thread_id, projector_version, through_seq) DO NOTHING`,
-          )
-          .run(profileId, threadId, projectorVersion, throughSeq, json)
-        if (changes === 1) return
-        const previous = findLatestSqliteCheckpoint(
-          db,
-          scope,
-          threadId,
-          throughSeq,
-          projectorVersion,
-        )
-        if (JSON.stringify(previous) !== json)
-          throw new Error('SQLite 同版本、同边界检查点内容冲突')
+        storeSqliteCheckpoint(db, scope, checkpoint)
       }),
   })
 }

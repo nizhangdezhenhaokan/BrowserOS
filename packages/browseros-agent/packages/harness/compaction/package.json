@@ -1,0 +1,18 @@
+{
+  "name": "@browseros/harness-compaction",
+  "version": "0.1.0",
+  "description": "GensideAI 内部模型历史压缩",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "dependencies": {
+    "@browseros/harness-context": "workspace:*",
+    "@browseros/harness-core-api": "workspace:*"
+  },
+  "exports": {
+    "./service": "./src/service.ts"
+  }
+}

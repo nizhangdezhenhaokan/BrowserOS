@@ -7,6 +7,7 @@ import type {
   ToolExecutionRequest,
   ToolOutput,
 } from '@browseros/harness-core-api/ports/tool-executor'
+import type { TurnBudgetLimits } from '@browseros/harness-protocol/app/turn'
 import type { SqliteStorageOptions } from '@browseros/harness-storage/api'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import { createToolExecutionLedger } from '../../../core/src/persistence/tool-execution-ledger'
@@ -46,6 +47,8 @@ export const fakeOutput: ToolOutput = {
 type Wait = ToolExecutorDependencies['waitForApproval']
 interface ToolHarnessOptions {
   readonly approvalRequired?: boolean
+  /** 由真实 Turn 接纳解析的请求额度。 */
+  readonly budget?: TurnBudgetLimits
   readonly execute?: () => Promise<ToolOutput>
   readonly wait?: (
     ledger: ReturnType<typeof createToolExecutionLedger>,
@@ -112,6 +115,7 @@ export async function openToolHarness(
         threadId: thread.threadId,
         clientRequestId: 'tool-turn-request',
         input: [{ type: 'text', text: '调用测试工具' }],
+        ...(options.budget === undefined ? {} : { budget: options.budget }),
       }),
     )
     // Context 组合测试借用接纳时已选定的真实 Driver 配置。

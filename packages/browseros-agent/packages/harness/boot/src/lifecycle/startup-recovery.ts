@@ -4,14 +4,15 @@ import {
   type StartupRecoveryDependencies,
 } from '@browseros/harness-core/recovery/startup-recovery'
 import { JsonValueSchema } from '@browseros/harness-protocol/rpc/schema'
+import type {
+  StartupTurnCursor,
+  StartupTurnTarget,
+} from '@browseros/harness-storage/api'
 import type { CoreBootstrapOptions } from '../core-bootstrap'
 
 type CheckStartup = CoreBootstrapOptions['core']['checkStartup']
 
-export interface BootStartupRecoveryTarget {
-  readonly scope: Parameters<StartupRecovery['recoverTurn']>[0]
-  readonly admission: Parameters<StartupRecovery['recoverTurn']>[1]
-}
+type RecoveryScope = Parameters<StartupRecovery['recoverTurn']>[0]
 
 export interface BootStartupRecoveryOptions
   extends Pick<
@@ -19,10 +20,11 @@ export interface BootStartupRecoveryOptions
     'clock' | 'verifyRecovery' | 'maxRecoveryFacts'
   > {
   readonly maxTargets: number
-  /** Host 在获得写入资格后提供完整的已授权工作集。 */
-  readonly loadTargets: (
-    ...args: Parameters<CheckStartup>
-  ) => Promise<readonly BootStartupRecoveryTarget[]>
+  /** Host 只为数据库发现的定位解析当前写范围，实际记录由授权读事务取得。 */
+  readonly resolveScope: (
+    target: Readonly<StartupTurnTarget>,
+    context: Parameters<CheckStartup>[0],
+  ) => Promise<RecoveryScope>
 }
 
 export interface BootStartupRecovery
@@ -37,12 +39,12 @@ export function createBootStartupRecovery(
   const { clock, maxTargets, maxRecoveryFacts } = options
   if (!Number.isSafeInteger(maxTargets) || maxTargets < 1)
     throw new Error('启动恢复工作集上限无效')
-  const loadTargets = options.loadTargets.bind(options)
+  const resolveScope = options.resolveScope.bind(options)
   const verifyRecovery = options.verifyRecovery.bind(options)
   let recovery: StartupRecovery | undefined
 
   return Object.freeze<BootStartupRecovery>({
-    async checkStartup(context, persistence) {
+    async checkStartup(context, persistence, scanStartupTurns) {
       const { hostEpoch, signal } = context
       signal.throwIfAborted()
       if (recovery) throw new Error('启动恢复句柄已使用')
@@ -56,16 +58,59 @@ export function createBootStartupRecovery(
       })
       recovery = owner
       try {
-        const input = await loadTargets(context, persistence)
-        signal.throwIfAborted()
-        if (!Array.isArray(input) || input.length > maxTargets)
-          throw new Error('启动恢复工作集无效或超出上限')
-        JsonValueSchema.parse(input)
-        // 先捕获整个工作集，后续等待期间 Host 修改原数组也不会替换目标。
-        const targets = structuredClone(input)
-        for (const { scope, admission } of targets) {
+        const targets: StartupTurnTarget[] = []
+        let after: StartupTurnCursor | undefined
+        do {
           signal.throwIfAborted()
-          const result = await owner.recoverTurn(scope, admission, { signal })
+          const page = await scanStartupTurns(
+            {
+              ...(after && { after }),
+              limit: Math.min(32, maxTargets - targets.length),
+            },
+            { signal },
+          )
+          if (page.targets.length + targets.length > maxTargets)
+            throw new Error('启动恢复工作集超出上限')
+          targets.push(...page.targets)
+          after = page.next ?? undefined
+          if (after && targets.length === maxTargets)
+            throw new Error('启动恢复工作集超出上限')
+        } while (after)
+
+        for (const target of targets) {
+          signal.throwIfAborted()
+          const input = await resolveScope(Object.freeze(target), context)
+          JsonValueSchema.parse(input)
+          const scope = structuredClone(input)
+          if (
+            scope.access !== 'write' ||
+            scope.hostEpoch !== hostEpoch ||
+            scope.principal.profileId !== target.profileId
+          )
+            throw new Error('启动恢复写范围与数据库目标不一致')
+          const record = await persistence.read(
+            scope,
+            (view) =>
+              view.admissions.find(target.threadId, target.clientRequestId),
+            { signal },
+          )
+          if (!record || record.receipt.turnId !== target.turnId)
+            throw new Error('启动恢复目标缺少匹配的原接纳')
+          const {
+            hostEpoch: previousHost,
+            principal,
+            execution,
+          } = record.context
+          const result = await owner.recoverTurn(
+            scope,
+            {
+              hostEpoch: previousHost,
+              principal,
+              request: record.request,
+              proposedExecution: execution,
+            },
+            { signal },
+          )
           if (result.status === 'blocked')
             throw new Error(`启动恢复受阻：${result.reason}`)
           if (result.status === 'unconfirmed')

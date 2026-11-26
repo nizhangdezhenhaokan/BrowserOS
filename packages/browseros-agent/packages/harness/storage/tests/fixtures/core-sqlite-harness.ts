@@ -183,7 +183,17 @@ export function coreOptions(
         driver: { kind: 'native-loop', capabilities },
       },
     }),
-    resolveAdmissionPlan: async () => ({ ok: true, value: admissionPlan }),
+    resolveAdmissionPlan: async ({ execution }) => ({
+      ok: true,
+      value: {
+        ...admissionPlan,
+        // 并发 Turn 各自持有原执行的资源作用域。
+        resources: {
+          ...admissionPlan.resources,
+          scopeId: `integration-${execution.agentInstanceId}`,
+        },
+      },
+    }),
     resolveOwnerScope: async () => scope(hostEpoch, 'write'),
     authorizeDispatch: async () => ({ ok: true, value: null }),
     verifySettlement: async () => ({ ok: true, value: null }),

@@ -106,11 +106,15 @@ export function captureScope(
   hostEpoch: string,
   requestParams: (request: CallerAccessRequest, value: unknown) => JsonValue,
 ): PersistenceScope {
-  // 本共享函数只有 Thread 三方法和公共历史两个实际消费方，不推广到其他写命令。
   if (
-    !['thread/create', 'thread/read', 'thread/list', 'history/read'].includes(
-      request.method,
-    )
+    ![
+      'thread/create',
+      'thread/read',
+      'thread/list',
+      'history/read',
+      'events/read',
+      'thread/subscribe',
+    ].includes(request.method)
   )
     throw new Error('共享范围捕获不支持此方法')
   const value = record(input)

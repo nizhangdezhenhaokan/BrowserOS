@@ -109,16 +109,31 @@ test('公共工厂强制校验提交，关闭排空后由新 Host 重开并读�
     } as const
     const started = deferred()
     const finish = deferred()
+    const committed = mock(() => {})
+    const other = mock(() => {})
+    const unwatch = persistence.watchThreadCommits?.(
+      thread.profileId,
+      thread.threadId,
+      committed,
+    )
+    const unwatchOther = persistence.watchThreadCommits?.(
+      'other-profile',
+      thread.threadId,
+      other,
+    )
     try {
-      expect(Object.keys(persistence).sort()).toEqual(['read', 'write'])
-      expect(Object.keys(owner)).toEqual(['close'])
+      expect(Object.keys(persistence).sort()).toEqual([
+        'read',
+        'watchThreadCommits',
+        'write',
+      ])
+      expect(Object.keys(owner).sort()).toEqual(['close', 'scanStartupTurns'])
       const invalid = await persistence.write(factoryScope, async (tx) => {
         await tx.threads.insert(thread)
         return { action: 'commit', value: null }
       })
       expect(invalid.status).toBe('failed')
       const active = persistence.write(factoryScope, async (tx) => {
-        started.resolve()
         await tx.threads.insert(thread)
         const fact = await tx.events.append(thread.threadId, 0, (position) => ({
           ...position,
@@ -128,10 +143,12 @@ test('公共工厂强制校验提交，关闭排空后由新 Host 重开并读�
         const checkpoint = projectEvent(null, fact)
         await tx.threads.save(checkpoint.snapshot, 0)
         await tx.checkpoints.insert(checkpoint)
+        started.resolve()
         await finish.promise
         return { action: 'commit', value: thread.threadId }
       })
       await started.promise
+      expect(committed).not.toHaveBeenCalled()
       const neverRead = mock(async () => null)
       const queued = rejectionOf(persistence.read(factoryScope, neverRead))
       const closing = owner.close()
@@ -147,7 +164,11 @@ test('公共工厂强制校验提交，关闭排空后由新 Host 重开并读�
         events: [{ eventId: 'event-1' }],
       })
       await closing
+      expect(committed).toHaveBeenCalledTimes(1)
+      expect(other).not.toHaveBeenCalled()
     } finally {
+      unwatch?.()
+      unwatchOther?.()
       finish.resolve()
       await owner.close()
     }
@@ -493,6 +514,51 @@ test('读写按 FIFO 执行，等写回调跨 await 提交后才交出连接', a
     work.resolve()
     cleanup.resolve()
     await close()
+  }
+})
+
+test('普通 SQLite 等待位满时仍接纳控制，连续四个控制请求后让普通读取继续', async () => {
+  const { lease, close } = await openLease(1)
+  const held = deferred()
+  const order: string[] = []
+  const active = lease.run(() => held.promise)
+  const ordinary = lease.run(() => {
+    order.push('ordinary')
+  })
+  const priority = { priority: 'control' } as const
+  const completed = deferred()
+  const control = (index: number) => {
+    order.push(String(index))
+    if (index === 5) completed.resolve()
+    // 新控制请求来自外部调用链，以免测试制造同一个事务重入。
+    if (index < 4) continuations[index - 1]?.resolve()
+  }
+  const continuations = [deferred(), deferred(), deferred()]
+  const more = continuations.map((gate, index) =>
+    gate.promise.then(() => lease.run(() => control(index + 3), priority)),
+  )
+  function cleanupContinuations() {
+    for (const gate of continuations) gate.resolve()
+  }
+  const first = lease.run(() => control(1), priority)
+  const second = lease.run(() => control(2), priority)
+  try {
+    await expect(lease.run(() => {}, priority)).rejects.toMatchObject({
+      reason: 'capacity',
+    })
+    await expect(lease.run(() => {})).rejects.toMatchObject({
+      reason: 'capacity',
+    })
+    held.resolve()
+    await Promise.all([active, ordinary, first, second])
+    await Promise.all(more)
+    await completed.promise
+    expect(order).toEqual(['1', '2', '3', '4', 'ordinary', '5'])
+  } finally {
+    held.resolve()
+    cleanupContinuations()
+    await close()
+    await Promise.allSettled(more)
   }
 })
 

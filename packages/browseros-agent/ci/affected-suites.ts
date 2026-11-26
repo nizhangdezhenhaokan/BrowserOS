@@ -103,8 +103,7 @@ export const SUITES: Record<string, SuiteConfig> = {
   },
   'harness-storage': {
     suite: 'harness-storage',
-    command:
-      'bun run ./scripts/run-bun-test.ts ./packages/harness/storage/tests ./packages/harness/context/tests',
+    command: 'bun run test:harness',
     junit_path: 'test-results/harness-storage.xml',
     needs_browser: false,
     needs_rust: false,
@@ -157,14 +156,20 @@ const PACKAGE_SUITES: Record<string, string[]> = {
     'server-integration',
     'server-lib',
     'server-root',
+    'harness-storage',
   ],
   '@browseros/app': ['agent'],
   '@browseros/claw-app': ['claw-app'],
   '@browseros/claw-onboard': ['claw-onboard'],
   '@browseros/app-onboard': ['app-onboard'],
-  // Context 组合测试直接借用真实 Core 和 Storage，同一套件覆盖两者。
+  // CoreReady 验收共用整套 Harness 类型与运行时测试。
+  '@browseros/harness-app-server': ['harness-storage'],
+  '@browseros/harness-boot': ['harness-storage'],
+  '@browseros/harness-compaction': ['harness-storage'],
   '@browseros/harness-context': ['harness-storage'],
   '@browseros/harness-core': ['harness-storage'],
+  '@browseros/harness-core-api': ['harness-storage'],
+  '@browseros/harness-protocol': ['harness-storage'],
   '@browseros/harness-storage': ['harness-storage'],
   // The build suite exercises scripts/build, which uses build-server-tools, so
   // an affected build-server-tools (or a scripts/ change, handled below) runs it.

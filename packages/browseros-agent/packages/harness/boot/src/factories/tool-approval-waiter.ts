@@ -115,13 +115,14 @@ export function createToolApprovalWaiter(
     caller,
     input,
     signal,
+    onRejected,
   ) => {
     const params = ApprovalRespondParamsSchema.parse(input)
     const profileId =
       caller.type === 'internal'
         ? caller.principal.profileId
         : caller.session.profileId
-    const result = await respond(caller, params, signal)
+    const result = await respond(caller, params, signal, onRejected)
     const waiter = waiters.get(params.invocationId)
     if (
       waiter &&

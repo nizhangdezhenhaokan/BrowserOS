@@ -18,6 +18,12 @@ export interface SqliteTransactionContext {
 export interface SqliteWriteTransactionContext
   extends SqliteTransactionContext {
   readonly recordWrite: (threadId: string, checkpointSeq?: number) => void
+  /** 在首次修改或追加相关事实前捕获这些行的原值。 */
+  readonly recordRows: (
+    threadId: string,
+    turnId?: string | null,
+    itemId?: string,
+  ) => void
   /** 登记私有状态变更，以便提交前从同一快照核对对应的展示事实。 */
   readonly recordToolInvocation: (
     threadId: string,

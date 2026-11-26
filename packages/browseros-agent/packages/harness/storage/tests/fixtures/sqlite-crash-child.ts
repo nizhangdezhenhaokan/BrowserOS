@@ -10,12 +10,19 @@ import {
 } from './core-sqlite-harness'
 
 const [boundary, path] = process.argv.slice(2)
-if ((boundary !== 'before-commit' && boundary !== 'after-commit') || !path)
+if (
+  !['before-commit', 'after-commit', 'multiple-targets'].includes(
+    boundary ?? '',
+  ) ||
+  !path
+)
   throw new Error('缺少崩溃边界或 SQLite 测试文件路径')
 
 const hostEpoch = 'crash-old'
 const storage = await createSqliteStorage(sqliteOptions(path, hostEpoch))
 let armed = false
+let running = 0
+const multiple = boundary === 'multiple-targets'
 const progress = Promise.withResolvers<void>()
 const parked = new Promise<never>(() => {})
 
@@ -44,7 +51,7 @@ const persistence: HarnessPersistence = {
       },
       options,
     )
-    if (hold && boundary === 'after-commit') {
+    if (hold && boundary !== 'before-commit') {
       if (
         outcome.status !== 'committed' ||
         outcome.events.map(({ type }) => type).join(',') !==
@@ -52,24 +59,26 @@ const persistence: HarnessPersistence = {
       )
         throw new Error('目标接纳尚未提交', { cause: outcome })
       // SQLite 已确认，而 Core 正等待这次调用，故还未取得派发资格。
-      return markAndPark(boundary)
+      return markAndPark(boundary ?? '')
     }
     return outcome
   },
 }
 const core = bootCore(hostEpoch, persistence, {
-  execute: () => {
+  execute: ({ context }) => {
     if (boundary === 'after-commit') throw new Error('未收到确认的接纳不能派发')
     return {
       events: (async function* (): AsyncGenerator<DriverEvent> {
-        const itemId = 'crash-assistant'
+        const itemId = multiple
+          ? `assistant-${context.execution.turnId}`
+          : 'crash-assistant'
         yield { type: 'assistant/started', itemId }
         yield {
           type: 'assistant/text-delta',
           itemId,
           delta: '已提交的部分输出 😀',
         }
-        progress.resolve()
+        if (++running === (multiple ? 2 : 1)) progress.resolve()
         await parked
       })(),
       finished: parked,
@@ -87,7 +96,29 @@ const request = {
   clientRequestId: 'crash-request',
   input: [{ type: 'text', text: '应保留的原始输入' }],
 } as const
-if (boundary === 'before-commit') {
+if (multiple) {
+  requireSuccess(await core.facade.startTurn(who, request))
+  const second = requireSuccess(
+    await core.facade.createThread(who, { title: '第二个活跃 Thread' }),
+  ).thread
+  requireSuccess(
+    await core.facade.startTurn(who, {
+      ...request,
+      threadId: second.threadId,
+      clientRequestId: 'second-pending',
+    }),
+  )
+  await progress.promise
+  const third = requireSuccess(
+    await core.facade.createThread(who, { title: '已接纳但未派发的 Thread' }),
+  ).thread
+  armed = true
+  await core.facade.startTurn(who, {
+    ...request,
+    threadId: third.threadId,
+    clientRequestId: 'third-pending',
+  })
+} else if (boundary === 'before-commit') {
   requireSuccess(await core.facade.startTurn(who, request))
   await progress.promise
   armed = true

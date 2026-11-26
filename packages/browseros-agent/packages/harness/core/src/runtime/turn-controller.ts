@@ -5,6 +5,7 @@ import type { DriverExecutionTarget } from '@browseros/harness-core-api/executio
 import type {
   PersistedTurnAdmission,
   PersistenceEventPosition,
+  PersistenceOperationOptions,
   PersistenceScope,
   PersistenceWriteResult,
   ThreadProjectionCheckpoint,
@@ -35,7 +36,7 @@ import type { CommitReconciliation } from '../persistence/commit-reconciliation'
 import {
   appendLifecycleFact,
   captureWriteConfirmation,
-  loadProjection,
+  loadTurnProjection,
   readLifecycleBatch,
   saveTurnProjection,
 } from '../persistence/projection-transaction'
@@ -439,6 +440,7 @@ export function createTurnController(
         ) => HarnessLifecycleEvent,
       ) => Promise<void>,
     ) => Promise<void>,
+    priority?: 'control',
   ) {
     if (entry.pending !== null) throw new Error('Controller 须先核对未确认提交')
     const scope = await ownerScope(entry.target)
@@ -451,58 +453,68 @@ export function createTurnController(
       ReturnType<typeof TurnSnapshotSchema.parse>
     >
     try {
-      result = await persistence.write(scope, async (tx) => {
-        if (++callbacks !== 1) throw new Error('Controller 事务回调不能重跑')
-        if (tx.projectorVersion !== CORE_PROJECTOR_VERSION)
-          throw new Error('不支持 Controller 投影版本')
-        const found = await tx.threads.read(entry.target.execution.threadId)
-        const thread = ThreadSnapshotSchema.parse(found)
-        if (
-          thread.thread.profileId !== entry.target.principal.profileId ||
-          thread.thread.threadId !== entry.target.execution.threadId
-        )
-          throw new Error('Controller Thread 范围不一致')
-        const before = await loadProjection(tx, thread, () => {})
-        const original = turnOf(before, entry)
-        let state = before
-        /** 追加即用统一 projector 演算，不在此重写 Item/Thread 投影算法。 */
-        const append = async (
-          create: (
-            position: PersistenceEventPosition,
-            state: ThreadProjectionCheckpoint,
-          ) => HarnessLifecycleEvent,
-        ) => {
-          const event = await appendLifecycleFact(
+      result = await persistence.write(
+        scope,
+        async (tx) => {
+          if (++callbacks !== 1) throw new Error('Controller 事务回调不能重跑')
+          if (tx.projectorVersion !== CORE_PROJECTOR_VERSION)
+            throw new Error('不支持 Controller 投影版本')
+          const found = await tx.threads.read(entry.target.execution.threadId)
+          const thread = ThreadSnapshotSchema.parse(found)
+          if (
+            thread.thread.profileId !== entry.target.principal.profileId ||
+            thread.thread.threadId !== entry.target.execution.threadId
+          )
+            throw new Error('Controller Thread 范围不一致')
+          const before = await loadTurnProjection(
             tx,
             thread,
-            state.snapshot.throughSeq,
-            (position) => create(position, state),
+            entry.target.execution.turnId,
+            () => {},
           )
-          pending.events.push(event)
-          state = projectEvent(state, event)
-        }
-        if (!isTerminalTurnStatus(original.status)) {
-          if (thread.activeTurnId !== original.turnId)
-            throw new Error('Controller 活跃槽位与目标不一致')
-          await change(state, append)
-        }
-        captured.snapshot = TurnSnapshotSchema.parse({
-          turn: turnOf(state, entry),
-          throughSeq: state.snapshot.throughSeq,
-        })
-        decision = pending.events.length === 0 ? 'rollback' : 'commit'
-        if (decision === 'commit') {
-          await saveTurnProjection(
-            tx,
-            before,
-            state,
-            original,
-            captured.snapshot.turn,
-          )
-        }
-        pending.complete = true
-        return { action: decision, value: captured.snapshot }
-      })
+          const original = turnOf(before, entry)
+          let state = before
+          /** 追加即用统一 projector 演算，不在此重写 Item/Thread 投影算法。 */
+          const append = async (
+            create: (
+              position: PersistenceEventPosition,
+              state: ThreadProjectionCheckpoint,
+            ) => HarnessLifecycleEvent,
+          ) => {
+            const event = await appendLifecycleFact(
+              tx,
+              thread,
+              state.snapshot.throughSeq,
+              (position) => create(position, state),
+            )
+            pending.events.push(event)
+            state = projectEvent(state, event)
+          }
+          if (!isTerminalTurnStatus(original.status)) {
+            if (thread.activeTurnId !== original.turnId)
+              throw new Error('Controller 活跃槽位与目标不一致')
+            await change(state, append)
+          }
+          captured.snapshot = TurnSnapshotSchema.parse({
+            turn: turnOf(state, entry),
+            throughSeq: state.snapshot.throughSeq,
+          })
+          decision = pending.events.length === 0 ? 'rollback' : 'commit'
+          if (decision === 'commit') {
+            await saveTurnProjection(
+              tx,
+              before,
+              state,
+              original,
+              captured.snapshot.turn,
+              pending.events,
+            )
+          }
+          pending.complete = true
+          return { action: decision, value: captured.snapshot }
+        },
+        priority ? { priority } : undefined,
+      )
     } catch {
       entry.pending = pending
       throw new Error('Controller 提交确认未知')
@@ -527,25 +539,29 @@ export function createTurnController(
 
   /** 只记录状态事实；开始事件只使用一次，等待恢复不能补造 started。 */
   function status(entry: OwnedTurn, value: Turn['status']) {
-    return mutate(entry, async (state, append) => {
-      const turn = turnOf(state, entry)
-      if (
-        turn.status === value ||
-        (turn.status === 'cancelling' && value !== 'cancelling')
-      )
-        return
-      if (value === 'running' && (entry.abort.signal.aborted || !accepting))
-        return
-      await append((position) => ({
-        ...position,
-        turnId: turn.turnId,
-        type:
-          turn.status === 'created' && value === 'running'
-            ? 'turn/started'
-            : 'turn/status_changed',
-        payload: { turn: statusFact(turn, value, integer(clock.now())) },
-      }))
-    })
+    return mutate(
+      entry,
+      async (state, append) => {
+        const turn = turnOf(state, entry)
+        if (
+          turn.status === value ||
+          (turn.status === 'cancelling' && value !== 'cancelling')
+        )
+          return
+        if (value === 'running' && (entry.abort.signal.aborted || !accepting))
+          return
+        await append((position) => ({
+          ...position,
+          turnId: turn.turnId,
+          type:
+            turn.status === 'created' && value === 'running'
+              ? 'turn/started'
+              : 'turn/status_changed',
+          payload: { turn: statusFact(turn, value, integer(clock.now())) },
+        }))
+      },
+      value === 'cancelling' ? 'control' : undefined,
+    )
   }
 
   /** 先取走句柄以防同步重入。释放失败保留给结算核对，仍继续取消和监督。 */
@@ -804,26 +820,30 @@ export function createTurnController(
       return
     }
     const snapshot = await serial(entry, () =>
-      mutate(entry, async (state, append) => {
-        const plan = planTurnSettlement({
-          scope: {
-            profileId: state.snapshot.thread.profileId,
-            threadId: state.snapshot.thread.threadId,
-          },
-          snapshot: {
-            turn: turnOf(state, entry),
-            throughSeq: state.snapshot.throughSeq,
-          },
-          items: state.items,
-          report: entry.report,
-          cancelRequested: entry.cancelRequested,
-          faulted: entry.faulted,
-        })
-        // 工厂不持有事务或 Clock；位置仍由 Storage 分配并由统一 projector 验证。
-        for (const fact of plan.facts) {
-          await append((position) => fact(position, integer(clock.now())))
-        }
-      }),
+      mutate(
+        entry,
+        async (state, append) => {
+          const plan = planTurnSettlement({
+            scope: {
+              profileId: state.snapshot.thread.profileId,
+              threadId: state.snapshot.thread.threadId,
+            },
+            snapshot: {
+              turn: turnOf(state, entry),
+              throughSeq: state.snapshot.throughSeq,
+            },
+            items: state.items,
+            report: entry.report,
+            cancelRequested: entry.cancelRequested,
+            faulted: entry.faulted,
+          })
+          // 工厂不持有事务或 Clock；位置仍由 Storage 分配并由统一 projector 验证。
+          for (const fact of plan.facts) {
+            await append((position) => fact(position, integer(clock.now())))
+          }
+        },
+        entry.cancelRequested ? 'control' : undefined,
+      ),
     )
     if (!isTerminalTurnStatus(snapshot.turn.status))
       throw new Error('Controller 结算未得到终态')
@@ -998,7 +1018,7 @@ export function createTurnController(
   async function read(
     scope: PersistenceScope,
     params: { readonly threadId: string; readonly turnId: string },
-    options?: RuntimeReadOptions,
+    options?: PersistenceOperationOptions,
   ) {
     options?.signal?.throwIfAborted()
     const result = await persistence.read(
@@ -1154,6 +1174,7 @@ export function createTurnController(
       const current = await read(
         resolved.value.scope,
         resolved.value.request.params,
+        { priority: 'control' },
       )
       if (!current.ok) return current
       const target = [...owned.values()].find(

@@ -45,7 +45,7 @@ import { CORE_PROJECTOR_VERSION, projectEvent } from '../events/project-event'
 import {
   appendLifecycleFact,
   captureWriteConfirmation,
-  loadProjection,
+  loadTurnProjection,
 } from '../persistence/projection-transaction'
 
 /** 仅映射有限 DTO；原生 signal 不参与复制或冻结。 */
@@ -617,9 +617,10 @@ export function createTurnAdmission(
             checkOwner()
             if (current.throughSeq > Number.MAX_SAFE_INTEGER - 2)
               throw new Error('接纳事件序号溢出')
-            let checkpoint = await loadProjection(
+            let checkpoint = await loadTurnProjection(
               transaction,
               current,
+              execution.turnId,
               checkOwner,
             )
             checkOwner()
@@ -704,7 +705,8 @@ export function createTurnAdmission(
               checkpoint.snapshot,
               current.throughSeq,
             )
-            await transaction.checkpoints.insert(checkpoint)
+            if (!transaction.readTurnProjection)
+              await transaction.checkpoints.insert(checkpoint)
             checkOwner()
             return decide('commit', { status: 'accepted', admission })
           },

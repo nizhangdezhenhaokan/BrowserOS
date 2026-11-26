@@ -18,7 +18,7 @@ import {
   parseModelSettings,
 } from '@browseros/harness-core-api/ports/model-data'
 import type { JsonObject } from '@browseros/harness-protocol/rpc/types'
-import { awaitRunExit } from '../runtime/run-exit'
+import { awaitRunExit, UnconfirmedRunExitError } from '../runtime/run-exit'
 import { captureToolJson, sameToolData } from '../tools/tool-json'
 import { drainModelEvents } from './model-run-events'
 
@@ -26,12 +26,14 @@ export interface ModelRunOptions {
   readonly maxRequestBytes: number
   readonly maxStreamBytes: number
   readonly maxParts: number
-  /** 组装只借用已捕获的调用关联与配置。 */
+  /** 只交付已校验的可追加正文前缀，等待消费后再拉取下一个模型事件。 */
+  readonly onText?: (delta: string) => Promise<void>
+  /** 组装借用已捕获的配置。返回 null 时释放准备句柄并结束本次预检。 */
   readonly assembleRequest: (
     call: ModelCallIdentity,
     configuration: ModelConfigurationSnapshot,
     signal: AbortSignal,
-  ) => Promise<ModelRequestSnapshot>
+  ) => Promise<ModelRequestSnapshot | null>
   /** 由调用方确认原请求记录；失败或提交未确认时阻止派发。 */
   readonly recordRequest: (request: ModelRequestSnapshot) => Promise<void>
 }
@@ -54,7 +56,7 @@ export interface ModelAttemptReport {
   readonly request: ModelRequestSnapshot | null
   /** 原结果与用量证据；取消后收到的合法结果只能用于核对与计量。 */
   readonly result: ModelResult | null
-  readonly status: ModelResult['status'] | 'faulted'
+  readonly status: ModelResult['status'] | 'faulted' | 'skipped'
   /** 原异常只供内部诊断。退出和释放各自保留独立观察。 */
   readonly fault: {
     readonly source: FaultSource
@@ -62,6 +64,14 @@ export interface ModelAttemptReport {
   } | null
   readonly exit: CleanupReport | null
   readonly disposal: CleanupReport | null
+}
+
+/** 普通步骤与辅助摘要都向外层 Turn 保留原退出和准备句柄释放失败。 */
+export function requireModelRunCleanup(report: ModelAttemptReport): void {
+  const failures = [report.exit, report.disposal].flatMap((item) =>
+    item?.status === 'rejected' ? [item.cause] : [],
+  )
+  if (failures.length !== 0) throw new UnconfirmedRunExitError(failures)
 }
 
 function snapshot(value: unknown, maxBytes: number): JsonObject {
@@ -142,6 +152,7 @@ export async function superviseModelRun(
     disposal: ModelAttemptReport['disposal']
   } = { request: null, result: null, fault: null, exit: null, disposal: null }
   let prepared: PreparedModelCall | undefined
+  let skipped = false
   function fail(source: FaultSource, cause: unknown): void {
     report.fault ??= Object.freeze({ source, cause })
     abortAttempt.abort()
@@ -179,6 +190,10 @@ export async function superviseModelRun(
       if (signal.aborted) return
       const assembled = await assembleRequest(seed.call, configuration, signal)
       if (signal.aborted) return
+      if (assembled === null) {
+        skipped = true
+        return
+      }
       const request = captureRequest(
         assembled,
         seed.call,
@@ -196,7 +211,21 @@ export async function superviseModelRun(
       const run = prepared.execute(request)
       // 先接管真实退出 Promise，再读取有背压的事件。任一失败仍等待另一条通道。
       const exit = observeCleanup('exit', () => run.finished)
-      const stream = drainModelEvents(run, maxStreamBytes, maxParts, fail)
+      const stream = drainModelEvents(
+        run,
+        maxStreamBytes,
+        maxParts,
+        fail,
+        async (delta) => {
+          if (signal.aborted) return
+          try {
+            await options.onText?.(delta)
+          } catch (cause) {
+            // 展示失败取消本次派发，仍排空并保留最终结果和用量证据。
+            fail('stream', cause)
+          }
+        },
+      )
       const [result, exitReport] = await Promise.all([stream, exit])
       report.result = result
       report.exit = exitReport
@@ -223,6 +252,8 @@ export async function superviseModelRun(
       ? 'faulted'
       : cancellation.aborted
         ? 'cancelled'
-        : (report.result?.status ?? 'faulted')
+        : skipped
+          ? 'skipped'
+          : (report.result?.status ?? 'faulted')
   return Object.freeze({ call: seed.call, ...report, status })
 }

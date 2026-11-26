@@ -222,7 +222,8 @@ function storage() {
           ) ?? null,
       },
       // 本用例不访问私有模型记录。
-      modelAttempts: { read: unused, history: unused },
+      modelAttempts: { read: unused, history: unused, remainingBudget: unused },
+      contextCompactions: { read: unused, list: unused },
       toolInvocations: { read: unused, evidence: unused },
       toolApprovals: { read: unused },
       checkpoints: { latest: async () => data.checkpoint },
@@ -346,9 +347,11 @@ function storage() {
           modelAttempts: {
             read: unused,
             history: unused,
+            remainingBudget: unused,
             admit: unused,
             settle: unused,
           },
+          contextCompactions: { read: unused, list: unused, insert: unused },
           toolInvocations: {
             read: unused,
             evidence: unused,
@@ -750,7 +753,12 @@ describe('原幂等键先于最新状态和配置', () => {
                 items: { read: unused, history: unused },
                 events: { read: unused },
                 // 本用例不访问私有模型记录。
-                modelAttempts: { read: unused, history: unused },
+                modelAttempts: {
+                  read: unused,
+                  history: unused,
+                  remainingBudget: unused,
+                },
+                contextCompactions: { read: unused, list: unused },
                 toolInvocations: { read: unused, evidence: unused },
                 toolApprovals: { read: unused },
                 checkpoints: { latest: unused },

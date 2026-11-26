@@ -152,7 +152,7 @@ function captureCheckpoint(
 /** 所有显式 Turn 引用须已接纳；时间戳不用于推断缺失身份或前态。 */
 function assertTurnReference(
   state: ProjectionState,
-  fact: HarnessLifecycleEvent,
+  fact: Exclude<HarnessLifecycleEvent, { type: 'thread/created' }>,
 ): void {
   if (
     fact.turnId !== undefined &&
@@ -173,7 +173,7 @@ function assertBinding(before: object, after: object): void {
 /** 审批与委派事实只核对已存在的公开引用，不推导卡片状态或消费授权。 */
 function assertDomainReference(
   state: ProjectionState,
-  fact: HarnessLifecycleEvent,
+  fact: Extract<HarnessLifecycleEvent, { itemId: string; turnId: string }>,
 ): void {
   const item = state.items.find((entry) => entry.itemId === fact.itemId)
   if (item === undefined || item.turnId !== fact.turnId)
@@ -222,7 +222,8 @@ function assertDomainReference(
 
 /**
  * 将完整 Thread 流的下一条事实应用到公共检查点，失败时不改变任何输入。
- * 调用 owner 提供可信且完整的前态；本函数不证明日志完整性、事件 ID 唯一性或耐久提交。
+ * 回放使用完整前态。增量写入可提供本批涉及的行和活跃槽位，持久层负责跨批次的
+ * 唯一性、归属和完整快照物化。函数本身不证明事件 ID 唯一性或耐久提交。
  */
 export function projectEvent(
   current: ThreadProjectionCheckpoint | null,

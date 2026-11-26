@@ -9,6 +9,7 @@
     "test": "bun test ./tests"
   },
   "dependencies": {
+    "@browseros/harness-context": "workspace:*",
     "@browseros/harness-core-api": "workspace:*",
     "@browseros/harness-protocol": "workspace:*"
   },

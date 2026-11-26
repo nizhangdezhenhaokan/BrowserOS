@@ -13,6 +13,8 @@
     "@browseros/harness-protocol": "workspace:*"
   },
   "exports": {
+    "./data": "./src/data.ts",
+    "./history": "./src/history.ts",
     "./service": "./src/service.ts"
   }
 }

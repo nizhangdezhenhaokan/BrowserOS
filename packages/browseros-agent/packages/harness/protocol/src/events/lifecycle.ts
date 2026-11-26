@@ -50,19 +50,18 @@ export type HarnessLifecycleEventType = z.infer<
 /** 首期序号 1 专属 Thread 创建，后续事实及其执行/Item 引用从 2 开始。 */
 const threadActivitySeqSchema = ThreadEventSeqSchema.min(2)
 
-/** 线程事件不携带执行或 Item 关联。 */
-const threadEventShape = {
-  ...HarnessEventEnvelopeShape,
-  turnId: z.never().exactOptional(),
-  itemId: z.never().exactOptional(),
-}
+/** 由严格对象拒绝未声明的关联字段，并兼容 Host 的 TypeScript 配置。 */
+const {
+  turnId: _turnId,
+  itemId: _itemId,
+  ...threadEventShape
+} = HarnessEventEnvelopeShape
 
 /** 执行事件必须定位 Turn，不把某个 Item 当成整个执行。 */
 const turnEventShape = {
-  ...HarnessEventEnvelopeShape,
+  ...threadEventShape,
   seq: threadActivitySeqSchema,
   turnId: z.string().min(1),
-  itemId: z.never().exactOptional(),
 }
 
 /** Item 事件必须定位展示单元，Turn 关联按实际 Item 核对。 */

@@ -26,21 +26,27 @@ type Target = Pick<
   readonly profileId: string
   readonly step: number
 }
+type ActiveStep = {
+  readonly turnId: string | null
+  readonly beforeStep: number | undefined
+}
 
 /** 一份已完成响应开启其提议，真实反馈才可关闭同一批调用。 */
 function openResponse(
   message: ModelAssistantMessage,
   response: ResponseSource | undefined,
   retention: ContextHistoryUnit['retention'],
-  target: Target,
+  active: ActiveStep,
   responses: Set<string>,
   pending: Map<string, string>,
 ) {
   if (response?.call.purpose.type !== 'step')
     throw new Error('助手历史缺少原模型 step')
   if (
-    response.turnId === target.turnId &&
-    (response.call.purpose.step >= target.step || retention !== 'required')
+    response.turnId === active.turnId &&
+    (retention !== 'required' ||
+      (active.beforeStep !== undefined &&
+        response.call.purpose.step >= active.beforeStep))
   )
     throw new Error('活跃 Turn 历史包含未来步骤或未保留步骤')
   const key = JSON.stringify([
@@ -62,7 +68,7 @@ function verifyUnit(
   unit: ContextHistoryUnit,
   responses: Set<string>,
   invocations: Set<string>,
-  target: Target,
+  active: ActiveStep,
 ): void {
   const sources = unit.sources.filter(
     (source) => source.type === 'model-response',
@@ -112,7 +118,7 @@ function verifyUnit(
       message,
       sources[cursor++],
       unit.retention,
-      target,
+      active,
       responses,
       pending,
     )
@@ -162,9 +168,10 @@ function verifyCheckpoint(
   }
 }
 
+/** 捕获并校验完整历史；组装调用还须绑定当前执行和步骤上界。 */
 export function captureHistory(
   input: unknown,
-  target: Target,
+  target?: Target,
 ): ContextHistorySnapshot {
   const value = modelFields(captureJson(input), [
     'boundary',
@@ -172,14 +179,22 @@ export function captureHistory(
     'units',
   ])
   const boundary = parseBoundary(value.boundary)
-  const active = modelFields(value.activeInput, ['turnId', 'unitId'])
-  const unitId = modelString(active.unitId)
+  const active =
+    value.activeInput === null
+      ? null
+      : modelFields(value.activeInput, ['turnId', 'unitId'])
+  const activeStep: ActiveStep = {
+    turnId: active === null ? null : modelString(active.turnId),
+    beforeStep: target?.step,
+  }
+  const activeUnitId = active === null ? null : modelString(active.unitId)
   if (
-    boundary.profileId !== target.profileId ||
-    boundary.threadId !== target.threadId ||
     boundary.projectorVersion !== MODEL_HISTORY_PROJECTOR_VERSION ||
-    active.turnId !== target.turnId ||
-    !Array.isArray(value.units)
+    !Array.isArray(value.units) ||
+    (target !== undefined &&
+      (boundary.profileId !== target.profileId ||
+        boundary.threadId !== target.threadId ||
+        activeStep.turnId !== target.turnId))
   )
     throw new Error('历史与当前执行定位不一致')
   const ids = new Set<string>()
@@ -204,7 +219,7 @@ export function captureHistory(
           (userEventUnits.get(event.throughSeq) ?? 0) + 1,
         )
     }
-    if (unit.unitId === unitId) {
+    if (unit.unitId === activeUnitId) {
       const event = events[0]
       if (
         unit.retention !== 'required' ||
@@ -217,11 +232,11 @@ export function captureHistory(
       activeSeq = event.throughSeq
     }
     verifyCheckpoint(unit, boundary, covered)
-    verifyUnit(unit, responses, invocations, target)
+    verifyUnit(unit, responses, invocations, activeStep)
   }
   if (
-    activeSeq === undefined ||
-    userEventUnits.get(activeSeq) !== 1 ||
+    (active !== null &&
+      (activeSeq === undefined || userEventUnits.get(activeSeq) !== 1)) ||
     [...covered].some((id) => ids.has(id))
   )
     throw new Error('历史缺少唯一当前输入或重复保留摘要覆盖的单元')

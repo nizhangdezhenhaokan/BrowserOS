@@ -1,4 +1,5 @@
 /** 从 Core 门面驱动真实 SQLite，验证两种终态及正常重开。 */
+import { Database } from 'bun:sqlite'
 import { expect, mock, test } from 'bun:test'
 import type {
   DriverEvent,
@@ -269,3 +270,139 @@ test('Core 接纳、完成与取消落盘，换 Host 重开保持历史和原接
     }
   })
 }, 15_000)
+
+test('16 轮短回复按间隔保存完整快照，轮转后能重开并读取旧水位', async () => {
+  await withSqliteFile(async (path) => {
+    const host = 'interval'
+    const who = caller(host)
+    const options = sqliteOptions(path, host)
+    const fullReplayEvents = new Set<number>()
+    const storage = await createSqliteStorage({
+      ...options,
+      projector: {
+        ...options.projector,
+        projectEvent(previous, event) {
+          if ((previous?.turns.length ?? 0) > 1) fullReplayEvents.add(event.seq)
+          return options.projector.projectEvent(previous, event)
+        },
+      },
+    })
+    const core = bootCore(host, storage.persistence, {
+      execute: ({ context }) => ({
+        finished: Promise.resolve(),
+        events: (async function* (): AsyncGenerator<DriverEvent> {
+          const itemId = `reply-${context.execution.turnId}`
+          yield { type: 'assistant/started', itemId }
+          yield { type: 'assistant/text-delta', itemId, delta: '好' }
+          yield {
+            type: 'assistant/settled',
+            itemId,
+            message: {
+              type: 'assistant_message',
+              status: 'completed',
+              text: '好',
+            },
+          }
+          yield {
+            type: 'settled',
+            result: {
+              status: 'completed',
+              error: null,
+              indeterminateInvocationIds: [],
+            },
+          }
+        })(),
+      }),
+      interrupt: async () => 'requested',
+    })
+    const probe = new Database(path)
+    let threadId: string
+    let firstHead = 0
+    let finalHead = 0
+    try {
+      await core.start()
+      // 同时记录已淘汰快照的写入，避免只检查最终行数而掩盖写放大。
+      probe.exec(`CREATE TABLE counted_snapshots (bytes INTEGER);
+        CREATE TRIGGER count_snapshots AFTER INSERT ON harness_checkpoints BEGIN
+          INSERT INTO counted_snapshots VALUES (length(CAST(new.checkpoint_json AS BLOB)));
+        END;`)
+      threadId = requireSuccess(await core.facade.createThread(who, {})).thread
+        .threadId
+      const stats = () => {
+        const row = probe
+          .query<
+            {
+              writes: number
+              writtenBytes: number
+              retained: number
+              eventBytes: number
+              checkpointBytes: number
+              latest: number
+              oldest: number
+            },
+            []
+          >(`SELECT (SELECT COUNT(*) FROM counted_snapshots) AS writes, (SELECT SUM(bytes) FROM counted_snapshots) AS writtenBytes, COUNT(*) AS retained,
+        (SELECT SUM(length(CAST(event_json AS BLOB))) FROM harness_events) AS eventBytes,
+        SUM(length(CAST(checkpoint_json AS BLOB))) AS checkpointBytes,
+        MAX(through_seq) AS latest, MIN(through_seq) AS oldest FROM harness_checkpoints`)
+          .get()
+        if (!row) throw new Error('缺少检查点统计')
+        return row
+      }
+      for (let turn = 1; turn <= 16; turn++) {
+        const { turnId } = requireSuccess(
+          await core.facade.startTurn(who, {
+            threadId,
+            clientRequestId: `short-${turn}`,
+            input: [{ type: 'text', text: '问' }],
+          }),
+        )
+        finalHead = (
+          await waitForTurn(core.facade, who, { threadId, turnId }, 'completed')
+        ).throughSeq
+        if (turn === 1) firstHead = finalHead
+        const size = stats()
+        expect(finalHead - size.latest).toBeLessThan(32)
+        if (turn === 8 || turn === 16) {
+          expect(size.retained).toBeLessThanOrEqual(3)
+          expect(size.writes).toBeLessThanOrEqual(
+            1 + Math.floor((finalHead - 1) / 32),
+          )
+          expect(size.checkpointBytes).toBeLessThanOrEqual(size.writtenBytes)
+          expect(size.writtenBytes).toBeLessThan(size.eventBytes)
+        }
+      }
+      expect(stats().oldest).toBeGreaterThan(firstHead)
+      // 此 Driver 的写批次最多两条。只有跨越检查点边界的批次会装载更早的 Turn。
+      for (const seq of fullReplayEvents) {
+        const offset = (seq - 1) % 32
+        expect([0, 1, 31]).toContain(offset)
+      }
+      expect(stats().latest).toBe(97)
+    } finally {
+      probe.close()
+      await shutdownCore(core, storage.owner)
+    }
+
+    const nextHost = 'interval-reopen'
+    const reopened = await createSqliteStorage(sqliteOptions(path, nextHost))
+    try {
+      await reopened.persistence.read(scope(nextHost, 'read'), async (view) => {
+        const historyAt = (throughSeq: number) =>
+          view.items.history({ threadId, throughSeq, limit: 32 })
+        expect(
+          (await historyAt(firstHead)).items.map((item) => item.payload.type),
+        ).toEqual(['user_message', 'assistant_message'])
+        const current = await historyAt(finalHead)
+        expect(current.items).toHaveLength(32)
+        expect(current.items.at(-1)?.payload).toEqual({
+          type: 'assistant_message',
+          status: 'completed',
+          text: '好',
+        })
+      })
+    } finally {
+      await reopened.owner.close()
+    }
+  })
+})

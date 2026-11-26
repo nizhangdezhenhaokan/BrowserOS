@@ -15,6 +15,7 @@ import {
 } from '@browseros/harness-core/events/project-event'
 import { projectItemEvent } from '@browseros/harness-core/events/projectors/item-projector'
 import {
+  type ApprovalRejection,
   createToolExecutionLedger,
   type ToolExecutionLedgerDependencies,
 } from '@browseros/harness-core/persistence/tool-execution-ledger'
@@ -25,7 +26,13 @@ import {
 } from '@browseros/harness-core/tools/tool-executor'
 import type { HarnessPersistence } from '@browseros/harness-core-api/ports/persistence'
 import type { ToolExecutor } from '@browseros/harness-core-api/ports/tool-executor'
-import type { SqliteStorageOptions } from '@browseros/harness-storage/api'
+import type { RuntimeFacade } from '@browseros/harness-core-api/runtime-facade'
+import { ApprovalRespondParamsSchema } from '@browseros/harness-protocol/app/approval'
+import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
+import type {
+  ScanStartupTurns,
+  SqliteStorageOptions,
+} from '@browseros/harness-storage/api'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import {
   createResolveToolPolicy,
@@ -50,8 +57,11 @@ export type CoreBootstrapTools = {
     ToolExecutorDependencies,
     'clock' | 'scheduleDeadline' | 'policy' | 'ledger' | 'waitForApproval'
   >
-  /** 只构造 Driver。本轮的工具活动纳入 DriverRun.finished。 */
-  readonly createDrivers: (executor: ToolExecutor) => Drivers
+  /** Driver 借用同一 SQLite 持久化端口与 Executor，收尾纳入 DriverRun.finished。 */
+  readonly createDrivers: (
+    executor: ToolExecutor,
+    persistence: HarnessPersistence,
+  ) => Drivers
 } & (
   | {
       readonly notifyApproval: NotifyToolApproval
@@ -81,6 +91,7 @@ export type CoreBootstrapOptions = {
     readonly checkStartup: (
       context: HarnessCoreStartupContext,
       persistence: HarnessPersistence,
+      scanStartupTurns: ScanStartupTurns,
     ) => Promise<void>
   }
 } & (
@@ -89,9 +100,13 @@ export type CoreBootstrapOptions = {
 )
 
 export interface CoreBootstrap {
+  /** Core 实际装配的静态 Driver 描述。 */
+  readonly driverDescriptors: HarnessCore['driverDescriptors']
   readonly facade: HarnessCore['facade']
   /** 仅给可信 Host 的审批服务。Host 在启动后发布此入口，并在关闭前停止接纳。 */
   readonly approvals: CoreBootstrapApprovals | null
+  /** 将审批的持久事务收据转换为可交给 App Server 的业务结果。 */
+  readonly respondApproval: RuntimeFacade['respondApproval'] | null
   /** Core 保留启动失败和收尾证据，Host 仍持有同一关闭句柄。 */
   readonly start: HarnessCore['start']
   /** 同步关闭 Core 接纳并请求中断，供 Host 在排空传输前调用。 */
@@ -163,7 +178,7 @@ function composeTools(
       : { onSettled: executor.onSettled.bind(executor) }),
   })
   return {
-    drivers: tools.createDrivers(toolExecutor),
+    drivers: tools.createDrivers(toolExecutor, persistence),
     approvals,
   }
 }
@@ -202,6 +217,45 @@ export async function createCoreBootstrap(
         )
       : { drivers: options.drivers, approvals: null }
     const checkStartup = core.checkStartup.bind(core)
+    const approvalSignal = new AbortController().signal
+    const respondApproval: CoreBootstrap['respondApproval'] = approvals
+      ? async (caller, input) => {
+          const params = ApprovalRespondParamsSchema.parse(input)
+          const access = await core.callerAccess.resolve(caller, {
+            method: 'approval/respond',
+            params,
+          })
+          if (!access.ok) return access
+          let rejection: ApprovalRejection = HARNESS_ERROR_CODES.STALE_RESOURCE
+          const receipt = await approvals.respondApproval(
+            access.value.caller,
+            params,
+            approvalSignal,
+            (code) => {
+              rejection = code
+            },
+          )
+          if (receipt.value) return { ok: true, value: receipt.value }
+          if (receipt.status === 'failed') throw new Error('审批持久化失败')
+          return {
+            ok: false,
+            error: {
+              message: '审批决定未确认记录',
+              data: {
+                code:
+                  receipt.status === 'indeterminate'
+                    ? HARNESS_ERROR_CODES.RESULT_INDETERMINATE
+                    : rejection,
+                retryable: false,
+                threadId: params.threadId,
+                turnId: params.turnId,
+                invocationId: params.invocationId,
+                approvalId: params.approvalId,
+              },
+            },
+          }
+        }
+      : null
     const runtime = createHarnessCore({
       ...core,
       hostEpoch,
@@ -217,11 +271,23 @@ export async function createCoreBootstrap(
       ...(core.verifyWait === undefined
         ? {}
         : { verifyWait: core.verifyWait.bind(core) }),
-      checkStartup: (context) => checkStartup(context, persistence),
+      async checkStartup(context) {
+        const { scanStartupTurns } = storage.owner
+        await checkStartup(context, persistence, scanStartupTurns)
+        context.signal.throwIfAborted()
+        const remaining = await scanStartupTurns(
+          { limit: 1 },
+          { signal: context.signal },
+        )
+        if (remaining.targets.length !== 0)
+          throw new Error('启动检查后仍有非终态 Turn 待恢复')
+      },
     })
     return Object.freeze<CoreBootstrap>({
       facade: runtime.facade,
+      driverDescriptors: runtime.driverDescriptors,
       approvals,
+      respondApproval,
       start: runtime.start,
       stop: runtime.owner.stop,
       async shutdown(shutdownOptions) {

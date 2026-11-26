@@ -33,7 +33,7 @@ describe('computeAffectedSuites', () => {
     ).toEqual(['app-onboard'])
   })
 
-  it('maps the server package to all seven server suites', () => {
+  it('maps the server package to its suites and the Harness integration', () => {
     expect(suiteNames([pkg('@browseros/server', 'apps/server')])).toEqual([
       'server-agent',
       'server-api',
@@ -42,6 +42,7 @@ describe('computeAffectedSuites', () => {
       'server-integration',
       'server-lib',
       'server-root',
+      'harness-storage',
     ])
   })
 
@@ -49,8 +50,17 @@ describe('computeAffectedSuites', () => {
     expect(suiteNames([pkg('@browseros/app', 'apps/app')])).toEqual(['agent'])
   })
 
-  it('runs the Harness integration suite for Storage, Core, and Context changes', () => {
-    for (const name of ['storage', 'core', 'context']) {
+  it('runs the Harness integration suite for its workspace packages', () => {
+    for (const name of [
+      'storage',
+      'core',
+      'core-api',
+      'protocol',
+      'context',
+      'compaction',
+      'app-server',
+      'boot',
+    ]) {
       expect(
         suiteNames([
           pkg(`@browseros/harness-${name}`, `packages/harness/${name}`),

@@ -8,18 +8,27 @@ import type {
   ModelPrepareRequest,
   ModelResult,
   ModelService,
+  ModelToolCallPart,
   PreparedModelCall,
 } from '@browseros/harness-core-api/ports/model'
 import type {
   HarnessPersistence,
   ModelAttemptTarget,
 } from '@browseros/harness-core-api/ports/persistence'
+import type { ToolExecutor } from '@browseros/harness-core-api/ports/tool-executor'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
+import { contextDigest } from '../../../context/src/data'
 import {
   CONTEXT_ASSEMBLY_REVISION,
   createContextService,
 } from '../../../context/src/service'
+import { projectItemEvent } from '../../../core/src/events/projectors/item-projector'
 import type { ModelRunOptions } from '../../../core/src/loop/model-run-supervisor'
+import {
+  type RunModelStepRequest,
+  runModelStep,
+} from '../../../core/src/loop/run-model-step'
+import { runStepTools } from '../../../core/src/loop/run-step-tools'
 import { createModelExecutionLedger } from '../../../core/src/persistence/model-execution-ledger'
 import {
   scope,
@@ -88,135 +97,214 @@ const requestCall = {
 const writeScope = scope(toolHost, 'write')
 const readScope = scope(toolHost, 'read')
 const clock = { now: Date.now }
+const modelRunLimits = {
+  maxRequestBytes: 8192,
+  maxStreamBytes: 8192,
+  maxParts: 16,
+}
 
-test('从真实 SQLite 读取已配对的工具历史，将同一 Context 请求记录并派发', async () => {
-  await withSqliteFile(async (path) => {
-    const h = await openToolHarness(path)
-    try {
-      const ledger = createModelExecutionLedger(h.storage.persistence, clock)
-      const {
-        context,
-        turn: execution,
-        call: firstCall,
-        modelCallId,
-        invocationId,
-      } = h.request
-      const proposal = {
-        ...answer,
-        finishReason: 'tool-calls',
-        response: {
-          role: 'assistant',
-          content: [
-            {
-              type: 'tool-call',
-              modelCallId,
-              toolName: 'counter',
-              argumentsText: ' 3 ',
-            },
-          ],
-        },
-      } as const satisfies ModelResult
-      const visible: ModelInput = {
-        ...input,
+type ToolHarness = Awaited<ReturnType<typeof openToolHarness>>
+
+function stepContext() {
+  return createContextService({
+    now: Date.now,
+    scheduleDeadline: (at, onDue) => {
+      const timer = setTimeout(onDue, Math.max(0, at - Date.now()))
+      return () => clearTimeout(timer)
+    },
+    // 受控 FakeModel 测量，用于验证真实 SQLite 保留的同一上界。
+    async estimateTokens() {
+      return {
+        estimatorId: 'fake-meter',
+        estimatorRevision: '1',
+        estimatedTokens: null,
+        upperBoundTokens: 512,
+      }
+    },
+  })
+}
+
+function stepRequest(h: ToolHarness, step: number): RunModelStepRequest {
+  const { context } = h.request
+  return {
+    scope: writeScope,
+    step,
+    settings,
+    modelLimits: modelRunLimits,
+    maxHistoryRecords: 32,
+    assembly: {
+      context,
+      signal: context.signal,
+      turnConfiguration: h.turnConfiguration,
+      assemblyRevision: CONTEXT_ASSEMBLY_REVISION,
+      instructions: [],
+      data: [],
+      tools: [],
+      toolChoice: 'none',
+      limits: {
+        maxInputTokens: 1024,
+        maxInputBytes: 8192,
+        maxMessages: 16,
+        maxTools: 1,
+        maxInstructionParts: 0,
+        maxMetadataBytes: 8192,
+      },
+    },
+  }
+}
+
+function toolProposal(content: readonly ModelToolCallPart[]) {
+  return {
+    ...answer,
+    finishReason: 'tool-calls',
+    response: { role: 'assistant', content },
+  } as const satisfies ModelResult
+}
+
+async function commitProposals(h: ToolHarness, proposal: ModelResult) {
+  const { tool, call } = h.request
+  const definition = {
+    name: tool.toolName,
+    description: '计数器',
+    inputSchema: { type: 'integer' },
+  }
+  const request = stepRequest(h, 1)
+  const result = await runModelStep(
+    {
+      persistence: h.storage.persistence,
+      clock,
+      model: fakeModel(proposal),
+      context: stepContext(),
+      nextId: () => call.modelRequestId,
+    },
+    {
+      ...request,
+      assembly: {
+        ...request.assembly,
         toolChoice: 'auto',
         tools: [
           {
-            name: 'counter',
-            description: '计数器',
-            inputSchema: { type: 'integer' },
+            definition,
+            source: {
+              type: 'tool-definition',
+              toolName: tool.toolName,
+              revision: tool.revision,
+              digest: contextDigest(definition),
+            },
           },
         ],
-      }
-      expect(
-        await ledger.run(
-          writeScope,
-          fakeModel(proposal),
-          prepare(context, firstCall),
-          options(visible),
-        ),
-      ).toMatchObject({ canContinue: true })
-      const tool = h.executor.execute(h.request)
-      for await (const event of tool.events) {
-        if (event.type === 'settled')
-          expect(event.result).toMatchObject({
-            status: 'recorded',
-            snapshot: { status: 'succeeded' },
-          })
-      }
-      await tool.finished
+      },
+    },
+  )
+  if (result.status !== 'attempted' || !result.run.canContinue)
+    throw new Error('测试需要已结算的普通模型步骤')
+  return result
+}
+
+function executeProposals(
+  h: ToolHarness,
+  step: Awaited<ReturnType<typeof commitProposals>>,
+  executor: Pick<ToolExecutor, 'execute'> = h.executor,
+  signal: AbortSignal = h.request.signal,
+) {
+  return runStepTools(
+    {
+      persistence: h.storage.persistence,
+      executor,
+      nextItemId: () => crypto.randomUUID(),
+    },
+    {
+      step,
+      context: h.request.context,
+      tools: [h.request.tool],
+      limits: h.request.limits,
+      deadlineAt: h.request.deadlineAt,
+      signal,
+    },
+  )
+}
+
+test('从真实 SQLite 读取已配对的工具历史，将同一 Context 请求记录并派发', async () => {
+  await withSqliteFile(async (path) => {
+    const output = {
+      ...fakeOutput,
+      modelContent: [{ type: 'text', text: '计数器的实际反馈' }],
+    } as const
+    const toolBody = mock(async () => output)
+    const h = await openToolHarness(path, {
+      execute: toolBody,
+      budget: {
+        maxModelAttempts: 2,
+        maxInputTokens: 620,
+        maxOutputTokens: 100,
+      },
+    })
+    try {
+      const { turn: execution, modelCallId } = h.request
+      const proposal = toolProposal([
+        {
+          type: 'tool-call',
+          modelCallId,
+          toolName: h.request.tool.toolName,
+          argumentsText: ' 3 ',
+        },
+      ])
+      const step = await commitProposals(h, proposal)
+      const tools = await executeProposals(h, step)
+      expect(tools.status).toBe('completed')
+      const result = tools.results[0]
+      if (result?.status !== 'recorded') throw new Error('缺少已提交的工具结果')
+      const { invocationId } = result.snapshot
+      expect(invocationId).not.toBe(modelCallId)
+      expect(result.snapshot).toMatchObject({
+        status: 'succeeded',
+        origin: { turn: execution, call: h.request.call, modelCallId },
+      })
+      expect((await executeProposals(h, step)).status).toBe('stopped')
+      expect(toolBody).toHaveBeenCalledTimes(1)
       const nextCall = {
         ...requestCall,
         purpose: { type: 'step', step: 2 },
       } as const
       const provider = fakeModel(answer)
-      const assemble = createContextService({
-        now: Date.now,
-        scheduleDeadline: (at, onDue) => {
-          const timer = setTimeout(onDue, Math.max(0, at - Date.now()))
-          return () => clearTimeout(timer)
-        },
-        // 受控 FakeModel 的输入上界，只用于验证实际 SQLite 和 Context 接线。
-        async estimateTokens() {
-          return {
-            estimatorId: 'fake-meter',
-            estimatorRevision: '1',
-            estimatedTokens: null,
-            upperBoundTokens: 512,
-          }
+      const assemble = stepContext()
+      const contextService = {
+        assemble: mock<typeof assemble.assemble>((request) => {
+          expect(request.limits.maxInputTokens).toBe(539)
+          return assemble.assemble(request)
+        }),
+      }
+      const request = stepRequest(h, 2)
+      const dependencies = {
+        persistence: h.storage.persistence,
+        clock,
+        model: provider,
+        context: contextService,
+        nextId: () => nextCall.modelRequestId,
+      }
+      const run = await runModelStep(dependencies, request)
+      expect(run).toMatchObject({
+        status: 'attempted',
+        run: {
+          admission: 'committed',
+          settlement: 'committed',
+          canContinue: true,
         },
       })
-      const run = await ledger.run(
-        writeScope,
-        provider,
-        prepare(context, nextCall),
+      if (run.status !== 'attempted') throw new Error('普通请求应已派发')
+      expect(run.snapshot?.provenance).toHaveLength(3)
+      expect(run.snapshot?.request.configuration.settings.maxOutputTokens).toBe(
+        58,
+      )
+      expect(await runModelStep(dependencies, { ...request, step: 3 })).toEqual(
         {
-          ...options(),
-          async assembleRequest(call, model, signal) {
-            if (call.purpose.type !== 'step')
-              throw new Error('需要普通模型步骤')
-            const history = await ledger.readHistory(
-              readScope,
-              execution.threadId,
-              32,
-              { signal },
-            )
-            if (history === null) throw new Error('缺少内部历史')
-            expect(history.activeInput?.turnId).toBe(execution.turnId)
-            const result = await assemble.assemble({
-              context,
-              call: { ...call, purpose: call.purpose },
-              model,
-              signal,
-              turnConfiguration: h.turnConfiguration,
-              assemblyRevision: CONTEXT_ASSEMBLY_REVISION,
-              history,
-              instructions: [],
-              data: [],
-              tools: [],
-              toolChoice: 'none',
-              limits: {
-                maxInputTokens: 1024,
-                maxInputBytes: 8192,
-                maxMessages: 16,
-                maxTools: 0,
-                maxInstructionParts: 0,
-                maxMetadataBytes: 8192,
-              },
-            })
-            if (result.status !== 'ready')
-              throw new Error(JSON.stringify(result))
-            expect(result.snapshot.provenance).toHaveLength(3)
-            return result.snapshot.request
-          },
+          status: 'budget-exhausted',
         },
       )
-      expect(run).toMatchObject({
-        admission: 'committed',
-        settlement: 'committed',
-        canContinue: true,
-      })
-      const request = provider.execute.mock.calls[0]?.[0]
-      expect(request?.input.messages).toEqual([
+      expect(contextService.assemble).toHaveBeenCalledTimes(1)
+      const sent = provider.execute.mock.calls[0]?.[0]
+      expect(sent).toEqual(run.snapshot?.request)
+      expect(sent?.input.messages).toEqual([
         ...input.messages,
         proposal.response,
         {
@@ -224,17 +312,208 @@ test('从真实 SQLite 读取已配对的工具历史，将同一 Context 请求
           modelCallId,
           invocationId,
           status: 'succeeded',
-          content: fakeOutput.modelContent,
+          content: output.modelContent,
         },
       ])
       expect(
-        (
-          await readAttempt(h.storage.persistence, {
-            execution,
-            call: nextCall,
-          })
-        )?.request,
-      ).toEqual(request)
+        await readAttempt(h.storage.persistence, { execution, call: nextCall }),
+      ).toMatchObject({ request: sent, inputUpperBoundTokens: 512 })
+    } finally {
+      await h.close()
+    }
+  })
+})
+
+/** 两个不同的模型 call 共享固定注册引用和已结算 attempt。 */
+function twoProposals(h: ToolHarness, secondArguments = '4') {
+  return toolProposal([
+    {
+      type: 'tool-call',
+      toolName: h.request.tool.toolName,
+      modelCallId: 'first-proposal',
+      argumentsText: '3',
+    },
+    {
+      type: 'tool-call',
+      toolName: h.request.tool.toolName,
+      modelCallId: 'second-proposal',
+      argumentsText: secondArguments,
+    },
+  ])
+}
+
+test.each([
+  ['收尾后才启动下一条', 'completed'],
+  ['取消后保留原结果并停止启动', 'cancelled'],
+  ['退出失败保留已提交结果并停止启动', 'stopped'],
+] as const)('步骤工具顺序 %s', async (_name, status) => {
+  await withSqliteFile(async (path) => {
+    const h = await openToolHarness(path)
+    const reached = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const controller = new AbortController()
+    const cleanup = new Error('测试工具退出失败')
+    try {
+      const step = await commitProposals(h, twoProposals(h))
+      const execute = mock<ToolExecutor['execute']>((request) => {
+        const run = h.executor.execute(request)
+        if (
+          request.source !== 'model' ||
+          request.modelCallId !== 'first-proposal'
+        )
+          return run
+        // SQLite 已有结果后延迟真实调用的退出确认，验证双通道汇合。
+        return {
+          events: run.events,
+          finished: run.finished.then(async () => {
+            reached.resolve()
+            await release.promise
+            if (status === 'stopped') throw cleanup
+          }),
+        }
+      })
+      const batch = executeProposals(h, step, { execute }, controller.signal)
+      try {
+        await Promise.race([reached.promise, batch])
+        expect(execute).toHaveBeenCalledTimes(1)
+        if (status === 'cancelled') controller.abort()
+      } finally {
+        release.resolve()
+      }
+      const result = await batch
+      expect(result.status).toBe(status)
+      const completed = status === 'completed'
+      expect(result.results).toHaveLength(completed ? 2 : 1)
+      expect(result.results.map((item) => item.status)).toEqual(
+        completed ? ['recorded', 'recorded'] : ['recorded'],
+      )
+      if (status === 'stopped')
+        expect(result).toMatchObject({
+          failure: {
+            reason: 'tool-run-failed',
+            streamFailure: null,
+            exitFailure: { cause: cleanup },
+          },
+        })
+      expect(
+        execute.mock.calls.map(([request]) =>
+          request.source === 'model' ? request.modelCallId : null,
+        ),
+      ).toEqual(
+        completed ? ['first-proposal', 'second-proposal'] : ['first-proposal'],
+      )
+    } finally {
+      release.resolve()
+      await h.close()
+    }
+  })
+})
+
+test('工具结果提交未确认时保留证据并停止剩余提议', async () => {
+  await withSqliteFile(async (path) => {
+    const toolBody = mock(async () => fakeOutput)
+    const h = await openToolHarness(path, {
+      execute: toolBody,
+      projectItemEvent(current, event) {
+        if (
+          event.type === 'item/completed' &&
+          event.payload.item.payload.type === 'tool_call' &&
+          event.payload.item.payload.status === 'succeeded'
+        )
+          throw new Error('测试回滚工具结算')
+        return projectItemEvent(current, event)
+      },
+    })
+    try {
+      const step = await commitProposals(h, twoProposals(h))
+      const execute = mock<ToolExecutor['execute']>((request) =>
+        h.executor.execute(request),
+      )
+      const result = await executeProposals(h, step, { execute })
+      expect(result).toMatchObject({
+        status: 'stopped',
+        failure: { reason: 'unconfirmed' },
+        results: [
+          {
+            status: 'unconfirmed',
+            dispatch: 'dispatched',
+            origin: { modelCallId: 'first-proposal' },
+            outcome: { status: 'succeeded' },
+          },
+        ],
+      })
+      expect(execute).toHaveBeenCalledTimes(1)
+      expect(toolBody).toHaveBeenCalledTimes(1)
+      const [id] = result.indeterminateInvocationIds
+      if (id === undefined) throw new Error('缺少原调用身份')
+      expect(
+        await h.executor.read({ ...h.query, invocationId: id }),
+      ).toMatchObject({
+        status: 'dispatched',
+      })
+    } finally {
+      await h.close()
+    }
+  })
+})
+
+test('已提交的未知工具结果按原身份进入历史并允许处理下一条提议', async () => {
+  await withSqliteFile(async (path) => {
+    const execute = mock(async () => fakeOutput)
+    execute.mockRejectedValueOnce(new Error('测试边界没有确认第一条结果'))
+    const h = await openToolHarness(path, { execute })
+    try {
+      const step = await commitProposals(h, twoProposals(h))
+      const result = await executeProposals(h, step)
+      expect(result).toMatchObject({
+        status: 'completed',
+        results: [
+          { status: 'recorded', snapshot: { status: 'indeterminate' } },
+          { status: 'recorded', snapshot: { status: 'succeeded' } },
+        ],
+      })
+      const [id] = result.indeterminateInvocationIds
+      expect(result.indeterminateInvocationIds).toHaveLength(1)
+      const ledger = createModelExecutionLedger(h.storage.persistence, clock)
+      const history = await ledger.readHistory(
+        readScope,
+        h.request.turn.threadId,
+        32,
+      )
+      expect(history?.units.at(-1)).toMatchObject({
+        retention: 'required',
+        messages: [
+          { role: 'assistant' },
+          {
+            role: 'tool',
+            invocationId: id,
+            modelCallId: 'first-proposal',
+            status: 'indeterminate',
+          },
+          { role: 'tool', modelCallId: 'second-proposal', status: 'succeeded' },
+        ],
+      })
+      expect(execute).toHaveBeenCalledTimes(2)
+    } finally {
+      await h.close()
+    }
+  })
+})
+
+test('后续提议的参数非法时整批零派发', async () => {
+  await withSqliteFile(async (path) => {
+    const h = await openToolHarness(path)
+    try {
+      const step = await commitProposals(h, twoProposals(h, 'not json'))
+      const execute = mock<ToolExecutor['execute']>((request) =>
+        h.executor.execute(request),
+      )
+      expect(await executeProposals(h, step, { execute })).toMatchObject({
+        status: 'stopped',
+        failure: { reason: 'invalid-proposal' },
+        results: [],
+      })
+      expect(execute).not.toHaveBeenCalled()
     } finally {
       await h.close()
     }
@@ -258,8 +537,8 @@ function fakeModel(
       finished: Promise.resolve(),
     }
   })
-  const prepare: ModelService['prepare'] = async () => ({
-    configuration,
+  const prepare: ModelService['prepare'] = async ({ settings }) => ({
+    configuration: { ...configuration, settings },
     execute,
     dispose: async () => {},
   })
@@ -270,9 +549,7 @@ function options(
   modelInput: ModelInput = input,
 ): Omit<ModelRunOptions, 'recordRequest'> {
   return {
-    maxRequestBytes: 8192,
-    maxStreamBytes: 8192,
-    maxParts: 16,
+    ...modelRunLimits,
     assembleRequest: async (call, configuration) => ({
       call,
       configuration,
@@ -295,6 +572,138 @@ function readAttempt(
 ) {
   return persistence.read(readScope, (view) => view.modelAttempts.read(target))
 }
+
+test('有限输入必须有上界，已结算的实际用量归还预留差额', async () => {
+  await withSqliteFile(async (path) => {
+    const h = await openToolHarness(path, { budget: { maxInputTokens: 140 } })
+    try {
+      const ledger = createModelExecutionLedger(h.storage.persistence, clock)
+      const { context } = h.request
+      const provider = fakeModel({
+        ...answer,
+        usage: { ...usage, inputTokens: 60 },
+      })
+      const nextCall = (step: number): ModelCallIdentity => ({
+        modelRequestId: `budget-step-${step}`,
+        attempt: 1,
+        purpose: { type: 'step', step },
+      })
+      const run = (step: number, upperBound: number) =>
+        ledger.run(writeScope, provider, prepare(context, nextCall(step)), {
+          ...options(),
+          inputUpperBoundTokens: () => upperBound,
+        })
+
+      expect(
+        await ledger.run(
+          writeScope,
+          provider,
+          prepare(context, nextCall(1)),
+          options(),
+        ),
+      ).toMatchObject({ admission: 'rolled-back' })
+      expect(provider.execute).not.toHaveBeenCalled()
+
+      // 先预留 100，按实际 60 结算后，第二步可以用完剩余 80 的额度。
+      expect(await run(1, 100)).toMatchObject({ canContinue: true })
+      expect(
+        await readAttempt(h.storage.persistence, {
+          execution: context.execution,
+          call: nextCall(1),
+        }),
+      ).toMatchObject({
+        inputUpperBoundTokens: 100,
+        settlement: { result: { usage: { inputTokens: 60 } } },
+      })
+      expect(await run(2, 80)).toMatchObject({ canContinue: true })
+      expect(await run(3, 21)).toMatchObject({ admission: 'rolled-back' })
+      expect(
+        await readAttempt(h.storage.persistence, {
+          execution: context.execution,
+          call: nextCall(3),
+        }),
+      ).toBeNull()
+      expect(provider.execute).toHaveBeenCalledTimes(2)
+    } finally {
+      await h.close()
+    }
+  })
+})
+
+test.each([
+  ['输入', { maxInputTokens: 120 }],
+  ['输出', { maxOutputTokens: 120 }],
+] as const)(
+  '辅助摘要在途及用量未知时继续占用普通步骤的%s额度',
+  async (_name, budget) => {
+    await withSqliteFile(async (path) => {
+      const h = await openToolHarness(path, { budget })
+      const release = Promise.withResolvers<void>()
+      try {
+        const ledger = createModelExecutionLedger(h.storage.persistence, clock)
+        const { context } = h.request
+        const dispatched = Promise.withResolvers<void>()
+        const summary = fakeModel(
+          {
+            ...answer,
+            usage: {
+              ...usage,
+              inputTokens: null,
+              outputTokens: null,
+              reasoningOutputTokens: null,
+            },
+          },
+          () => dispatched.resolve(),
+          () => release.promise,
+        )
+        const summaryCall: ModelCallIdentity = {
+          modelRequestId: 'budget-summary',
+          attempt: 1,
+          purpose: { type: 'compaction' },
+        }
+        const main = fakeModel(answer)
+        const pending = ledger.run(
+          writeScope,
+          summary,
+          prepare(context, summaryCall),
+          {
+            ...options(),
+            inputUpperBoundTokens: () => 90,
+          },
+        )
+        const runMain = () =>
+          ledger.run(writeScope, main, prepare(context), {
+            ...options(),
+            inputUpperBoundTokens: () => 40,
+          })
+        try {
+          await Promise.race([dispatched.promise, pending])
+          expect(summary.execute).toHaveBeenCalledTimes(1)
+          expect(await runMain()).toMatchObject({ admission: 'rolled-back' })
+        } finally {
+          release.resolve()
+          await pending
+        }
+        // 规范结果未报告用量，结算后仍使用原预留。
+        expect(await runMain()).toMatchObject({ admission: 'rolled-back' })
+        expect(main.execute).not.toHaveBeenCalled()
+        expect(
+          await readAttempt(h.storage.persistence, {
+            execution: context.execution,
+            call: summaryCall,
+          }),
+        ).toMatchObject({
+          inputUpperBoundTokens: 90,
+          settlement: {
+            result: { usage: { inputTokens: null, outputTokens: null } },
+          },
+        })
+      } finally {
+        await h.close()
+      }
+    })
+  },
+)
 
 test('派发前已耐久保存完整请求，工具配对后的内部历史和用量换 Host 重开仍一致', async () => {
   await withSqliteFile(async (path) => {
@@ -362,7 +771,7 @@ test('派发前已耐久保存完整请求，工具配对后的内部历史和�
         writeScope,
         provider,
         prepare(context, call),
-        options(requestInput),
+        { ...options(requestInput), inputUpperBoundTokens: () => 128 },
       )
       expect(modelRun).toMatchObject({
         admission: 'committed',
@@ -461,6 +870,7 @@ test('派发前已耐久保存完整请求，工具配对后的内部历史和�
         ),
       ).toMatchObject({
         hostEpoch: toolHost,
+        inputUpperBoundTokens: 128,
         settlement: { result: { usage } },
       })
       expect(
