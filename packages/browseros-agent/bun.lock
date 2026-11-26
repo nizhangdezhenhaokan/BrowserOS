@@ -423,6 +423,13 @@
         "@browseros/harness-storage": "workspace:*",
       },
     },
+    "packages/harness/client": {
+      "name": "@browseros/harness-client",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-protocol": "workspace:*",
+      },
+    },
     "packages/harness/compaction": {
       "name": "@browseros/harness-compaction",
       "version": "0.1.0",
@@ -772,6 +779,8 @@
     "@browseros/harness-app-server": ["@browseros/harness-app-server@workspace:packages/harness/app-server"],
 
     "@browseros/harness-boot": ["@browseros/harness-boot@workspace:packages/harness/boot"],
+
+    "@browseros/harness-client": ["@browseros/harness-client@workspace:packages/harness/client"],
 
     "@browseros/harness-compaction": ["@browseros/harness-compaction@workspace:packages/harness/compaction"],
 

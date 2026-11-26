@@ -14,19 +14,14 @@ import { ThreadEventNotificationSchema } from '@browseros/harness-protocol/app/e
 import type {
   HarnessRequestMethod,
   HarnessRequestParams,
-  HarnessRequestResult,
 } from '@browseros/harness-protocol/app/methods'
-import { HarnessSuccessResponseSchemas } from '@browseros/harness-protocol/app/schema'
 import type {
   TurnBudgetLimits,
   TurnStatus,
 } from '@browseros/harness-protocol/app/turn'
+import type { HarnessLifecycleEvent } from '@browseros/harness-protocol/events/lifecycle'
 import type { JsonRpcMessage } from '@browseros/harness-protocol/rpc/messages'
 import { parseJsonRpcMessage } from '@browseros/harness-protocol/rpc/schema'
-import {
-  HARNESS_PROTOCOL_VERSION,
-  JSON_RPC_VERSION,
-} from '@browseros/harness-protocol/rpc/version'
 import { createWebSocketMessageDecoder } from '@browseros/harness-protocol/rpc/websocket-framing'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import { createHarnessWebSocket } from '../../../../../apps/server/src/harness/websocket'
@@ -38,6 +33,10 @@ import {
 import { createReadCurrentToolPolicy } from '../../../boot/src/factories/read-current-tool-policy'
 import { createVerifyDispatchClaim } from '../../../boot/src/factories/verify-dispatch-claim'
 import { createHostLifecycle } from '../../../boot/src/lifecycle/host-lifecycle'
+import {
+  createHarnessClient,
+  JsonRpcResponseError,
+} from '../../../client/src/client'
 import { createCompactionService } from '../../../compaction/src/service'
 import { contextDigest } from '../../../context/src/data'
 import {
@@ -703,49 +702,52 @@ test('错误的取消目标保持原运行，真正中断后仍等待在途模�
 
 const origin = 'http://127.0.0.1:8080'
 
-/** 真实 Bun 客户端按收到的次序保留帧，便于验证响应与通知的顺序。 */
-async function connectWire(url: URL, credential: string) {
+/** 正式 Client 管理 RPC，测试工厂只注入身份、记录帧和模拟分片断线。 */
+function connectWire(url: URL, credential: string) {
   // DOM 类型没有 Bun 原生客户端的握手字头重载。
   const BunWebSocket = WebSocket as unknown as new (
     url: URL,
     options: Bun.WebSocketOptions,
   ) => WebSocket
-  const socket = new BunWebSocket(url, {
-    headers: { origin, authorization: credential },
-  })
-  socket.binaryType = 'arraybuffer'
-  const decode = createWebSocketMessageDecoder(1024 * 1024)
   const sizes: number[] = []
   let cutNextBinary = false
   const frames: JsonRpcMessage[] = []
-  socket.addEventListener('message', ({ data }) => {
-    sizes.push(
-      typeof data === 'string'
-        ? new TextEncoder().encode(data).length
-        : data.byteLength,
-    )
-    if (socket.readyState !== WebSocket.OPEN) return
-    if (cutNextBinary && typeof data !== 'string') {
-      socket.close()
-      return
-    }
-    const text = decode(data)
-    if (text === null) return
-    const parsed = parseJsonRpcMessage(text)
-    if (!parsed.success) throw new Error('收到无效 JSON-RPC')
-    frames.push(parsed.data)
+  let socket: WebSocket | undefined
+  let closed = Promise.resolve()
+  const client = createHarnessClient({
+    url,
+    maxReassembledBytes: 1024 * 1024,
+    clientInfo: { name: 'sqlite-wire-test', version: '1' },
+    createSocket(target) {
+      const current = new BunWebSocket(new URL(target), {
+        headers: { origin, authorization: credential },
+      })
+      socket = current
+      const decode = createWebSocketMessageDecoder(1024 * 1024)
+      current.addEventListener('message', ({ data }) => {
+        sizes.push(
+          typeof data === 'string'
+            ? new TextEncoder().encode(data).length
+            : data.byteLength,
+        )
+        if (current.readyState !== WebSocket.OPEN) return
+        if (cutNextBinary && typeof data !== 'string') {
+          cutNextBinary = false
+          current.close()
+          return
+        }
+        const text = decode(data)
+        if (text === null) return
+        const parsed = parseJsonRpcMessage(text)
+        if (!parsed.success) throw new Error('收到无效 JSON-RPC')
+        frames.push(parsed.data)
+      })
+      closed = new Promise<void>((resolve) =>
+        current.addEventListener('close', () => resolve(), { once: true }),
+      )
+      return current
+    },
   })
-  const closed = new Promise<void>((resolve) =>
-    socket.addEventListener('close', () => resolve(), { once: true }),
-  )
-  await new Promise<void>((resolve, reject) => {
-    socket.addEventListener('open', () => resolve(), { once: true })
-    socket.addEventListener('error', reject, { once: true })
-  })
-  let nextId = 0
-  function send(message: object) {
-    socket.send(JSON.stringify({ jsonrpc: JSON_RPC_VERSION, ...message }))
-  }
   async function waitFor<T>(read: () => T | undefined) {
     const deadline = AbortSignal.timeout(3_000)
     while (true) {
@@ -755,27 +757,17 @@ async function connectWire(url: URL, credential: string) {
       await Bun.sleep(5)
     }
   }
-  function call(method: string, params?: object) {
-    const id = ++nextId
-    send({ id, method, params })
-    return waitFor(() => frames.find((frame) => frame.id === id))
-  }
-  async function result<M extends HarnessRequestMethod>(
+  async function call<M extends Exclude<HarnessRequestMethod, 'initialize'>>(
     method: M,
-    params: HarnessRequestParams<M>,
-  ): Promise<HarnessRequestResult<M>> {
-    const frame = await call(method, params)
-    if (frame.error) throw new Error(JSON.stringify(frame.error))
-    return HarnessSuccessResponseSchemas[method].parse(frame)
-      .result as HarnessRequestResult<M>
-  }
-  async function initialize() {
-    const initialized = await result('initialize', {
-      protocolVersion: HARNESS_PROTOCOL_VERSION,
-      clientInfo: { name: 'sqlite-wire-test', version: '1' },
-    })
-    send({ method: 'initialized' })
-    return initialized
+    params: NoInfer<HarnessRequestParams<M>>,
+  ) {
+    try {
+      await client.request(method, params)
+    } catch (error) {
+      if (error instanceof JsonRpcResponseError) return { error }
+      throw error
+    }
+    throw new Error(`预期 ${method} 返回 RPC 错误`)
   }
   return {
     frames,
@@ -783,15 +775,22 @@ async function connectWire(url: URL, credential: string) {
     cutNextFragment: () => {
       cutNextBinary = true
     },
+    client,
     call,
-    result,
-    initialize,
+    result: client.request,
+    initialize: client.connect,
     waitFor,
-    close: () => {
-      socket.close()
+    disconnect: () => {
+      socket?.close()
       return closed
     },
-    closed,
+    close: () => {
+      client.close()
+      return closed
+    },
+    get closed() {
+      return closed
+    },
   }
 }
 
@@ -853,22 +852,23 @@ test('三个并发订阅追平后不轮询，普通请求满载时仍及时提�
       await lifecycle.start()
       const url = transport.url()
       if (!url) throw new Error('WebSocket 未启动')
-      const owner = await connectWire(url, 'Bearer owner')
+      const owner = connectWire(url, 'Bearer owner')
       await owner.initialize()
       const {
         thread: { threadId },
       } = await owner.result('thread/create', {})
       const panels = [
         owner,
-        ...(await Promise.all([
-          connectWire(url, 'Bearer owner'),
-          connectWire(url, 'Bearer owner'),
-        ])),
+        connectWire(url, 'Bearer owner'),
+        connectWire(url, 'Bearer owner'),
       ]
       await Promise.all(panels.slice(1).map((panel) => panel.initialize()))
       await Promise.all(
         panels.map((panel) =>
-          panel.result('thread/subscribe', { threadId, afterSeq: 0 }),
+          panel.client.subscribeThread(
+            { threadId, afterSeq: 0 },
+            { applyEvent() {} },
+          ),
         ),
       )
       const { turnId } = await owner.result('turn/start', {
@@ -928,10 +928,12 @@ test('三个并发订阅追平后不轮询，普通请求满载时仍及时提�
       const final = await owner.result('turn/read', target)
       expect(final.turn.status).toBe('cancelled')
       const beforeReplay = reads
-      const replay = await owner.result('thread/subscribe', {
-        threadId,
-        afterSeq: 0,
-      })
+      const replay = await owner.client.subscribeThread(
+        { threadId, afterSeq: 0 },
+        { applyEvent() {} },
+      )
+      const replayBinding = replay.binding
+      if (!replayBinding) throw new Error('缺少回补订阅')
       const received = () =>
         owner.frames
           .flatMap((frame) =>
@@ -940,7 +942,8 @@ test('三个并发订阅追平后不轮询，普通请求满载时仍及时提�
               : [],
           )
           .filter(
-            (delivery) => delivery.subscriptionId === replay.subscriptionId,
+            (delivery) =>
+              delivery.subscriptionId === replayBinding.subscriptionId,
           )
       const deliveries = await owner.waitFor(() => {
         const events = received()
@@ -950,6 +953,9 @@ test('三个并发订阅追平后不轮询，普通请求满载时仍及时提�
       })
       expect(deliveries.map((delivery) => delivery.afterSeq)).toEqual(
         Array.from({ length: final.throughSeq }, (_, i) => i),
+      )
+      await owner.waitFor(() =>
+        replay.appliedSeq === final.throughSeq ? true : undefined,
       )
       expect(reads - beforeReplay).toBeLessThanOrEqual(
         Math.ceil(final.throughSeq / 2) + 1,
@@ -1026,7 +1032,7 @@ test('WebSocket + SQLite 完成鉴权、审批、断线继续执行和有序补�
       expect(await rejected(origin)).toBe(401)
       expect(await rejected('http://127.0.0.1:9999', 'Bearer owner')).toBe(403)
 
-      const owner = await connectWire(url, 'Bearer owner')
+      const owner = connectWire(url, 'Bearer owner')
       const first = await owner.initialize()
       const driver = await fixture.driver
       expect(first.capabilities.drivers).toEqual([
@@ -1054,11 +1060,15 @@ test('WebSocket + SQLite 完成鉴权、审批、断线继续执行和有序补�
         data: { code: 'CAPABILITY_UNSUPPORTED' },
       })
 
-      const guest = await connectWire(url, 'Bearer guest')
+      const guest = connectWire(url, 'Bearer guest')
       expect((await guest.initialize()).session).toMatchObject(fixture.guest)
       expect(await rejected(origin, 'Bearer owner')).toBe(429)
       expect((await guest.result('thread/list', {})).items).toEqual([])
-      for (const method of ['thread/read', 'events/read', 'thread/subscribe']) {
+      for (const method of [
+        'thread/read',
+        'events/read',
+        'thread/subscribe',
+      ] as const) {
         const params =
           method === 'thread/read' ? { threadId } : { threadId, afterSeq: 0 }
         expect((await guest.call(method, params)).error).toMatchObject({
@@ -1068,12 +1078,14 @@ test('WebSocket + SQLite 完成鉴权、审批、断线继续执行和有序补�
       }
 
       // 先验证回补，再替换成从快照水位继续的订阅。
-      const backfill = await owner.result('thread/subscribe', {
-        threadId,
-        afterSeq: 0,
-      })
+      const backfilled = await owner.client.subscribeThread(
+        { threadId, afterSeq: 0 },
+        { applyEvent() {} },
+      )
+      const backfill = backfilled.binding
+      if (!backfill) throw new Error('缺少初始订阅')
       await owner.waitFor(() =>
-        owner.frames.find((frame) => frame.method === 'thread/event'),
+        backfilled.appliedSeq === snapshot.throughSeq ? true : undefined,
       )
       const initialNotification = owner.frames.findIndex(
         (frame) => frame.method === 'thread/event',
@@ -1090,10 +1102,17 @@ test('WebSocket + SQLite 完成鉴权、审批、断线继续执行和有序补�
           })
         ).error,
       ).toMatchObject({ data: { code: 'HOST_UNAVAILABLE' } })
-      const live = await owner.result('thread/subscribe', {
-        threadId,
-        afterSeq: snapshot.throughSeq,
-      })
+      const applied: HarnessLifecycleEvent[] = []
+      const watch = await owner.client.subscribeThread(
+        { threadId, afterSeq: snapshot.throughSeq },
+        {
+          applyEvent(event) {
+            applied.push(event)
+          },
+        },
+      )
+      const live = watch.binding
+      if (!live) throw new Error('缺少实时订阅')
       expect(live.subscriptionId).not.toBe(backfill.subscriptionId)
       expect(
         (
@@ -1122,13 +1141,7 @@ test('WebSocket + SQLite 完成鉴权、审批、断线继续执行和有序补�
       // 模型尚未发出 settled，退出 Promise 也被门闩挡住。用独立连接核对首段已提交。
       reader = new Database(path, { readonly: true })
       const firstDelta = await owner.waitFor(() =>
-        owner.frames
-          .flatMap((frame) =>
-            frame.method === 'thread/event'
-              ? [ThreadEventNotificationSchema.parse(frame).params.event]
-              : [],
-          )
-          .find((event) => event.type === 'item/text_delta'),
+        applied.find((event) => event.type === 'item/text_delta'),
       )
       expect(firstDelta).toMatchObject({
         type: 'item/text_delta',
@@ -1148,18 +1161,11 @@ test('WebSocket + SQLite 完成鉴权、审批、断线继续执行和有序补�
           .get(),
       ).toEqual({ n: 1 })
       firstText.resolve()
-      const pending = await owner.waitFor(() => {
-        for (const frame of owner.frames) {
-          if (frame.method !== 'thread/event') continue
-          const { event, subscriptionId } =
-            ThreadEventNotificationSchema.parse(frame).params
-          if (
-            event.type === 'approval/requested' &&
-            subscriptionId === live.subscriptionId
-          )
-            return event.payload.approval
-        }
-      })
+      const pending = await owner.waitFor(
+        () =>
+          applied.find((event) => event.type === 'approval/requested')?.payload
+            .approval,
+      )
       const answer = {
         threadId,
         turnId,
@@ -1199,17 +1205,10 @@ test('WebSocket + SQLite 完成鉴权、审批、断线继续执行和有序补�
       await owner.waitFor(() =>
         model.requests.length === 2 ? true : undefined,
       )
-      const delivered = owner.frames
-        .filter((frame) => frame.method === 'thread/event')
-        .map((frame) => ThreadEventNotificationSchema.parse(frame).params)
-        .filter((event) => event.subscriptionId === live.subscriptionId)
-      const resumeFrom = delivered.at(-1)?.event.seq ?? snapshot.throughSeq
-      expect(delivered.some(({ event }) => event.type === 'item/created')).toBe(
-        true,
-      )
-      expect(delivered.at(-1)?.event.type).not.toBe('turn/settled')
+      expect(applied.some((event) => event.type === 'item/created')).toBe(true)
+      expect(applied.at(-1)?.type).not.toBe('turn/settled')
 
-      await Promise.all([owner.close(), guest.close()])
+      await Promise.all([owner.disconnect(), guest.close()])
       const statusQuery = reader.query<{ status: string }, [string, string]>(
         'SELECT status FROM harness_turns WHERE thread_id = ? AND turn_id = ?',
       )
@@ -1221,15 +1220,16 @@ test('WebSocket + SQLite 完成鉴权、审批、断线继续执行和有序补�
           : undefined,
       )
 
-      const reconnect = await connectWire(url, 'Bearer owner')
-      expect((await reconnect.initialize()).session.connectionId).not.toBe(
-        first.session.connectionId,
-      )
+      owner.frames.length = 0
+      const reconnect = owner
+      expect(
+        (await reconnect.client.reconnect()).session.connectionId,
+      ).not.toBe(first.session.connectionId)
       expect(await reconnect.result('turn/start', params)).toEqual(accepted)
-      const resumed = await reconnect.result('thread/subscribe', {
-        threadId,
-        afterSeq: resumeFrom,
-      })
+      const resumed = watch.binding
+      if (!resumed) throw new Error('重连后缺少恢复订阅')
+      expect(resumed.subscriptionId).not.toBe(live.subscriptionId)
+      const resumeFrom = resumed.afterSeq
       const replayed = await reconnect.waitFor(() => {
         const events = reconnect.frames
           .filter((frame) => frame.method === 'thread/event')
@@ -1247,6 +1247,15 @@ test('WebSocket + SQLite 完成鉴权、审批、断线继续执行和有序补�
         type: 'turn/settled',
         payload: { turn: { status: 'completed' } },
       })
+      await reconnect.waitFor(() =>
+        watch.appliedSeq === afterSeq ? true : undefined,
+      )
+      expect(applied.filter((event) => event.seq > resumeFrom)).toEqual(
+        replayed.map(({ event }) => event),
+      )
+      expect(new Set(applied.map(({ eventId }) => eventId)).size).toBe(
+        applied.length,
+      )
       expect(
         reconnect.frames.findIndex((frame) => frame.method === 'thread/event'),
       ).toBeGreaterThan(
@@ -1257,7 +1266,7 @@ test('WebSocket + SQLite 完成鉴权、审批、断线继续执行和有序补�
       expect(
         (await reconnect.result('turn/read', { threadId, turnId })).turn.status,
       ).toBe('completed')
-      const history = await reconnect.result('history/read', { threadId })
+      const history = await reconnect.client.readHistory({ threadId, limit: 2 })
       expect(
         history.items.filter(
           ({ payload }) => payload.type === 'assistant_message',
@@ -1294,31 +1303,26 @@ test('WebSocket + SQLite 完成鉴权、审批、断线继续执行和有序补�
         1024,
       )
       // 恰在一条超长持久事件的首个分片断开，该事件尚未应用，游标仍在前一条。
-      const partial = await connectWire(url, 'Bearer owner')
+      const partial = connectWire(url, 'Bearer owner')
       await partial.initialize()
       partial.cutNextFragment()
-      await partial.result('thread/subscribe', {
-        threadId,
-        afterSeq: completed.seq - 1,
-      })
+      const recoveredEvents: HarnessLifecycleEvent[] = []
+      const exact = await partial.client.subscribeThread(
+        { threadId, afterSeq: completed.seq - 1 },
+        {
+          applyEvent(event) {
+            recoveredEvents.push(event)
+          },
+        },
+      )
       await partial.closed
+      expect(exact.appliedSeq).toBe(completed.seq - 1)
       expect(
         partial.frames.some((frame) => frame.method === 'thread/event'),
       ).toBe(false)
-      const exact = await reconnect.result('thread/subscribe', {
-        threadId,
-        afterSeq: completed.seq - 1,
-      })
-      const recovered = await reconnect.waitFor(() =>
-        reconnect.frames
-          .flatMap((frame) =>
-            frame.method === 'thread/event'
-              ? [ThreadEventNotificationSchema.parse(frame).params]
-              : [],
-          )
-          .find((row) => row.subscriptionId === exact.subscriptionId),
-      )
-      expect(recovered.event).toEqual(completed)
+      await partial.client.reconnect()
+      const recovered = await partial.waitFor(() => recoveredEvents[0])
+      expect(recovered).toEqual(completed)
       const page = await reconnect.result('events/read', {
         threadId,
         afterSeq: resumeFrom,
@@ -1329,15 +1333,9 @@ test('WebSocket + SQLite 完成鉴权、审批、断线继续执行和有序补�
         replayed.slice(0, 2).map(({ event }) => event),
       )
       expect(page.nextAfterSeq).toBe(replayed[1]?.event.seq ?? null)
-      expect(
-        (
-          await reconnect.result('thread/unsubscribe', {
-            threadId,
-            subscriptionId: exact.subscriptionId,
-          })
-        ).status,
-      ).toBe('unsubscribed')
-      await reconnect.result('thread/subscribe', { threadId, afterSeq })
+      await exact.unsubscribe()
+      expect(exact.binding).toBeUndefined()
+      await partial.close()
       expect(
         await lifecycle.shutdown({
           signal: AbortSignal.timeout(5000),

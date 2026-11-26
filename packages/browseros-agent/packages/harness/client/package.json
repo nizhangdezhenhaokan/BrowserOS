@@ -1,0 +1,17 @@
+{
+  "name": "@browseros/harness-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "exports": {
+    "./client": "./src/client.ts",
+    "./websocket": "./src/transports/websocket.ts"
+  },
+  "dependencies": {
+    "@browseros/harness-protocol": "workspace:*"
+  }
+}
