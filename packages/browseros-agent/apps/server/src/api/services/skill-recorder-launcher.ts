@@ -5,8 +5,10 @@ import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
+  automationTaskArtifactSchema,
   type RecordedBrowserEvent,
   type RecorderPanelAction,
+  type RecordingAnalysisIpcCommand,
   type RecordingWindow,
   recordingWindowIdSchema,
 } from '@browseros/shared/schemas/recorded-replay'
@@ -106,6 +108,8 @@ async function prepareReviewedRuntime(root: string): Promise<Runtime> {
 export class SkillRecorderLauncher {
   private child: ChildProcess | null = null
   private childSupportsPanelPause = false
+  private childSupportsRecordingAnalysis = false
+  private childSupportsAutomationArtifacts = false
   private replaySession: { id: string; windowId?: number } | null = null
   private pending: Promise<RecorderLaunchResult> | null = null
 
@@ -207,6 +211,47 @@ export class SkillRecorderLauncher {
       }
     }
 
+    return this.sendRecorderCommand(child, 'panel', command)
+  }
+
+  async resolveAutomationArtifact(sessionId: string) {
+    const result = await this.commandAnalysis({ sessionId, action: 'artifact' })
+    const artifact = automationTaskArtifactSchema.safeParse(result.artifact)
+    if (result.ok !== true || !artifact.success) {
+      throw new RecorderLaunchError(
+        typeof result.error === 'string'
+          ? result.error
+          : '自动化任务尚未生成完成。',
+      )
+    }
+    return artifact.data
+  }
+
+  async commandAnalysis(command: RecordingAnalysisIpcCommand) {
+    await this.launch('panel')
+    const child = this.child
+    if (!child?.connected || child.killed || child.exitCode !== null) {
+      throw new RecorderLaunchError('录制器连接已断开，请重试。')
+    }
+    if (!this.childSupportsRecordingAnalysis) {
+      throw new RecorderLaunchError(
+        '当前录制器版本不支持分析录制，请更新录制器并重启本地服务。',
+      )
+    }
+    if (
+      command.action === 'artifact' &&
+      !this.childSupportsAutomationArtifacts
+    ) {
+      throw new RecorderLaunchError('请更新录制器后重新打开自动化任务。')
+    }
+    return this.sendRecorderCommand(child, 'analysis', command)
+  }
+
+  private sendRecorderCommand(
+    child: ChildProcess,
+    channel: 'panel' | 'analysis',
+    command: RecorderPanelCommand | RecordingAnalysisIpcCommand,
+  ): Promise<Record<string, unknown>> {
     const id = randomUUID()
     return new Promise((resolve, reject) => {
       const cleanup = () => {
@@ -226,7 +271,7 @@ export class SkillRecorderLauncher {
           result?: unknown
         }
         if (
-          message.type !== 'skill-recorder:panel-response' ||
+          message.type !== `skill-recorder:${channel}-response` ||
           message.id !== id
         )
           return
@@ -245,7 +290,7 @@ export class SkillRecorderLauncher {
       child.on('message', onMessage)
       child.once('exit', onExit)
       child.send(
-        { type: 'skill-recorder:panel-request', id, command },
+        { type: `skill-recorder:${channel}-request`, id, command },
         (error) => {
           if (error) fail(error)
         },
@@ -307,6 +352,8 @@ export class SkillRecorderLauncher {
       }
       this.child = child
       this.childSupportsPanelPause = false
+      this.childSupportsRecordingAnalysis = false
+      this.childSupportsAutomationArtifacts = false
       const skillStore = new RecorderSkillStore()
       // 密钥不经过浏览器页面或 HTTP 接口；子进程每次执行 AI 任务时按需读取。
       child.on('message', (input: unknown) => {
@@ -321,9 +368,15 @@ export class SkillRecorderLauncher {
           session?: unknown
           windowId?: unknown
           canPausePanel?: unknown
+          canAnalyzeRecording?: unknown
+          canResolveAutomationArtifact?: unknown
         }
         if (message.type === 'skill-recorder:ready' && this.child === child) {
           this.childSupportsPanelPause = message.canPausePanel === true
+          this.childSupportsRecordingAnalysis =
+            message.canAnalyzeRecording === true
+          this.childSupportsAutomationArtifacts =
+            message.canResolveAutomationArtifact === true
         }
         if (
           message.type === 'skill-recorder:replay-session' &&

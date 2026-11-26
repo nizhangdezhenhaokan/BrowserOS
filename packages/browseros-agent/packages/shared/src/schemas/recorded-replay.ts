@@ -11,9 +11,60 @@ export const recorderPanelActionSchema = z.enum([
   'resume',
   'stop',
   'review',
+  'result',
   'close',
 ])
 export type RecorderPanelAction = z.infer<typeof recorderPanelActionSchema>
+
+export const recordingAnalysisCommandSchema = z
+  .object({
+    action: z.enum(['start', 'status', 'cancel']),
+    sessionId: z.string().min(1).max(128),
+  })
+  .strict()
+export type RecordingAnalysisCommand = z.infer<
+  typeof recordingAnalysisCommandSchema
+>
+
+export const recordingAnalysisIpcCommandSchema =
+  recordingAnalysisCommandSchema.extend({
+    action: recordingAnalysisCommandSchema.shape.action.or(
+      z.literal('artifact'),
+    ),
+  })
+export type RecordingAnalysisIpcCommand = z.infer<
+  typeof recordingAnalysisIpcCommandSchema
+>
+
+export const recordingAnalysisStatusSchema = z.discriminatedUnion('phase', [
+  z.object({ phase: z.enum(['idle', 'analyzing', 'building', 'canceling']) }),
+  z.object({
+    phase: z.literal('ready'),
+    markdown: z.string().min(1),
+    replayAvailable: z.boolean().optional(),
+    replayError: z.string().optional(),
+  }),
+  z.object({ phase: z.literal('failed'), error: z.string() }),
+])
+export type RecordingAnalysisStatus = z.infer<
+  typeof recordingAnalysisStatusSchema
+>
+
+export const automationTaskArtifactSchema = z.object({
+  directory: z.string().min(1),
+  replayAvailable: z.boolean(),
+})
+export type AutomationTaskArtifact = z.infer<
+  typeof automationTaskArtifactSchema
+>
+
+export const automationTaskExecutionRequestSchema = z
+  .object({
+    sessionId: z.string().min(1).max(128),
+    taskName: z.string().trim().min(1).max(120),
+    historyMode: z.enum(['local', 'cloud']).default('local'),
+  })
+  .strict()
 
 const address = z
   .string()
@@ -119,6 +170,30 @@ export const browserOperationSchema = z.object({
   details: browserOperationDetailsSchema.optional(),
 })
 export type BrowserOperation = z.infer<typeof browserOperationSchema>
+
+export const recorderPanelEventSchema = z.object({
+  seq: z.number().int().nonnegative(),
+  t: z.number().nonnegative(),
+  type: z.string(),
+  operation: browserOperationSchema
+    .omit({ operation: true })
+    .extend({
+      action: browserOperationNameSchema.or(z.literal('mark')),
+      initial: z.boolean().optional(),
+      kind: z.enum(['list', 'detail']).optional(),
+    })
+    .optional(),
+})
+export type RecorderPanelEvent = z.infer<typeof recorderPanelEventSchema>
+
+export const automationRecordingResultSchema = z.object({
+  sessionId: z.string().min(1),
+  recordedAt: z.number().nonnegative(),
+  events: z.array(recorderPanelEventSchema),
+})
+export type AutomationRecordingResult = z.infer<
+  typeof automationRecordingResultSchema
+>
 
 // The browser reports a traversal before the service resolves its direction.
 export const browserOperationInputSchema = browserOperationSchema.extend({

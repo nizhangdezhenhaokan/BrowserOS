@@ -37,7 +37,7 @@ const KICKOFF_PROMPT =
   "读取 get_analysis；原生工具映射需要证据时，再读取 get_timeline。随后调用 propose_plan，说明任务如何泛化、需要哪些固定值（每项包含 id、name、value，步骤中通过 {{id}} 引用），以及有序步骤（每步有简短标题和描述，并列出实际调用的全部原生工具）。调用 propose_plan 后停止，等待用户审阅。";
 
 const CREATE_PROMPT =
-  "用户已审阅并编辑下方计划。必须严格按照该计划构建 SKILL.md，不得添加、删除、重新排序或重命名其中的固定值或步骤。调用 submit_skill，提交忠实遵循这些步骤、可泛化且优先使用原生工具的指令正文。每个固定值都必须以 {{id}} 引用，不得直接写入字面值。名称和描述已经确定，可原样复用。";
+  "必须严格按照下方计划构建 SKILL.md，不得添加、删除、重新排序或重命名其中的固定值或步骤。调用 submit_skill，提交忠实遵循这些步骤、可泛化且优先使用原生工具的指令正文。每个固定值都必须以 {{id}} 引用，不得直接写入字面值。名称和描述已经确定，可原样复用。";
 
 /** 保存由浏览器接管；显式目录目标继续供离线验证和旧导出调用使用。 */
 export type SkillTarget = { kind: "export"; dir: string } | {
@@ -157,6 +157,20 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
     }
   }
 
+  /** 生成任务说明中的 SKILL.md，不依赖录制回放脚本的可用性。 */
+  async generateMarkdown(sessionId: string, plan: SkillPlan): Promise<string> {
+    const operation = this.begin(sessionId);
+    try {
+      const prepared = await this.generate(sessionId, plan, operation, false);
+      if (prepared.analysisKey !== analysisInputKey(this.requireAnalysis(sessionId))) {
+        throw new SkillPreviewExpiredError();
+      }
+      return prepared.markdown;
+    } finally {
+      this.finish(sessionId);
+    }
+  }
+
   discardPreview(sessionId: string, previewId?: string): void {
     if (previewId === undefined || this.previews.get(sessionId)?.id === previewId) {
       this.previews.delete(sessionId);
@@ -263,6 +277,7 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
     sessionId: string,
     plan: SkillPlan,
     operation: BuildOperation,
+    includeReplay = true,
   ): Promise<PreparedSkill> {
     const context = await this.prepareContext(sessionId);
     let live = this.live.get(sessionId);
@@ -296,7 +311,7 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
       body: submission.body,
     };
     const skill = toBuiltSkill(sessionId, plan.architecture, finalSubmission, plan);
-    const replay = readReplayPlan(sessionDir(sessionId));
+    const replay = includeReplay ? readReplayPlan(sessionDir(sessionId)) : undefined;
     return { id: randomUUID(), skill, planKey: JSON.stringify(plan), analysisKey: context.analysisKey,
       markdown: replayMarkdown(renderSkillMarkdown(skill), replay), replay };
   }

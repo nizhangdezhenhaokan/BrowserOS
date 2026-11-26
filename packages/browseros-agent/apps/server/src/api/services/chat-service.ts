@@ -49,6 +49,7 @@ import {
   type SaveConversationInput,
 } from '../../lib/conversations/conversation-store'
 import { logger } from '../../lib/logger'
+import type { AutomationTaskExecution } from '../../lib/skills/automation-task'
 import { readSkill } from '../../lib/skills/registry'
 import type {
   BrowserMcpModule,
@@ -118,6 +119,7 @@ export class ChatService {
   async processMessage(
     request: HydratedChatRequest,
     _requestAbortSignal: AbortSignal,
+    automationTask?: AutomationTaskExecution,
   ): Promise<Response> {
     let executionLog: AgentExecutionLog | undefined
     const backgroundTabs = new Set<number>()
@@ -180,6 +182,7 @@ export class ChatService {
               abortSignal,
               updateMessages,
               executionLog,
+              automationTask,
             )
           } catch (error) {
             executionLog.record('run-error', { error })
@@ -235,6 +238,7 @@ export class ChatService {
     abortSignal: AbortSignal,
     updateMessages: (messages: UIMessage[]) => boolean,
     executionLog: AgentExecutionLog,
+    automationTask?: AutomationTaskExecution,
   ): Promise<ReadableStream<UIMessageChunk>> {
     const { sessionStore } = this.deps
 
@@ -367,6 +371,7 @@ export class ChatService {
         agentConfig,
         browserContext,
         outputFileAccess,
+        automationTask,
       )
       session = {
         agent,
@@ -872,6 +877,7 @@ export class ChatService {
     agentConfig: ResolvedAgentConfig,
     browserContext: BrowserContext | undefined,
     outputFileAccess: BrowserOutputFileAccess,
+    automationTask?: AutomationTaskExecution,
   ): Promise<{ agent: AiSdkAgent; browserToolLease: BrowserToolLease }> {
     const browserToolLease = this.deps.browserMcp.createLease({
       conversationId: agentConfig.conversationId,
@@ -889,6 +895,8 @@ export class ChatService {
         browserosId: this.deps.browserosId,
         aiSdkDevtoolsEnabled: this.deps.aiSdkDevtoolsEnabled,
         outputFileAccess,
+        automationTask,
+        resourcesDir: this.deps.resourcesDir,
         pythonCdp:
           process.platform === 'win32' ? this.deps.browser.session : undefined,
       })

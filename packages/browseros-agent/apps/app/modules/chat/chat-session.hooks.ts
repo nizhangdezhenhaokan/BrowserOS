@@ -214,14 +214,41 @@ export const useChatSession = (options?: ChatSessionOptions) => {
   const setSearchParamsRef = useRef(setSearchParams)
   setSearchParamsRef.current = setSearchParams
   const conversationIdParam = searchParams.get('conversationId')
+  const restoreAutomationRun = searchParams.get('run') === 'automation'
   const [restoreError, setRestoreError] = useState<string | null>(null)
   const [restoreAttempt, setRestoreAttempt] = useState(0)
   // 历史请求与服务地址、模型配置初始化并行，不再等配置完成才开始读取。
   // 离开页面后取消请求，不保留可能过期或属于无痕会话的详情缓存。
   const conversationQuery = useQuery({
-    queryKey: ['server-conversation', conversationIdParam, restoreAttempt],
-    queryFn: ({ signal }) =>
-      fetchServerConversation(conversationIdParam as string, signal),
+    queryKey: [
+      'server-conversation',
+      conversationIdParam,
+      restoreAttempt,
+      restoreAutomationRun,
+    ],
+    queryFn: async ({ signal }) => {
+      const id = conversationIdParam as string
+      if (restoreAutomationRun) {
+        const serverUrl = await resolveAgentServerUrlWithRetry()
+        const run = await fetchConversationRunState(
+          serverUrl,
+          id,
+          fetch,
+          signal,
+        ).catch(() => undefined)
+        if (run) {
+          return {
+            conversation: {
+              id: run.conversationId,
+              targetType: 'browseros' as const,
+              messages: run.messages,
+            },
+            run,
+          }
+        }
+      }
+      return { conversation: await fetchServerConversation(id, signal) }
+    },
     enabled: !!conversationIdParam,
     retry: false,
     gcTime: 0,
@@ -688,7 +715,7 @@ export const useChatSession = (options?: ChatSessionOptions) => {
       fetchConversation: async () => {
         await detachView()
         if (conversationQuery.isError) throw conversationQuery.error
-        return conversationQuery.data ?? null
+        return conversationQuery.data?.conversation ?? null
       },
       isCancelled: () => cancelled,
       onRestore: async (conversation) => {
@@ -721,6 +748,14 @@ export const useChatSession = (options?: ChatSessionOptions) => {
           setRestoreError(
             'The agent used for this conversation is no longer available. Restore it in Settings to continue.',
           )
+        const run = conversationQuery.data?.run
+        if (run?.status === 'running') {
+          streamRequestRef.current = resumeStream({
+            body: { conversationId: run.conversationId, runId: run.runId },
+          })
+        } else if (run?.status === 'failed') {
+          setRestoreError('自动化任务执行失败。')
+        }
       },
       onMissing: () => {
         if (options?.origin === 'newtab')

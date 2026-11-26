@@ -33,6 +33,7 @@ export function createTray(
   tray.setToolTip("技能记录器");
 
   const rebuild = () => {
+    if (tray.isDestroyed()) return;
     const recording = recorder.state === "recording";
     tray.setContextMenu(
       Menu.buildFromTemplate([

@@ -3,6 +3,7 @@ import {
   CirclePlay,
   Ellipsis,
   Inbox,
+  Info,
   Pencil,
   Plus,
   Search,
@@ -105,7 +106,8 @@ export function SkillRecorderPage() {
   }
 
   function recordTask(task: AutomationTask) {
-    if (task.skillId) setConfirmation({ type: 'record', task, open: true })
+    if (task.recording || task.pendingRecording || task.skillId)
+      setConfirmation({ type: 'record', task, open: true })
     else void openRecorder(task)
   }
 
@@ -263,53 +265,62 @@ export function SkillRecorderPage() {
       >
         <AlertDialogContent
           className={cn(
-            'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900',
-            taskToDelete
-              ? 'w-[calc(100%-2rem)] max-w-sm gap-4 rounded-2xl p-5 shadow-2xl sm:max-w-sm'
-              : 'gap-3 rounded-xl',
+            'w-[calc(100%-2rem)] gap-4 rounded-2xl border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900',
+            taskToDelete ? 'max-w-sm sm:max-w-sm' : 'max-w-md sm:max-w-md',
           )}
         >
-          {taskToDelete ? (
-            <>
-              <AlertDialogHeader className="flex-row items-center gap-3 text-left">
-                <div className="grid size-9 shrink-0 place-items-center rounded-full bg-rose-50 text-rose-600 dark:bg-rose-950 dark:text-rose-400">
-                  <TriangleAlert aria-hidden="true" className="size-5" />
-                </div>
-                <div className="min-w-0">
-                  <AlertDialogTitle className="font-bold text-slate-800 text-sm dark:text-slate-100">
-                    确认删除该自动化任务？
-                  </AlertDialogTitle>
-                  <AlertDialogDescription className="mt-0.5 text-slate-500 text-xs dark:text-slate-400">
-                    删除后无法恢复。
-                  </AlertDialogDescription>
-                </div>
-              </AlertDialogHeader>
-              <p
-                className="min-w-0 truncate rounded-lg border border-slate-100 bg-slate-50 p-2.5 font-medium text-slate-700 text-xs dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
-                title={`任务：${taskToDelete.name}`}
-              >
-                任务：{taskToDelete.name}
-              </p>
-            </>
-          ) : (
-            <AlertDialogHeader>
-              <AlertDialogTitle className="font-bold text-sm">
-                重新录制任务？
+          <AlertDialogHeader className="flex-row items-center gap-3 text-left">
+            <div
+              className={cn(
+                'grid shrink-0 place-items-center rounded-full',
+                taskToDelete
+                  ? 'size-9 bg-rose-50 text-rose-600 dark:bg-rose-950 dark:text-rose-400'
+                  : 'size-10 border border-amber-200/60 bg-amber-50 text-amber-600 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-400',
+              )}
+            >
+              <TriangleAlert aria-hidden="true" className="size-5" />
+            </div>
+            <div className="min-w-0">
+              <AlertDialogTitle className="font-bold text-slate-800 text-sm dark:text-slate-100">
+                {taskToDelete ? '确认删除该自动化任务？' : '确认重新录制任务？'}
               </AlertDialogTitle>
-              <AlertDialogDescription className="wrap-anywhere text-xs">
-                录制并保存新技能后，可在任务详情中更换关联技能。
+              <AlertDialogDescription className="mt-0.5 text-slate-500 text-xs dark:text-slate-400">
+                {taskToDelete
+                  ? '删除后无法恢复。'
+                  : '当前任务已包含已生成的自动化脚本与动作流水。'}
               </AlertDialogDescription>
-            </AlertDialogHeader>
+            </div>
+          </AlertDialogHeader>
+          {taskToDelete ? (
+            <p
+              className="min-w-0 truncate rounded-lg border border-slate-100 bg-slate-50 p-2.5 font-medium text-slate-700 text-xs dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
+              title={`任务：${taskToDelete.name}`}
+            >
+              任务：{taskToDelete.name}
+            </p>
+          ) : (
+            <div className="space-y-1 rounded-xl border border-amber-200/80 bg-amber-50/70 p-3 text-amber-800 text-xs leading-relaxed dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+              <div className="flex items-center gap-1 font-semibold">
+                <Info
+                  aria-hidden="true"
+                  className="size-3.5 text-amber-600 dark:text-amber-400"
+                />
+                <span>操作覆盖提示</span>
+              </div>
+              <p className="text-[11.5px] text-amber-700 dark:text-amber-300">
+                重新录制将会覆盖原有的任务脚本与动作流水。点击【确认重新录制】后将开启录制视窗，在录制视窗中点击【生成自动化任务】后才会真正更新覆盖。
+              </p>
+            </div>
           )}
           <AlertDialogFooter
-            className={taskToDelete ? 'flex-row justify-end pt-1' : undefined}
+            className={cn(
+              'flex-row justify-end pt-1',
+              !taskToDelete &&
+                'items-center border-slate-100 border-t dark:border-slate-800',
+            )}
           >
             <AlertDialogCancel
-              className={cn(
-                'h-[30px] rounded-lg text-xs',
-                taskToDelete &&
-                  'border-slate-200 bg-white px-3.5 text-slate-600 shadow-none hover:bg-slate-100 hover:text-slate-800 focus-visible:border-blue-500 focus-visible:ring-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:focus-visible:border-blue-500 dark:hover:bg-slate-800 dark:hover:text-slate-100',
-              )}
+              className="h-[30px] rounded-lg border-slate-200 bg-white px-3.5 text-slate-600 text-xs shadow-none hover:bg-slate-100 hover:text-slate-800 focus-visible:border-blue-500 focus-visible:ring-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:focus-visible:border-blue-500 dark:hover:bg-slate-800 dark:hover:text-slate-100"
               disabled={deleting}
             >
               取消
@@ -318,9 +329,10 @@ export function SkillRecorderPage() {
               type="button"
               size="sm"
               className={cn(
-                'h-[30px] rounded-lg bg-rose-600 text-white text-xs hover:bg-rose-700',
-                taskToDelete &&
-                  'px-4 font-semibold shadow-2xs focus-visible:outline-1 focus-visible:outline-blue-500 focus-visible:outline-solid focus-visible:ring-0 active:scale-95',
+                'h-[30px] rounded-lg px-4 font-semibold text-white text-xs shadow-2xs focus-visible:outline-1 focus-visible:outline-blue-500 focus-visible:outline-solid focus-visible:ring-0 active:scale-95',
+                taskToDelete
+                  ? 'bg-rose-600 hover:bg-rose-700'
+                  : 'bg-amber-600 hover:bg-amber-700',
               )}
               disabled={
                 deleting || (confirmation?.type === 'record' && !canRecord)
@@ -347,7 +359,7 @@ function AutomationTaskCard({
   onRecord: () => void
   onDelete: () => void
 }) {
-  const recorded = !!task.skillId
+  const recorded = !!(task.recording || task.pendingRecording || task.skillId)
   const Icon = recorded ? CirclePlay : CircleDashed
   const to = { pathname: '/skill-recorder', search: `?task=${task.id}` }
 

@@ -6,6 +6,7 @@ import {
   browserOperationInputSchema,
   recordedReplayEventSchema,
   recorderPanelActionSchema,
+  recordingAnalysisCommandSchema,
   recordingWindowIdSchema,
   recordingWindowSchema,
 } from '@browseros/shared/schemas/recorded-replay'
@@ -62,14 +63,17 @@ export function createSkillRecorderRoutes(
     executionDir?: string
     browser?: BrowserSession
     launch?: () => Promise<RecorderLaunchResult>
+    launcher?: SkillRecorderLauncher
   } = {},
 ) {
-  const launcher = new SkillRecorderLauncher({
-    resourcesDir: options.resourcesDir,
-    logDirectory: options.executionDir
-      ? path.join(options.executionDir, 'skill-recorder', 'log')
-      : undefined,
-  })
+  const launcher =
+    options.launcher ??
+    new SkillRecorderLauncher({
+      resourcesDir: options.resourcesDir,
+      logDirectory: options.executionDir
+        ? path.join(options.executionDir, 'skill-recorder', 'log')
+        : undefined,
+    })
   const launch = options.launch ?? (() => launcher.launch())
   const observer =
     options.browser && new RecorderPageObserver(options.browser, launcher)
@@ -150,6 +154,28 @@ export function createSkillRecorderRoutes(
                   ? error.message
                   : '无法打开技能记录器，请检查本地服务日志。',
             },
+          },
+          503,
+        )
+      }
+    })
+    .post('/analysis', bodyLimit({ maxSize: 2_048 }), async (c) => {
+      const command = recordingAnalysisCommandSchema.safeParse(
+        await c.req.json().catch(() => null),
+      )
+      if (!command.success) {
+        return c.json({ ok: false, error: '录制分析请求无效。' }, 400)
+      }
+      try {
+        return c.json(await launcher.commandAnalysis(command.data))
+      } catch (error) {
+        return c.json(
+          {
+            ok: false,
+            error:
+              error instanceof RecorderLaunchError
+                ? error.message
+                : '无法连接录制分析服务，请重试。',
           },
           503,
         )

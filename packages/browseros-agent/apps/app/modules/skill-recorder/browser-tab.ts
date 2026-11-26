@@ -8,6 +8,8 @@ import {
 export type RecorderTab = {
   panelId: string
   taskName: string
+  taskId?: string
+  sourceTabId?: number
   initialUrl?: string
 }
 
@@ -102,23 +104,61 @@ export async function flushRecordingInput(tabId: number) {
   }
 }
 
-export async function openRecorderTab(task: { name: string; url?: string }) {
+export async function openRecorderTab(task: {
+  id: string
+  name: string
+  url?: string
+}) {
   if (!task.url) throw new Error('请先填写并保存初始 URL。')
   const url = new URL(task.url)
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error('初始 URL 须为有效的 HTTP 或 HTTPS 地址。')
   }
 
-  const tab = await chrome.tabs.create({ url: url.href, active: true })
+  const sourceTab = await chrome.tabs.getCurrent()
+  const tab = await chrome.tabs.create({
+    url: url.href,
+    active: true,
+    windowId: sourceTab?.windowId,
+  })
   if (tab.id === undefined || tab.windowId === undefined) {
     throw new Error('无法定位新打开的标签页。')
   }
   const context: RecorderTab = {
     panelId: crypto.randomUUID(),
     taskName: task.name,
+    taskId: task.id,
+    sourceTabId: sourceTab?.id,
     initialUrl: url.href,
   }
   await chrome.storage.session.set({ [storageKey(tab.id)]: context })
   const result = await openSidePanel({ tabId: tab.id, windowId: tab.windowId })
   if (!result.opened) throw new Error('录制面板未能打开，请在目标标签页重试。')
+}
+
+export async function returnToAutomationTask(
+  tabId: number,
+  { taskId, sourceTabId }: Pick<RecorderTab, 'taskId' | 'sourceTabId'>,
+) {
+  const query = taskId ? `?${new URLSearchParams({ task: taskId })}` : ''
+  const url = chrome.runtime.getURL(`app.html#/skill-recorder${query}`)
+  const { windowId } = await chrome.tabs.get(tabId)
+  const source =
+    sourceTabId === undefined
+      ? undefined
+      : await chrome.tabs.get(sourceTabId).catch(() => undefined)
+  const taskTab =
+    source?.url === url
+      ? source
+      : (await chrome.tabs.query({ windowId })).find((tab) => tab.url === url)
+
+  if (taskTab?.id === undefined) {
+    await chrome.tabs.create({ windowId, url, active: true })
+    return
+  }
+
+  await chrome.tabs.update(taskTab.id, { active: true })
+  if (taskTab.windowId !== windowId) {
+    await chrome.windows.update(taskTab.windowId, { focused: true })
+  }
 }

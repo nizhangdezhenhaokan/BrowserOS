@@ -1,13 +1,19 @@
 import type { Browser } from '@browseros/browser-core/browser'
 import type { ConversationPanelAssignments } from '@browseros/shared/schemas/conversation-panels'
+import {
+  type AutomationTaskArtifact,
+  automationTaskExecutionRequestSchema,
+} from '@browseros/shared/schemas/recorded-replay'
 import { zValidator } from '@hono/zod-validator'
 import { createUIMessageStreamResponse } from 'ai'
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { SessionStore } from '../../agent/session-store'
 import type { AcpAgentRuntime } from '../../lib/agents/acp/acp-agent-runtime'
 import { SERVER_CREDENTIALED_PROVIDERS } from '../../lib/clients/llm/config'
 import { logger } from '../../lib/logger'
 import { dbProviderStore } from '../../lib/providers/provider-store'
+import { readAutomationTask } from '../../lib/skills/automation-task'
 import {
   type ChatProviderLookup,
   hydrateChatProvider,
@@ -42,6 +48,9 @@ interface ChatRouteDeps {
   conversationRuns?: ConversationRuns
   /** Injectable so the hydration path is testable without a database. */
   providerStore?: ChatProviderLookup
+  resolveAutomationArtifact?: (
+    sessionId: string,
+  ) => Promise<AutomationTaskArtifact>
 }
 
 /**
@@ -77,6 +86,53 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono<Env> {
   })
 
   const app = new Hono<Env>()
+  app.post('/automation-task', bodyLimit({ maxSize: 2_048 }), async (c) => {
+    if (!isTrustedAppRequest(c)) return c.json({ error: 'Forbidden' }, 403)
+    if (!deps.resolveAutomationArtifact) {
+      return c.json({ error: '自动化任务执行服务不可用。' }, 503)
+    }
+    const parsed = automationTaskExecutionRequestSchema.safeParse(
+      await c.req.json().catch(() => null),
+    )
+    if (!parsed.success) return c.json({ error: '自动化任务请求无效。' }, 400)
+    const { sessionId, taskName, historyMode } = parsed.data
+    const conversationId = crypto.randomUUID()
+    const request = ChatRequestSchema.parse({
+      conversationId,
+      target: { type: 'browseros' },
+      message: `执行自动化任务「${taskName}」`,
+      historyMode,
+      mode: 'agent',
+      origin: 'newtab',
+    }) as BrowserOsChatRequest
+    const hydrated = await hydrateChatProvider(
+      request,
+      deps.providerStore ?? credentialedProviderLookup,
+    )
+    if (!hydrated.ok) return c.json({ error: hydrated.error }, 400)
+    try {
+      const task = await readAutomationTask(
+        await deps.resolveAutomationArtifact(sessionId),
+      )
+      const response = await service.processMessage(
+        hydrated.request,
+        c.req.raw.signal,
+        task,
+      )
+      if (!response.ok) return response
+      // 会话在服务端继续运行，任务页面只需要会话 ID 来订阅执行过程。
+      void response.body?.cancel().catch(() => undefined)
+      return c.json({ conversationId }, 202)
+    } catch (error) {
+      return c.json(
+        {
+          error:
+            error instanceof Error ? error.message : '无法执行自动化任务。',
+        },
+        503,
+      )
+    }
+  })
   app.post('/', zValidator('json', ChatRequestSchema), async (c) => {
     const parsed = c.req.valid('json')
     const parsedBrowserRequest = isBrowserOsChatRequest(parsed) ? parsed : null

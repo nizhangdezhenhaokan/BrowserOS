@@ -11,6 +11,9 @@ export function readReplayPlan(directory: string): ReplayPlan | undefined {
   const plan = replayPlanSchema.parse({ version: 1, events });
   const list = plan.events.findIndex((event) => event.action === "mark" && event.kind === "list");
   const listMark = plan.events[list];
+  if (listMark?.action === "mark" && !listMark.list) {
+    throw new Error("标记列表未识别到可回放的列表行。");
+  }
   const details = plan.events.flatMap((event, index) => event.action === "mark" && event.kind === "detail" ? [index] : []);
   if (list >= 0 && (details[0] ?? Infinity) < list) throw new Error("批量回放请先标记列表，再标记详情。");
   if (list >= 0 && details.length &&
@@ -22,16 +25,19 @@ export function readReplayPlan(directory: string): ReplayPlan | undefined {
 }
 
 export function replayPythonSource(): string {
-  return readFileSync(fileURLToPath(new URL("./replay.py", import.meta.url)), "utf8");
+  const directory = path.dirname(fileURLToPath(import.meta.url));
+  return readFileSync(path.join(directory, "replay.py"), "utf8");
 }
 
-export function replayMarkdown(markdown: string, plan?: ReplayPlan): string {
+export function replayMarkdown(markdown: string, plan?: ReplayPlan, target: "skill" | "automation-task" = "skill"): string {
   if (!plan) return markdown;
   const note = [
     "## 回放脚本",
     "",
-    "先使用 load_skill 加载本技能，再调用 run_recorded_replay 并传入本技能的实际 id。该工具运行本技能的 scripts/replay.py，返回本次生成的 JSON 路径。",
-    "需要填写的值在回放前由用户配置到技能目录的 inputs.json，使用 input_1、input_2 等键。账号密码请在本机配置，不要通过聊天传递或回显。脚本输出写到技能目录的 runs 子目录。",
+    target === "skill"
+      ? "先使用 load_skill 加载本技能，再调用 run_recorded_replay 并传入本技能的实际 id。该工具运行本技能的 scripts/replay.py，返回本次生成的 JSON 路径。"
+      : "通过自动化中心执行本任务时，调用 run_automation_replay 使用本次录制的 scripts/replay.json，并读取返回的 JSON 结果。",
+    `需要填写的值在回放前由用户配置到${target === "skill" ? "技能" : "任务产物"}目录的 inputs.json，使用 input_1、input_2 等键。账号密码请在本机配置，不要通过聊天传递或回显。脚本输出写到 runs 子目录。`,
     "",
   ];
   let input = 0;

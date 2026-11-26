@@ -1,3 +1,7 @@
+import {
+  type AutomationRecordingResult,
+  automationRecordingResultSchema,
+} from '@browseros/shared/schemas/recorded-replay'
 import { useSyncExternalStore } from 'react'
 import { z } from 'zod'
 
@@ -13,13 +17,18 @@ const taskSchema = z.object({
   department: z.enum(departments),
   directedQuery: z.boolean(),
   skillId: z.string().optional(),
+  recording: automationRecordingResultSchema.optional(),
+  pendingRecording: automationRecordingResultSchema.optional(),
 })
 
 export type AutomationTask = z.infer<typeof taskSchema>
-export type TaskFields = Omit<AutomationTask, 'id' | 'skillId'>
+export type TaskFields = Omit<
+  AutomationTask,
+  'id' | 'skillId' | 'recording' | 'pendingRecording'
+>
 
 const fieldsSchema = taskSchema
-  .omit({ id: true, skillId: true })
+  .omit({ id: true, skillId: true, recording: true, pendingRecording: true })
   .required({ url: true })
 const tasksSchema = z.array(taskSchema)
 const storageKey = 'browseros.automation-center.tasks'
@@ -96,5 +105,33 @@ export function editAutomationTask(
       throw new Error('此任务已删除，请返回任务列表。')
     }
     return tasks.map((task) => (task.id === id ? { ...task, ...update } : task))
+  })
+}
+
+export function saveAutomationTaskRecording(
+  id: string,
+  recording: AutomationRecordingResult,
+) {
+  return updateAutomationTasks((tasks) => {
+    const task = tasks.find((item) => item.id === id)
+    if (!task) throw new Error('此任务已删除，请返回任务列表。')
+    const latest = task.pendingRecording ?? task.recording
+    if (latest?.sessionId === recording.sessionId) return tasks
+    if (latest && latest.recordedAt > recording.recordedAt)
+      throw new Error('该任务已有更新的录制结果。')
+    return tasks.map((item) =>
+      item.id === id ? { ...item, pendingRecording: recording } : item,
+    )
+  })
+}
+
+export function publishAutomationTaskRecording(id: string, sessionId: string) {
+  return updateAutomationTasks((tasks) => {
+    const task = tasks.find((item) => item.id === id)
+    if (task?.pendingRecording?.sessionId !== sessionId) return tasks
+    const { pendingRecording, ...current } = task
+    return tasks.map((item) =>
+      item.id === id ? { ...current, recording: pendingRecording } : item,
+    )
   })
 }

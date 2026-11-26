@@ -26,6 +26,7 @@ import {
   markRecordingPage,
   type RecorderTab,
   refreshRecordingSession,
+  returnToAutomationTask,
 } from '@/modules/skill-recorder/browser-tab'
 import {
   commandRecorderPanel,
@@ -36,7 +37,12 @@ import {
   replayMarkerKeys,
   replayMarkerShortcut,
 } from '@/modules/skill-recorder/markers'
+import {
+  formatElapsed,
+  operationDescription,
+} from '@/modules/skill-recorder/recording-events'
 import { primaryButtonClass } from './AutomationTaskForm'
+import { saveAutomationTaskRecording } from './automation-tasks'
 
 const markerActions = [
   {
@@ -64,82 +70,6 @@ const eventLabels: Record<string, string> = {
 }
 
 type PanelEvent = RecorderPanelStatus['events'][number]
-const operationLabels: Record<
-  NonNullable<PanelEvent['operation']>['action'],
-  string
-> = {
-  navigate: '访问页面',
-  go_back: '回退',
-  go_forward: '前进',
-  reload: '刷新页面',
-  click: '点击',
-  double_click: '双击',
-  right_click: '右击',
-  hover: '鼠标悬停',
-  scroll: '滚动',
-  drag_and_drop: '拖拽元素',
-  select_text: '选中文本',
-  fill: '填充',
-  clear: '清空输入框',
-  press_key: '按键',
-  select_option: '选择下拉选项',
-  check: '勾选复选框',
-  uncheck: '取消勾选复选框',
-  copy: '复制',
-  cut: '剪切',
-  paste: '粘贴',
-  create_tab: '创建标签页',
-  close_tab: '关闭标签页',
-  switch_tab: '切换标签页',
-  accept_dialog: '确认弹窗',
-  dismiss_dialog: '关闭弹窗',
-  upload_file: '上传文件',
-  download_file: '下载文件',
-  mark: '添加采集标记',
-}
-
-function operationDescription(operation: NonNullable<PanelEvent['operation']>) {
-  if (operation.initial) return `初始页面加载: ${operation.url} -> Page.goto`
-  const { action, details, selector, destination, key, tab, url } = operation
-  const input = details?.input
-  const value =
-    input?.kind === 'protected'
-      ? '••••••'
-      : details?.optionLabel &&
-          input?.kind === 'text' &&
-          input.value !== details.optionLabel
-        ? `「${details.optionLabel}」（${input.value}）`
-        : input?.kind === 'text' && action !== 'clear'
-          ? `「${details?.optionLabel ?? input.value}」`
-          : undefined
-  const label = details?.label
-    ? `${operationLabels[action]}「${details.label}」`
-    : operationLabels[action]
-  const parameters = [
-    value && `= ${value}`,
-    key,
-    details?.scroll && `(x=${details.scroll.x}, y=${details.scroll.y})`,
-    details?.selection &&
-      `范围 ${details.selection.start}–${details.selection.end}`,
-    details?.dialog && `(${details.dialog})`,
-    tab !== undefined && /_tab$/.test(action) && `#${tab}`,
-  ]
-  const target = [
-    selector,
-    destination &&
-      `→ ${details?.destinationLabel ? `「${details.destinationLabel}」 ` : ''}${destination}`,
-    details?.files?.join('、'),
-    /^(navigate|reload|go_back|go_forward|create_tab|switch_tab)$/.test(
-      action,
-    ) && url,
-  ]
-    .filter(Boolean)
-    .join(' ')
-  return [label, ...parameters, target && `-> ${target}`]
-    .filter(Boolean)
-    .join(' ')
-}
-
 function EventLogRow({ event }: { event: PanelEvent }) {
   const operation = event.operation
   const tag =
@@ -171,11 +101,6 @@ const pendingLabels: Partial<Record<RecorderPanelAction, string>> = {
   pause: '正在暂停录制…',
   resume: '正在继续录制…',
   stop: '正在保存录制…',
-}
-
-function formatElapsed(ms: number) {
-  const seconds = Math.floor(Math.max(0, ms) / 1000)
-  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 }
 
 function LiveElapsedTime({ startedAt }: { startedAt: number }) {
@@ -250,6 +175,8 @@ function RecorderReadout({
 export function BrowserRecorderPanel({
   panelId,
   taskName,
+  taskId,
+  sourceTabId,
   initialUrl,
   tabId,
 }: RecorderTab & { tabId: number }) {
@@ -321,7 +248,18 @@ export function BrowserRecorderPanel({
     mutationFn: (kind: (typeof markerActions)[number]['kind']) =>
       markRecordingPage(tabId, kind),
   })
+  const returnToTask = useMutation({
+    mutationFn: async () => {
+      if (!taskId) throw new Error('无法定位任务卡片，请从任务详情开始录制。')
+      if (!baseUrl) throw new Error('本地服务尚未连接。')
+      const status = await commandRecorderPanel(baseUrl, panelId, 'result')
+      if (!status?.result) throw new Error('录制器未返回已保存的结果。')
+      await saveAutomationTaskRecording(taskId, status.result)
+      await returnToAutomationTask(tabId, { taskId, sourceTabId })
+    },
+  })
   const error =
+    returnToTask.error ??
     connection.error ??
     command.error ??
     (status?.recording ? markerError : null) ??
@@ -330,7 +268,8 @@ export function BrowserRecorderPanel({
     ? command.variables?.action
     : undefined
   const saving = pendingAction === 'stop' || status?.saving
-  const disabled = command.isPending || connection.isError || saving
+  const disabled =
+    command.isPending || returnToTask.isPending || connection.isError || saving
   const changingRecording =
     pendingAction === 'start' ||
     pendingAction === 'pause' ||
@@ -490,10 +429,14 @@ export function BrowserRecorderPanel({
           size="sm"
           className="w-full rounded-lg bg-blue-600 text-white hover:bg-blue-700"
           disabled={disabled || !status?.canReview}
-          onClick={() => command.mutate({ action: 'review' })}
+          onClick={() => returnToTask.mutate()}
         >
-          <WandSparkles aria-hidden="true" />
-          生成自动化任务
+          {returnToTask.isPending ? (
+            <Loader2 aria-hidden="true" className="animate-spin" />
+          ) : (
+            <WandSparkles aria-hidden="true" />
+          )}
+          {returnToTask.isPending ? '正在保存任务结果…' : '生成自动化任务'}
         </Button>
       </footer>
 
@@ -502,7 +445,7 @@ export function BrowserRecorderPanel({
           <AlertDialogHeader>
             <AlertDialogTitle className="text-sm">录制前须知</AlertDialogTitle>
             <AlertDialogDescription className="text-xs leading-relaxed">
-              技能记录器会采集当前浏览器窗口的画面和网页操作。请勿在录制时展示密码、密钥和其他敏感信息。
+              技能记录器会采集当前浏览器窗口的画面和网页操作。生成自动化任务时，浏览器当前配置的模型服务会分析录制事件和按需提取的截图。请勿在录制时展示密码、密钥和其他敏感信息。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row justify-end">

@@ -85,10 +85,15 @@ function fieldsFromEvent(ev: RecEvent, startedAt: number | null): ScanField[] {
   const atMs = startedAt != null ? ev.epoch - startedAt : null;
   const known = KNOWN_FIELD_SOURCES[ev.type];
   const fields: ScanField[] = [];
-  for (const [key, value] of Object.entries(ev.payload)) {
+  function collect(value: unknown, source: SensitiveSource) {
     const text = str(value);
-    if (!text) continue;
-    fields.push({ text, source: known?.[key] ?? "other", atMs });
+    if (text) fields.push({ text, source, atMs });
+    else if (value && typeof value === "object") {
+      for (const child of Object.values(value)) collect(child, source);
+    }
+  }
+  for (const [key, value] of Object.entries(ev.payload)) {
+    collect(value, known?.[key] ?? "other");
   }
   return fields;
 }
@@ -288,11 +293,17 @@ export function buildRedactor(values: string[]): (text: string) => string {
   const unique = [...new Set(values.filter((v) => v.length >= MIN_REDACT_LEN))].sort(
     (a, b) => b.length - a.length,
   );
-  if (unique.length === 0) return (text) => text;
+  const replacements = unique.flatMap((value) => {
+    const escaped = JSON.stringify(value).slice(1, -1);
+    const masked = maskValue(value);
+    return escaped === value
+      ? [{ value, masked }]
+      : [{ value: escaped, masked: JSON.stringify(masked).slice(1, -1) }, { value, masked }];
+  });
   return (text) => {
     let out = text;
-    for (const value of unique) {
-      if (out.includes(value)) out = out.split(value).join(maskValue(value));
+    for (const { value, masked } of replacements) {
+      if (out.includes(value)) out = out.split(value).join(masked);
     }
     return out;
   };

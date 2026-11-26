@@ -53,10 +53,10 @@ export class SensitiveModelManager {
   }
 
   /** 启动时只读取本地模型，缺失或损坏由状态和日志报告，绝不尝试网络回退。 */
-  initialize(): void {
+  initialize(warmup = true): void {
     this.current = { enabled: this.readEnabled(), ocr: "missing", error: null };
     this.emitStatus(this.status());
-    if (this.current.enabled) void this.reloadModels();
+    if (warmup && this.current.enabled) void this.reloadModels();
   }
 
   status(): SensitiveModelStatus {

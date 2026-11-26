@@ -53,23 +53,89 @@ async function readReplayFiles(root: string) {
   return replayPlanSchema.parse(JSON.parse(await readFile(plan, 'utf8')))
 }
 
-async function runtimePath(root: string): Promise<string> {
-  const bundled = join(dirname(dirname(root)), 'python_runtime', 'python.exe')
-  if (await Bun.file(bundled).exists()) return bundled
+async function runtimePath(
+  root: string,
+  resourcesDir?: string | null,
+): Promise<string> {
   const appData = process.env.LOCALAPPDATA
-  if (appData) {
-    const dev = join(
-      appData,
-      'BrowserOS',
-      'Application',
-      'python_runtime',
-      'python.exe',
-    )
-    if (await Bun.file(dev).exists()) return dev
+  const installations = [dirname(dirname(root))]
+  if (resourcesDir) installations.push(resourcesDir, dirname(resourcesDir))
+  if (appData) installations.push(join(appData, 'BrowserOS', 'Application'))
+  for (const installation of installations) {
+    const python = join(installation, 'python_runtime', 'python.exe')
+    if (await Bun.file(python).exists()) return python
   }
   throw new Error(
     '未找到 GensideAI 内置 Python，请安装带浏览器回放组件的客户端。',
   )
+}
+
+export async function runRecordedReplay(
+  directory: string,
+  options: { abortSignal?: AbortSignal; resourcesDir?: string | null } = {},
+): Promise<{ files: string[] }> {
+  const root = await realpath(directory)
+  if (running.has(root)) throw new Error('该录制正在回放。')
+  running.add(root)
+  try {
+    const [plan, python] = await Promise.all([
+      readReplayFiles(root),
+      runtimePath(root, options.resourcesDir),
+    ])
+    const signal = AbortSignal.any([
+      AbortSignal.timeout(300_000),
+      ...(options.abortSignal ? [options.abortSignal] : []),
+    ])
+    signal.throwIfAborted()
+    // 执行固定入口，通过标准输入传递已校验的计划。
+    const process = Bun.spawn(
+      [python, '-I', '-B', '-u', '-X', 'utf8', '-c', replaySource],
+      {
+        cwd: root,
+        stdin: 'pipe',
+        stdout: 'pipe',
+        stderr: 'pipe',
+        signal,
+        windowsHide: true,
+      },
+    )
+    process.stdin.write(JSON.stringify({ root, replay: plan }))
+    process.stdin.end()
+    const [exitCode, stdout, stderr] = await Promise.all([
+      process.exited,
+      new Response(process.stdout).text(),
+      new Response(process.stderr).text(),
+    ])
+    signal.throwIfAborted()
+    const result = z
+      .object({
+        files: z.array(z.string()).optional(),
+        error: z.string().optional(),
+        log: z.string().optional(),
+      })
+      .parse(JSON.parse(stdout.trim().split(/\r?\n/).at(-1) || '{}'))
+    if (exitCode !== 0 || !result.files?.length) {
+      logger.warn('浏览器回放进程未完成', {
+        function: 'runRecordedReplay',
+        exitCode,
+        log: result.log,
+        error: result.error,
+        stderr: stderr.slice(0, 3000),
+      })
+      throw new Error(result.error ?? '回放没有生成 JSON 文件。')
+    }
+    return { files: result.files }
+  } catch (error) {
+    logger.error('执行录制回放失败', {
+      function: 'runRecordedReplay',
+      exceptionType: error instanceof Error ? error.name : typeof error,
+      message: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    })
+    throw error
+  } finally {
+    running.delete(root)
+  }
 }
 
 export function createRecordedReplayTool(
@@ -84,70 +150,7 @@ export function createRecordedReplayTool(
         throw new Error('请先使用 load_skill 加载回放技能。')
       const skill = await readSkill(id)
       if (!skill.enabled) throw new Error('该技能已停用。')
-      if (running.has(id)) throw new Error('该技能正在回放。')
-      running.add(id)
-      try {
-        const root = await realpath(dirname(skill.path))
-        const [plan, python] = await Promise.all([
-          readReplayFiles(root),
-          runtimePath(root),
-        ])
-        const signal = AbortSignal.any([
-          AbortSignal.timeout(300_000),
-          ...(abortSignal ? [abortSignal] : []),
-        ])
-        signal.throwIfAborted()
-        // 代码由构建嵌入；经验证的技能计划只通过标准输入传递。
-        const process = Bun.spawn(
-          [python, '-I', '-B', '-u', '-X', 'utf8', '-c', replaySource],
-          {
-            cwd: root,
-            stdin: 'pipe',
-            stdout: 'pipe',
-            stderr: 'pipe',
-            signal,
-            windowsHide: true,
-          },
-        )
-        process.stdin.write(JSON.stringify({ root, replay: plan }))
-        process.stdin.end()
-        const [exitCode, stdout, stderr] = await Promise.all([
-          process.exited,
-          new Response(process.stdout).text(),
-          new Response(process.stderr).text(),
-        ])
-        signal.throwIfAborted()
-        const result = z
-          .object({
-            files: z.array(z.string()).optional(),
-            error: z.string().optional(),
-            log: z.string().optional(),
-          })
-          .parse(JSON.parse(stdout.trim().split(/\r?\n/).at(-1) || '{}'))
-        if (exitCode !== 0 || !result.files?.length) {
-          logger.warn('浏览器回放进程未完成', {
-            function: 'createRecordedReplayTool',
-            id,
-            exitCode,
-            log: result.log,
-            error: result.error,
-            stderr: stderr.slice(0, 3000),
-          })
-          throw new Error(result.error ?? '回放没有生成 JSON 文件。')
-        }
-        return { files: result.files }
-      } catch (error) {
-        logger.error('执行录制回放失败', {
-          function: 'createRecordedReplayTool',
-          id,
-          exceptionType: error instanceof Error ? error.name : typeof error,
-          message: error instanceof Error ? error.message : String(error),
-          stack: error instanceof Error ? error.stack : undefined,
-        })
-        throw error
-      } finally {
-        running.delete(id)
-      }
+      return runRecordedReplay(dirname(skill.path), { abortSignal })
     },
   })
 }

@@ -1,10 +1,12 @@
 import { createDiagnosticsRoute } from './diagnostics'
+
 /**
  * @license
  * Copyright 2025 BrowserOS
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { join } from 'node:path'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { A2AClientService } from '../../a2a'
@@ -14,6 +16,7 @@ import type { OAuthTokenManager } from '../../lib/clients/oauth/token-manager'
 import { requireTrustedOrigin } from '../middleware/require-trusted-origin'
 import { ConversationRuns } from '../services/conversation-runs'
 import { BrowserMcpModule } from '../services/mcp/browser-mcp-module'
+import { SkillRecorderLauncher } from '../services/skill-recorder-launcher'
 import type { Env, HttpServerConfig } from '../types'
 import { defaultCorsConfig } from '../utils/cors'
 import { requireTrustedAppOrigin } from '../utils/request-auth'
@@ -54,6 +57,12 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
   const { activity } = config
   const acpRuntime = new AcpAgentRuntime({ serverPort: port, resourcesDir })
   const conversationRuns = new ConversationRuns({ activity })
+  const recorder = new SkillRecorderLauncher({
+    resourcesDir,
+    logDirectory: config.executionDir
+      ? join(config.executionDir, 'skill-recorder', 'log')
+      : undefined,
+  })
   // One deep module owns every browser-tool lease and execution effect;
   // both /chat and /mcp must share it for loopback calls to recover context.
   const browserMcp = new BrowserMcpModule({
@@ -95,6 +104,7 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
           resourcesDir,
           executionDir: config.executionDir,
           browser: browserSession,
+          launcher: recorder,
         }),
       )
       .route('/oauth', oauthRoutes(tokenManager))
@@ -117,6 +127,8 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
           activity,
           acpRuntime,
           conversationRuns,
+          resolveAutomationArtifact: (sessionId) =>
+            recorder.resolveAutomationArtifact(sessionId),
         }),
       )
       // Protected routes. The extension-origin auth middleware is applied per

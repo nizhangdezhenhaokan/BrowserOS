@@ -60,6 +60,48 @@ function chatBody(extra: Record<string, unknown> = {}) {
  * process could spend it. These cover the line between the two.
  */
 describe('chat provider credentials', () => {
+  it('requires a trusted app and rejects filesystem paths for automation execution', async () => {
+    let artifactResolved = false
+    const app = createChatRoutes({
+      browser: {} as never,
+      browserMcp: {} as never,
+      serverPort: 32123,
+      providerStore,
+      resolveAutomationArtifact: async () => {
+        artifactResolved = true
+        throw new Error('Unexpected artifact lookup')
+      },
+    })
+    const env = {
+      server: { requestIP: () => ({ address: '127.0.0.1' }) },
+    } as never
+    const request = (body: object, origin?: string) =>
+      app.request(
+        'http://localhost/automation-task',
+        {
+          method: 'POST',
+          headers: {
+            Host: 'localhost',
+            'Content-Type': 'application/json',
+            ...(origin ? { Origin: origin } : {}),
+          },
+          body: JSON.stringify(body),
+        },
+        env,
+      )
+    const task = { sessionId: 'recording-example', taskName: '自动化测试' }
+    expect((await request(task)).status).toBe(403)
+    expect(
+      (
+        await request(
+          { ...task, directory: '/tmp/skill' },
+          'chrome-extension://assistant',
+        )
+      ).status,
+    ).toBe(400)
+    expect(artifactResolved).toBe(false)
+  })
+
   it('refuses an untrusted caller that names a stored provider', async () => {
     const response = await routes().request('/', {
       method: 'POST',

@@ -1,15 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
 import {
   ArrowLeft,
   Bot,
   FileClock,
-  FileText,
-  FolderTree,
-  Link2,
   Loader2,
   Save,
   SlidersHorizontal,
-  Terminal,
   Video,
 } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
@@ -21,13 +16,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
-import {
-  requestSkills,
-  SKILLS_QUERY_KEY,
-  type Skill,
-} from '@/modules/skills/skills.api'
 import { useSkillCatalog } from '@/modules/skills/use-skill-catalog'
 import { AutomationTaskFields, primaryButtonClass } from './AutomationTaskForm'
+import { AutomationTaskResult } from './AutomationTaskResult'
 import {
   AUDIT_AGENT,
   type AutomationTask,
@@ -37,24 +28,6 @@ import {
 
 const panelClass =
   'rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900'
-
-const views = [
-  { id: 'document', label: '任务说明', icon: FileText, color: 'text-blue-600' },
-  { id: 'steps', label: '操作步骤', icon: Terminal, color: 'text-emerald-600' },
-  { id: 'agent', label: '关联智能体', icon: Bot, color: 'text-violet-600' },
-] as const
-
-function readSteps(markdown: string) {
-  const match =
-    /^##\s+(?:(?:\d+[.、]\s*)?(?:操作步骤|执行步骤|任务步骤|步骤)|Steps|Procedure)\s*$/imu.exec(
-      markdown,
-    )
-  if (!match) return ''
-  return markdown
-    .slice(match.index + match[0].length)
-    .split(/^#{1,2}\s/mu, 1)[0]
-    .trim()
-}
 
 export function AutomationTaskDetails({
   task,
@@ -72,25 +45,11 @@ export function AutomationTaskDetails({
   onLinkSkill: () => void
 }) {
   const formId = useId()
-  const [view, setView] = useState<(typeof views)[number]['id']>('document')
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>(
     'idle',
   )
   const [error, setError] = useState('')
-  const { skillId } = task
-  const linkedSkill = useQuery({
-    queryKey: [SKILLS_QUERY_KEY, baseUrl, 'automation-task', skillId],
-    enabled: !!baseUrl && !!skillId,
-    queryFn: ({ signal }) =>
-      requestSkills<Skill>(
-        baseUrl,
-        `/${encodeURIComponent(skillId ?? '')}`,
-        'GET',
-        undefined,
-        signal,
-      ),
-    retry: false,
-  })
+  const recorded = !!(task.recording || task.pendingRecording || task.skillId)
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -103,30 +62,6 @@ export function AutomationTaskDetails({
       setSaveState('idle')
       setError(cause instanceof Error ? cause.message : '无法保存任务。')
     }
-  }
-
-  function showSkill() {
-    if (!baseUrl) return <p role="status">正在连接技能服务…</p>
-    if (linkedSkill.isPending) return <p role="status">正在读取录制结果…</p>
-    if (linkedSkill.isError)
-      return (
-        <p role="alert" className="text-destructive">
-          {linkedSkill.error.message}
-        </p>
-      )
-    const content = linkedSkill.data.content ?? ''
-    if (view === 'steps') {
-      return (
-        <pre className="wrap-anywhere max-h-[480px] min-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-950 p-4 font-mono text-slate-200 text-xs leading-relaxed">
-          {readSteps(content) || '技能文档中没有单独的操作步骤章节。'}
-        </pre>
-      )
-    }
-    return (
-      <pre className="wrap-anywhere max-h-[480px] min-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-4 font-mono text-slate-700 text-xs leading-relaxed dark:bg-slate-950 dark:text-slate-200">
-        {content}
-      </pre>
-    )
   }
 
   return (
@@ -167,7 +102,7 @@ export function AutomationTaskDetails({
             ) : (
               <Video aria-hidden="true" />
             )}
-            {opening ? '正在打开…' : skillId ? '重新录制' : '开始录制'}
+            {opening ? '正在打开…' : recorded ? '重新录制' : '开始录制'}
           </Button>
           <Button
             type="submit"
@@ -218,69 +153,17 @@ export function AutomationTaskDetails({
           )}
         </section>
 
-        {skillId ? (
-          <div className="min-w-0 space-y-3.5 lg:col-span-2">
-            <section
-              className={cn(panelClass, 'space-y-2.5 p-4')}
-              aria-label="自动化任务"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-slate-100 border-b pb-2 dark:border-slate-800">
-                <h2 className="flex items-center gap-1.5 font-bold text-slate-800 text-sm dark:text-slate-100">
-                  <FolderTree
-                    aria-hidden="true"
-                    className="size-4 text-blue-600"
-                  />
-                  自动化任务
-                </h2>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-[30px] rounded-lg text-xs"
-                  onClick={onLinkSkill}
-                >
-                  <Link2 aria-hidden="true" />
-                  更换关联技能
-                </Button>
-              </div>
-              <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-1.5 dark:border-slate-700 dark:bg-slate-950">
-                {views.map(({ id, label, icon: Icon, color }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={view === id}
-                    onClick={() => setView(id)}
-                    className={cn(
-                      'flex w-full cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs hover:bg-white dark:hover:bg-slate-900',
-                      view === id
-                        ? 'border-blue-200 bg-white font-bold text-blue-700 dark:border-blue-900 dark:bg-slate-900 dark:text-blue-300'
-                        : 'border-transparent text-slate-700 dark:text-slate-300',
-                    )}
-                  >
-                    <Icon aria-hidden="true" className={cn('size-4', color)} />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </section>
-            <section
-              aria-label={views.find(({ id }) => id === view)?.label}
-              className={cn(
-                panelClass,
-                'p-4 text-slate-600 text-xs dark:text-slate-300',
-              )}
-            >
-              {view === 'agent' ? (
-                task.agent === 'audit' ? (
-                  <AgentBadges task={task} />
-                ) : (
-                  <p>尚未关联智能体。</p>
-                )
-              ) : (
-                showSkill()
-              )}
-            </section>
-          </div>
+        {recorded ? (
+          <AutomationTaskResult
+            key={
+              task.pendingRecording?.sessionId ??
+              task.recording?.sessionId ??
+              task.skillId
+            }
+            task={task}
+            baseUrl={baseUrl}
+            onLinkSkill={onLinkSkill}
+          />
         ) : (
           <section
             aria-label="录制结果"

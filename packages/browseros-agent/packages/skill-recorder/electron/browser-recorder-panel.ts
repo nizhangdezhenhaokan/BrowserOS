@@ -1,7 +1,15 @@
+import path from "node:path";
 import { z } from "zod";
-import { recorderPanelActionSchema, recordingWindowSchema, type RecordingWindow } from "../../shared/src/schemas/recorded-replay";
-import type { StartResult } from "../common/ipc";
+import {
+  recorderPanelActionSchema,
+  recorderPanelEventSchema,
+  recordingWindowSchema,
+  type RecorderPanelEvent,
+  type RecordingWindow,
+} from "../../shared/src/schemas/recorded-replay";
 import type { EventPayloads } from "../common/events";
+import type { StartResult } from "../common/ipc";
+import { readEvents } from "./frames/correlate";
 import type { RecorderController } from "./recorder/controller";
 
 const requestSchema = z.object({
@@ -23,19 +31,17 @@ export function registerBrowserRecorderPanel({
   activatePanel,
   prepareCapture,
   releaseCapture,
-  openLibrary,
 }: {
   recorder: RecorderController;
   startRecording: (window: RecordingWindow) => Promise<StartResult>;
   activatePanel: () => void;
   prepareCapture: () => void;
   releaseCapture: () => void;
-  openLibrary: () => void;
 }): void {
   if (!process.send) return;
   let owner: string | null = null;
   let recording: { panelId: string; eventCount: number; sessionId?: string } | null = null;
-  const events: { seq: number; t: number; type: string; operation?: EventPayloads["browser.action"] }[] = [];
+  const events: RecorderPanelEvent[] = [];
   let pending = Promise.resolve();
 
   recorder.onRecordedEvent(({ seq, t, type, payload }) => {
@@ -129,11 +135,39 @@ export function registerBrowserRecorderPanel({
         break;
       }
       case "review":
+        // Older sidebars use this command to check the saved recording.
         if (!snapshot(panelId).status.canReview) {
           return { ok: false, error: "录制结果尚未就绪。" };
         }
-        openLibrary();
         break;
+      case "result": {
+        const panel = snapshot(panelId);
+        const sessionId = recording?.sessionId;
+        const directory = recorder.lastSessionDir();
+        if (!panel.status.canReview || !sessionId || !directory) {
+          return { ok: false, error: "录制结果尚未就绪。" };
+        }
+        const saved = readEvents(path.join(directory, "events.jsonl"));
+        const started = saved.find(({ type }) => type === "session.start");
+        if (!started) return { ok: false, error: "未找到已保存的录制记录。" };
+        const actions = saved.flatMap(({ seq, t, type, payload }) => {
+          if (type !== "browser.action") return [];
+          const parsed = recorderPanelEventSchema.safeParse({
+            seq,
+            t,
+            type,
+            operation: payload,
+          });
+          return parsed.success ? [parsed.data] : [];
+        });
+        return {
+          ...panel,
+          status: {
+            ...panel.status,
+            result: { sessionId, recordedAt: started.epoch, events: actions },
+          },
+        };
+      }
       case "status":
         break;
     }

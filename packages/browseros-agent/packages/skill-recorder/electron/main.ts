@@ -17,6 +17,7 @@ import type {
   TerminalStatus,
 } from "../common/terminal";
 import { registerBrowserRecorderPanel } from "./browser-recorder-panel";
+import { registerBrowserRecordingAnalysis } from "./browser-recording-analysis";
 import { createCollectors } from "./collectors";
 import { installCrashGuards } from "./crash-guards";
 import { Describer } from "./describer/describer";
@@ -64,12 +65,14 @@ let terminalWindow: BrowserWindow | null = null;
 let terminalWindowClosing = false;
 let terminalSession: TerminalSession | null = null;
 let terminalSessionId: string | null = null;
+let tray: ReturnType<typeof createTray> | null = null;
 let recorderHome: Electron.Rectangle | null = null;
 let controlsExpanded = false;
 let quitReady = false;
 let quitTask: Promise<void> | null = null;
 let recordingStartPending = false;
 let browserPanelPresentation = process.env.SKILL_RECORDER_PANEL === "1";
+const desktopShortcut = "CommandOrControl+Shift+R";
 const recordingPrivacy = new RecordingPrivacySession();
 const sensitiveModels = new SensitiveModelManager((status) =>
   broadcast(IPC.sensitiveStatusChanged, status),
@@ -128,6 +131,7 @@ const recorder = new RecorderController({
 });
 
 async function startRecording(): Promise<StartResult> {
+  if (browserPanelPresentation) return { ok: false, error: "请在浏览器侧栏开始录制。" };
   if (recordingStartPending) {
     return { ok: false, error: "Recording is already starting." };
   }
@@ -165,7 +169,7 @@ const builder = new SkillBuilder((progress) => broadcast(IPC.skillProgress, prog
 
 /** Open, focus, and re-dock the Sessions library window (creating it lazily). */
 function openLibrary(): void {
-  if (recorder.state === "recording") return;
+  if (browserPanelPresentation || recorder.state === "recording") return;
   if (!recorderWindow || recorderWindow.isDestroyed()) return;
   if (libraryWindow && !libraryWindow.isDestroyed()) {
     redockLibrary(recorderWindow, libraryWindow);
@@ -277,6 +281,7 @@ async function openRecordedTerminal(): Promise<TerminalActionResult> {
 }
 
 async function requestStopRecording(): Promise<void> {
+  if (browserPanelPresentation) return;
   const result = await recorder.stop();
   if (!result.requiresTerminalConfirmation) return;
   const win = ensureRecordingControlsWindow();
@@ -299,8 +304,8 @@ function showRecordingControls(): void {
 }
 
 /** 首次启动和再次打开共用激活逻辑，避免窗口只出现在任务栏或保持最小化。 */
-function showRecorderWindow(): BrowserWindow {
-  browserPanelPresentation = false;
+function showRecorderWindow(): BrowserWindow | null {
+  if (browserPanelPresentation) return null;
   if (!recorderWindow || recorderWindow.isDestroyed()) {
     recorderWindow = createRecorderWindow();
   }
@@ -331,6 +336,7 @@ function showRecorderWindow(): BrowserWindow {
 
 function showRecordingPrivacyWarning(): void {
   const win = showRecorderWindow();
+  if (!win) return;
   const notify = () => {
     if (!win.isDestroyed()) win.webContents.send(IPC.recordingPrivacyWarningRequested);
   };
@@ -342,6 +348,7 @@ function showRecordingPrivacyWarning(): void {
 }
 
 async function requestStartRecording(): Promise<StartResult> {
+  if (browserPanelPresentation) return { ok: false, error: "请在浏览器侧栏开始录制。" };
   if (recordingPrivacy.startDecision() === "start") return startRecording();
   showRecordingPrivacyWarning();
   return { ok: false, privacyWarningRequired: true };
@@ -397,8 +404,57 @@ function clampControlsToDisplay(): void {
   }
 }
 
+function activateBrowserPanel(): void {
+  if (browserPanelPresentation) return;
+  browserPanelPresentation = true;
+  for (const win of [recorderWindow, libraryWindow, recordingControlsWindow]) {
+    if (win && !win.isDestroyed()) win.hide();
+  }
+  tray?.destroy();
+  tray = null;
+  globalShortcut.unregister(desktopShortcut);
+}
+
+function registerBrowserHost(): void {
+  if (!process.send) return;
+  registerBrowserRecordingAnalysis(describer, builder, sensitiveModels);
+  registerBrowserRecorderPanel({
+    recorder,
+    startRecording: startBrowserRecording,
+    prepareCapture: prepareBrowserCapture,
+    releaseCapture: () => {
+      const video = preparedVideo;
+      preparedVideo = null;
+      video?.releaseWindow();
+    },
+    activatePanel: activateBrowserPanel,
+  });
+  registerReplayRecording(recorder);
+  process.once("disconnect", () => {
+    if (browserPanelPresentation) app.quit();
+  });
+  process.on("message", (message: unknown) => {
+    if (!message || typeof message !== "object" || !("type" in message) || message.type !== "skill-recorder:show") return;
+    if (recorder.state === "recording") showRecordingControls();
+    else showRecorderWindow();
+  });
+}
+
+function notifyBrowserReady(): void {
+  if (!process.connected) return;
+  process.send?.({ type: "skill-recorder:ready", canPausePanel: true, canAnalyzeRecording: true, canResolveAutomationArtifact: true }, (error: Error | null) => {
+    if (error) log.warn("通知浏览器录制器就绪失败", { function: "notifyBrowserReady", error });
+  });
+}
+
 app.whenReady().then(async () => {
   if (process.platform === "win32") Menu.setApplicationMenu(null);
+  registerBrowserHost();
+  if (browserPanelPresentation) {
+    sensitiveModels.initialize(false);
+    notifyBrowserReady();
+    return;
+  }
   if (dock && app.dock) app.dock.setIcon(dock);
 
   try {
@@ -537,49 +593,11 @@ app.whenReady().then(async () => {
     broadcast(IPC.statusChanged, status);
     syncRecordingWindows(status);
   });
-  recorderWindow = createRecorderWindow(!browserPanelPresentation);
-  // 首次启动原先只通知服务页面已加载，未执行再次打开时的前置逻辑。
+  recorderWindow = createRecorderWindow();
   recorderWindow.webContents.once("did-finish-load", () => {
-    if (!browserPanelPresentation) showRecorderWindow();
+    showRecorderWindow();
+    notifyBrowserReady();
   });
-  registerBrowserRecorderPanel({
-    recorder,
-    startRecording: startBrowserRecording,
-    openLibrary,
-    prepareCapture: prepareBrowserCapture,
-    releaseCapture: () => {
-      const video = preparedVideo;
-      preparedVideo = null;
-      video?.releaseWindow();
-    },
-    activatePanel: () => {
-      browserPanelPresentation = true;
-      if (recorderWindow && !recorderWindow.isDestroyed()) recorderWindow.hide();
-      if (recordingControlsWindow && !recordingControlsWindow.isDestroyed()) recordingControlsWindow.hide();
-    },
-  });
-
-  // 浏览器通过私有父子进程通道打开窗口，页面加载完成后才向宿主报告启动成功。
-  if (process.send) {
-    process.once("disconnect", () => {
-      if (browserPanelPresentation) app.quit();
-    });
-    registerReplayRecording(recorder);
-    const notifyBrowser = () => {
-      if (process.connected) process.send?.({
-        type: "skill-recorder:ready",
-        canPausePanel: true,
-      }, (error: Error | null) => {
-        if (error) log.warn("通知浏览器窗口就绪失败", { function: "notifyBrowser", error });
-      });
-    };
-    recorderWindow.webContents.once("did-finish-load", notifyBrowser);
-    process.on("message", (message: unknown) => {
-      if (!message || typeof message !== "object" || !("type" in message) || message.type !== "skill-recorder:show") return;
-      if (recorder.state === "recording") showRecordingControls();
-      else showRecorderWindow();
-    });
-  }
 
   const handleDisplayChange = () => {
     clampControlsToDisplay();
@@ -590,7 +608,7 @@ app.whenReady().then(async () => {
   screen.on("display-metrics-changed", handleDisplayChange);
 
   try {
-    createTray(
+    tray = createTray(
       recorder,
       requestStartRecording,
       requestStopRecording,
@@ -606,7 +624,7 @@ app.whenReady().then(async () => {
     if (status.transition !== "none") return;
     void (status.state === "recording" ? requestStopRecording() : requestStartRecording());
   };
-  if (!globalShortcut.register("CommandOrControl+Shift+R", toggle)) {
+  if (!globalShortcut.register(desktopShortcut, toggle)) {
     log.warn("Global shortcut registration failed");
   }
 
@@ -620,7 +638,7 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  if (!browserPanelPresentation && process.platform !== "darwin") app.quit();
 });
 
 app.on("before-quit", (event) => {
