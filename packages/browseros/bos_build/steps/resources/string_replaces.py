@@ -2,6 +2,8 @@
 """String replacement module for BrowserOS build system"""
 
 import re
+from xml.sax.saxutils import escape
+
 from ...core.step import Step, ValidationError, step
 from ...core.context import Context
 from ...lib.utils import log_info, log_success, log_error, log_warning
@@ -60,19 +62,23 @@ def apply_string_replacements_impl(ctx: Context) -> bool:
                     replacement_count += matches
                     log_info(f"    ✓ Replaced {matches} occurrences of '{pattern}'")
 
-            # These shared resource IDs supply the NTP button, native side
-            # panel header, WebUI title and accessibility text. Set their
-            # product-owned source text together so every consumer agrees.
+            # Set the publisher resource used by Windows setup and the shared
+            # labels for the new tab page and customization panel.
             if (
                 ctx.product.id == "browseros"
                 and file_path == "chrome/app/chromium_strings.grd"
             ):
                 customize_label = f"自定义{ctx.product.display_name}"
+                messages = {
+                    "IDS_ABOUT_VERSION_COMPANY_NAME": ctx.product.company_full_name,
+                    "IDS_NTP_CUSTOMIZE_BUTTON_LABEL": customize_label,
+                    "IDS_SIDE_PANEL_CUSTOMIZE_CHROME_TITLE": customize_label,
+                }
+                message_ids = "|".join(messages)
                 content, matches = re.subn(
-                    r'(<message\b[^>]*\bname="(?:IDS_NTP_CUSTOMIZE_BUTTON_LABEL|'
-                    r'IDS_SIDE_PANEL_CUSTOMIZE_CHROME_TITLE)"[^>]*>\s*)'
-                    r'[^<]*?(\s*</message>)',
-                    lambda match: f"{match[1]}{customize_label}{match[2]}",
+                    rf'(<message\b[^>]*\sname="({message_ids})"[^>]*>\s*)'
+                    r"[^<]*?(\s*</message>)",
+                    lambda match: f"{match[1]}{escape(messages[match[2]])}{match[3]}",
                     content,
                 )
                 replacement_count += matches

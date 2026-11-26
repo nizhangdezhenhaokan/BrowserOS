@@ -118,6 +118,26 @@ class ApplyStringReplacementsTest(unittest.TestCase):
         self.assertIn("BrowserOS neo", content)
         self.assertNotIn("BrowserClaw", content)
 
+    def test_windows_publisher_uses_company_name_in_fresh_and_incremental_builds(self):
+        source = self.chromium.add_file("chrome/app/chromium_strings.grd", "")
+        for old_value in (
+            "The Chromium Authors",
+            f"{self.ctx.product.display_name} Software Inc",
+        ):
+            with self.subTest(old_value=old_value):
+                message = (
+                    '<message name="IDS_ABOUT_VERSION_COMPANY_NAME" desc="Company">\n'
+                    "  {}\n"
+                    "</message>\n"
+                )
+                source.write_text(message.format(old_value), encoding="utf-8")
+                expected = message.format(self.ctx.product.company_full_name)
+
+                self.assertTrue(apply_string_replacements_impl(self.ctx))
+                self.assertEqual(source.read_text(encoding="utf-8"), expected)
+                self.assertTrue(apply_string_replacements_impl(self.ctx))
+                self.assertEqual(source.read_text(encoding="utf-8"), expected)
+
     def test_customize_labels_share_product_text_and_are_idempotent(self):
         source = self.chromium.add_file(
             "chrome/app/chromium_strings.grd", ""
