@@ -43,11 +43,15 @@ async function runAgentWithRetries(
   retryLog: string[],
 ) {
   const maxRetries = job.maxRetries ?? 0
+  const taskMentions = job.skillMentions?.filter(
+    ({ automationSessionId }) => !!automationSessionId,
+  )
   for (let attempt = 1; ; attempt++) {
     signal.throwIfAborted()
     try {
       return await getChatServerResponse({
         message,
+        ...(taskMentions?.length ? { skillMentions: taskMentions } : {}),
         signal,
         providerId: job.providerId,
       })

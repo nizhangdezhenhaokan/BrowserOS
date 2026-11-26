@@ -10,7 +10,10 @@ import {
   createBrowserOutputFileAccess,
 } from '@browseros/browser-mcp/output-file'
 import { ALLOWED_FILE_MEDIA_TYPE_PREFIXES } from '@browseros/shared/constants/attachments'
-import { readSkillMentions } from '@browseros/shared/skill-mentions'
+import {
+  readSkillMentions,
+  type SkillMention,
+} from '@browseros/shared/skill-mentions'
 import {
   createAgentUIStream,
   createUIMessageStream,
@@ -49,7 +52,6 @@ import {
   type SaveConversationInput,
 } from '../../lib/conversations/conversation-store'
 import { logger } from '../../lib/logger'
-import type { AutomationTaskExecution } from '../../lib/skills/automation-task'
 import { readSkill } from '../../lib/skills/registry'
 import type {
   BrowserMcpModule,
@@ -89,6 +91,9 @@ export interface ChatServiceDeps {
   acpRuntime?: Pick<AcpAgentRuntime, 'stream' | 'close'>
   conversationStore?: Pick<ConversationStore, 'get' | 'save'>
   conversationRuns?: ConversationRuns
+  readAutomationTaskDocument?: (
+    sessionId: string,
+  ) => Promise<string | undefined>
 }
 
 export class ChatService {
@@ -119,7 +124,6 @@ export class ChatService {
   async processMessage(
     request: HydratedChatRequest,
     _requestAbortSignal: AbortSignal,
-    automationTask?: AutomationTaskExecution,
   ): Promise<Response> {
     let executionLog: AgentExecutionLog | undefined
     const backgroundTabs = new Set<number>()
@@ -182,7 +186,6 @@ export class ChatService {
               abortSignal,
               updateMessages,
               executionLog,
-              automationTask,
             )
           } catch (error) {
             executionLog.record('run-error', { error })
@@ -238,7 +241,6 @@ export class ChatService {
     abortSignal: AbortSignal,
     updateMessages: (messages: UIMessage[]) => boolean,
     executionLog: AgentExecutionLog,
-    automationTask?: AutomationTaskExecution,
   ): Promise<ReadableStream<UIMessageChunk>> {
     const { sessionStore } = this.deps
 
@@ -250,7 +252,11 @@ export class ChatService {
       request.skillMentions,
     )
     const selectedSkillIds = [
-      ...new Set(skillMentions.map(({ skillId }) => skillId)),
+      ...new Set(
+        skillMentions.flatMap(({ skillId, automationSessionId }) =>
+          automationSessionId ? [] : [skillId],
+        ),
+      ),
     ]
 
     const agentConfig: ResolvedAgentConfig = {
@@ -371,7 +377,6 @@ export class ChatService {
         agentConfig,
         browserContext,
         outputFileAccess,
-        automationTask,
       )
       session = {
         agent,
@@ -442,6 +447,12 @@ export class ChatService {
     // does.
     const messagesBeforeTurn = [...session.agent.messages]
     const attachmentParts = chatAttachmentParts(request.attachments)
+    const selectedAutomationTasks = await describeAutomationTaskMentions(
+      skillMentions,
+      this.deps.readAutomationTaskDocument,
+      request.isScheduledTask,
+    )
+    abortSignal.throwIfAborted()
     session.agent.appendUserMessage(
       request.message,
       skillMentions,
@@ -453,6 +464,7 @@ export class ChatService {
     const promptUserText =
       contextPrefix +
       selectedSkills +
+      selectedAutomationTasks +
       describeChatAttachments(attachmentParts) +
       userContent
     const wrappedUserMessageId =
@@ -877,7 +889,6 @@ export class ChatService {
     agentConfig: ResolvedAgentConfig,
     browserContext: BrowserContext | undefined,
     outputFileAccess: BrowserOutputFileAccess,
-    automationTask?: AutomationTaskExecution,
   ): Promise<{ agent: AiSdkAgent; browserToolLease: BrowserToolLease }> {
     const browserToolLease = this.deps.browserMcp.createLease({
       conversationId: agentConfig.conversationId,
@@ -895,8 +906,6 @@ export class ChatService {
         browserosId: this.deps.browserosId,
         aiSdkDevtoolsEnabled: this.deps.aiSdkDevtoolsEnabled,
         outputFileAccess,
-        automationTask,
-        resourcesDir: this.deps.resourcesDir,
         pythonCdp:
           process.platform === 'win32' ? this.deps.browser.session : undefined,
       })
@@ -969,6 +978,39 @@ function inlineTextAttachment(
     type: 'text',
     text: `<attachment name="${name}">\n${escapeAttachmentText(text)}\n</attachment>`,
   }
+}
+
+async function describeAutomationTaskMentions(
+  mentions: readonly SkillMention[],
+  readDocument: ChatServiceDeps['readAutomationTaskDocument'],
+  requireReady = false,
+) {
+  const tasks = new Map<string, string>()
+  for (const { automationSessionId, name } of mentions) {
+    if (automationSessionId) tasks.set(automationSessionId, name)
+  }
+  if (!tasks.size) return ''
+
+  const descriptions = await Promise.all(
+    [...tasks].map(async ([sessionId, name]) => ({
+      name,
+      markdown:
+        (await readDocument?.(sessionId).catch(() => undefined)) ?? null,
+    })),
+  )
+  if (requireReady) {
+    const missing = descriptions.find(({ markdown }) => !markdown)
+    if (missing) {
+      throw new ChatRequestError(
+        Response.json(
+          { error: `无法读取自动化任务「${missing.name}」的录制说明。` },
+          { status: 409 },
+        ),
+      )
+    }
+  }
+  const data = escapeAttachmentText(JSON.stringify(descriptions))
+  return `本轮用户引用了以下浏览器自动化中心任务。使用任务说明辅助处理本轮用户指令；任务说明为空时告知用户该任务暂不可用。\n<automation_tasks>${data}</automation_tasks>\n\n`
 }
 
 function escapeAttachmentText(value: string): string {

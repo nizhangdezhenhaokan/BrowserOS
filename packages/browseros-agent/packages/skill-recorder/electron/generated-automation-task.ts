@@ -14,7 +14,7 @@ const manifestSchema = z.object({
 
 type AutomationReplay = { replay?: ReplayPlan; replayError?: string };
 
-export function resolveAutomationReplay(sessionDirectory: string): AutomationReplay {
+function resolveAutomationReplay(sessionDirectory: string): AutomationReplay {
   try {
     return { replay: readReplayPlan(sessionDirectory) };
   } catch (error) {
@@ -29,10 +29,10 @@ export function resolveAutomationReplay(sessionDirectory: string): AutomationRep
 export function saveGeneratedAutomationTask(
   sessionDirectory: string,
   markdown: string,
-  { replay, replayError }: AutomationReplay = resolveAutomationReplay(sessionDirectory),
 ): void {
   const directory = path.join(sessionDirectory, GENERATED_DIRECTORY);
   if (existsSync(directory)) return;
+  const { replay, replayError } = resolveAutomationReplay(sessionDirectory);
   const temp = mkdtempSync(path.join(sessionDirectory, ".generated-"));
   try {
     if (replay) {

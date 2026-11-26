@@ -15,6 +15,7 @@ import {
   stagePendingPanelFiles,
 } from '@/modules/chat/pending-panel-files'
 import { useChatTargetSelection } from '@/modules/chat/use-chat-target-selection'
+import { useRecordedAutomationTasks } from '@/screens/skill-recorder/automation-tasks'
 import {
   ConversationInput,
   type ConversationInputSendInput,
@@ -78,6 +79,7 @@ async function sendHomeMessageToSidePanel(input: ConversationInputSendInput) {
 
 export const AgentCommandHome: FC = () => {
   const navigate = useNavigate()
+  const recordedTasks = useRecordedAutomationTasks()
   const { supports, isLoading: capabilitiesLoading } = useCapabilities()
   const supportsInlineChat = supports(Feature.NEWTAB_CHAT_SUPPORT)
   const llmRoutingMode = resolveHomeLlmRoutingMode({
@@ -191,6 +193,7 @@ export const AgentCommandHome: FC = () => {
         <div className="w-full shrink-0">
           <ConversationInput
             variant="home"
+            automationTasks={recordedTasks}
             selectedProvider={selectedProvider}
             onSend={handleSend}
             streaming={false}

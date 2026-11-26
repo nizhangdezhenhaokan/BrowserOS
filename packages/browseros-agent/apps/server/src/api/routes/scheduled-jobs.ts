@@ -12,6 +12,7 @@ import {
   MAX_SCHEDULE_RETRIES,
   SCHEDULE_TYPES,
 } from '@browseros/shared/schedules'
+import { AutomationSessionIdSchema } from '@browseros/shared/skill-mentions'
 import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
 import { z } from 'zod'
@@ -47,6 +48,7 @@ const JobSchema = z.object({
         skillId: z.string().min(1),
         name: z.string().trim().min(1),
         start: z.number().int().nonnegative(),
+        automationSessionId: AutomationSessionIdSchema.optional(),
       }),
     )
     .nullish(),
@@ -99,16 +101,21 @@ function validateSkillMentions(
   ctx: z.RefinementCtx,
 ) {
   let end = 0
-  for (const { skillId, name, start } of job.skillMentions ?? []) {
+  for (const {
+    skillId,
+    name,
+    start,
+    automationSessionId,
+  } of job.skillMentions ?? []) {
     if (
       start < end ||
-      !job.skillIds?.includes(skillId) ||
+      (!automationSessionId && !job.skillIds?.includes(skillId)) ||
       !job.query.startsWith(name, start)
     ) {
       ctx.addIssue({
         code: 'custom',
         path: ['skillMentions'],
-        message: '技能标签必须对应提示词正文中的已选技能',
+        message: '技能或自动化任务标签必须对应提示词正文中的引用',
       })
       return
     }
@@ -143,6 +150,7 @@ export function createScheduledJobRoutes(
         supportsScheduleTriggers: true,
         supportsScheduleRetries: true,
         supportsScheduledSkillMentions: true,
+        supportsScheduledAutomationTasks: true,
       }),
     )
     .get(

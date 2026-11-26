@@ -1,8 +1,13 @@
 import { z } from 'zod'
 
+export const AutomationSessionIdSchema = z
+  .string()
+  .regex(/^[a-zA-Z0-9_-]{1,128}$/u)
+
 export const SkillMentionsSchema = z.array(
   z.object({
     skillId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/u),
+    automationSessionId: AutomationSessionIdSchema.optional(),
     name: z.string().min(1).max(1024),
     start: z.number().int().nonnegative(),
   }),

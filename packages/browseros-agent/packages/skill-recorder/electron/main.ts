@@ -446,7 +446,6 @@ function notifyBrowserReady(): void {
     type: "skill-recorder:ready",
     canPausePanel: true,
     canAnalyzeRecording: true,
-    canResolveAutomationArtifact: true,
     canUseBrowserSkillCapabilities: true,
   }, (error: Error | null) => {
     if (error) log.warn("通知浏览器录制器就绪失败", { function: "notifyBrowserReady", error });

@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'bun:test'
+import { buildScheduledAutomationTask } from '@/lib/schedules/buildScheduledTaskMessage'
 import type {
   ScheduledJob,
   ScheduledJobRun,
 } from '@/lib/schedules/scheduleTypes'
+import {
+  getScheduledTaskContent,
+  getScheduledTaskFormValues,
+  scheduledTaskFormSchema,
+} from '@/screens/scheduled-tasks/scheduled-task-form'
 import {
   applyLastRunAt,
   getScheduledJobRunResult,
@@ -95,6 +101,56 @@ describe('toScheduledJob', () => {
     const job = toScheduledJob(jobRow({ skillIds: ['finance', 'summary'] }))
     expect(toScheduledJobPayload(job).skillIds).toEqual(['finance', 'summary'])
     expect(toScheduledJobPayload({ ...job, skillIds: [] }).skillIds).toEqual([])
+  })
+
+  it('keeps a recorded task selected when editing and re-saving a returned job', () => {
+    const task = {
+      id: '32db7548-b731-4b62-b376-3494d08d5013',
+      name: '已录制的账单查询',
+      automationSessionId: 'ready-capture',
+    }
+    const content = buildScheduledAutomationTask(task)
+    const job = toScheduledJob(jobRow({ ...content, skillIds: [] }))
+    const values = getScheduledTaskFormValues(job)
+    expect(values.taskType).toBe('skill')
+    expect(values.skillTarget).toEqual({ kind: 'automation', task })
+    expect(getScheduledTaskContent(values)).toEqual({
+      ...content,
+      skillIds: [],
+    })
+  })
+
+  it('keeps both inline reference types when validating and saving a prompt', () => {
+    const query = '  用已录制的账单查询取数，再用财务取数核对。'
+    const automation = {
+      skillId: '32db7548-b731-4b62-b376-3494d08d5013',
+      name: '已录制的账单查询',
+      start: query.indexOf('已录制的账单查询'),
+      automationSessionId: 'ready-capture',
+    }
+    const skill = {
+      skillId: 'finance',
+      name: '财务取数',
+      start: query.indexOf('财务取数'),
+    }
+    const job = toScheduledJob(
+      jobRow({
+        query,
+        skillIds: [skill.skillId],
+        skillMentions: [automation, skill],
+      }),
+    )
+    const values = scheduledTaskFormSchema.parse(
+      getScheduledTaskFormValues(job),
+    )
+    expect(values.taskType).toBe('prompt')
+    const content = getScheduledTaskContent(values)
+    expect(content.skillIds).toEqual([skill.skillId])
+    expect(content.query).toBe(query.trim())
+    expect(content.skillMentions).toEqual([
+      { ...automation, start: automation.start - 2 },
+      { ...skill, start: skill.start - 2 },
+    ])
   })
 })
 

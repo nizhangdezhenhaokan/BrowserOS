@@ -372,11 +372,18 @@ describe('ChatService scheduled tasks', () => {
 })
 
 describe('ChatService browser tool config', () => {
-  it('tells the model which skill to load and keeps the inline selection in chat history', async () => {
+  it('loads skills and recorded task descriptions while preserving both inline references', async () => {
     const agent = createFakeAgent()
     agentToReturn = agent
     const valid = { skillId: 'review', name: '单据审核', start: 3 }
-    const message = '请用 单据审核 完成'
+    const message = '请用 单据审核 检查 账单录制'
+    const task = {
+      skillId: 'example-task',
+      name: '账单录制',
+      start: message.indexOf('账单录制'),
+      automationSessionId: 'example-recording',
+    }
+    const readAutomationTaskDocument = mock(async () => '## 打开账单查询页')
     let prompt: MockMessage | undefined
     streamResponseHandler = async ({
       onFinish,
@@ -392,6 +399,7 @@ describe('ChatService browser tool config', () => {
       browser: {} as never,
       browserMcp: createBrowserMcpStub() as never,
       serverPort: 32123,
+      readAutomationTaskDocument,
     })
     await service.processMessage(
       {
@@ -400,6 +408,7 @@ describe('ChatService browser tool config', () => {
         message,
         skillMentions: [
           valid,
+          task,
           { skillId: 'wrong', name: '另外一个技能', start: 0 },
         ],
       } as never,
@@ -408,10 +417,46 @@ describe('ChatService browser tool config', () => {
     expect(prompt?.parts[0].text).toContain('load_skill')
     expect(prompt?.parts[0].text).toContain('["review"]')
     expect(prompt?.parts[0].text).not.toContain('wrong')
+    expect(prompt?.parts[0].text).toContain('## 打开账单查询页')
+    expect(readAutomationTaskDocument).toHaveBeenCalledWith('example-recording')
     expect(agent.messages.at(-1)).toMatchObject({
       parts: [{ type: 'text', text: message }],
-      metadata: { skillMentions: [valid] },
+      metadata: { skillMentions: [valid, task] },
     })
+  })
+
+  it('fails a scheduled browser task when its recording description is unavailable', async () => {
+    agentToReturn = createFakeAgent()
+    const reader = mock(async () => undefined)
+    const service = new ChatService({
+      sessionStore: createSessionStore() as never,
+      browser: {} as never,
+      browserMcp: createBrowserMcpStub() as never,
+      serverPort: 32123,
+      readAutomationTaskDocument: reader,
+    })
+    const callsBefore = createAgentUIStreamSpy.mock.calls.length
+    const response = await service.processMessage(
+      {
+        target: BROWSEROS_TARGET,
+        conversationId: crypto.randomUUID(),
+        isScheduledTask: true,
+        message: '账单查询',
+        skillMentions: [
+          {
+            skillId: 'example-task',
+            name: '账单查询',
+            start: 0,
+            automationSessionId: 'missing-recording',
+          },
+        ],
+      } as never,
+      new AbortController().signal,
+    )
+    expect(response.status).toBe(409)
+    expect(await response.text()).toContain('无法读取自动化任务')
+    expect(reader).toHaveBeenCalledWith('missing-recording')
+    expect(createAgentUIStreamSpy.mock.calls).toHaveLength(callsBefore)
   })
 
   it('passes fresh lease tokens into new and rebuilt agent sessions', async () => {

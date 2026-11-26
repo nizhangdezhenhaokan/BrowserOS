@@ -7,7 +7,6 @@ import {
   recordingAnalysisStatusSchema,
 } from '@browseros/shared/schemas/recorded-replay'
 import { z } from 'zod'
-import { isIncognitoWindow } from '@/lib/browseros/incognito'
 
 const panelStatusSchema = z.object({
   recording: z.boolean(),
@@ -26,29 +25,6 @@ const panelStatusSchema = z.object({
 export type RecorderPanelStatus = z.infer<typeof panelStatusSchema>
 
 export type { RecorderPanelAction } from '@browseros/shared/schemas/recorded-replay'
-
-export async function executeAutomationTask(
-  baseUrl: string,
-  task: { sessionId: string; taskName: string },
-) {
-  const response = await fetch(
-    `${baseUrl.replace(/\/$/, '')}/chat/automation-task`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...task,
-        historyMode: (await isIncognitoWindow()) ? 'cloud' : 'local',
-      }),
-      signal: AbortSignal.timeout(50_000),
-    },
-  )
-  const data: unknown = await response.json().catch(() => null)
-  if (response.ok)
-    return z.object({ conversationId: z.string().uuid() }).parse(data)
-  const failure = z.object({ error: z.string() }).safeParse(data)
-  throw new Error(failure.success ? failure.data.error : '无法启动自动化任务。')
-}
 
 export async function requestRecordingAnalysis(
   baseUrl: string,

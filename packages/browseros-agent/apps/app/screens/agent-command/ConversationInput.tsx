@@ -30,7 +30,10 @@ import {
   $readSkillPrompt,
   SkillMentionNode,
 } from '@/components/chat/SkillMentionNode'
-import { useSkillMentionMenu } from '@/components/chat/use-skill-mention-menu'
+import {
+  type AutomationMentionOption,
+  useSkillMentionMenu,
+} from '@/components/chat/use-skill-mention-menu'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverAnchor } from '@/components/ui/popover'
 import type { AttachmentPreviewPosition } from '@/lib/attachment-preview'
@@ -60,6 +63,7 @@ export interface ConversationInputProps {
   status?: string
   placeholder?: string
   attachmentsEnabled?: boolean
+  automationTasks?: readonly AutomationMentionOption[]
   variant?: 'home' | 'conversation'
   /** 父组件支持排队时，允许生成期间提交下一条消息。 */
   allowSendWhileStreaming?: boolean
@@ -131,13 +135,13 @@ function CalmContextControls({
   onSelectFiles,
   attachDisabled,
   attachmentsEnabled,
-  showSkillShortcut,
+  skillShortcutLabel,
   children,
 }: {
   onSelectFiles: (files: File[], warnings?: string[]) => void
   attachDisabled: boolean
   attachmentsEnabled: boolean
-  showSkillShortcut: boolean
+  skillShortcutLabel?: string
   children: ReactNode
 }) {
   const directoryInputRef = useRef<HTMLInputElement>(null)
@@ -194,13 +198,13 @@ function CalmContextControls({
           <kbd className={keyClassName}>↵</kbd>
           换行
         </span>
-        {showSkillShortcut && (
+        {skillShortcutLabel && (
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
             <span aria-hidden="true" className="text-muted-foreground/40">
               ·
             </span>
             <kbd className={keyClassName}>/</kbd>
-            插入技能
+            {skillShortcutLabel}
           </span>
         )}
       </div>
@@ -249,6 +253,7 @@ function ConversationComposer({
   disabled,
   placeholder,
   attachmentsEnabled = true,
+  automationTasks,
   variant = 'conversation',
   onStop,
   allowSendWhileStreaming = Boolean(onStop),
@@ -261,9 +266,17 @@ function ConversationComposer({
   })
   const skillsAvailable = selectedProvider?.kind !== 'acp'
   const menu = useSkillMentionMenu(
-    draft.mentions.map(({ skillId }) => skillId),
+    draft.mentions.flatMap(({ automationSessionId, skillId }) =>
+      automationSessionId ? [] : [skillId],
+    ),
     skillsAvailable && !disabled,
     'top',
+    automationTasks && {
+      options: automationTasks,
+      selectedIds: draft.mentions.flatMap(({ automationSessionId, skillId }) =>
+        automationSessionId ? [skillId] : [],
+      ),
+    },
   )
   const inputPlaceholder =
     placeholder ?? `Message ${selectedProvider?.name ?? 'agent'}...`
@@ -530,7 +543,13 @@ function ConversationComposer({
             !!disabled
           }
           attachmentsEnabled={attachmentsEnabled}
-          showSkillShortcut={skillsAvailable}
+          skillShortcutLabel={
+            skillsAvailable
+              ? automationTasks
+                ? '插入技能或自动化任务'
+                : '插入技能'
+              : undefined
+          }
         >
           <InputActionButton
             disabled={

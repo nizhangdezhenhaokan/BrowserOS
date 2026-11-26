@@ -33,7 +33,6 @@ const browserCapabilities: BrowserSkillCapabilities = {
       type: "object", properties: { maxResults: { type: "integer" } },
     } },
   ],
-  replay: { name: "run_automation_replay", description: "执行本次录制回放", inputSchema: { type: "object" } },
 };
 
 test("从旧录制重新生成浏览器技能时，只使用网页提示词、工具和证据", async (t) => {
@@ -219,7 +218,8 @@ test("浏览器任务按录制标记打包回放脚本并保留旧文档", async
   saveGeneratedAutomationTask(capture, markdown);
   const task = readGeneratedAutomationTask(capture);
   assert.ok(task?.replayAvailable);
-  assert.match(task.markdown, /run_automation_replay/);
+  assert.match(task.markdown, /回放文件/);
+  assert.doesNotMatch(task.markdown, /run_automation_replay/);
   assert.deepEqual(JSON.parse(await readFile(path.join(task.directory, "scripts", "replay.json"), "utf8")), { version: 1, events });
   assert.equal(await readFile(path.join(task.directory, "scripts", "replay.py"), "utf8"), replayPythonSource());
   assert.equal(await readFile(path.join(capture, "SKILL.md"), "utf8"), markdown);

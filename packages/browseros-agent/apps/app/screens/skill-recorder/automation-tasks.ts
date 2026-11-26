@@ -80,10 +80,19 @@ function subscribe(onChange: () => void) {
 export function useAutomationTasks() {
   const stored = useSyncExternalStore(subscribe, snapshot)
   try {
-    return { tasks: tasksSchema.parse(JSON.parse(stored)), error: null }
+    // 新任务保存在数组开头，各个任务列表统一按创建先后显示。
+    const tasks = tasksSchema.parse(JSON.parse(stored)).reverse()
+    return { tasks, error: null }
   } catch {
     return { tasks: [], error: '无法读取本地自动化任务。' }
   }
+}
+
+export function useRecordedAutomationTasks() {
+  const { tasks } = useAutomationTasks()
+  return tasks.flatMap(({ id, name, recording }) =>
+    recording ? [{ id, name, automationSessionId: recording.sessionId }] : [],
+  )
 }
 
 export async function updateAutomationTasks(

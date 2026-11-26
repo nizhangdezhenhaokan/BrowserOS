@@ -2,6 +2,7 @@ import dayjs from 'dayjs'
 import { FileText, Loader2, Pencil, Play, Trash2 } from 'lucide-react'
 import { type MouseEvent, useState } from 'react'
 import { Switch } from '@/components/ui/switch'
+import { getScheduledAutomationTask } from '@/lib/schedules/buildScheduledTaskMessage'
 import { cn } from '@/lib/utils'
 import { formatSchedule } from './format-scheduled-task'
 import type { ScheduledJob } from './types'
@@ -45,7 +46,8 @@ export function ScheduledTaskRow({
 }: ScheduledTaskRowProps) {
   const [isToggling, setIsToggling] = useState(false)
   const [isStarting, setIsStarting] = useState(false)
-  const hasPrompt = Boolean(job.query.trim())
+  const automationTask = getScheduledAutomationTask(job)
+  const hasPrompt = !automationTask && Boolean(job.query.trim())
   const actions = [
     {
       label: '立即执行',
@@ -119,18 +121,21 @@ export function ScheduledTaskRow({
         <span
           className={cn(
             'mr-1.5 inline-block rounded border px-1.5 align-middle text-[10px]',
-            hasPrompt
-              ? 'border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-900 dark:bg-purple-950 dark:text-purple-300'
-              : 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-300',
+            automationTask
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300'
+              : hasPrompt
+                ? 'border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-900 dark:bg-purple-950 dark:text-purple-300'
+                : 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-300',
           )}
           title={
             hasPrompt && skillNames.length ? skillNames.join('、') : undefined
           }
         >
-          {hasPrompt ? '提示词' : '技能'}
+          {automationTask ? '自动化' : hasPrompt ? '提示词' : '技能'}
         </span>
         <span className="wrap-anywhere whitespace-pre-wrap align-middle">
-          {hasPrompt ? job.query : skillNames.join('、')}
+          {automationTask?.name ??
+            (hasPrompt ? job.query : skillNames.join('、'))}
         </span>
       </td>
       <td

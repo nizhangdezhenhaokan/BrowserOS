@@ -26,12 +26,13 @@ import {
 import { Popover, PopoverAnchor } from '@/components/ui/popover'
 import type { Skill } from '@/modules/skills/skills.api'
 import { useSkillCatalog } from '@/modules/skills/use-skill-catalog'
+import { useRecordedAutomationTasks } from '@/screens/skill-recorder/automation-tasks'
 import {
   type ScheduledTaskFormValues,
   scheduledTaskLabel,
 } from './scheduled-task-form'
 
-const placeholder = '请输入提示词内容，输入/可快速插入技能...'
+const placeholder = '请输入提示词内容，输入 / 可快速插入技能或自动化任务'
 const loadPromptTag = 'load-scheduled-prompt'
 
 function placeExistingSkills(
@@ -41,11 +42,18 @@ function placeExistingSkills(
   skills: Skill[],
 ) {
   const mentions = savedMentions.filter(
-    ({ skillId, name, start }) =>
-      ids.includes(skillId) && query.startsWith(name, start),
+    ({ skillId, name, start, automationSessionId }) =>
+      (automationSessionId || ids.includes(skillId)) &&
+      query.startsWith(name, start),
   )
   for (const skillId of ids) {
-    if (mentions.some((mention) => mention.skillId === skillId)) continue
+    if (
+      mentions.some(
+        (mention) =>
+          !mention.automationSessionId && mention.skillId === skillId,
+      )
+    )
+      continue
     const name = inlineSkillName(
       skills.find((skill) => skill.id === skillId)?.name ?? skillId,
     )
@@ -95,7 +103,13 @@ function ScheduledTaskPromptEditor() {
     name: ['query', 'skillIds', 'skillMentions'],
   })
   const labelId = useId()
-  const menu = useSkillMentionMenu(skillIds)
+  const automationTasks = useRecordedAutomationTasks()
+  const menu = useSkillMentionMenu(skillIds, true, 'bottom', {
+    options: automationTasks,
+    selectedIds: skillMentions.flatMap(({ skillId, automationSessionId }) =>
+      automationSessionId ? [skillId] : [],
+    ),
+  })
   const { catalog } = useSkillCatalog(skillIds.length > 0)
 
   useEffect(
@@ -109,7 +123,10 @@ function ScheduledTaskPromptEditor() {
             return
           const next = editorState.read($readSkillPrompt)
           const placed = new Set(
-            getValues('skillMentions').map(({ skillId }) => skillId),
+            getValues('skillMentions').flatMap(
+              ({ skillId, automationSessionId }) =>
+                automationSessionId ? [] : [skillId],
+            ),
           )
           const legacy = getValues('skillIds').filter((id) => !placed.has(id))
           setValue('query', next.query, {
@@ -122,7 +139,9 @@ function ScheduledTaskPromptEditor() {
             [
               ...new Set([
                 ...legacy,
-                ...next.mentions.map(({ skillId }) => skillId),
+                ...next.mentions.flatMap(({ skillId, automationSessionId }) =>
+                  automationSessionId ? [] : [skillId],
+                ),
               ]),
             ],
             { shouldDirty: true },

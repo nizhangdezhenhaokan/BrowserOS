@@ -130,7 +130,6 @@ describe('技能录制入口', () => {
         required: ['page'],
         properties: { action: { enum: ['url', 'back', 'forward', 'reload'] } },
       })
-      expect(browserCapabilities?.replay?.name).toBe('run_automation_replay')
     })
   })
 

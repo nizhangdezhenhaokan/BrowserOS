@@ -1,4 +1,5 @@
 import { chatErrorMessage } from '@browseros/shared/schemas/chat-error'
+import type { SkillMention } from '@browseros/shared/skill-mentions'
 import { createParser, type EventSourceMessage } from 'eventsource-parser'
 import { getAgentServerUrl } from '@/lib/browseros/helpers'
 import { getTemporaryCredentialContext } from '@/lib/browseros/temporary-credentials'
@@ -17,6 +18,7 @@ export interface ActiveTab {
 
 export interface ChatServerRequest {
   message: string
+  skillMentions?: SkillMention[]
   mode?: ChatMode
   conversationId?: string
   windowId?: number
@@ -94,6 +96,7 @@ export async function getChatServerResponse(
       ...buildChatRequestBody({
         providerId: request.providerId,
         message: request.message,
+        skillMentions: request.skillMentions,
         conversationId,
         credentialContextId,
         mode: request.mode ?? 'agent',

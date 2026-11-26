@@ -140,16 +140,13 @@ export function SkillRecorderPage() {
   }
 
   const query = search.trim().toLocaleLowerCase()
-  // 本地记录将新任务放在数组开头，列表反向显示以保持创建顺序。
-  const visibleTasks = tasks
-    .filter((task) =>
-      [
-        task.name,
-        task.description,
-        ...(task.agent === 'audit' ? [AUDIT_AGENT, task.department] : []),
-      ].some((value) => value.toLocaleLowerCase().includes(query)),
-    )
-    .reverse()
+  const visibleTasks = tasks.filter((task) =>
+    [
+      task.name,
+      task.description,
+      ...(task.agent === 'audit' ? [AUDIT_AGENT, task.department] : []),
+    ].some((value) => value.toLocaleLowerCase().includes(query)),
+  )
 
   return (
     <main className="min-h-screen space-y-2.5 bg-slate-100 p-4 dark:bg-slate-950">

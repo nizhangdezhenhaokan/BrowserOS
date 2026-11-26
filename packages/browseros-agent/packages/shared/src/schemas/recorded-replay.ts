@@ -35,21 +35,15 @@ const browserSkillToolSchema = z
   .strict()
 export type BrowserSkillTool = z.infer<typeof browserSkillToolSchema>
 
-const browserSkillCapabilitiesSchema = z
-  .object({
-    tools: z.array(browserSkillToolSchema).min(1),
-    replay: browserSkillToolSchema.optional(),
-  })
-  .strict()
+const browserSkillCapabilitiesSchema = z.object({
+  tools: z.array(browserSkillToolSchema).min(1),
+})
 export type BrowserSkillCapabilities = z.infer<
   typeof browserSkillCapabilitiesSchema
 >
 
 export const recordingAnalysisIpcCommandSchema =
   recordingAnalysisCommandSchema.extend({
-    action: recordingAnalysisCommandSchema.shape.action.or(
-      z.literal('artifact'),
-    ),
     browserCapabilities: browserSkillCapabilitiesSchema.optional(),
   })
 export type RecordingAnalysisIpcCommand = z.infer<
@@ -69,22 +63,6 @@ export const recordingAnalysisStatusSchema = z.discriminatedUnion('phase', [
 export type RecordingAnalysisStatus = z.infer<
   typeof recordingAnalysisStatusSchema
 >
-
-export const automationTaskArtifactSchema = z.object({
-  directory: z.string().min(1),
-  replayAvailable: z.boolean(),
-})
-export type AutomationTaskArtifact = z.infer<
-  typeof automationTaskArtifactSchema
->
-
-export const automationTaskExecutionRequestSchema = z
-  .object({
-    sessionId: z.string().min(1).max(128),
-    taskName: z.string().trim().min(1).max(120),
-    historyMode: z.enum(['local', 'cloud']).default('local'),
-  })
-  .strict()
 
 const address = z
   .string()

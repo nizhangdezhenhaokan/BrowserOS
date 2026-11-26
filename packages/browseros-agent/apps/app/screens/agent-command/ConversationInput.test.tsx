@@ -3,11 +3,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ConversationInput } from './ConversationInput'
 
-function renderComposer(streaming: boolean) {
+function renderComposer(streaming: boolean, automation = false) {
   return renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
       <ConversationInput
         variant="home"
+        automationTasks={automation ? [] : undefined}
         streaming={streaming}
         disabled={streaming}
         allowSendWhileStreaming={false}
@@ -46,5 +47,11 @@ describe('ConversationInput action', () => {
 
     expect(html).toContain('aria-placeholder="向智慧小财神发送指令或问答"')
     expect(html).toMatch(/<kbd[^>]*>\/<\/kbd>插入技能/)
+  })
+
+  it('includes automation tasks in the shortcut hint on the home composer', () => {
+    expect(renderComposer(false, true)).toMatch(
+      /<kbd[^>]*>\/<\/kbd>插入技能或自动化任务/,
+    )
   })
 })

@@ -13,14 +13,10 @@ import {
   Terminal,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
-import {
-  executeAutomationTask,
-  requestRecordingAnalysis,
-} from '@/modules/skill-recorder/client'
+import { requestRecordingAnalysis } from '@/modules/skill-recorder/client'
 import {
   formatElapsed,
   operationDescription,
@@ -70,19 +66,16 @@ const analysisProgress = {
 function RecordedTaskDocument({
   sessionId,
   taskId,
-  taskName,
   baseUrl,
   hidden,
   pending,
 }: {
   sessionId: string
   taskId: string
-  taskName: string
   baseUrl?: string
   hidden: boolean
   pending?: boolean
 }) {
-  const navigate = useNavigate()
   const client = useQueryClient()
   const queryKey = ['automation-task-analysis', baseUrl, sessionId]
   const query = useQuery({
@@ -129,17 +122,6 @@ function RecordedTaskDocument({
     },
     onSuccess: (status) => client.setQueryData(queryKey, status),
   })
-  const execution = useMutation({
-    mutationFn: async () => {
-      if (!baseUrl) throw new Error('本地服务尚未连接。')
-      return executeAutomationTask(baseUrl, { sessionId, taskName })
-    },
-    onSuccess: ({ conversationId }) => {
-      navigate(
-        `/home/chat?${new URLSearchParams({ conversationId, run: 'automation' })}`,
-      )
-    },
-  })
   const status = query.data
   const phase = status?.phase
   const error =
@@ -161,33 +143,12 @@ function RecordedTaskDocument({
         aria-label="任务说明"
         hidden={hidden}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold text-slate-800 dark:text-slate-200">
-            SKILL.md
-          </h3>
-          <Button
-            type="button"
-            size="sm"
-            className="h-[30px] rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700"
-            disabled={!baseUrl || pending || execution.isPending}
-            onClick={() => execution.mutate()}
-          >
-            {execution.isPending ? (
-              <Loader2 aria-hidden="true" className="animate-spin" />
-            ) : (
-              <Play aria-hidden="true" />
-            )}
-            {execution.isPending ? '正在启动执行…' : '执行自动化任务'}
-          </Button>
-        </div>
+        <h3 className="font-semibold text-slate-800 dark:text-slate-200">
+          SKILL.md
+        </h3>
         {status.replayError && (
           <p className="wrap-anywhere rounded-lg bg-amber-50 p-2.5 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
             {status.replayError}
-          </p>
-        )}
-        {execution.error && (
-          <p role="alert" className="wrap-anywhere text-destructive">
-            {execution.error.message}
           </p>
         )}
         <pre className={documentClass}>{status.markdown}</pre>
@@ -540,7 +501,6 @@ export function AutomationTaskResult({
         <RecordedTaskDocument
           sessionId={latestRecording.sessionId}
           taskId={task.id}
-          taskName={task.name}
           pending={!!pendingRecording}
           baseUrl={baseUrl}
           hidden={view !== 'document' || viewingPrevious}
@@ -550,7 +510,6 @@ export function AutomationTaskResult({
         <RecordedTaskDocument
           sessionId={recording.sessionId}
           taskId={task.id}
-          taskName={task.name}
           baseUrl={baseUrl}
           hidden={view !== 'document'}
         />

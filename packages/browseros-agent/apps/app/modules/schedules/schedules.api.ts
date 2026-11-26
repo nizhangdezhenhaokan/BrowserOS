@@ -49,6 +49,14 @@ export async function putScheduledJob(job: ScheduledJob): Promise<void> {
     if (!catalog.ok) throw new Error('无法检查定时任务服务版本')
     const capabilities = await catalog.json()
     if (
+      job.skillMentions?.some(
+        ({ automationSessionId }) => !!automationSessionId,
+      ) &&
+      capabilities.supportsScheduledAutomationTasks !== true
+    ) {
+      throw new Error('请更新智能体服务后再保存定时自动化任务')
+    }
+    if (
       job.skillMentions?.length &&
       capabilities.supportsScheduledSkillMentions !== true
     ) {

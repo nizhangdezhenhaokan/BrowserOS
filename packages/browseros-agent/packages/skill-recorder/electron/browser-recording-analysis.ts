@@ -11,7 +11,7 @@ import { BROWSER_SKILL_ARCHITECTURE } from "../common/architecture-registry";
 import type { SessionMeta } from "../common/types";
 import { aiErrorDiagnostic, redactAiText } from "./ai/errors";
 import { Describer, loadPersistedAnalysis } from "./describer/describer";
-import { readGeneratedAutomationTask, resolveAutomationReplay, saveGeneratedAutomationTask } from "./generated-automation-task";
+import { readGeneratedAutomationTask, saveGeneratedAutomationTask } from "./generated-automation-task";
 import { createLogger } from "./logger";
 import { isValidSessionId, sessionDir } from "./recorder/session-store";
 import { analyzeRecording } from "./recording-analysis";
@@ -60,15 +60,12 @@ export function createBrowserRecordingAnalysis(
       }
       job.abort.signal.throwIfAborted();
       job.phase = "building";
-      const playback = resolveAutomationReplay(directory);
-      const tools = playback.replay && capabilities.replay
-        ? [...capabilities.tools, capabilities.replay]
-        : capabilities.tools;
+      const { tools } = capabilities;
       const plan = await builder.build({ sessionId, architecture: BROWSER_SKILL_ARCHITECTURE }, tools);
       job.abort.signal.throwIfAborted();
       const markdown = await builder.generateMarkdown(sessionId, plan, tools);
       job.abort.signal.throwIfAborted();
-      saveGeneratedAutomationTask(directory, markdown, playback);
+      saveGeneratedAutomationTask(directory, markdown);
       jobs.delete(sessionId);
     } catch (error) {
       if (job.abort.signal.aborted) {
@@ -130,14 +127,7 @@ export function registerBrowserRecordingAnalysis(
     const { id, command: input } = request.data;
     let result;
     try {
-      if (input.action === "artifact") {
-        const generated = readGeneratedAutomationTask(completedSessionDirectory(input.sessionId));
-        if (!generated) throw new Error("请先在任务详情生成浏览器自动化任务说明。");
-        const { directory, replayAvailable } = generated;
-        result = { ok: true, artifact: { directory, replayAvailable } };
-      } else {
-        result = { ok: true, status: command({ ...input, action: input.action }) };
-      }
+      result = { ok: true, status: command(input) };
     } catch (error) {
       result = { ok: false, error: error instanceof Error ? redactAiText(error.message) : "无法读取录制分析。" };
     }

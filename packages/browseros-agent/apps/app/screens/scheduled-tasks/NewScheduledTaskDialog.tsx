@@ -34,6 +34,7 @@ import { ScheduledTaskPromptFields } from './ScheduledTaskPromptFields'
 import { ScheduledTaskSkillsSelector } from './ScheduledTaskSkillsSelector'
 import { ScheduledTaskTriggerFields } from './ScheduledTaskTriggerFields'
 import {
+  getScheduledTaskContent,
   getScheduledTaskFormValues,
   type ScheduledTaskFormValues,
   scheduledTaskFormSchema,
@@ -97,18 +98,7 @@ export function NewScheduledTaskDialog({
     try {
       await onSave({
         name: values.name,
-        query: values.taskType === 'prompt' ? values.query.trim() : '',
-        skillIds:
-          values.taskType === 'prompt' ? values.skillIds : values.skillTarget,
-        skillMentions:
-          values.taskType === 'prompt' && values.skillMentions.length
-            ? values.skillMentions.map((mention) => ({
-                ...mention,
-                start:
-                  mention.start -
-                  (values.query.length - values.query.trimStart().length),
-              }))
-            : undefined,
+        ...getScheduledTaskContent(values),
         scheduleType: values.scheduleType,
         scheduleTime: isCalendarSchedule(values.scheduleType)
           ? values.scheduleTime

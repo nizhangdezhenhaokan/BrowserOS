@@ -23,11 +23,6 @@ import {
 } from 'ai'
 import type { AgentExecutionLog } from '../lib/agent-execution-log'
 import { logger } from '../lib/logger'
-import {
-  AUTOMATION_TASK_TOOL_NAMES,
-  type AutomationTaskExecution,
-  buildAutomationTaskTools,
-} from '../lib/skills/automation-task'
 import { scanSkills } from '../lib/skills/registry'
 import { buildFilesystemToolSet } from '../tools/filesystem/build-toolset'
 import { createReadTool } from '../tools/filesystem/read'
@@ -64,8 +59,6 @@ export interface AiSdkAgentConfig {
   aiSdkDevtoolsEnabled?: boolean
   outputFileAccess?: BrowserOutputFileAccess
   pythonCdp?: PythonCdp
-  automationTask?: AutomationTaskExecution
-  resourcesDir?: string | null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -224,8 +217,6 @@ export class AiSdkAgent {
       reservedInternalToolNames.add('run_python')
       reservedInternalToolNames.add('run_recorded_replay')
       reservedInternalToolNames.add('request_credentials')
-      for (const name of AUTOMATION_TASK_TOOL_NAMES)
-        reservedInternalToolNames.add(name)
       for (const name of RETIRED_SCHEDULE_TOOL_NAMES) {
         reservedInternalToolNames.add(name)
       }
@@ -331,16 +322,6 @@ export class AiSdkAgent {
           readOnly: config.resolvedConfig.chatMode,
         }),
       }
-      if (config.automationTask && !config.resolvedConfig.chatMode) {
-        Object.assign(
-          tools,
-          buildAutomationTaskTools(config.automationTask, {
-            resourcesDir: config.resourcesDir,
-            outputFileAccess,
-          }),
-        )
-      }
-
       if (
         config.resolvedConfig.isScheduledTask ||
         config.resolvedConfig.chatMode
@@ -383,9 +364,7 @@ export class AiSdkAgent {
 
       const agent = new ToolLoopAgent({
         model,
-        instructions: config.automationTask
-          ? `${instructions}\n\n本会话用于执行用户选定的自动化任务。首先调用 load_automation_task 读取任务说明。若提供 run_automation_replay，使用该工具执行已保存的录制回放，失败时报告原因。其他任务按任务说明使用浏览器工具。`
-          : instructions,
+        instructions,
         tools,
         stopWhen: [stepCountIs(AGENT_LIMITS.MAX_TURNS)],
         prepareStep,

@@ -87,6 +87,28 @@ describe('scheduled job routes', () => {
     })
   })
 
+  it('saves a recorded automation reference without a library skill', async () => {
+    const routes = createScheduledJobRoutes(memoryStore())
+    const task = {
+      skillId: '32db7548-b731-4b62-b376-3494d08d5013',
+      name: '账单查询',
+      start: 2,
+      automationSessionId: 'recorded-session',
+    }
+    const payload = {
+      ...body,
+      query: '执行账单查询',
+      skillIds: [],
+      skillMentions: [task],
+    }
+    expect((await put(routes, payload)).status).toBe(200)
+    const saved = await routes.request(`/${JOB_ID}`)
+    expect((await saved.json()).job.skillMentions).toEqual([task])
+    expect(
+      (await put(routes, { ...payload, query: '无对应引用' })).status,
+    ).toBe(400)
+  })
+
   it('persists the retry limit when an older client edits the job', async () => {
     const routes = createScheduledJobRoutes(memoryStore())
     expect((await put(routes, { ...body, maxRetries: 2 })).status).toBe(200)

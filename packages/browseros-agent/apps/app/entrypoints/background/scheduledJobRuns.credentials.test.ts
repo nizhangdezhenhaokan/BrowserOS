@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test'
+import { buildScheduledAutomationTask } from '@/lib/schedules/buildScheduledTaskMessage'
 import {
   getNextCalendarTrigger,
   getScheduledAlarmName,
@@ -130,6 +131,8 @@ beforeEach(async () => {
   catalogReads = 0
   catalogError = undefined
   job.skillIds = undefined
+  job.query = 'finance task'
+  job.skillMentions = undefined
   job.scheduleType = 'daily'
   job.scheduleTime = undefined
   job.scheduleDay = undefined
@@ -245,6 +248,48 @@ describe('scheduled skill execution', () => {
       skillIds: ['finance', 'summary'],
     })
     expect(savedJobs.at(-1)?.lastRunAt).toBeDefined()
+  })
+
+  it('passes a recorded automation task reference through the normal scheduled chat request', async () => {
+    Object.assign(
+      job,
+      buildScheduledAutomationTask({
+        id: '32db7548-b731-4b62-b376-3494d08d5013',
+        name: '已录制的账单查询',
+        automationSessionId: 'recorded-session',
+      }),
+    )
+    await handlers.get('runScheduledJob')?.({ data: { jobId: job.id } })
+    expect(catalogReads).toBe(0)
+    expect(requests[0]).toMatchObject({
+      message: job.query,
+      skillMentions: job.skillMentions,
+    })
+    expect(savedJobs.at(-1)?.skillMentions).toEqual(job.skillMentions)
+  })
+
+  it('passes a prompt task reference alongside the selected library skills', async () => {
+    const automation = {
+      skillId: '32db7548-b731-4b62-b376-3494d08d5013',
+      name: '已录制的账单查询',
+      start: 1,
+      automationSessionId: 'recorded-session',
+    }
+    job.query = '用已录制的账单查询取数，再用财务取数核对。'
+    job.skillIds = ['finance']
+    job.skillMentions = [
+      automation,
+      {
+        skillId: 'finance',
+        name: '财务取数',
+        start: job.query.indexOf('财务取数'),
+      },
+    ]
+    await handlers.get('runScheduledJob')?.({ data: { jobId: job.id } })
+    expect(requests[0].message).toStartWith(job.query)
+    expect(requests[0].message).toContain('load_skill')
+    expect(requests[0].skillMentions).toEqual([automation])
+    expect(savedJobs.at(-1)?.skillMentions).toEqual(job.skillMentions)
   })
 
   it('records an unavailable skill as failed before calling the agent', async () => {

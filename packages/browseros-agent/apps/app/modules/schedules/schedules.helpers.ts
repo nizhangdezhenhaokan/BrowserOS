@@ -59,8 +59,9 @@ export function toScheduledJob(row: ScheduledJobRow): ScheduledJob {
     query: row.query,
     skillIds: row.skillIds ?? [],
     skillMentions: row.skillMentions?.filter(
-      ({ skillId, name, start }) =>
-        row.skillIds?.includes(skillId) && row.query.startsWith(name, start),
+      ({ skillId, name, start, automationSessionId }) =>
+        (automationSessionId || row.skillIds?.includes(skillId)) &&
+        row.query.startsWith(name, start),
     ),
     scheduleType: row.scheduleType,
     scheduleTime: orUndefined(row.scheduleTime),

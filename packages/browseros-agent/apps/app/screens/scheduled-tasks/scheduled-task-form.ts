@@ -8,6 +8,10 @@ import {
   SCHEDULE_TYPES,
 } from '@browseros/shared/schedules'
 import { z } from 'zod/v3'
+import {
+  buildScheduledAutomationTask,
+  getScheduledAutomationTask,
+} from '@/lib/schedules/buildScheduledTaskMessage'
 import type { ScheduledJob } from './types'
 
 const taskTypes = ['skill', 'prompt'] as const
@@ -35,13 +39,26 @@ export const scheduledTaskFormSchema = z
       .max(100, '任务名称不能超过 100 个字符'),
     taskType: z.enum(taskTypes),
     query: z.string(),
-    skillTarget: z.array(z.string()),
+    skillTarget: z
+      .discriminatedUnion('kind', [
+        z.object({ kind: z.literal('skill'), id: z.string().min(1) }),
+        z.object({
+          kind: z.literal('automation'),
+          task: z.object({
+            id: z.string().uuid(),
+            name: z.string().trim().min(1),
+            automationSessionId: z.string().min(1),
+          }),
+        }),
+      ])
+      .nullable(),
     skillIds: z.array(z.string()),
     skillMentions: z.array(
       z.object({
         skillId: z.string(),
         name: z.string(),
         start: z.number(),
+        automationSessionId: z.string().min(1).optional(),
       }),
     ),
     scheduleType: z.enum(['', ...SCHEDULE_TYPES]),
@@ -56,11 +73,11 @@ export const scheduledTaskFormSchema = z
     enabled: z.boolean(),
   })
   .superRefine((values, context) => {
-    if (values.taskType === 'skill' && values.skillTarget.length !== 1) {
+    if (values.taskType === 'skill' && !values.skillTarget) {
       context.addIssue({
         code: 'custom',
         path: ['skillTarget'],
-        message: '请选择一个技能',
+        message: '请选择一个技能或已录制的自动化任务',
       })
     }
     if (values.taskType === 'prompt' && !values.query.trim()) {
@@ -82,10 +99,43 @@ export const scheduledTaskFormSchema = z
   })
 
 export type ScheduledTaskFormValues = z.infer<typeof scheduledTaskFormSchema>
+export type ScheduledTaskTarget = NonNullable<
+  ScheduledTaskFormValues['skillTarget']
+>
+
+export function getScheduledTaskContent(
+  values: ScheduledTaskFormValues,
+): Pick<ScheduledJob, 'query' | 'skillIds' | 'skillMentions'> {
+  if (values.taskType === 'prompt') {
+    const leading = values.query.length - values.query.trimStart().length
+    return {
+      query: values.query.trim(),
+      skillIds: values.skillIds,
+      skillMentions: values.skillMentions.length
+        ? values.skillMentions.map((mention) => ({
+            ...mention,
+            start: mention.start - leading,
+          }))
+        : undefined,
+    }
+  }
+  if (values.skillTarget?.kind === 'automation') {
+    return {
+      ...buildScheduledAutomationTask(values.skillTarget.task),
+      skillIds: [],
+    }
+  }
+  return {
+    query: '',
+    skillIds: values.skillTarget ? [values.skillTarget.id] : [],
+    skillMentions: undefined,
+  }
+}
 
 export function getScheduledTaskType(
   job?: ScheduledJob | null,
 ): ScheduledTaskFormValues['taskType'] {
+  if (getScheduledAutomationTask(job)) return 'skill'
   return job?.query.trim() || (job?.skillIds?.length ?? 0) > 1
     ? 'prompt'
     : 'skill'
@@ -154,11 +204,16 @@ export function getScheduledTaskFormValues(
 ): ScheduledTaskFormValues {
   const skillIds = job?.skillIds ?? []
   const taskType = getScheduledTaskType(job)
+  const automation = getScheduledAutomationTask(job)
   return {
     name: job?.name ?? '',
     taskType,
-    query: job?.query ?? '',
-    skillTarget: skillIds.length === 1 ? skillIds : [],
+    query: automation ? '' : (job?.query ?? ''),
+    skillTarget: automation
+      ? { kind: 'automation', task: automation }
+      : skillIds.length === 1
+        ? { kind: 'skill', id: skillIds[0] }
+        : null,
     skillIds: taskType === 'prompt' ? skillIds : [],
     skillMentions: taskType === 'prompt' ? (job?.skillMentions ?? []) : [],
     scheduleType:

@@ -127,8 +127,8 @@ export function createApiRoutes(deps: CreateApiRoutesDeps): Hono<Env> {
           activity,
           acpRuntime,
           conversationRuns,
-          resolveAutomationArtifact: (sessionId) =>
-            recorder.resolveAutomationArtifact(sessionId),
+          readAutomationTaskDocument: (sessionId) =>
+            recorder.readAutomationTaskDocument(sessionId),
         }),
       )
       // Protected routes. The extension-origin auth middleware is applied per
