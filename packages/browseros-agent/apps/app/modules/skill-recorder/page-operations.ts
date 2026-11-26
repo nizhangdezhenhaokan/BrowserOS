@@ -57,35 +57,6 @@ export function registerPageOperations(
       report('upload_file', target, { files: fileNames(target.files) })
   })
 
-  let hoverTimer: number | undefined
-  let hovering: Element | undefined
-  const hoverable =
-    'a,button,input,select,textarea,summary,[role],[tabindex],[title]'
-  listen('pointerover', (event) => {
-    const session = currentSession()
-    if (!session || !event.isTrusted || event.pointerType !== 'mouse') return
-    const target = targetFor(event)?.closest(hoverable)
-    if (target === hovering) return
-    window.clearTimeout(hoverTimer)
-    hovering = target ?? undefined
-    if (target) {
-      hoverTimer = window.setTimeout(() => {
-        if (session === currentSession()) report('hover', target)
-      }, 450)
-    }
-  })
-  listen('pointerout', (event) => {
-    if (
-      hovering &&
-      (!(event.relatedTarget instanceof Node) ||
-        !hovering.contains(event.relatedTarget))
-    ) {
-      window.clearTimeout(hoverTimer)
-      hovering = undefined
-    }
-  })
-  onCleanup(() => window.clearTimeout(hoverTimer))
-
   let lastScroll:
     | { target: EventTarget | null; time: number; session: string }
     | undefined

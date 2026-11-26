@@ -4,7 +4,7 @@ import { defineCatalogueProvider } from "../catalogue-provider";
  * 面向通用技能代理的版本化能力说明，仅假设文件、Shell、CLI 和文档化 HTTP API。
  * 不依赖宿主专有工具，使导出的技能可移植到用户选择的代理。
  */
-export const AGENT_SKILL_CATALOGUE_VERSION = "2026-10-30.no-github-cli";
+export const AGENT_SKILL_CATALOGUE_VERSION = "2026-11-26.tool-guidance";
 
 const AGENT_SKILL_CATALOGUE = `
 # 目标：支持技能的任意 AI 代理——通用技能目录（仅可移植能力）
@@ -21,6 +21,7 @@ const AGENT_SKILL_CATALOGUE = `
 ## 仅假设可移植能力存在
 
 - 不得假设存在宿主专属集成，包括 Teams、Outlook、Calendar、WorkIQ 或浏览器自动化。只能依赖一般代理可合理提供的能力：读写文件、执行 Shell 命令和标准 CLI、调用有文档的 HTTP API。
+- 根据任务选择有文档的 HTTP API、文件操作或标准 CLI。使用 CLI 前确认目标环境具备相应工具和配置，并按目标操作系统编写命令。步骤的 tools 只使用具体工具名称，命令权限模式只填入 allowed-tools。
 - 不得依赖 GitHub CLI（\`gh\`），不得要求用户安装该工具，也不得在步骤、命令示例或 allowed-tools 中使用它。涉及 GitHub 的任务应使用有文档的 HTTP API，并将所需权限和由目标执行环境提供的认证列为前置条件；缺少接口或授权时说明限制，不得回退到 GitHub CLI。
 - 将每个录制的界面操作映射到可移植工具、API 调用或 CLI，不得编写“点击”“输入”等界面步骤。
 

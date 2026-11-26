@@ -104,10 +104,11 @@ test("browser capture uses only the bound native window and browser events", asy
     assert.equal(nativeWindowId, 3248);
     assert.equal(controller.activeSession()?.windowId, 8);
     controller.recordBrowserAction({ action: "click", url: "https://example.test/", tab: 2, selector: "#inside" });
+    controller.recordBrowserAction({ operation: "hover", tab: 2, selector: "#inside" });
     controller.recordBrowserAction({ operation: "check", tab: 2, selector: "#checkbox" });
     assert.equal((await controller.stop()).ok, true);
-    assert.deepEqual(events.map(({ type }) => type), ["browser.action", "session.start", "browser.action", "browser.action", "session.stop"]);
-    assert.deepEqual(events[0].payload, { action: "navigate", url: initialUrl, initial: true });
+    assert.deepEqual(events.map(({ type }) => type), ["session.start", "browser.action", "browser.action", "browser.action", "session.stop"]);
+    assert.deepEqual(events[1].payload, { action: "navigate", url: initialUrl, initial: true });
     assert.deepEqual(events[3].payload, { action: "check", tab: 2, selector: "#checkbox" });
   });
 });

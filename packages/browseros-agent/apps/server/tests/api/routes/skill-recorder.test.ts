@@ -6,6 +6,8 @@ import { EventEmitter, once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { BROWSER_TOOLS } from '@browseros/browser-mcp/registry'
+import { recordingAnalysisIpcCommandSchema } from '@browseros/shared/schemas/recorded-replay'
 import { createSkillRecorderRoutes } from '../../../src/api/routes/skill-recorder'
 import { SkillRecorderLauncher } from '../../../src/api/services/skill-recorder-launcher'
 import {
@@ -62,6 +64,76 @@ async function withProject(run: (root: string) => Promise<void>) {
 }
 
 describe('技能录制入口', () => {
+  it('从当前浏览器工具注册表发送生成能力，拒绝请求方提供自定义清单', async () => {
+    await withProject(async (root) => {
+      const child = new FakeChild()
+      const launcher = new SkillRecorderLauncher({
+        projectDirectory: root,
+        prepareRuntime: async () => ({
+          executable: 'reviewed-electron',
+          env: {},
+        }),
+        spawnProcess: (() => {
+          queueMicrotask(() =>
+            child.emit('message', {
+              type: 'skill-recorder:ready',
+              canAnalyzeRecording: true,
+              canUseBrowserSkillCapabilities: true,
+            }),
+          )
+          return child as unknown as ChildProcess
+        }) as typeof spawn,
+      })
+      child.on('sent', ({ id }) => {
+        queueMicrotask(() =>
+          child.emit('message', {
+            type: 'skill-recorder:analysis-response',
+            id,
+            result: { ok: true },
+          }),
+        )
+      })
+      const app = createSkillRecorderRoutes({ launcher })
+      const post = (body: unknown) =>
+        app.request(
+          '/analysis',
+          {
+            method: 'POST',
+            headers: { ...trustedHeaders, 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          },
+          bindings,
+        )
+      const request = { action: 'start', sessionId: 'example-session' }
+      expect((await post({ ...request, browserCapabilities: {} })).status).toBe(
+        400,
+      )
+      expect(child.sent).toHaveLength(0)
+      expect((await post(request)).status).toBe(200)
+      const sent = child.sent[0] as { type: string; command: unknown }
+      expect(sent.type).toBe('skill-recorder:analysis-request')
+      const { browserCapabilities } = recordingAnalysisIpcCommandSchema.parse(
+        sent.command,
+      )
+      expect(
+        browserCapabilities?.tools.map(({ name, description }) => ({
+          name,
+          description,
+        })),
+      ).toEqual(
+        BROWSER_TOOLS.map(({ name, description }) => ({ name, description })),
+      )
+      expect(
+        browserCapabilities?.tools.find(({ name }) => name === 'navigate')
+          ?.inputSchema,
+      ).toMatchObject({
+        required: ['page'],
+        properties: { action: { enum: ['url', 'back', 'forward', 'reload'] } },
+      })
+      expect(browserCapabilities?.replay?.name).toBe('run_automation_replay')
+    })
+  })
+
   it('从打包资源启动，并把日志写到资源目录之外', async () => {
     await withProject(async (root) => {
       const resources = path.join(root, 'resources')

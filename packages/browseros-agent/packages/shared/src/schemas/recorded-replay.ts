@@ -26,11 +26,31 @@ export type RecordingAnalysisCommand = z.infer<
   typeof recordingAnalysisCommandSchema
 >
 
+const browserSkillToolSchema = z
+  .object({
+    name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    description: z.string().min(1),
+    inputSchema: z.record(z.string(), z.unknown()),
+  })
+  .strict()
+export type BrowserSkillTool = z.infer<typeof browserSkillToolSchema>
+
+const browserSkillCapabilitiesSchema = z
+  .object({
+    tools: z.array(browserSkillToolSchema).min(1),
+    replay: browserSkillToolSchema.optional(),
+  })
+  .strict()
+export type BrowserSkillCapabilities = z.infer<
+  typeof browserSkillCapabilitiesSchema
+>
+
 export const recordingAnalysisIpcCommandSchema =
   recordingAnalysisCommandSchema.extend({
     action: recordingAnalysisCommandSchema.shape.action.or(
       z.literal('artifact'),
     ),
+    browserCapabilities: browserSkillCapabilitiesSchema.optional(),
   })
 export type RecordingAnalysisIpcCommand = z.infer<
   typeof recordingAnalysisIpcCommandSchema

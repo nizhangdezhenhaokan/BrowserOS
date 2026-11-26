@@ -3,14 +3,15 @@ import path from "node:path";
 import { z } from "zod";
 import {
   recordingAnalysisIpcCommandSchema,
+  type BrowserSkillCapabilities,
   type RecordingAnalysisCommand,
   type RecordingAnalysisStatus,
 } from "../../shared/src/schemas/recorded-replay";
-import { ARCHITECTURE_MANIFEST } from "../common/architecture-registry";
+import { BROWSER_SKILL_ARCHITECTURE } from "../common/architecture-registry";
 import type { SessionMeta } from "../common/types";
 import { aiErrorDiagnostic, redactAiText } from "./ai/errors";
 import { Describer, loadPersistedAnalysis } from "./describer/describer";
-import { readGeneratedAutomationTask, saveGeneratedAutomationTask } from "./generated-automation-task";
+import { readGeneratedAutomationTask, resolveAutomationReplay, saveGeneratedAutomationTask } from "./generated-automation-task";
 import { createLogger } from "./logger";
 import { isValidSessionId, sessionDir } from "./recorder/session-store";
 import { analyzeRecording } from "./recording-analysis";
@@ -29,6 +30,7 @@ type PendingJob = {
   abort: AbortController;
 };
 type FailedJob = { phase: "failed"; error: string };
+type BrowserAnalysisCommand = RecordingAnalysisCommand & { browserCapabilities?: BrowserSkillCapabilities };
 
 function completedSessionDirectory(sessionId: string) {
   if (!isValidSessionId(sessionId)) throw new Error("录制标识无效。");
@@ -46,18 +48,27 @@ export function createBrowserRecordingAnalysis(
 ) {
   const jobs = new Map<string, PendingJob | FailedJob>();
 
-  async function generate(sessionId: string, directory: string, job: PendingJob) {
+  async function generate(
+    sessionId: string,
+    directory: string,
+    job: PendingJob,
+    capabilities: BrowserSkillCapabilities,
+  ) {
     try {
-      if (!loadPersistedAnalysis(sessionId)) {
+      if (loadPersistedAnalysis(sessionId)?.scope !== "browser") {
         await analyzeRecording(describer, sensitiveModels, sessionId, true);
       }
       job.abort.signal.throwIfAborted();
       job.phase = "building";
-      const plan = await builder.build({ sessionId, architecture: ARCHITECTURE_MANIFEST[0].id });
+      const playback = resolveAutomationReplay(directory);
+      const tools = playback.replay && capabilities.replay
+        ? [...capabilities.tools, capabilities.replay]
+        : capabilities.tools;
+      const plan = await builder.build({ sessionId, architecture: BROWSER_SKILL_ARCHITECTURE }, tools);
       job.abort.signal.throwIfAborted();
-      const markdown = await builder.generateMarkdown(sessionId, plan);
+      const markdown = await builder.generateMarkdown(sessionId, plan, tools);
       job.abort.signal.throwIfAborted();
-      saveGeneratedAutomationTask(directory, markdown);
+      saveGeneratedAutomationTask(directory, markdown, playback);
       jobs.delete(sessionId);
     } catch (error) {
       if (job.abort.signal.aborted) {
@@ -72,7 +83,7 @@ export function createBrowserRecordingAnalysis(
     }
   }
 
-  return ({ sessionId, action }: RecordingAnalysisCommand): RecordingAnalysisStatus => {
+  return ({ sessionId, action, browserCapabilities }: BrowserAnalysisCommand): RecordingAnalysisStatus => {
     const directory = completedSessionDirectory(sessionId);
     const job = jobs.get(sessionId);
     if (job && job.phase !== "failed") {
@@ -90,6 +101,9 @@ export function createBrowserRecordingAnalysis(
       return { phase: "ready", markdown, replayAvailable, replayError };
     }
     if (action !== "start") return job ?? { phase: "idle" };
+    if (!browserCapabilities?.tools.length) {
+      throw new Error("未收到当前浏览器的工具能力，请更新并重启本地服务。");
+    }
     if (!existsSync(path.join(directory, "bundle.json"))) {
       throw new Error("录制结果尚未处理完成，请稍后重试。");
     }
@@ -98,7 +112,7 @@ export function createBrowserRecordingAnalysis(
     }
     const pending: PendingJob = { phase: "analyzing", abort: new AbortController() };
     jobs.set(sessionId, pending);
-    void generate(sessionId, directory, pending);
+    void generate(sessionId, directory, pending, browserCapabilities);
     return { phase: pending.phase };
   };
 }
@@ -118,7 +132,7 @@ export function registerBrowserRecordingAnalysis(
     try {
       if (input.action === "artifact") {
         const generated = readGeneratedAutomationTask(completedSessionDirectory(input.sessionId));
-        if (!generated) throw new Error("自动化任务尚未生成完成。");
+        if (!generated) throw new Error("请先在任务详情生成浏览器自动化任务说明。");
         const { directory, replayAvailable } = generated;
         result = { ok: true, artifact: { directory, replayAvailable } };
       } else {

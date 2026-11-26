@@ -50,7 +50,11 @@ export function registerBrowserRecorderPanel({
     const operation = type === "browser.action" ? payload as EventPayloads["browser.action"] : undefined;
     recording.eventCount++;
     events.push({ seq, t, type, operation });
-    if (events.length > 100) events.splice(events[0]?.operation?.initial ? 1 : 0, 1);
+    if (events.length > 100) {
+      const startEventCount = events[0]?.type === "session.start" ? 1 : 0;
+      const initialEventCount = events[startEventCount]?.operation?.initial ? 1 : 0;
+      events.splice(startEventCount + initialEventCount, 1);
+    }
   });
 
   function snapshot(panelId: string) {

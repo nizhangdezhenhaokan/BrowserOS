@@ -40,6 +40,7 @@ import {
 import {
   formatElapsed,
   operationDescription,
+  recordingEventsForDisplay,
 } from '@/modules/skill-recorder/recording-events'
 import { primaryButtonClass } from './AutomationTaskForm'
 import { saveAutomationTaskRecording } from './automation-tasks'
@@ -238,8 +239,11 @@ export function BrowserRecorderPanel({
   })
 
   const status = connection.data
-  const events = status?.events
-  const latestEvent = events?.at(-1)
+  const events = recordingEventsForDisplay(status?.events ?? [])
+  const eventCount = status
+    ? status.eventCount - (status.events.length - events.length)
+    : 0
+  const latestEvent = events.at(-1)
   const {
     mutate: markPage,
     isPending: markingPage,
@@ -408,14 +412,14 @@ export function BrowserRecorderPanel({
         <div className="flex items-center justify-between gap-2 text-xs">
           <h2 className="font-bold">操作事件</h2>
           <span className="text-slate-500 dark:text-slate-400">
-            {status?.eventCount ?? 0} 项操作
+            {eventCount} 项操作
           </span>
         </div>
         <ol
           ref={eventLog}
           className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-xl bg-slate-950 p-2.5 font-mono text-[11px] text-slate-200 dark:border dark:border-slate-800"
         >
-          {events?.length ? (
+          {events.length ? (
             events.map((event) => <EventLogRow key={event.seq} event={event} />)
           ) : (
             <li className="text-slate-400">暂无录制事件</li>

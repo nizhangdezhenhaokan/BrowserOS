@@ -29,9 +29,15 @@ export async function readAutomationTask(
   return { ...artifact, directory, markdown }
 }
 
+export const AUTOMATION_REPLAY_TOOL = {
+  name: 'run_automation_replay',
+  description: '使用本次自动化任务已校验的回放计划，返回生成的 JSON 文件。',
+  inputSchema: z.object({}).strict(),
+} as const
+
 export const AUTOMATION_TASK_TOOL_NAMES = [
   'load_automation_task',
-  'run_automation_replay',
+  AUTOMATION_REPLAY_TOOL.name,
 ] as const
 
 export function buildAutomationTaskTools(
@@ -55,9 +61,9 @@ export function buildAutomationTaskTools(
     }),
   }
   if (task.replayAvailable) {
-    tools.run_automation_replay = tool({
-      description: '使用本次自动化任务已校验的回放计划，返回生成的 JSON 文件。',
-      inputSchema,
+    tools[AUTOMATION_REPLAY_TOOL.name] = tool({
+      description: AUTOMATION_REPLAY_TOOL.description,
+      inputSchema: AUTOMATION_REPLAY_TOOL.inputSchema,
       execute: async (_, { abortSignal }) => {
         if (!loaded) throw new Error('请先读取本次自动化任务。')
         // 同一执行会话里重复调用工具时复用回放结果，避免重复提交网页操作。

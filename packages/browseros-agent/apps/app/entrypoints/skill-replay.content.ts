@@ -213,7 +213,7 @@ export default defineContentScript({
       eventTarget,
       selectorFor,
       (operation) => {
-        if (['hover', 'scroll', 'select_text'].includes(operation.operation))
+        if (['scroll', 'select_text'].includes(operation.operation))
           void submit(operation)
         else void send(operation)
       },

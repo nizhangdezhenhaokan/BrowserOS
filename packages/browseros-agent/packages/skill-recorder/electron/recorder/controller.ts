@@ -149,6 +149,7 @@ export class RecorderController {
     if (!this.store || this.paused || this.browserWindowId === undefined || this.transition !== "none") return;
     if ("operation" in event) {
       const { operation, ...details } = event;
+      if (operation === "hover") return;
       this.bus.publish({ type: EventType.BrowserAction, source: "browser", payload: { action: operation, ...details } });
       return;
     }
@@ -289,6 +290,11 @@ export class RecorderController {
     this.browserWindowId = browserWindow?.id;
     this.store = store;
     this.bus.attach(store);
+    this.bus.publish({
+      type: EventType.SessionStart,
+      source: "recorder",
+      payload: { platform: store.meta.platform },
+    });
     if (browserWindow?.initialUrl) {
       this.bus.publish({
         type: EventType.BrowserAction,
@@ -296,11 +302,6 @@ export class RecorderController {
         payload: { action: "navigate", url: browserWindow.initialUrl, initial: true },
       });
     }
-    this.bus.publish({
-      type: EventType.SessionStart,
-      source: "recorder",
-      payload: { platform: store.meta.platform },
-    });
     log.info("Recording started:", store.meta.id, "->", store.dir);
     this.emit();
 

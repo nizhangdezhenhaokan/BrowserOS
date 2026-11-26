@@ -24,6 +24,7 @@ import {
 import {
   formatElapsed,
   operationDescription,
+  recordingEventsForDisplay,
 } from '@/modules/skill-recorder/recording-events'
 import {
   requestSkills,
@@ -446,7 +447,7 @@ export function AutomationTaskResult({
       return view === 'steps' ? (
         <RecordedSteps
           key={selectedRecording.sessionId}
-          events={selectedRecording.events}
+          events={recordingEventsForDisplay(selectedRecording.events)}
         />
       ) : null
     const label = views.find(({ id }) => id === view)?.label

@@ -34,6 +34,18 @@ const operationLabels: Record<
   mark: '添加采集标记',
 }
 
+export function recordingEventsForDisplay(events: RecorderPanelEvent[]) {
+  const visible = events.filter(
+    ({ operation }) => operation?.action !== 'hover',
+  )
+  const [initial, start] = visible
+  if (initial?.operation?.initial && start?.type === 'session.start') {
+    visible[0] = start
+    visible[1] = initial
+  }
+  return visible
+}
+
 export function operationDescription(
   operation: NonNullable<RecorderPanelEvent['operation']>,
 ) {

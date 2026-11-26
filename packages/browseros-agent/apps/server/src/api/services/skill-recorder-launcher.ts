@@ -4,15 +4,19 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { BROWSER_TOOLS } from '@browseros/browser-mcp/registry'
 import {
   automationTaskArtifactSchema,
+  type BrowserSkillCapabilities,
   type RecordedBrowserEvent,
   type RecorderPanelAction,
   type RecordingAnalysisIpcCommand,
   type RecordingWindow,
   recordingWindowIdSchema,
 } from '@browseros/shared/schemas/recorded-replay'
+import { z } from 'zod'
 import { logger } from '../../lib/logger'
+import { AUTOMATION_REPLAY_TOOL } from '../../lib/skills/automation-task'
 import { SkillError } from '../../lib/skills/registry'
 import {
   BrowserModelConfigError,
@@ -22,6 +26,20 @@ import {
 import { RecorderSkillStore } from './skill-recorder-skills'
 
 type Runtime = { executable: string; env: NodeJS.ProcessEnv }
+type AnalysisCommand = Omit<RecordingAnalysisIpcCommand, 'browserCapabilities'>
+
+function browserSkillCapabilities(): BrowserSkillCapabilities {
+  const { name, description, inputSchema } = AUTOMATION_REPLAY_TOOL
+  return {
+    tools: BROWSER_TOOLS.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: z.toJSONSchema(tool.input, { io: 'input' }),
+    })),
+    replay: { name, description, inputSchema: z.toJSONSchema(inputSchema) },
+  }
+}
+
 export type RecorderLaunchResult = {
   status: 'launched' | 'running'
   pid: number
@@ -109,6 +127,7 @@ export class SkillRecorderLauncher {
   private child: ChildProcess | null = null
   private childSupportsPanelPause = false
   private childSupportsRecordingAnalysis = false
+  private childSupportsBrowserSkillCapabilities = false
   private childSupportsAutomationArtifacts = false
   private replaySession: { id: string; windowId?: number } | null = null
   private pending: Promise<RecorderLaunchResult> | null = null
@@ -227,7 +246,7 @@ export class SkillRecorderLauncher {
     return artifact.data
   }
 
-  async commandAnalysis(command: RecordingAnalysisIpcCommand) {
+  async commandAnalysis(command: AnalysisCommand) {
     await this.launch('panel')
     const child = this.child
     if (!child?.connected || child.killed || child.exitCode !== null) {
@@ -243,6 +262,15 @@ export class SkillRecorderLauncher {
       !this.childSupportsAutomationArtifacts
     ) {
       throw new RecorderLaunchError('请更新录制器后重新打开自动化任务。')
+    }
+    if (command.action === 'start') {
+      if (!this.childSupportsBrowserSkillCapabilities) {
+        throw new RecorderLaunchError('请更新录制器以读取当前浏览器工具能力。')
+      }
+      return this.sendRecorderCommand(child, 'analysis', {
+        ...command,
+        browserCapabilities: browserSkillCapabilities(),
+      })
     }
     return this.sendRecorderCommand(child, 'analysis', command)
   }
@@ -353,6 +381,7 @@ export class SkillRecorderLauncher {
       this.child = child
       this.childSupportsPanelPause = false
       this.childSupportsRecordingAnalysis = false
+      this.childSupportsBrowserSkillCapabilities = false
       this.childSupportsAutomationArtifacts = false
       const skillStore = new RecorderSkillStore()
       // 密钥不经过浏览器页面或 HTTP 接口；子进程每次执行 AI 任务时按需读取。
@@ -369,12 +398,15 @@ export class SkillRecorderLauncher {
           windowId?: unknown
           canPausePanel?: unknown
           canAnalyzeRecording?: unknown
+          canUseBrowserSkillCapabilities?: unknown
           canResolveAutomationArtifact?: unknown
         }
         if (message.type === 'skill-recorder:ready' && this.child === child) {
           this.childSupportsPanelPause = message.canPausePanel === true
           this.childSupportsRecordingAnalysis =
             message.canAnalyzeRecording === true
+          this.childSupportsBrowserSkillCapabilities =
+            message.canUseBrowserSkillCapabilities === true
           this.childSupportsAutomationArtifacts =
             message.canResolveAutomationArtifact === true
         }

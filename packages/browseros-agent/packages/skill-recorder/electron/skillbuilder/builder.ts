@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import {
+  BROWSER_SKILL_ARCHITECTURE,
   BuiltSkillSchema,
   renderSkillMarkdown,
   requireTargetPlacement,
@@ -25,8 +26,8 @@ import { loadPersistedAnalysis } from "../describer/describer";
 import { createLogger } from "../logger";
 import { isValidSessionId, sessionDir } from "../recorder/session-store";
 import { readReplayPlan, replayMarkdown, replayPythonSource } from "../recorder/replay-package";
-import type { ReplayPlan } from "../../../shared/src/schemas/recorded-replay";
-import { SKILL_BUILDER_INSTRUCTIONS } from "./instructions";
+import type { BrowserSkillTool, ReplayPlan } from "../../../shared/src/schemas/recorded-replay";
+import { BROWSER_SKILL_BUILDER_INSTRUCTIONS, SKILL_BUILDER_INSTRUCTIONS } from "./instructions";
 import { createSkillBuilderTools } from "./tools";
 
 const log = createLogger("SkillBuilder");
@@ -38,6 +39,12 @@ const KICKOFF_PROMPT =
 
 const CREATE_PROMPT =
   "必须严格按照下方计划构建 SKILL.md，不得添加、删除、重新排序或重命名其中的固定值或步骤。调用 submit_skill，提交忠实遵循这些步骤、可泛化且优先使用原生工具的指令正文。每个固定值都必须以 {{id}} 引用，不得直接写入字面值。名称和描述已经确定，可原样复用。";
+
+const BROWSER_PLAN_PROMPT =
+  "读取 get_analysis，将录制的网页任务编排为 BrowserOS 智能体可执行的步骤，列出每步使用的浏览器工具及可观察的结果。调用 propose_plan 提交计划。";
+
+const BROWSER_CREATE_PROMPT =
+  "按下方计划编写 BrowserOS 浏览器智能体执行的 SKILL.md。逐步说明如何找到页面和控件、完成网页操作并检查结果。固定值保持 {{id}} 引用。调用 submit_skill 提交正文。";
 
 /** 保存由浏览器接管；显式目录目标继续供离线验证和旧导出调用使用。 */
 export type SkillTarget = { kind: "export"; dir: string } | {
@@ -68,6 +75,7 @@ export class SkillPreviewExpiredError extends Error {
 interface LiveBuild extends BaseLive {
   sessionDir: string;
   architecture: SkillArchitecture;
+  browserTools?: readonly BrowserSkillTool[];
   holder: { plan: SkillPlan | undefined; submission: SkillSubmission | undefined };
   /** Last plan proposed this build (kept so submit can reference it). */
   lastPlan: SkillPlan | null;
@@ -104,7 +112,7 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
   }
 
   /** Propose a plan (first pass) or refine the current one with NL feedback. */
-  async build(input: SkillBuildInput): Promise<SkillPlan> {
+  async build(input: SkillBuildInput, browserTools?: readonly BrowserSkillTool[]): Promise<SkillPlan> {
     const { sessionId, architecture, feedback } = input;
     if (this.active.has(sessionId)) throw new Error("A build is already running for this session.");
     requireCatalogue(architecture, "skill");
@@ -119,12 +127,13 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
       const context = await this.prepareContext(sessionId);
       let live = this.live.get(sessionId);
       const priorPlan = live?.architecture === architecture ? live.lastPlan : null;
-      if (!refining || !live || !this.matches(live, architecture, context)) {
+      if (!refining || !live || !this.matches(live, architecture, context) || live.browserTools !== browserTools) {
         await this.disposeLive(sessionId); // fresh conversation for a fresh plan
-        live = await this.createLive(sessionId, architecture, context);
+        live = await this.createLive(sessionId, architecture, context, browserTools);
         if (refining) live.lastPlan = priorPlan;
       }
-      const prompt = refining ? renderRefinePrompt(feedback!.trim(), live.lastPlan) : KICKOFF_PROMPT;
+      const kickoff = architecture === BROWSER_SKILL_ARCHITECTURE ? BROWSER_PLAN_PROMPT : KICKOFF_PROMPT;
+      const prompt = refining ? renderRefinePrompt(feedback!.trim(), live.lastPlan) : kickoff;
       this.requireActive(operation);
       return await this.runProposeTurn(live, prompt, operation);
     } finally {
@@ -158,10 +167,10 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
   }
 
   /** 生成任务说明中的 SKILL.md，不依赖录制回放脚本的可用性。 */
-  async generateMarkdown(sessionId: string, plan: SkillPlan): Promise<string> {
+  async generateMarkdown(sessionId: string, plan: SkillPlan, browserTools?: readonly BrowserSkillTool[]): Promise<string> {
     const operation = this.begin(sessionId);
     try {
-      const prepared = await this.generate(sessionId, plan, operation, false);
+      const prepared = await this.generate(sessionId, plan, operation, false, browserTools);
       if (prepared.analysisKey !== analysisInputKey(this.requireAnalysis(sessionId))) {
         throw new SkillPreviewExpiredError();
       }
@@ -278,24 +287,28 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
     plan: SkillPlan,
     operation: BuildOperation,
     includeReplay = true,
+    browserTools?: readonly BrowserSkillTool[],
   ): Promise<PreparedSkill> {
     const context = await this.prepareContext(sessionId);
     let live = this.live.get(sessionId);
-    if (live && !this.matches(live, plan.architecture, context)) {
+    if (live && (!this.matches(live, plan.architecture, context) || live.browserTools !== browserTools)) {
       await this.disposeLive(sessionId);
       live = undefined;
     }
     this.requireActive(operation);
-    if (!live) live = await this.createLive(sessionId, plan.architecture, context);
+    if (!live) live = await this.createLive(sessionId, plan.architecture, context, browserTools);
     this.requireActive(operation);
     live.lastPlan = plan;
     this.emit(sessionId, "drafting", "Writing the skill…");
     live.holder.submission = undefined;
-    await live.agent.run(`${CREATE_PROMPT}\n\n${renderPlanForPrompt(plan)}`, {
+    const browser = plan.architecture === BROWSER_SKILL_ARCHITECTURE;
+    const prompt = browser ? BROWSER_CREATE_PROMPT : CREATE_PROMPT;
+    await live.agent.run(`${prompt}\n\n${renderPlanForPrompt(plan)}`, {
       signal: operation.controller.signal,
-      allowedTools: ["get_analysis", "get_timeline", "submit_skill"],
+      allowedTools: browser ? ["get_analysis", "submit_skill"] : ["get_analysis", "get_timeline", "submit_skill"],
       isComplete: () => live!.holder.submission !== undefined,
-      finalizePrompt: "请调用 submit_skill 提交严格遵循用户确认方案的技能正文。",
+      finalizePrompt: browser ? "调用 submit_skill 提交浏览器执行步骤。"
+        : "请调用 submit_skill 提交严格遵循用户确认方案的技能正文。",
     });
     this.requireActive(operation);
     const submission = live.holder.submission as SkillSubmission | undefined;
@@ -320,19 +333,28 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
     this.emitProgress({ sessionId, phase, message });
   }
 
-  private async createLive(sessionId: string, architecture: SkillArchitecture, context: BuilderContext): Promise<LiveBuild> {
+  private async createLive(
+    sessionId: string,
+    architecture: SkillArchitecture,
+    context: BuilderContext,
+    browserTools?: readonly BrowserSkillTool[],
+  ): Promise<LiveBuild> {
     const dir = sessionDir(sessionId);
     const analysis = context.analysis;
+    const browser = architecture === BROWSER_SKILL_ARCHITECTURE;
+    if (browser && !browserTools?.length) throw new Error("缺少当前浏览器的工具能力。");
 
     const holder: LiveBuild["holder"] = { plan: undefined, submission: undefined };
     const tools = [
       ...createReadTools({
         sessionDir: dir,
         analysis,
+        browser,
         onProgress: (m) => this.emit(sessionId, "working", m),
       }),
       ...createSkillBuilderTools({
         architecture,
+        browserToolNames: browserTools?.map(({ name }) => name),
         onProgress: (m) => this.emit(sessionId, "working", m),
         onPlan: (p) => {
           holder.plan = p;
@@ -344,14 +366,21 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
     ];
 
     const catalogue = requireCatalogue(architecture, "skill").content;
-    const systemContent = `${SKILL_BUILDER_INSTRUCTIONS}\n\n${catalogue}`.trim();
+    const instructions = browser ? BROWSER_SKILL_BUILDER_INSTRUCTIONS : SKILL_BUILDER_INSTRUCTIONS;
+    const sections = [instructions, catalogue];
+    if (browser && browserTools) {
+      const toolDescriptions = browserTools.map(({ name, description, inputSchema }) =>
+        `- ${name}：${description}\n  参数：${JSON.stringify(inputSchema)}`);
+      sections.push(`## 当前 BrowserOS 智能体工具\n${toolDescriptions.join("\n")}`);
+    }
 
-    const agent = await this.createAgent(sessionId, context, tools, systemContent);
+    const agent = await this.createAgent(sessionId, context, tools, sections.join("\n\n"));
 
     const live: LiveBuild = {
       sessionId,
       sessionDir: dir,
       architecture,
+      browserTools,
       agent,
       configVersion: context.snapshot.version,
       analysisKey: context.analysisKey,
@@ -369,11 +398,13 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
   ): Promise<SkillPlan> {
     live.holder.plan = undefined;
     this.emit(live.sessionId, "working", "正在思考…");
+    const browser = live.architecture === BROWSER_SKILL_ARCHITECTURE;
     await live.agent.run(prompt, {
       signal: operation.controller.signal,
-      allowedTools: ["get_analysis", "get_timeline", "propose_plan"],
+      allowedTools: browser ? ["get_analysis", "propose_plan"] : ["get_analysis", "get_timeline", "propose_plan"],
       isComplete: () => live.holder.plan !== undefined,
-      finalizePrompt: "请调用 propose_plan 提交供用户审阅的技能方案，不要生成技能正文。",
+      finalizePrompt: browser ? "调用 propose_plan 提交按网页顺序执行的浏览器工具计划。"
+        : "请调用 propose_plan 提交供用户审阅的技能方案，不要生成技能正文。",
     });
     this.requireActive(operation);
     const plan = live.holder.plan;
