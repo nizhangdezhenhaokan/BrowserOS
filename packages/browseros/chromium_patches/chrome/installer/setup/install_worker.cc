@@ -1,7 +1,7 @@
 diff --git a/chrome/installer/setup/install_worker.cc b/chrome/installer/setup/install_worker.cc
 --- a/chrome/installer/setup/install_worker.cc
 +++ b/chrome/installer/setup/install_worker.cc
-@@ -305,5 +305,44 @@
+@@ -305,5 +305,49 @@
        WorkItem::MoveTreeOptions{.check_for_duplicates = check_for_duplicates,
                                  .lenient_deletion = true});
 
@@ -32,7 +32,12 @@ diff --git a/chrome/installer/setup/install_worker.cc b/chrome/installer/setup/i
 +    // Chromium's existing launch and process behavior.
 +    install_list->AddCopyTreeWorkItem(
 +        src_path.Append(installer::kChromeExe),
-+        target_path.AppendASCII("GensideAI.exe"), temp_path);
++        target_path.Append(L"智慧小财神.exe"), temp_path);
++    // Retire the old entry point when upgrading an existing installation.
++    install_list
++        ->AddDeleteTreeWorkItem(target_path.AppendASCII("GensideAI.exe"),
++                                temp_path)
++        ->set_best_effort(true);
 +  }
 +
 +  const base::FilePath collection_service =

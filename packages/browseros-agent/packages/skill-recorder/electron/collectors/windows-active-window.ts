@@ -67,7 +67,9 @@ export function readWindowsBrowserWindowHandle(tabTitle: string): number | undef
   const length = getClassName(window, className, className.length / 2);
   if (className.subarray(0, length * 2).toString("utf16le") !== "Chrome_WidgetWin_1") return undefined;
   const executable = path.win32.basename(processPathFor(processIdFor(window))).toLowerCase();
-  if (!["chrome.exe", "browseros.exe", "gensideai.exe"].includes(executable)) return undefined;
+  if (!["chrome.exe", "browseros.exe", "gensideai.exe", "智慧小财神.exe"].includes(executable)) {
+    return undefined;
+  }
   const title = windowTitle(window).trim();
   if (title !== tabTitle && !title.startsWith(`${tabTitle} - `)) return undefined;
   return Number(koffi.address(window));

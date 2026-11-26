@@ -67,7 +67,7 @@ out/Default_browseros_x64/collection_service_tests.exe
 python smoke_test.py `
   --python "$env:LOCALAPPDATA\BrowserOS\Application\python_runtime\python.exe" `
   --service "$env:LOCALAPPDATA\BrowserOS\Application\CollectionService" `
-  --browser "$env:LOCALAPPDATA\BrowserOS\Application\GensideAI.exe" `
+  --browser "$env:LOCALAPPDATA\BrowserOS\Application\智慧小财神.exe" `
   --state-dir "$env:LOCALAPPDATA\BrowserOS\User Data\CollectionService\diagnostics\smoke" `
   --offline
 ```
