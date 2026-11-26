@@ -86,7 +86,7 @@ const SidebarLayoutContent: FC = () => {
             >
               <Menu className="size-4" />
             </Button>
-            <span className="font-semibold">GensideAI</span>
+            <span className="font-semibold">智慧小财神</span>
           </header>
           <main
             className={
