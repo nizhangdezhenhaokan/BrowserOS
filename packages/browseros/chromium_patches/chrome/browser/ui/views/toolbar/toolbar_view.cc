@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 5a42610d05b88cc64b534c2e25657e542c0fc286..93f2e31becb6e282ebbf2e7fcc6e110c2e8418b2 100644
+index 5a42610d05b88cc64b534c2e25657e542c0fc286..298c6d67abdda032644da8dd1ee278aae8d5824d 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -22,6 +22,7 @@
@@ -18,7 +18,7 @@ index 5a42610d05b88cc64b534c2e25657e542c0fc286..93f2e31becb6e282ebbf2e7fcc6e110c
  #include "chrome/browser/ui/views/frame/top_container_view.h"
  #include "chrome/browser/ui/views/glic/glic_button_interface.h"
  #include "chrome/browser/ui/views/global_media_controls/media_toolbar_button_contextual_menu.h"
-@@ -410,6 +412,13 @@ void ToolbarView::Init() {
+@@ -410,6 +412,12 @@ void ToolbarView::Init() {
  #endif
  
    // Always add children in order from left to right, for accessibility.
@@ -26,23 +26,12 @@ index 5a42610d05b88cc64b534c2e25657e542c0fc286..93f2e31becb6e282ebbf2e7fcc6e110c
 +    left_sidebar_toggle_ =
 +        AddChildView(std::make_unique<ToolbarButton>(base::BindRepeating(
 +            &ToolbarView::ToggleLeftSidebar, base::Unretained(this))));
-+    left_sidebar_toggle_->SetVectorIcon(kGensideaiSidebarPanelLeftIcon);
 +    UpdateLeftSidebarToggle();
 +  }
    if (!features::IsWebUIBackForwardButtonEnabled()) {
      back_ = AddChildView(std::make_unique<BackForwardButton>(
          BackForwardButton::Direction::kBack,
-@@ -1449,6 +1458,9 @@ void ToolbarView::OnThemeChanged() {
- 
-   if (display_mode_ == DisplayMode::kNormal) {
-     LoadImages();
-+    if (left_sidebar_toggle_) {
-+      UpdateLeftSidebarToggle();
-+    }
-   }
- 
-   SchedulePaint();
-@@ -1638,10 +1650,14 @@ void ToolbarView::LayoutCommon() {
+@@ -1638,10 +1646,14 @@ void ToolbarView::LayoutCommon() {
        browser_->GetWindow() && (browser_->GetWindow()->IsMaximized() ||
                                  browser_->GetWindow()->IsFullscreen());
    const int margin = extend_buttons_to_edge ? interior_margin.left() : 0;
@@ -59,7 +48,7 @@ index 5a42610d05b88cc64b534c2e25657e542c0fc286..93f2e31becb6e282ebbf2e7fcc6e110c
    }
  
    const int trailing_margin =
-@@ -1655,6 +1671,31 @@ void ToolbarView::LayoutCommon() {
+@@ -1655,6 +1667,29 @@ void ToolbarView::LayoutCommon() {
    // Cast button visibility is controlled externally.
  }
  
@@ -79,12 +68,10 @@ index 5a42610d05b88cc64b534c2e25657e542c0fc286..93f2e31becb6e282ebbf2e7fcc6e110c
 +  accessibility.SetName(tooltip);
 +  if (expanded) {
 +    accessibility.SetIsExpanded();
-+    left_sidebar_toggle_->SetHighlight(
-+        u"", GetColorProvider()->GetColor(
-+                 kColorToolbarButtonBackgroundHighlightedDefault));
++    left_sidebar_toggle_->SetVectorIcon(kLeftPanelCloseFlippableIcon);
 +  } else {
 +    accessibility.SetIsCollapsed();
-+    left_sidebar_toggle_->SetHighlight(u"", std::nullopt);
++    left_sidebar_toggle_->SetVectorIcon(kGensideaiSidebarPanelLeftIcon);
 +  }
 +}
 +

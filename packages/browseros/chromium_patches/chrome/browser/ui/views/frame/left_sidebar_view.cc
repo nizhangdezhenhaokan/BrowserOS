@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/ui/views/frame/left_sidebar_view.cc b/chrome/browser/ui/views/frame/left_sidebar_view.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..acb5f00c6f8b88ed4bad9fc1a5223eaebc2c7388
+index 0000000000000000000000000000000000000000..25bc81a0f5827819cb2c7ad9a7aa40452242dfbf
 --- /dev/null
 +++ b/chrome/browser/ui/views/frame/left_sidebar_view.cc
-@@ -0,0 +1,290 @@
+@@ -0,0 +1,293 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -11,6 +11,7 @@ index 0000000000000000000000000000000000000000..acb5f00c6f8b88ed4bad9fc1a5223eae
 +#include "chrome/browser/ui/views/frame/left_sidebar_view.h"
 +
 +#include <algorithm>
++#include <limits>
 +#include <memory>
 +#include <optional>
 +#include <string>
@@ -179,7 +180,8 @@ index 0000000000000000000000000000000000000000..acb5f00c6f8b88ed4bad9fc1a5223eae
 +LeftSidebarView::LeftSidebarView(Browser& browser) : browser_(browser) {
 +  static_assert(std::size(kItems) == kItemCount);
 +  SetVisible(false);
-+  SetBackground(views::CreateSolidBackground(kColorToolbar));
++  SetBackground(views::CreateRoundedRectBackground(
++      kColorSidePanelContentBackground, kCornerRadius));
 +  GetViewAccessibility().SetRole(ax::mojom::Role::kNavigation);
 +  GetViewAccessibility().SetName(u"左侧功能面板");
 +
@@ -195,13 +197,14 @@ index 0000000000000000000000000000000000000000..acb5f00c6f8b88ed4bad9fc1a5223eae
 +  scroll->SetVerticalScrollBarMode(
 +      views::ScrollView::ScrollBarMode::kHiddenButEnabled);
 +  scroll->SetBackgroundColor(std::nullopt);
-+  scroll->SetPreferredSize(gfx::Size(kWidth, 0));
++  scroll->ClipHeightTo(0, std::numeric_limits<int>::max());
 +  layout->SetFlexForView(scroll, 1);
 +
 +  auto* items = scroll->SetContents(std::make_unique<views::BoxLayoutView>());
 +  items->SetOrientation(views::BoxLayout::Orientation::kVertical);
 +  items->SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kCenter);
 +  items->SetBetweenChildSpacing(kSpacing);
++  items->SetMinimumCrossAxisSize(kWidth);
 +
 +  Group previous_group = Group::kBusiness;
 +  for (size_t index = 0; index < std::size(kItems); ++index) {

@@ -1,9 +1,9 @@
 diff --git a/chrome/app/vector_icons/gensideai_sidebar_panel_left.icon b/chrome/app/vector_icons/gensideai_sidebar_panel_left.icon
 new file mode 100644
-index 0000000000000000000000000000000000000000..8e0766065238b6f0e846334ef0727b94a980c31b
+index 0000000000000000000000000000000000000000..3c8e6bc88523fc8e3de8edcbaffb65451e1007dd
 --- /dev/null
 +++ b/chrome/app/vector_icons/gensideai_sidebar_panel_left.icon
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,48 @@
 +// Converted from panel_left.svg.
 +// Lucide
 +// ISC License
@@ -46,8 +46,9 @@ index 0000000000000000000000000000000000000000..8e0766065238b6f0e846334ef0727b94
 +// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 +// SOFTWARE.
 +
-+CANVAS_DIMENSIONS, 24,
-+STROKE, 2,
-+ROUND_RECT, 3, 3, 18, 18, 2,
-+MOVE_TO, 9, 3,
-+V_LINE_TO, 21
++CANVAS_DIMENSIONS, 20,
++FLIPS_IN_RTL,
++STROKE, 1.5f,
++ROUND_RECT, 3.75f, 3.75f, 12.5f, 12.5f, 1,
++MOVE_TO, 7.75f, 4,
++V_LINE_TO, 16

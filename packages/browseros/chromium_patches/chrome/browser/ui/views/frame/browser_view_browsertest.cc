@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/browser_view_browsertest.cc b/chrome/browser/ui/views/frame/browser_view_browsertest.cc
-index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..9ca9a4c6182e738ff7adf5faad88f79a733d88e8 100644
+index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..1956a7cd51c7f12d9d444e511ef59c7d3751c7bd 100644
 --- a/chrome/browser/ui/views/frame/browser_view_browsertest.cc
 +++ b/chrome/browser/ui/views/frame/browser_view_browsertest.cc
 @@ -6,12 +6,14 @@
@@ -17,7 +17,14 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..9ca9a4c6182e738ff7adf5faad88f79a
  #include "base/test/values_test_util.h"
  #include "base/time/time.h"
  #include "build/build_config.h"
-@@ -37,11 +39,13 @@
+@@ -31,17 +33,20 @@
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/tab_modal_confirm_dialog.h"
+ #include "chrome/browser/ui/tab_ui_helper.h"
++#include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tabs/public/tab_features.h"
+ #include "chrome/browser/ui/tabs/split_tab_metrics.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "chrome/browser/ui/tabs/tab_strip_user_gesture_details.h"
  #include "chrome/browser/ui/test/test_browser_ui.h"
  #include "chrome/browser/ui/ui_features.h"
@@ -31,7 +38,7 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..9ca9a4c6182e738ff7adf5faad88f79a
  #include "chrome/browser/ui/views/frame/multi_contents_view.h"
  #include "chrome/browser/ui/views/frame/multi_contents_view_drop_target_controller.h"
  #include "chrome/browser/ui/views/frame/scrim_view.h"
-@@ -50,7 +54,11 @@
+@@ -50,7 +55,11 @@
  #include "chrome/browser/ui/views/side_panel/side_panel_coordinator.h"
  #include "chrome/browser/ui/views/tabs/tab/tab_accessibility.h"
  #include "chrome/browser/ui/views/tabs/tab_strip.h"
@@ -43,7 +50,7 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..9ca9a4c6182e738ff7adf5faad88f79a
  #include "chrome/common/pref_names.h"
  #include "chrome/common/url_constants.h"
  #include "chrome/grit/branded_strings.h"
-@@ -74,16 +82,19 @@
+@@ -74,16 +83,19 @@
  #include "content/public/browser/invalidate_type.h"
  #include "content/public/browser/web_contents.h"
  #include "content/public/browser/web_contents_observer.h"
@@ -63,7 +70,7 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..9ca9a4c6182e738ff7adf5faad88f79a
  #include "ui/accessibility/platform/ax_platform_node.h"
  #include "ui/accessibility/platform/ax_platform_node_test_helper.h"
  #include "ui/base/buildflags.h"
-@@ -91,6 +102,9 @@
+@@ -91,6 +103,9 @@
  #include "ui/base/ozone_buildflags.h"
  #include "ui/base/ui_base_features.h"
  #include "ui/gfx/geometry/point.h"
@@ -73,7 +80,7 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..9ca9a4c6182e738ff7adf5faad88f79a
  #include "ui/views/test/views_test_utils.h"
  #include "url/url_constants.h"
  
-@@ -387,6 +401,152 @@ class TestTabModalConfirmDialogDelegate : public TabModalConfirmDialogDelegate {
+@@ -387,6 +402,166 @@ class TestTabModalConfirmDialogDelegate : public TabModalConfirmDialogDelegate {
  };
  }  // namespace
  
@@ -113,16 +120,22 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..9ca9a4c6182e738ff7adf5faad88f79a
 +  EXPECT_FALSE(sidebar->GetVisible());
 +  EXPECT_EQ(toggle->GetTooltipText(), u"展开左侧功能面板");
 +
++  const auto toggle_size = toggle->GetPreferredSize({});
 +  const int previous_width = browser_view()->contents_container()->width();
 +  const int minimum_width = browser_view()->GetMinimumSize().width();
 +  views::test::ButtonTestApi(toggle).NotifyDefaultMouseClick();
 +  views::test::RunScheduledLayout(browser_view());
 +  ASSERT_TRUE(sidebar->GetVisible());
 +  EXPECT_EQ(sidebar->width(), LeftSidebarView::kWidth);
++  const int gap = GetLayoutConstant(LayoutConstant::kSidePanelInset);
++  EXPECT_EQ(
++      browser_view()->contents_container()->x() - sidebar->bounds().right(),
++      gap);
 +  EXPECT_EQ(browser_view()->contents_container()->width(),
-+            previous_width - LeftSidebarView::kWidth);
++            previous_width - LeftSidebarView::kWidth - gap);
++  EXPECT_EQ(toggle_size, toggle->GetPreferredSize({}));
 +  EXPECT_EQ(browser_view()->GetMinimumSize().width(),
-+            minimum_width + LeftSidebarView::kWidth);
++            minimum_width + LeftSidebarView::kWidth + gap);
 +  EXPECT_EQ(toggle->GetTooltipText(), u"收起左侧功能面板");
 +  EXPECT_LE(toggle->bounds().right(), navigation->x());
 +
@@ -178,6 +191,14 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..9ca9a4c6182e738ff7adf5faad88f79a
 +  ASSERT_TRUE(toggle);
 +  views::test::ButtonTestApi(toggle).NotifyDefaultMouseClick();
 +  views::test::RunScheduledLayout(browser_view());
++  for (const auto* name : {u"智慧小财神", u"智慧共享财务平台", u"数字化工作台",
++                           u"技能中心", u"浏览器自动化中心", u"定时任务中心"}) {
++    SCOPED_TRACE(base::UTF16ToUTF8(name));
++    auto* button = FindSidebarButton(sidebar, name);
++    ASSERT_TRUE(button);
++    EXPECT_FALSE(button->GetVisibleBounds().IsEmpty());
++    EXPECT_FALSE(button->GetImage(views::Button::STATE_NORMAL).isNull());
++  }
 +  auto* workspace = FindSidebarButton(sidebar, u"数字化工作台");
 +  auto* settings = FindSidebarButton(sidebar, u"设置");
 +  ASSERT_TRUE(workspace);

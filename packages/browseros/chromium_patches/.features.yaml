@@ -411,6 +411,7 @@ features:
       - chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h
       - chrome/browser/ui/views/frame/left_sidebar_view.cc
       - chrome/browser/ui/views/frame/left_sidebar_view.h
+      - chrome/browser/ui/views/frame/shadow_overlay_view.cc
       - chrome/browser/ui/views/toolbar/toolbar_view.cc
       - chrome/browser/ui/views/toolbar/toolbar_view.h
 

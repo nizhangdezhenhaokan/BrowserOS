@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index 67fdce98388217ee031a9f1eb1c187a813a823da..f9535867428af053815a08f0022e6fe988ce0ebc 100644
+index 67fdce98388217ee031a9f1eb1c187a813a823da..057d6b26e7fbdf3fd2d3c7648e55f603223bad36 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 @@ -29,6 +29,7 @@
@@ -23,7 +23,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..f9535867428af053815a08f0022e6fe9
  BrowserViewTabbedLayoutImpl::CalculateHorizontalLayout(
      BrowserLayoutParams& params) const {
    HorizontalLayout layout;
-+  const int left_sidebar_width = GetLeftSidebarWidth();
++  const int left_sidebar_width = GetLeftSidebarReservedWidth();
    // Start with some preliminary values.
    layout.force_top_container_to_top =
        layout_data_->tab_strip_type != TabStripType::kHorizontal;
@@ -36,27 +36,28 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..f9535867428af053815a08f0022e6fe9
  
    // Keep the width of the tabstrip stable when possible; allocate as much space
    // as possible to it (up to its maximum).
-@@ -630,6 +632,15 @@ int BrowserViewTabbedLayoutImpl::GetCollapsedVerticalTabStripRelativeTop()
+@@ -630,6 +632,16 @@ int BrowserViewTabbedLayoutImpl::GetCollapsedVerticalTabStripRelativeTop()
    return std::max(exclusion_height, provisional_toolbar_height);
  }
  
-+int BrowserViewTabbedLayoutImpl::GetLeftSidebarWidth() const {
++int BrowserViewTabbedLayoutImpl::GetLeftSidebarReservedWidth() const {
 +  if (!views().left_sidebar || !views().left_sidebar->expanded() ||
 +      !delegate().IsToolbarVisible() ||
 +      delegate().GetBrowserWindowState() == WindowState::kFullscreen) {
 +    return 0;
 +  }
-+  return LeftSidebarView::kWidth;
++  return LeftSidebarView::kWidth +
++         GetLayoutConstant(LayoutConstant::kSidePanelInset);
 +}
 +
  gfx::Size BrowserViewTabbedLayoutImpl::GetMinimumSize(
      const views::View* host) const {
    auto params = delegate().GetBrowserLayoutParams(/*use_browser_bounds=*/true);
-@@ -654,10 +665,12 @@ gfx::Size BrowserViewTabbedLayoutImpl::GetMinimumSize(
+@@ -654,10 +666,12 @@ gfx::Size BrowserViewTabbedLayoutImpl::GetMinimumSize(
  
    // This assumes a horizontal tabstrip. There is also a hard minimum on the
    // width of the browser defined by `kMainBrowserContentsMinimumWidth`.
-+  const int sidebar_width = GetLeftSidebarWidth();
++  const int sidebar_width = GetLeftSidebarReservedWidth();
    int min_width = vertical_tabstrip_size.width() +
                    std::max({horizontal_tabstrip_size.width(),
 -                            side_panel_size.width() + main_area_size.width(),
@@ -67,12 +68,41 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..f9535867428af053815a08f0022e6fe9
  
    // Maybe adjust for additional padding when the side panel is visible.
    if (side_panel_size.width() > 0 && !delegate().IsActiveTabSplit()) {
-@@ -1022,6 +1035,28 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -899,6 +913,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+     }
+   }
+ 
++  const int sidebar_width = GetLeftSidebarReservedWidth();
++
+   // Lay out the main area background.
+   ProposedLayout* main_background_layout = nullptr;
+   if (IsParentedTo(views().main_background_region, views().browser_view)) {
+@@ -919,7 +935,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+       main_background_bounds.Outset(gfx::Outsets::TLBR(1, 0, 0, 0));
+     }
+     const bool show_main_background =
+-        horizontal_layout.has_side_panel() || adjust_for_cracking;
++        horizontal_layout.has_side_panel() || sidebar_width > 0 ||
++        adjust_for_cracking;
+     main_background_layout =
+         &layout.AddChild(views().main_background_region, main_background_bounds,
+                          show_main_background);
+@@ -1003,9 +1020,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+     }
+   }
+ 
+-  // Lay out the shadow overlay.
+-  layout.AddChild(views().main_shadow_overlay, params.visual_client_area,
+-                  layout_data_->separator_info.shadow_box);
++  gfx::Rect shadow_bounds = params.visual_client_area;
+ 
+   // Lay out top container. The top container is laid out after the
+   // toolbar-height side panel with a horizontal tabstrip if the browser is wide
+@@ -1022,6 +1037,39 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      params.SetTop(top_container_layout.bounds.bottom());
    }
  
 +  if (views().left_sidebar) {
-+    const int sidebar_width = GetLeftSidebarWidth();
 +    gfx::Rect sidebar_bounds;
 +    if (sidebar_width > 0) {
 +      // The tab strip can also expand over the content area on hover.
@@ -80,19 +110,40 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..f9535867428af053815a08f0022e6fe9
 +          vertical_tab_strip_bounds.right() - params.visual_client_area.x(), 0,
 +          std::max(0, params.visual_client_area.width() - sidebar_width));
 +      params.InsetHorizontal(tab_strip_overlap, /*leading=*/true);
-+      sidebar_bounds = gfx::Rect(
-+          params.visual_client_area.origin(),
-+          gfx::Size(sidebar_width, params.visual_client_area.height()));
++      const int gap = GetLayoutConstant(LayoutConstant::kSidePanelInset);
++      // Share the vertical padding already reserved for an extension panel.
++      const gfx::Insets pane_insets = gfx::Insets::TLBR(
++          params.visual_client_area.y() == shadow_bounds.y()
++              ? std::max(0, gap - shadow_overlay_insets.top())
++              : gap,
++          0, std::max(0, gap - shadow_overlay_insets.bottom()), 0);
++      params.Inset(pane_insets);
++      sidebar_bounds = gfx::Rect(params.visual_client_area.origin(),
++                                 gfx::Size(LeftSidebarView::kWidth,
++                                           params.visual_client_area.height()));
 +      params.InsetHorizontal(sidebar_width, /*leading=*/true);
 +      InsetHorizontal(
 +          unclipped_contents_region,
-+          std::max(sidebar_width,
-+                   sidebar_bounds.right() - unclipped_contents_region.x()),
++          std::max(sidebar_width, params.visual_client_area.x() -
++                                      unclipped_contents_region.x()),
 +          /*leading=*/true);
++      shadow_bounds = params.visual_client_area;
 +    }
 +    layout.AddChild(views().left_sidebar, sidebar_bounds, sidebar_width > 0);
 +  }
 +
++  layout.AddChild(views().main_shadow_overlay, shadow_bounds,
++                  sidebar_width > 0 || layout_data_->separator_info.shadow_box);
++
    // Lay out infobar container.
    const bool infobar_visible = delegate().IsInfobarVisible();
    if (IsParentedTo(views().infobar_container, views().browser_view)) {
+@@ -1054,7 +1102,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+   // the required top padding.
+   const auto& separator_info = layout_data_->separator_info;
+   views().multi_contents_view->SetShouldShowTopSeparator(
+-      separator_info.multi_contents_separator);
++      !sidebar_width && separator_info.multi_contents_separator);
+ 
+   // Updating the top, left and right insets for contents container view when
+   // in split view. This is dependent on a number of other browser states.
