@@ -61,7 +61,7 @@ export const MCPServerHeader: FC<MCPServerHeaderProps> = ({
     <div className="rounded-xl border border-border bg-card p-6 shadow-sm transition-all hover:shadow-md">
       <h3 className="font-semibold text-lg">MCP 服务器</h3>
       <p className="mb-4 text-muted-foreground text-sm">
-        通过 MCP 协议，将 GensideAI 的浏览器能力提供给其他智能体和应用。
+        通过 MCP 协议，将 智慧小财神 的浏览器能力提供给其他智能体和应用。
       </p>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

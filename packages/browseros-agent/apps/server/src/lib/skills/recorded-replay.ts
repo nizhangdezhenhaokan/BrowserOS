@@ -66,7 +66,7 @@ async function runtimePath(
     if (await Bun.file(python).exists()) return python
   }
   throw new Error(
-    '未找到 GensideAI 内置 Python，请安装带浏览器回放组件的客户端。',
+    '未找到 智慧小财神 内置 Python，请安装带浏览器回放组件的客户端。',
   )
 }
 

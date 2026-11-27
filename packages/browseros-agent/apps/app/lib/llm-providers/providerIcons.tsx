@@ -71,7 +71,7 @@ export const BrowserOSIcon: FC<{ size?: number; className?: string }> = ({
   return (
     <img
       src={ProductLogoSvg}
-      alt="GensideAI"
+      alt="智慧小财神"
       width={size}
       height={size}
       className={className}

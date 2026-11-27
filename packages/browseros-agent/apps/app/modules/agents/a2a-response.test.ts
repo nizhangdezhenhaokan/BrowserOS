@@ -52,7 +52,7 @@ describe('A2A local server responses', () => {
   it('explains missing local routes instead of parsing the plain-text 404 as JSON', async () => {
     await expect(
       readA2AResponse(new Response('404 Not Found', { status: 404 })),
-    ).rejects.toThrow('当前 GensideAI 本地服务没有提供 A2A 接口')
+    ).rejects.toThrow('当前 智慧小财神 本地服务没有提供 A2A 接口')
   })
   it('preserves structured A2A failures including a missing expert', async () => {
     for (const status of [401, 403, 404, 502]) {

@@ -148,7 +148,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const status = end
       ? (statuses[state] ?? state ?? '已结束')
       : '执行中 / 未记录结束'
-    document.title = `GensideAI 执行日志 · ${start?.runId ?? ''}`
+    document.title = `智慧小财神 执行日志 · ${start?.runId ?? ''}`
     for (const [label, value] of [
       ['状态', status],
       ['模型步骤', steps.length],

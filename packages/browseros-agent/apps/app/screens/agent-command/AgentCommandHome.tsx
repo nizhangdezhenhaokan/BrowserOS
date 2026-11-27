@@ -150,7 +150,7 @@ export const AgentCommandHome: FC = () => {
             <div className="space-y-3">
               <img
                 src="/gensideai-favicon.ico"
-                alt="GensideAI"
+                alt="智慧小财神"
                 className="mx-auto block size-12 object-contain"
               />
               <p className="select-none text-center font-semibold text-slate-700 text-sm leading-relaxed tracking-normal sm:text-[15px]">

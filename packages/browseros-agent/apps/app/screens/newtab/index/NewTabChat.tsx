@@ -218,7 +218,7 @@ export const NewTabChat: FC = () => {
           <ChatEmptyState mode={mode} mounted={mounted} />
         ) : (
           <ChatMessages
-            assistantName="GensideAI"
+            assistantName="智慧小财神"
             assistantAvatar="/gensideai-favicon.ico"
             messages={messages}
             status={status}

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/profiles/profile_attributes_entry.cc b/chrome/browser/profiles/profile_attributes_entry.cc
-index 81c9c0f7b1db88acfd0af3130122fd4538ede6d1..f63d58d0ddf06a3661a6244f9000f27178ba214c 100644
+index 81c9c0f7b1db88acfd0af3130122fd4538ede6d1..4a7919e6ff785bb2be341f62dfb13458f7d3ab8f 100644
 --- a/chrome/browser/profiles/profile_attributes_entry.cc
 +++ b/chrome/browser/profiles/profile_attributes_entry.cc
 @@ -20,6 +20,7 @@
@@ -24,9 +24,9 @@ index 81c9c0f7b1db88acfd0af3130122fd4538ede6d1..f63d58d0ddf06a3661a6244f9000f271
    }
 -  return GetString16(kNameKey);
 +  const std::u16string name = GetString16(kNameKey);
-+  // Existing profiles may still store the untranslated default name. Localize
-+  // it when displaying it without changing stored or user-chosen names.
-+  if (IsUsingDefaultName() && name == u"Your GensideAI") {
++  // Localize the legacy English and zh-CN default names for display.
++  if (IsUsingDefaultName() &&
++      (name == u"Your GensideAI" || name == u"\u60a8\u7684 GensideAI")) {
 +    return l10n_util::GetStringUTF16(IDS_PROFILE_MENU_PLACEHOLDER_PROFILE_NAME);
 +  }
 +  return name;

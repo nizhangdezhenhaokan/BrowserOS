@@ -12,6 +12,7 @@ from ..server_binaries import ServerBundle, SignSpec
 BROWSEROS_PRODUCT = ProductDescriptor.define(
     id="browseros",
     display_name="智慧小财神",
+    # Input branding still present in incremental Chromium workspaces.
     previous_display_names=("GensideAI",),
     artifact_prefix="智慧小财神",
     company="陕西思极科技有限公司",

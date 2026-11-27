@@ -137,7 +137,7 @@ export const providerTypeOptions: { value: ProviderType; label: string }[] = [
   { value: 'ollama', label: 'Ollama' },
   { value: 'lmstudio', label: 'LM Studio' },
   { value: 'bedrock', label: 'AWS Bedrock' },
-  { value: 'browseros', label: 'GensideAI' },
+  { value: 'browseros', label: '智慧小财神' },
 ]
 
 /**

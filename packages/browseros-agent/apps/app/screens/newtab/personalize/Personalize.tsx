@@ -17,7 +17,7 @@ const sections = [
   {
     key: 'aboutYou' as const,
     title: 'Add more info about you',
-    description: '帮助 GensideAI 更好地了解您',
+    description: '帮助 智慧小财神 更好地了解您',
   },
   {
     key: 'expectations' as const,
@@ -66,7 +66,7 @@ export const Personalize = () => {
           value={personalization}
           autoFocus
           onChange={setPersonalization}
-          placeholder="告诉 GensideAI 您的偏好……"
+          placeholder="告诉 智慧小财神 您的偏好……"
           className="styled-scrollbar h-96 overflow-y-auto"
         />
         <p className="text-muted-foreground text-xs">

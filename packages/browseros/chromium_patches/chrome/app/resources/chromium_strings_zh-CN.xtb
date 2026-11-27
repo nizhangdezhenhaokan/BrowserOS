@@ -1,5 +1,5 @@
 diff --git a/chrome/app/resources/chromium_strings_zh-CN.xtb b/chrome/app/resources/chromium_strings_zh-CN.xtb
-index 5c949b734078b252017a35fae56e9eaab72b101c..9f71efcd7d352454f4128f865126fa0e37a5ec4a 100644
+index 5c949b734078b252017a35fae56e9eaab72b101c..10af2e7f4bbf4c4b1ce9011a9c489e6c0ed1ccd4 100644
 --- a/chrome/app/resources/chromium_strings_zh-CN.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-CN.xtb
 @@ -1,6 +1,61 @@
@@ -8,23 +8,23 @@ index 5c949b734078b252017a35fae56e9eaab72b101c..9f71efcd7d352454f4128f865126fa0e
  <translationbundle lang="zh-CN">
 +<!-- Translations for product-branded message IDs. -->
 +<translation id="2306711970735092101">关于智慧小财神</translation>
-+<translation id="8240455744262925669">自定义您的 GensideAI(&amp;U)</translation>
-+<translation id="3890836933304092960">自定义您的 GensideAI(&amp;U)</translation>
-+<translation id="3446823971337060805">其他 GensideAI 个人资料</translation>
-+<translation id="369961651849036899">其他 GensideAI 个人资料</translation>
-+<translation id="3479499670312139475">管理 GensideAI 个人资料(&amp;M)</translation>
-+<translation id="4278674138924606257">管理 GensideAI 个人资料(&amp;M)</translation>
-+<translation id="8061037668608654502">您的 GensideAI</translation>
-+<translation id="1146418094888714464">自定义及控制 GensideAI</translation>
-+<translation id="2448999379107304048">自定义及控制 GensideAI。有可用更新。</translation>
-+<translation id="5191221363426704058">自定义及控制 GensideAI。有需要您注意的事项，点击查看详情。</translation>
-+<translation id="3292929344834420527">自定义及控制 GensideAI。将 GensideAI 设为默认浏览器。</translation>
-+<translation id="6856957651804060232">谁在使用 GensideAI？</translation>
-+<translation id="6938538917260265169">使用 GensideAI 个人资料，您可以分别管理各自的浏览数据。为亲友创建个人资料，或将工作与生活分开。</translation>
-+<translation id="5375401427119340283">管理 GensideAI 个人资料</translation>
-+<translation id="2240344589213614065">管理 GensideAI 个人资料</translation>
-+<translation id="6192677535772128809">添加 GensideAI 个人资料</translation>
-+<translation id="1528449733214730223">添加 GensideAI 个人资料</translation>
++<translation id="4339333353293992068">自定义您的智慧小财神(&amp;U)</translation>
++<translation id="8621335892354908869">自定义您的智慧小财神(&amp;U)</translation>
++<translation id="7481802952381518203">其他 智慧小财神个人资料</translation>
++<translation id="8459471538557105110">其他 智慧小财神个人资料</translation>
++<translation id="9045388823384024917">管理 智慧小财神个人资料(&amp;M)</translation>
++<translation id="7458315701022504531">管理 智慧小财神个人资料(&amp;M)</translation>
++<translation id="3256287758298954662">您的智慧小财神</translation>
++<translation id="7169459446509046990">自定义及控制智慧小财神</translation>
++<translation id="3845237630239652540">自定义及控制智慧小财神。有可用更新。</translation>
++<translation id="5548419828018011917">自定义及控制智慧小财神。有需要您注意的事项，点击查看详情。</translation>
++<translation id="2050490431771206958">自定义及控制智慧小财神。将 智慧小财神设为默认浏览器。</translation>
++<translation id="8393893040969457687">谁在使用智慧小财神？</translation>
++<translation id="6592511877641318465">使用 智慧小财神个人资料，您可以分别管理各自的浏览数据。为亲友创建个人资料，或将工作与生活分开。</translation>
++<translation id="4279306556666890331">管理 智慧小财神个人资料</translation>
++<translation id="3479519958516052026">管理 智慧小财神个人资料</translation>
++<translation id="7973330099752198970">添加 智慧小财神个人资料</translation>
++<translation id="7413935641483619165">添加 智慧小财神个人资料</translation>
 +<translation id="3857281008509743047">为您的智慧小财神个人资料命名</translation>
 +<translation id="2586054718391533912">此操作将：<ph name="LINE_BREAKS" />• 重置启动页、新标签页、搜索引擎和固定的标签页<ph name="LINE_BREAK" />• 停用扩展程序<ph name="LINE_BREAK" />• 删除 Cookie 及其他临时网站数据<ph name="LINE_BREAK" />• 重置智慧小财神快捷方式<ph name="LINE_BREAKS" />书签、历史记录和已保存的密码不会受到影响。</translation>
 +<translation id="1226385806436119039">关闭智慧小财神后继续运行后台应用</translation>
@@ -56,11 +56,11 @@ index 5c949b734078b252017a35fae56e9eaab72b101c..9f71efcd7d352454f4128f865126fa0e
 +<translation id="3787416334656339260">智慧小财神可以在您保存密码时检查其安全性</translation>
 +<translation id="6200394499971135302">智慧小财神会定期检查，确保您的浏览器采用最安全的设置。如有需要您查看的事项，我们会通知您。</translation>
 +<translation id="2152613993084975923">当您在地址栏或搜索框中输入内容时，智慧小财神会将输入内容发送给您的默认搜索引擎，以获取更准确的建议。此功能在无痕模式下关闭。</translation>
-+<translation id="643545457940177081">继续上次的浏览：GensideAI 已恢复您上次打开的标签页。如需关闭此功能，请前往</translation>
-+<translation id="4827272815727575149">继续上次的浏览：GensideAI 会在每次重启时恢复上次打开的标签页。如需关闭此功能，请前往</translation>
-+<translation id="5098454211314909467">继续上次的浏览：GensideAI 可以在每次重启时恢复上次打开的标签页。如需开启此功能，请前往</translation>
-+<translation id="8549823260452075822">将 GensideAI 设为默认 PDF 查看器</translation>
-+<translation id="5072470757452811229">即刻开始浏览：GensideAI 可随 Windows 自动启动。</translation>
++<translation id="5795234154567868713">继续上次的浏览：智慧小财神已恢复您上次打开的标签页。如需关闭此功能，请前往</translation>
++<translation id="1683234442931969027">继续上次的浏览：智慧小财神会在每次重启时恢复上次打开的标签页。如需关闭此功能，请前往</translation>
++<translation id="3533817294656557863">继续上次的浏览：智慧小财神可以在每次重启时恢复上次打开的标签页。如需开启此功能，请前往</translation>
++<translation id="6380885459631169837">将 智慧小财神设为默认 PDF 查看器</translation>
++<translation id="3987238167105191765">即刻开始浏览：智慧小财神可随 Windows 自动启动。</translation>
  <translation id="1026101648481255140">继续安装</translation>
  <translation id="1029669172902658969">重新启动以更新 Chromium 操作系统(&amp;C)</translation>
  <translation id="1040916596585577953">Chromium 建议您检查此扩展程序</translation>

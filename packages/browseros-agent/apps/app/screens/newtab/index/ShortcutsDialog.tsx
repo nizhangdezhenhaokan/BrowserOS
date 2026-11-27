@@ -28,7 +28,7 @@ export const ShortcutsDialog = ({
             键盘快捷键
           </DialogTitle>
           <DialogDescription>
-            使用这些快捷键，更高效地操作 GensideAI。
+            使用这些快捷键，更高效地操作 智慧小财神。
           </DialogDescription>
         </DialogHeader>
 

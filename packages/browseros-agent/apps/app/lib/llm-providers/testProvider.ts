@@ -60,7 +60,7 @@ export async function testProvider(
     ) {
       return {
         success: false,
-        message: `本地 GensideAI 服务返回了无效的测试结果（HTTP ${response.status}）。`,
+        message: `本地 智慧小财神 服务返回了无效的测试结果（HTTP ${response.status}）。`,
         responseTime,
       }
     }
@@ -93,7 +93,7 @@ export async function testProvider(
     return {
       success: false,
       message:
-        `无法连接本地 GensideAI 服务：${agentServerUrl}。` +
+        `无法连接本地 智慧小财神 服务：${agentServerUrl}。` +
         `请确认服务正在运行后重试。（${detail}）`,
       responseTime,
     }

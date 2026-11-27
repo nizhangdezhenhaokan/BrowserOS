@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/win/winsparkle_glue.cc b/chrome/browser/win/winsparkle_glue.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..6780dc24230bd8c75cb6582ca54c8339523fdf81
+index 0000000000000000000000000000000000000000..44f77f59132ff22c587be0f351544cfbcb9eda33
 --- /dev/null
 +++ b/chrome/browser/win/winsparkle_glue.cc
-@@ -0,0 +1,380 @@
+@@ -0,0 +1,382 @@
 +// Copyright 2024 BrowserOS Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -312,8 +312,10 @@ index 0000000000000000000000000000000000000000..6780dc24230bd8c75cb6582ca54c8339
 +  // comparisons use the epoch-prefixed feed version below.
 +  const std::wstring display_version =
 +      base::UTF8ToWide(version_info::GetBrowserOSVersionNumber());
-+  win_sparkle_set_app_details(is_claw ? L"BrowserOS" : L"GensideAI",
-+                             is_claw ? L"BrowserOS neo" : L"GensideAI",
++  const std::wstring product_name =
++      base::UTF8ToWide(version_info::GetProductName());
++  win_sparkle_set_app_details(is_claw ? L"BrowserOS" : product_name.c_str(),
++                             is_claw ? L"BrowserOS neo" : product_name.c_str(),
 +                             display_version.c_str());
 +
 +  const std::wstring build_version = base::UTF8ToWide(GetUpdateFeedVersion());

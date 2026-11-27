@@ -13,7 +13,7 @@ export function useA2AExperts() {
   const { baseUrl, isLoading, error: urlError } = useAgentServerUrl()
   const cache = useQueryClient()
   function client() {
-    if (!baseUrl) throw new Error('GensideAI 服务尚未就绪')
+    if (!baseUrl) throw new Error('智慧小财神 服务尚未就绪')
     return hc<A2AExpertRoutes>(`${baseUrl}/a2a/agents`)
   }
   const invalidate = () => cache.invalidateQueries({ queryKey: [KEY] })

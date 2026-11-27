@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__VIEWER_HASH__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>GensideAI 智能体执行日志</title>
+<title>智慧小财神 智能体执行日志</title>
 <style>
 :root{color-scheme:light;font-family:Inter,"Microsoft Yahei",system-ui,sans-serif;color:#1c2b40;background:#f5f7fb}
 *{box-sizing:border-box}body{margin:0}main{max-width:1160px;margin:auto;padding:32px 24px 64px}
@@ -38,7 +38,7 @@ button{cursor:pointer}button:hover{background:#edf2fa}button:focus-visible,input
 </head>
 <body>
 <main>
-<p class="eyebrow">GENSIDEAI · EXECUTION LOG</p>
+<p class="eyebrow">智慧小财神 · EXECUTION LOG</p>
 <h1>智能体执行日志</h1>
 <p class="subtitle">按步骤查看模型调用、工具执行和返回结果。所有数据保存在本文件中，可离线打开。</p>
 <div class="metadata" id="metadata"></div>

@@ -146,7 +146,8 @@ export function IntegrationsSection() {
           <DialogHeader>
             <DialogTitle>删除专业智能体“{deleting?.name}”？</DialogTitle>
             <DialogDescription>
-              删除后，GensideAI 将无法再调用它。已经在远端运行的任务会继续执行。
+              删除后，智慧小财神
+              将无法再调用它。已经在远端运行的任务会继续执行。
             </DialogDescription>
           </DialogHeader>
           {deleting && states[deleting.id]?.deleteError ? (

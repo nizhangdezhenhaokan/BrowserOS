@@ -46,7 +46,7 @@ def installation(root):
     for folder in candidates:
         if (folder / "chrome.exe").is_file():
             return folder
-    raise FileNotFoundError("未找到 GensideAI 的浏览器安装目录。")
+    raise FileNotFoundError("未找到 智慧小财神 的浏览器安装目录。")
 
 
 def write_json(file, data):

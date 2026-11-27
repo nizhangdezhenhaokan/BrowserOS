@@ -131,7 +131,7 @@ export function ExpertAgentRow({
           title={
             expert.enabled
               ? '停止新的委派，不会取消远端已运行的任务'
-              : '验证服务后允许 GensideAI 调用'
+              : '验证服务后允许 智慧小财神 调用'
           }
         >
           {connectionPending ? (

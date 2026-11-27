@@ -13,7 +13,7 @@ function Fixture({ conversationId }: { conversationId: string }) {
   return (
     <div className="flex h-dvh flex-col bg-background p-4 text-foreground">
       <main className="min-h-0 flex-1 overflow-auto">
-        <h1 className="mb-4 font-semibold">GensideAI</h1>
+        <h1 className="mb-4 font-semibold">智慧小财神</h1>
         <p className="mb-4 text-sm">
           任务正在等待输入账号和密码，仍可查看对话内容。
         </p>
