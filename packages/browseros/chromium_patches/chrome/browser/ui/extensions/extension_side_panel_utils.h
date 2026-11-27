@@ -1,8 +1,19 @@
 diff --git a/chrome/browser/ui/extensions/extension_side_panel_utils.h b/chrome/browser/ui/extensions/extension_side_panel_utils.h
-index 9e6cc5062846c..af36f14f4e6b2 100644
+index 9e6cc50628..f382ccfaec 100644
 --- a/chrome/browser/ui/extensions/extension_side_panel_utils.h
 +++ b/chrome/browser/ui/extensions/extension_side_panel_utils.h
-@@ -62,6 +62,25 @@ void CloseContextualExtensionSidePanel(BrowserWindowInterface* browser_window,
+@@ -17,6 +17,10 @@ class WebContents;
+ 
+ namespace extensions::side_panel_util {
+ 
++// Returns whether the Agent's side panel is unavailable on this tab's URL.
++bool IsBrowserOSAgentSidePanelBlocked(const ExtensionId& extension_id,
++                                      content::WebContents* web_contents);
++
+ // Toggles the side panel for the given `extension_id` in `browser_window`,
+ // opening the panel if it is closed and closing it if it is open. Implemented
+ // by extension_side_panel_utils.cc in views/.
+@@ -62,6 +66,25 @@ void CloseContextualExtensionSidePanel(BrowserWindowInterface* browser_window,
                                         content::WebContents* web_contents,
                                         const ExtensionId& extension_id);
  

@@ -524,6 +524,7 @@ features:
     description: "fix: side panel behavior fixes"
     files:
       - chrome/browser/extensions/api/side_panel/side_panel_api.cc
+      - chrome/browser/ui/extensions/extension_action_view_model.cc
       - chrome/browser/ui/views/side_panel/side_panel.cc
       - chrome/browser/ui/views/side_panel/side_panel.h
       - chrome/browser/ui/views/side_panel/side_panel_coordinator.cc

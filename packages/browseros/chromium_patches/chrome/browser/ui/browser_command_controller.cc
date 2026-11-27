@@ -33,7 +33,23 @@ diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui
  #include "chrome/browser/lifetime/application_lifetime.h"
  #include "chrome/browser/prefs/incognito_mode_prefs.h"
  #include "chrome/browser/profiles/profile.h"
-@@ -112,6 +118,7 @@
+@@ -68,6 +74,7 @@
+ #include "chrome/browser/ui/chrome_pages.h"
+ #include "chrome/browser/ui/customize_chrome/side_panel_controller.h"
+ #include "chrome/browser/ui/dialogs/browser_dialogs.h"
++#include "chrome/browser/ui/extensions/extension_side_panel_utils.h"
+ #include "chrome/browser/ui/fullscreen/browser_window_fullscreen_controller.h"
+ #include "chrome/browser/ui/lens/lens_overlay_controller.h"
+ #include "chrome/browser/ui/managed_ui.h"
+@@ -79,6 +86,7 @@
+ #include "chrome/browser/ui/read_anything/read_anything_controller.h"
+ #include "chrome/browser/ui/read_anything/read_anything_entry_point_controller.h"
+ #include "chrome/browser/ui/side_panel/side_panel_entry_id.h"
++#include "chrome/browser/ui/side_panel/side_panel_entry_key.h"
+ #include "chrome/browser/ui/side_panel/side_panel_ui.h"
+ #include "chrome/browser/ui/singleton_tabs.h"
+ #include "chrome/browser/ui/startup/default_browser_prompt/default_browser_prompt_manager.h"
+@@ -112,6 +120,7 @@
  #include "components/bookmarks/common/bookmark_bar_visibility_state.h"
  #include "components/bookmarks/common/bookmark_pref_names.h"
  #include "components/dom_distiller/core/dom_distiller_features.h"
@@ -41,7 +57,7 @@ diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui
  #include "components/input/native_web_keyboard_event.h"
  #include "components/lens/buildflags.h"
  #include "components/password_manager/core/browser/manage_passwords_referrer.h"
-@@ -541,7 +548,6 @@
+@@ -541,7 +550,6 @@ void BrowserCommandController::GlicActiveInstanceChanged(
    UpdateGlicState();
  }
  
@@ -49,7 +65,7 @@ diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui
  void BrowserCommandController::FindBarVisibilityChanged() {
    // Block find command updates in locked fullscreen mode unless the instance is
    // locked for OnTask (only relevant for non-web browser scenarios).
-@@ -1203,6 +1209,49 @@
+@@ -1203,6 +1211,49 @@ void BrowserCommandController::HandleCommandWithDisposition(
        browser_->GetFeatures().side_panel_ui()->Show(
            SidePanelEntryId::kBookmarks, SidePanelOpenTrigger::kAppMenu);
        break;
@@ -99,13 +115,37 @@ diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui
      case IDC_SHOW_APP_MENU:
        base::RecordAction(base::UserMetricsAction("Accel_Show_App_Menu"));
        ShowAppMenu(browser_);
-@@ -1966,6 +2015,9 @@
+@@ -1966,6 +2017,9 @@ void BrowserCommandController::InitCommandState() {
    }
  
    command_updater_->UpdateCommandEnabled(IDC_SHOW_BOOKMARK_SIDE_PANEL, true);
-+  command_updater_->UpdateCommandEnabled(
-+      IDC_TOGGLE_BROWSEROS_AGENT,
++  UpdateCommandAndActionEnabled(
++      IDC_TOGGLE_BROWSEROS_AGENT, kActionBrowserOSAgent,
 +      browseros::IsActiveBrowserOSExtension(browseros::kAgentExtensionId));
  
    if (browser_->is_type_normal()) {
      // Reading list commands.
+@@ -2115,6 +2169,23 @@ void BrowserCommandController::UpdateCommandsForTabState() {
+     return;
+   }
+ 
++  if (browseros::IsActiveBrowserOSExtension(browseros::kAgentExtensionId)) {
++    const bool blocked =
++        extensions::side_panel_util::IsBrowserOSAgentSidePanelBlocked(
++            browseros::kAgentExtensionId, current_web_contents);
++    UpdateCommandAndActionEnabled(IDC_TOGGLE_BROWSEROS_AGENT,
++                                  kActionBrowserOSAgent, !blocked);
++    if (blocked) {
++      auto* side_panel_ui = browser_->GetFeatures().side_panel_ui();
++      const SidePanelEntryKey key(SidePanelEntryId::kExtension,
++                                  browseros::kAgentExtensionId);
++      if (side_panel_ui && side_panel_ui->IsSidePanelEntryShowing(key)) {
++        side_panel_ui->Close(SidePanelEntryHideReason::kSidePanelClosed,
++                             /*suppress_animations=*/true);
++      }
++    }
++  }
++
+   // Window management commands
+   bool is_app = browser_->is_type_app() || browser_->is_type_app_popup();
+   bool is_normal = browser_->is_type_normal();

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/extensions/api/side_panel/side_panel_service.cc b/chrome/browser/extensions/api/side_panel/side_panel_service.cc
-index 5474809d1dcd7..7e8967854ac29 100644
+index 5474809d1d..9ac288e8fc 100644
 --- a/chrome/browser/extensions/api/side_panel/side_panel_service.cc
 +++ b/chrome/browser/extensions/api/side_panel/side_panel_service.cc
 @@ -8,9 +8,11 @@
@@ -14,7 +14,80 @@ index 5474809d1dcd7..7e8967854ac29 100644
  #include "chrome/browser/extensions/extension_tab_util.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-@@ -473,6 +475,139 @@ void SidePanelService::OnExtensionUninstalled(
+@@ -19,6 +21,7 @@
+ #include "chrome/common/extensions/api/side_panel/side_panel_info.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/sessions/core/session_id.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "extensions/browser/event_router.h"
+ #include "extensions/browser/extension_prefs.h"
+ #include "extensions/browser/pref_types.h"
+@@ -28,6 +31,9 @@ namespace extensions {
+ 
+ namespace {
+ 
++constexpr char kBrowserOSAgentSidePanelUnavailable[] =
++    "The BrowserOS Agent side panel is unavailable on this page.";
++
+ // Key corresponding to whether the extension's side panel entry (if one exists)
+ // should be opened when its icon is clicked in the toolbar.
+ constexpr PrefMap kOpenSidePanelOnIconClickPref = {
+@@ -73,6 +79,17 @@ bool SidePanelService::HasSidePanelContextMenuActionForTab(
+ 
+ bool SidePanelService::HasSidePanelAvailableForTab(const Extension& extension,
+                                                    TabId tab_id) {
++  if (extension.id() == browseros::kAgentExtensionId) {
++    content::WebContents* web_contents = nullptr;
++    if (ExtensionTabUtil::GetTabById(tab_id, browser_context_,
++                                     /*include_incognito=*/true,
++                                     &web_contents) &&
++        side_panel_util::IsBrowserOSAgentSidePanelBlocked(extension.id(),
++                                                          web_contents)) {
++      return false;
++    }
++  }
++
+   api::side_panel::PanelOptions options = GetOptions(extension, tab_id);
+   return options.enabled.has_value() && *options.enabled &&
+          options.path.has_value();
+@@ -263,6 +280,12 @@ base::expected<bool, std::string> SidePanelService::OpenSidePanelForWindow(
+         base::StringPrintf("No browser window for windowId: %d", window_id));
+   }
+ 
++  auto* active_tab = browser_window->GetActiveTabInterface();
++  if (side_panel_util::IsBrowserOSAgentSidePanelBlocked(
++          extension.id(), active_tab ? active_tab->GetContents() : nullptr)) {
++    return base::unexpected(kBrowserOSAgentSidePanelUnavailable);
++  }
++
+   side_panel_util::OpenGlobalExtensionSidePanel(
+       *browser_window, /*web_contents=*/nullptr, extension.id());
+   return true;
+@@ -299,6 +322,11 @@ base::expected<bool, std::string> SidePanelService::OpenSidePanelForTab(
+         "The specified tab does not belong to the specified window.");
+   }
+ 
++  if (side_panel_util::IsBrowserOSAgentSidePanelBlocked(extension.id(),
++                                                        web_contents)) {
++    return base::unexpected(kBrowserOSAgentSidePanelUnavailable);
++  }
++
+   // Verify that an active side panel (contextual or global) exists for the tab.
+   api::side_panel::PanelOptions panel_options = GetOptions(extension, tab_id);
+   if (!panel_options.path || !panel_options.enabled.has_value() ||
+@@ -313,6 +341,11 @@ base::expected<bool, std::string> SidePanelService::OpenSidePanelForTab(
+     side_panel_util::OpenContextualExtensionSidePanel(
+         *browser_window, *web_contents, extension.id());
+   } else {
++    auto* active_tab = browser_window->GetActiveTabInterface();
++    if (side_panel_util::IsBrowserOSAgentSidePanelBlocked(
++            extension.id(), active_tab ? active_tab->GetContents() : nullptr)) {
++      return base::unexpected(kBrowserOSAgentSidePanelUnavailable);
++    }
+     side_panel_util::OpenGlobalExtensionSidePanel(*browser_window, web_contents,
+                                                   extension.id());
+   }
+@@ -473,6 +506,150 @@ void SidePanelService::OnExtensionUninstalled(
    RemoveExtensionOptions(extension->id());
  }
  
@@ -49,6 +122,12 @@ index 5474809d1dcd7..7e8967854ac29 100644
 +    LOG(WARNING) << "browseros: No browser window for tab_id=" << tab_id;
 +    return base::unexpected(
 +        base::StringPrintf("No browser window for tabId: %d", tab_id));
++  }
++
++  if (desired_state.value_or(true) &&
++      side_panel_util::IsBrowserOSAgentSidePanelBlocked(extension.id(),
++                                                        web_contents)) {
++    return false;
 +  }
 +
 +  // Auto-register contextual panel options if none exist for this tab.
@@ -132,6 +211,11 @@ index 5474809d1dcd7..7e8967854ac29 100644
 +    LOG(WARNING) << "browseros: No browser window for tab_id=" << tab_id;
 +    return base::unexpected(
 +        base::StringPrintf("No browser window for tabId: %d", tab_id));
++  }
++
++  if (side_panel_util::IsBrowserOSAgentSidePanelBlocked(extension.id(),
++                                                        web_contents)) {
++    return false;
 +  }
 +
 +  // Check if panel is disabled - return false (not an error).

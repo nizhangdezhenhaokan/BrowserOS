@@ -1,16 +1,58 @@
 diff --git a/chrome/browser/ui/views/side_panel/extensions/extension_side_panel_utils.cc b/chrome/browser/ui/views/side_panel/extensions/extension_side_panel_utils.cc
-index 51d332fec4a3346e6eea7e92ca2081d5cff18b08..df757b67607685f2478e8b2da2ab064e888218b1 100644
+index 51d332fec4..4ea3e756e7 100644
 --- a/chrome/browser/ui/views/side_panel/extensions/extension_side_panel_utils.cc
 +++ b/chrome/browser/ui/views/side_panel/extensions/extension_side_panel_utils.cc
-@@ -4,6 +4,7 @@
+@@ -4,6 +4,12 @@
  
  #include "chrome/browser/ui/extensions/extension_side_panel_utils.h"
  
++#include <string>
++#include <string_view>
++
 +#include "base/logging.h"
++#include "base/strings/string_util.h"
++#include "chrome/browser/browseros/core/browseros_constants.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-@@ -200,4 +201,133 @@ void CloseContextualExtensionSidePanel(BrowserWindowInterface* browser_window,
+@@ -15,7 +21,9 @@
+ #include "chrome/browser/ui/views/side_panel/extensions/extension_side_panel_manager.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel_coordinator.h"
+ #include "content/public/browser/web_contents.h"
++#include "extensions/common/constants.h"
+ #include "extensions/common/extension_id.h"
++#include "url/gurl.h"
+ 
+ namespace extensions::side_panel_util {
+ 
+@@ -34,6 +42,26 @@ bool IsKeyActiveInRegistry(SidePanelRegistry* registry,
+ 
+ }  // namespace
+ 
++bool IsBrowserOSAgentSidePanelBlocked(const ExtensionId& extension_id,
++                                      content::WebContents* web_contents) {
++  if (extension_id != browseros::kAgentExtensionId || !web_contents) {
++    return false;
++  }
++
++  const GURL& url = web_contents->GetVisibleURL();
++  if (!url.SchemeIs(kExtensionScheme) ||
++      url.host() != browseros::kAgentExtensionId || url.path() != "/app.html") {
++    return false;
++  }
++
++  std::string_view route = url.ref();
++  route = route.substr(0, route.find_first_of("?#"));
++  route = base::TrimString(route, "/", base::TRIM_TRAILING);
++  const std::string path = base::ToLowerASCII(route);
++  return path == "/home" || path == "/skills" || path == "/skill-recorder" ||
++         path == "/scheduled";
++}
++
+ // Defined in extension_side_panel_utils.h
+ void ToggleExtensionSidePanel(BrowserWindowInterface* browser_window,
+                               const ExtensionId& extension_id) {
+@@ -200,4 +228,133 @@ void CloseContextualExtensionSidePanel(BrowserWindowInterface* browser_window,
    contextual_registry->ResetActiveEntry();
  }
  
