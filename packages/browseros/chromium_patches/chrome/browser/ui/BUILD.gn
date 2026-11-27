@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 017a8c3ff755f6e4142567d04740f682c2800b2b..230f92206582ded0cbed948889aaa20a33430b4e 100644
+index 017a8c3ff755f6e4142567d04740f682c2800b2b..ddae21959a88fdf888e927994933114ada66f7ad 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -8,6 +8,7 @@ import("//build/config/features.gni")
@@ -39,3 +39,12 @@ index 017a8c3ff755f6e4142567d04740f682c2800b2b..230f92206582ded0cbed948889aaa20a
        "webui/settings/captions_handler.cc",
        "webui/settings/captions_handler.h",
        "webui/settings/custom_home_pages_table_model.cc",
+@@ -4015,6 +4022,8 @@ static_library("ui") {
+       "views/frame/layout/browser_view_popup_layout_impl.h",
+       "views/frame/layout/browser_view_tabbed_layout_impl.cc",
+       "views/frame/layout/browser_view_tabbed_layout_impl.h",
++      "views/frame/left_sidebar_view.cc",
++      "views/frame/left_sidebar_view.h",
+       "views/frame/main_background_region_view.cc",
+       "views/frame/main_background_region_view.h",
+       "views/frame/multi_contents_background_view.cc",

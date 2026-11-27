@@ -1,4 +1,5 @@
 diff --git a/chrome/app/theme/theme_resources.grd b/chrome/app/theme/theme_resources.grd
+index 345b2d72c12bb8374539e05fd6d3d736a98d3698..dc744570d2803d78cf6e62fc783f3e8f12f7d77d 100644
 --- a/chrome/app/theme/theme_resources.grd
 +++ b/chrome/app/theme/theme_resources.grd
 @@ -69,6 +69,7 @@
@@ -9,3 +10,13 @@ diff --git a/chrome/app/theme/theme_resources.grd b/chrome/app/theme/theme_resou
        <if expr="is_chromeos">
          <structure type="chrome_scaled_image" name="IDR_BLUETOOTH_PAIRING_TICK" file="cros/bluetooth_pairing_tick.png" />
        </if>
+@@ -425,6 +426,9 @@
+       <if expr="not is_android">
+         <structure type="chrome_scaled_image" name="IDR_SUCCESS_GREEN_CHECKMARK" file="common/success_green_checkmark.png" />
+       </if>
++      <structure type="chrome_scaled_image" name="IDR_GENSIDEAI_SIDEBAR_FORTUNE" file="common/gensideai_sidebar_fortune.png" />
++      <structure type="chrome_scaled_image" name="IDR_GENSIDEAI_SIDEBAR_SHARE_PLATFORM" file="common/gensideai_sidebar_share_platform.png" />
++      <structure type="chrome_scaled_image" name="IDR_GENSIDEAI_SIDEBAR_DIGITAL_WORKSPACE" file="common/gensideai_sidebar_digital_workspace.png" />
+     </structures>
+   </release>
+ </grit>

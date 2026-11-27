@@ -1,0 +1,51 @@
+[
+  {
+    "id": "fortune",
+    "name": "智慧小财神",
+    "icon": "fortune.png",
+    "url": "chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/home",
+    "group": "top"
+  },
+  {
+    "id": "share-platform",
+    "name": "智慧共享财务平台",
+    "icon": "share_platform.png",
+    "url": "http://icise.sgcc.com.cn/fmp-grm/fmp-fts-bizcomponent/dap/mapp/homepageweb/index.html",
+    "group": "top"
+  },
+  {
+    "id": "digital-workspace",
+    "name": "数字化工作台",
+    "icon": "digital_workspace.png",
+    "url": "http://25.75.3.185",
+    "group": "top"
+  },
+  {
+    "id": "skills",
+    "name": "技能中心",
+    "icon": "skills.svg",
+    "url": "chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/skills",
+    "group": "middle"
+  },
+  {
+    "id": "automation",
+    "name": "浏览器自动化中心",
+    "icon": "automation.svg",
+    "url": "chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/skill-recorder",
+    "group": "middle"
+  },
+  {
+    "id": "schedule",
+    "name": "定时任务中心",
+    "icon": "schedule.svg",
+    "url": "chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/scheduled",
+    "group": "middle"
+  },
+  {
+    "id": "settings",
+    "name": "设置",
+    "icon": "settings.svg",
+    "url": "",
+    "group": "bottom"
+  }
+]

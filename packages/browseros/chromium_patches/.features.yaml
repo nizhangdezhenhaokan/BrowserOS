@@ -392,6 +392,28 @@ features:
       - chrome/browser/ui/tabs/vertical_tab_strip_state_controller.cc
       - chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 
+  gensideai-left-sidebar:
+    description: "feat: add GensideAI native left sidebar"
+    files:
+      - chrome/app/theme/default_100_percent/common/gensideai_sidebar_digital_workspace.png
+      - chrome/app/theme/default_100_percent/common/gensideai_sidebar_fortune.png
+      - chrome/app/theme/default_100_percent/common/gensideai_sidebar_share_platform.png
+      - chrome/app/vector_icons/BUILD.gn
+      - chrome/app/vector_icons/gensideai_sidebar_automation.icon
+      - chrome/app/vector_icons/gensideai_sidebar_panel_left.icon
+      - chrome/app/vector_icons/gensideai_sidebar_schedule.icon
+      - chrome/app/vector_icons/gensideai_sidebar_settings.icon
+      - chrome/app/vector_icons/gensideai_sidebar_skills.icon
+      - chrome/browser/ui/views/frame/browser_view.cc
+      - chrome/browser/ui/views/frame/browser_view.h
+      - chrome/browser/ui/views/frame/browser_view_browsertest.cc
+      - chrome/browser/ui/views/frame/layout/browser_view_layout.h
+      - chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h
+      - chrome/browser/ui/views/frame/left_sidebar_view.cc
+      - chrome/browser/ui/views/frame/left_sidebar_view.h
+      - chrome/browser/ui/views/toolbar/toolbar_view.cc
+      - chrome/browser/ui/views/toolbar/toolbar_view.h
+
   chromium-urls:
     description: "feat: chromium urls for browseros"
     files:

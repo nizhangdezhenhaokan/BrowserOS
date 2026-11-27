@@ -1,0 +1,16 @@
+diff --git a/chrome/app/vector_icons/BUILD.gn b/chrome/app/vector_icons/BUILD.gn
+index af65e7bc8601f5aaf2435fcd4a3bddaf00f41527..737bd5bce2a13f6131c4ee90ca0c02dd7c649e4e 100644
+--- a/chrome/app/vector_icons/BUILD.gn
++++ b/chrome/app/vector_icons/BUILD.gn
+@@ -157,6 +157,11 @@ aggregate_vector_icons("chrome_vector_icons") {
+     "fullscreen_refresh_old.icon",
+     "g_translate.icon",
+     "generic_stop_old.icon",
++    "gensideai_sidebar_automation.icon",
++    "gensideai_sidebar_panel_left.icon",
++    "gensideai_sidebar_schedule.icon",
++    "gensideai_sidebar_settings.icon",
++    "gensideai_sidebar_skills.icon",
+     "globe.icon",
+     "globe_old.icon",
+     "grid_view.icon",

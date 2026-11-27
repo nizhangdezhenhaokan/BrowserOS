@@ -1,0 +1,19 @@
+diff --git a/chrome/app/vector_icons/gensideai_sidebar_automation.icon b/chrome/app/vector_icons/gensideai_sidebar_automation.icon
+new file mode 100644
+index 0000000000000000000000000000000000000000..6ecaa8faf049741c4d8b0f35b38885a1ae33484b
+--- /dev/null
++++ b/chrome/app/vector_icons/gensideai_sidebar_automation.icon
+@@ -0,0 +1,13 @@
++// Converted from automation.svg.
++
++CANVAS_DIMENSIONS, 24,
++STROKE, 2,
++CIRCLE, 12, 3.8, 2.5,
++CIRCLE, 19.1, 16.1, 2.5,
++CIRCLE, 4.9, 16.1, 2.5,
++MOVE_TO, 14.47, 4.18,
++ARC_TO, 8.2, 8.2, 0, 0, 1, 20.01, 13.77,
++MOVE_TO, 17.54, 18.05,
++ARC_TO, 8.2, 8.2, 0, 0, 1, 6.46, 18.05,
++MOVE_TO, 3.99, 13.77,
++ARC_TO, 8.2, 8.2, 0, 0, 1, 9.53, 4.18

@@ -1,0 +1,22 @@
+diff --git a/chrome/app/vector_icons/gensideai_sidebar_skills.icon b/chrome/app/vector_icons/gensideai_sidebar_skills.icon
+new file mode 100644
+index 0000000000000000000000000000000000000000..5aecbe7118894ce06cdc233af450872765cb66cb
+--- /dev/null
++++ b/chrome/app/vector_icons/gensideai_sidebar_skills.icon
+@@ -0,0 +1,16 @@
++// Converted from skills.svg.
++
++CANVAS_DIMENSIONS, 24,
++STROKE, 2,
++MOVE_TO, 4, 19.5,
++V_LINE_TO, 4.5,
++ARC_TO, 3, 3, 0, 0, 1, 7, 1.5,
++H_LINE_TO, 19,
++ARC_TO, 1, 1, 0, 0, 1, 20, 2.5,
++V_LINE_TO, 21.5,
++ARC_TO, 1, 1, 0, 0, 1, 19, 22.5,
++H_LINE_TO, 7,
++ARC_TO, 3, 3, 0, 0, 1, 4, 19.5,
++CLOSE,
++MOVE_TO, 4, 16,
++H_LINE_TO, 20
