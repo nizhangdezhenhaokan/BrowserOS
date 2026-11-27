@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index 67fdce98388217ee031a9f1eb1c187a813a823da..7de711ac4258f3e2054c0082c40487919c55902a 100644
+index 67fdce98388217ee031a9f1eb1c187a813a823da..35c00c9b4380021aadb59ef3afe3b200ed9b0b50 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-@@ -29,6 +29,7 @@
+@@ -29,9 +29,11 @@
  #include "chrome/browser/ui/views/frame/layout/browser_view_layout_delegate.h"
  #include "chrome/browser/ui/views/frame/layout/browser_view_layout_impl.h"
  #include "chrome/browser/ui/views/frame/layout/browser_view_layout_params.h"
@@ -10,7 +10,11 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..7de711ac4258f3e2054c0082c4048791
  #include "chrome/browser/ui/views/frame/main_background_region_view.h"
  #include "chrome/browser/ui/views/frame/multi_contents_view.h"
  #include "chrome/browser/ui/views/frame/shadow_frame_view.h"
-@@ -54,7 +55,7 @@
++#include "chrome/browser/ui/views/frame/shadow_overlay_view.h"
+ #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/infobars/infobar_container_view.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel.h"
+@@ -54,7 +56,7 @@
  namespace {
  
  // Minimum area next to caption buttons to use as a grab handle.
@@ -19,7 +23,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..7de711ac4258f3e2054c0082c4048791
  
  // Maximum portion of the window a "size-restricted" contents-height side panel
  // can take up. This is not the only limit on side panel size.
-@@ -308,6 +309,7 @@ BrowserViewTabbedLayoutImpl::HorizontalLayout
+@@ -308,6 +310,7 @@ BrowserViewTabbedLayoutImpl::HorizontalLayout
  BrowserViewTabbedLayoutImpl::CalculateHorizontalLayout(
      BrowserLayoutParams& params) const {
    HorizontalLayout layout;
@@ -27,7 +31,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..7de711ac4258f3e2054c0082c4048791
    // Start with some preliminary values.
    layout.force_top_container_to_top =
        layout_data_->tab_strip_type != TabStripType::kHorizontal;
-@@ -426,7 +428,7 @@ BrowserViewTabbedLayoutImpl::CalculateHorizontalLayout(
+@@ -426,7 +429,7 @@ BrowserViewTabbedLayoutImpl::CalculateHorizontalLayout(
    // Determine how much space is left to allocate.
    int remaining = params.visual_client_area.width() - layout.min_content_width -
                    layout.side_panel_padding - min_vertical_tab_strip_width -
@@ -36,7 +40,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..7de711ac4258f3e2054c0082c4048791
  
    // Keep the width of the tabstrip stable when possible; allocate as much space
    // as possible to it (up to its maximum).
-@@ -630,6 +632,15 @@ int BrowserViewTabbedLayoutImpl::GetCollapsedVerticalTabStripRelativeTop()
+@@ -630,6 +633,15 @@ int BrowserViewTabbedLayoutImpl::GetCollapsedVerticalTabStripRelativeTop()
    return std::max(exclusion_height, provisional_toolbar_height);
  }
  
@@ -52,7 +56,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..7de711ac4258f3e2054c0082c4048791
  gfx::Size BrowserViewTabbedLayoutImpl::GetMinimumSize(
      const views::View* host) const {
    auto params = delegate().GetBrowserLayoutParams(/*use_browser_bounds=*/true);
-@@ -654,10 +665,12 @@ gfx::Size BrowserViewTabbedLayoutImpl::GetMinimumSize(
+@@ -654,10 +666,12 @@ gfx::Size BrowserViewTabbedLayoutImpl::GetMinimumSize(
  
    // This assumes a horizontal tabstrip. There is also a hard minimum on the
    // width of the browser defined by `kMainBrowserContentsMinimumWidth`.
@@ -67,7 +71,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..7de711ac4258f3e2054c0082c4048791
  
    // Maybe adjust for additional padding when the side panel is visible.
    if (side_panel_size.width() > 0 && !delegate().IsActiveTabSplit()) {
-@@ -899,6 +912,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -899,6 +913,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      }
    }
  
@@ -76,7 +80,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..7de711ac4258f3e2054c0082c4048791
    // Lay out the main area background.
    ProposedLayout* main_background_layout = nullptr;
    if (IsParentedTo(views().main_background_region, views().browser_view)) {
-@@ -919,7 +934,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -919,7 +935,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
        main_background_bounds.Outset(gfx::Outsets::TLBR(1, 0, 0, 0));
      }
      const bool show_main_background =
@@ -86,7 +90,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..7de711ac4258f3e2054c0082c4048791
      main_background_layout =
          &layout.AddChild(views().main_background_region, main_background_bounds,
                           show_main_background);
-@@ -1003,9 +1019,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1003,9 +1020,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      }
    }
  
@@ -97,7 +101,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..7de711ac4258f3e2054c0082c4048791
  
    // Lay out top container. The top container is laid out after the
    // toolbar-height side panel with a horizontal tabstrip if the browser is wide
-@@ -1022,6 +1036,40 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1022,6 +1037,48 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      params.SetTop(top_container_layout.bounds.bottom());
    }
  
@@ -132,18 +136,26 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..7de711ac4258f3e2054c0082c4048791
 +    layout.AddChild(views().left_sidebar, sidebar_bounds, sidebar_width > 0);
 +  }
 +
-+  layout.AddChild(views().main_shadow_overlay, shadow_bounds,
-+                  sidebar_width > 0 || layout_data_->separator_info.shadow_box);
++  // Split panes already draw their own outlines.
++  const bool show_sidebar_border =
++      sidebar_width > 0 && !horizontal_layout.is_split_view;
++  if (auto* overlay =
++          views::AsViewClass<ShadowOverlayView>(views().main_shadow_overlay)) {
++    overlay->SetShowContentBorder(show_sidebar_border);
++  }
++  layout.AddChild(
++      views().main_shadow_overlay, shadow_bounds,
++      show_sidebar_border || layout_data_->separator_info.shadow_box);
 +
    // Lay out infobar container.
    const bool infobar_visible = delegate().IsInfobarVisible();
    if (IsParentedTo(views().infobar_container, views().browser_view)) {
-@@ -1054,7 +1102,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1054,7 +1111,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
    // the required top padding.
    const auto& separator_info = layout_data_->separator_info;
    views().multi_contents_view->SetShouldShowTopSeparator(
 -      separator_info.multi_contents_separator);
-+      !sidebar_width && separator_info.multi_contents_separator);
++      !show_sidebar_border && separator_info.multi_contents_separator);
  
    // Updating the top, left and right insets for contents container view when
    // in split view. This is dependent on a number of other browser states.

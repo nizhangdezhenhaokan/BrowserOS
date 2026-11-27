@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/browser_view_browsertest.cc b/chrome/browser/ui/views/frame/browser_view_browsertest.cc
-index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..66e30e1430a53135137b1509231e49533181da6c 100644
+index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..6f78b481cd1bc38ea48da1eae0cac49a6ec2e2b6 100644
 --- a/chrome/browser/ui/views/frame/browser_view_browsertest.cc
 +++ b/chrome/browser/ui/views/frame/browser_view_browsertest.cc
 @@ -6,12 +6,14 @@
@@ -76,7 +76,7 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..66e30e1430a53135137b1509231e4953
  #include "ui/views/test/views_test_utils.h"
  #include "url/url_constants.h"
  
-@@ -387,6 +402,188 @@ class TestTabModalConfirmDialogDelegate : public TabModalConfirmDialogDelegate {
+@@ -387,6 +402,215 @@ class TestTabModalConfirmDialogDelegate : public TabModalConfirmDialogDelegate {
  };
  }  // namespace
  
@@ -166,6 +166,33 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..66e30e1430a53135137b1509231e4953
 +  views::test::RunScheduledLayout(browser_view());
 +  EXPECT_TRUE(sidebar->GetVisible());
 +  EXPECT_EQ(browser_view()->contents_container()->width(), expanded_width);
++}
++
++IN_PROC_BROWSER_TEST_F(BrowserViewTest, LeftSidebarFrameWithSplitView) {
++  auto* sidebar = browser_view()->left_sidebar();
++  auto* overlay = browser_view()->main_shadow_overlay();
++  ASSERT_TRUE(sidebar);
++  ASSERT_TRUE(overlay);
++  views::test::RunScheduledLayout(browser_view());
++  ASSERT_TRUE(sidebar->GetVisible());
++  EXPECT_TRUE(overlay->GetVisible());
++
++  chrome::AddTabAt(browser(), GURL(), -1, true);
++  const auto split_id = browser()->tab_strip_model()->AddToNewSplit(
++      {0},
++      split_tabs::SplitTabVisualData(split_tabs::SplitTabLayout::kSideBySide),
++      split_tabs::SplitTabCreatedSource::kToolbarButton);
++
++  views::test::RunScheduledLayout(browser_view());
++  ASSERT_TRUE(browser_view()->IsInSplitView());
++  EXPECT_TRUE(sidebar->GetVisible());
++  EXPECT_FALSE(overlay->GetVisible());
++
++  browser()->tab_strip_model()->RemoveSplit(split_id);
++  views::test::RunScheduledLayout(browser_view());
++  EXPECT_FALSE(browser_view()->IsInSplitView());
++  EXPECT_TRUE(sidebar->GetVisible());
++  EXPECT_TRUE(overlay->GetVisible());
 +}
 +
 +views::ImageButton* FindSidebarButton(views::View* root,

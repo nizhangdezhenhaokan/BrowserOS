@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 5a42610d05b88cc64b534c2e25657e542c0fc286..c12f6f5ead736baff72882aafbef0c890c80933c 100644
+index 5a42610d05b88cc64b534c2e25657e542c0fc286..7f9fea4da73f5056f650d13431f379675dc27393 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -22,6 +22,7 @@
@@ -18,7 +18,7 @@ index 5a42610d05b88cc64b534c2e25657e542c0fc286..c12f6f5ead736baff72882aafbef0c89
  #include "chrome/browser/ui/views/frame/top_container_view.h"
  #include "chrome/browser/ui/views/glic/glic_button_interface.h"
  #include "chrome/browser/ui/views/global_media_controls/media_toolbar_button_contextual_menu.h"
-@@ -410,6 +412,12 @@ void ToolbarView::Init() {
+@@ -410,6 +412,13 @@ void ToolbarView::Init() {
  #endif
  
    // Always add children in order from left to right, for accessibility.
@@ -26,12 +26,13 @@ index 5a42610d05b88cc64b534c2e25657e542c0fc286..c12f6f5ead736baff72882aafbef0c89
 +    left_sidebar_toggle_ =
 +        AddChildView(std::make_unique<ToolbarButton>(base::BindRepeating(
 +            &ToolbarView::ToggleLeftSidebar, base::Unretained(this))));
++    left_sidebar_toggle_->SetVectorIcon(kGensideaiSidebarPanelLeftIcon);
 +    UpdateLeftSidebarToggle();
 +  }
    if (!features::IsWebUIBackForwardButtonEnabled()) {
      back_ = AddChildView(std::make_unique<BackForwardButton>(
          BackForwardButton::Direction::kBack,
-@@ -459,7 +467,7 @@ void ToolbarView::Init() {
+@@ -459,7 +468,7 @@ void ToolbarView::Init() {
      if (!vts_controller || !vts_controller->ShouldDisplayVerticalTabs()) {
        button->SetProperty(views::kMarginsKey, gfx::Insets());
      }
@@ -40,7 +41,7 @@ index 5a42610d05b88cc64b534c2e25657e542c0fc286..c12f6f5ead736baff72882aafbef0c89
    }
  
    if (location_bar_view) {
-@@ -1638,10 +1646,31 @@ void ToolbarView::LayoutCommon() {
+@@ -1638,10 +1647,31 @@ void ToolbarView::LayoutCommon() {
        browser_->GetWindow() && (browser_->GetWindow()->IsMaximized() ||
                                  browser_->GetWindow()->IsFullscreen());
    const int margin = extend_buttons_to_edge ? interior_margin.left() : 0;
@@ -74,7 +75,7 @@ index 5a42610d05b88cc64b534c2e25657e542c0fc286..c12f6f5ead736baff72882aafbef0c89
    }
  
    const int trailing_margin =
-@@ -1655,6 +1684,29 @@ void ToolbarView::LayoutCommon() {
+@@ -1655,6 +1685,27 @@ void ToolbarView::LayoutCommon() {
    // Cast button visibility is controlled externally.
  }
  
@@ -94,10 +95,8 @@ index 5a42610d05b88cc64b534c2e25657e542c0fc286..c12f6f5ead736baff72882aafbef0c89
 +  accessibility.SetName(tooltip);
 +  if (expanded) {
 +    accessibility.SetIsExpanded();
-+    left_sidebar_toggle_->SetVectorIcon(kLeftPanelCloseFlippableIcon);
 +  } else {
 +    accessibility.SetIsCollapsed();
-+    left_sidebar_toggle_->SetVectorIcon(kGensideaiSidebarPanelLeftIcon);
 +  }
 +}
 +

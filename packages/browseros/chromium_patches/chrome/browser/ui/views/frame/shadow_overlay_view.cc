@@ -1,16 +1,8 @@
 diff --git a/chrome/browser/ui/views/frame/shadow_overlay_view.cc b/chrome/browser/ui/views/frame/shadow_overlay_view.cc
-index ae298173c250c8d45edf01d8dd51354d0eb40f81..1da537beeb9b963ff209c4fc2527e551b4f847d7 100644
+index ae298173c250c8d45edf01d8dd51354d0eb40f81..4b9d42462f3013c6c238d0e7179b6149b5676536 100644
 --- a/chrome/browser/ui/views/frame/shadow_overlay_view.cc
 +++ b/chrome/browser/ui/views/frame/shadow_overlay_view.cc
-@@ -13,6 +13,7 @@
- #include "chrome/browser/ui/color/chrome_color_id.h"
- #include "chrome/browser/ui/views/animations/side_panel_animations.h"
- #include "chrome/browser/ui/views/frame/browser_view.h"
-+#include "chrome/browser/ui/views/frame/left_sidebar_view.h"
- #include "chrome/browser/ui/views/frame/shadow_frame_view.h"
- #include "chrome/browser/ui/views/frame/themed_background.h"
- #include "chrome/browser/ui/views/side_panel/side_panel.h"
-@@ -22,6 +23,8 @@
+@@ -22,6 +22,8 @@
  #include "ui/compositor/layer.h"
  #include "ui/gfx/color_utils.h"
  #include "ui/gfx/geometry/rounded_corners_f.h"
@@ -19,7 +11,7 @@ index ae298173c250c8d45edf01d8dd51354d0eb40f81..1da537beeb9b963ff209c4fc2527e551
  #include "ui/views/layout/delegating_layout_manager.h"
  #include "ui/views/layout/layout_provider.h"
  #include "ui/views/layout/proposed_layout.h"
-@@ -205,11 +208,7 @@ ShadowOverlayView::~ShadowOverlayView() = default;
+@@ -205,11 +207,7 @@ ShadowOverlayView::~ShadowOverlayView() = default;
  
  void ShadowOverlayView::VisibilityChanged(View* starting_from, bool visible) {
    if (starting_from == this) {
@@ -32,35 +24,27 @@ index ae298173c250c8d45edf01d8dd51354d0eb40f81..1da537beeb9b963ff209c4fc2527e551
    }
  }
  
-@@ -218,6 +217,11 @@ void ShadowOverlayView::AddedToWidget() {
-       GetLayoutProvider()->GetCornerRadiusMetric(views::Emphasis::kHigh));
- }
- 
-+void ShadowOverlayView::Layout(PassKey) {
-+  UpdateFrameAppearance();
-+  LayoutSuperclass<views::View>(this);
-+}
-+
- views::ProposedLayout ShadowOverlayView::CalculateProposedLayout(
-     const views::SizeBounds& size_bounds) const {
-   const int corner_radius =
-@@ -269,6 +273,22 @@ views::ProposedLayout ShadowOverlayView::CalculateProposedLayout(
+@@ -269,6 +267,26 @@ views::ProposedLayout ShadowOverlayView::CalculateProposedLayout(
    return layout;
  }
  
-+void ShadowOverlayView::UpdateFrameAppearance() {
-+  const auto* sidebar = browser_view_->left_sidebar();
-+  const bool show_border = sidebar && sidebar->GetVisible();
-+  if (show_border != (shadow_box_->GetBorder() != nullptr)) {
-+    shadow_box_->SetBorder(show_border
-+                               ? views::CreateRoundedRectBorder(
-+                                     views::Separator::kThickness,
-+                                     GetLayoutProvider()->GetCornerRadiusMetric(
-+                                         views::Emphasis::kHigh),
-+                                     kColorToolbarSeparator)
-+                               : nullptr);
++void ShadowOverlayView::SetShowContentBorder(bool show_border) {
++  if (show_border == (shadow_box_->GetBorder() != nullptr)) {
++    return;
 +  }
-+  shadow_box_->SetShadowVisible(GetVisible() && !show_border);
++
++  const int corner_radius =
++      GetLayoutProvider()->GetCornerRadiusMetric(views::Emphasis::kHigh);
++  shadow_box_->SetBorder(show_border
++                             ? views::CreateRoundedRectBorder(
++                                   views::Separator::kThickness, corner_radius,
++                                   kColorToolbarSeparator)
++                             : nullptr);
++  UpdateFrameAppearance();
++}
++
++void ShadowOverlayView::UpdateFrameAppearance() {
++  shadow_box_->SetShadowVisible(GetVisible() && !shadow_box_->GetBorder());
 +  shadow_box_->SetShadowOpacity(GetShadowValue());
 +}
 +
