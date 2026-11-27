@@ -84,6 +84,7 @@ export const recordingWindowSchema = z.object({
   id: recordingWindowIdSchema,
   title: z.string().trim().min(1).max(4096),
   tabId: recordingWindowIdSchema.optional(),
+  embeddedId: z.string().uuid().optional(),
   initialUrl: address.optional(),
 })
 export type RecordingWindow = z.infer<typeof recordingWindowSchema>

@@ -1,0 +1,14 @@
+diff --git a/extensions/common/api/_api_features.json b/extensions/common/api/_api_features.json
+index 70c4e0543b..cc216a3ac8 100644
+--- a/extensions/common/api/_api_features.json
++++ b/extensions/common/api/_api_features.json
+@@ -968,7 +968,8 @@
+   "webViewInternal": [{
+     "internal": true,
+     "dependencies": ["permission:webview"],
+-    "contexts": ["privileged_extension"]
++    "contexts": ["privileged_extension"],
++    "disallow_for_service_workers": true
+   }, {
+     "internal": true,
+     "channel": "stable",

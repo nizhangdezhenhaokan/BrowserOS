@@ -36,6 +36,7 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { useAgentServerUrl } from '@/modules/browseros/agent-server-url.hooks'
 import { openRecorderTab } from '@/modules/skill-recorder/browser-tab'
+import { supportsEmbeddedBrowser } from '@/modules/skill-recorder/embedded-browser'
 import './automation-center.css'
 import {
   AgentBadges,
@@ -53,6 +54,7 @@ import {
   updateAutomationTasks,
   useAutomationTasks,
 } from './automation-tasks'
+import { EmbeddedRecorder } from './EmbeddedRecorder'
 
 type TaskConfirmation = {
   type: 'record' | 'delete'
@@ -74,6 +76,7 @@ export function SkillRecorderPage() {
   const [deleting, setDeleting] = useState(false)
   const { baseUrl, error: serviceError } = useAgentServerUrl(5000)
   const [opening, setOpening] = useState(false)
+  const [embedded, setEmbedded] = useState<{ taskId: string; url: string }>()
   const openingRecorder = useRef(false)
   const canRecord = !opening
   const taskToDelete =
@@ -84,7 +87,12 @@ export function SkillRecorderPage() {
     openingRecorder.current = true
     setOpening(true)
     try {
-      await openRecorderTab(task)
+      if (!task.url) throw new Error('请先填写并保存初始 URL。')
+      if (supportsEmbeddedBrowser()) {
+        setEmbedded({ taskId: task.id, url: task.url })
+      } else {
+        await openRecorderTab(task)
+      }
     } catch (cause) {
       toast.error(
         cause instanceof Error ? cause.message : '无法打开录制器，请重试。',
@@ -167,6 +175,17 @@ export function SkillRecorderPage() {
           opening={opening}
           onRecord={() => recordTask(selectedTask)}
           onLinkSkill={() => setLinking(true)}
+          recordingArea={
+            embedded?.taskId === selectedTask.id && (
+              <EmbeddedRecorder
+                taskId={selectedTask.id}
+                taskName={selectedTask.name}
+                initialUrl={embedded.url}
+                onClose={() => setEmbedded(undefined)}
+              />
+            )
+          }
+          onCloseRecording={() => setEmbedded(undefined)}
         />
       ) : (
         <>

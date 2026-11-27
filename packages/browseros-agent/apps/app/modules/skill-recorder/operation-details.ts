@@ -94,9 +94,15 @@ export function targetOperationDetails(
 
 export function recordedInputDetails(
   target: Element,
+  protectAccount = false,
 ): BrowserOperationDetails & { input: InputDetails } {
   const details = targetOperationDetails(target)
-  const protectedField = knownProtectedFields.has(target)
+  const protectedField =
+    knownProtectedFields.has(target) ||
+    (protectAccount &&
+      /login[-_\s]*name|user[-_\s]*name|登录账号|用户名/i.test(
+        credentialHint(target, details?.label),
+      ))
   if (protectedField) return { ...details, input: { kind: 'protected' } }
   const value =
     target instanceof HTMLInputElement ||

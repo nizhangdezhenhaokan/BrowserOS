@@ -450,6 +450,44 @@ describe('技能录制入口', () => {
         await launcher.recordReplayAction('window-recording', event, 12),
       ).toBe(true)
       expect(child.sent).toHaveLength(actions.length + 1)
+
+      child.emit('message', {
+        type: 'skill-recorder:replay-session',
+        session: 'embedded-recording',
+        windowId: 12,
+        embeddedId: panelId,
+      })
+      const app = createSkillRecorderRoutes({ launcher })
+      const replay = '/replay?windowId=12'
+      const outside = await app.request(
+        replay,
+        { headers: trustedHeaders },
+        bindings,
+      )
+      expect(await outside.json()).toEqual({ session: null })
+      const inside = await app.request(
+        `${replay}&embeddedId=${panelId}`,
+        { headers: trustedHeaders },
+        bindings,
+      )
+      expect(await inside.json()).toEqual({ session: 'embedded-recording' })
+      const submit = (embeddedId: string) =>
+        app.request(
+          '/replay',
+          {
+            method: 'POST',
+            headers: trustedHeaders,
+            body: JSON.stringify({
+              session: 'embedded-recording',
+              windowId: 12,
+              embeddedId,
+              event,
+            }),
+          },
+          bindings,
+        )
+      expect((await submit(randomUUID())).status).toBe(409)
+      expect((await submit(panelId)).status).toBe(200)
     })
   })
 
@@ -480,6 +518,13 @@ describe('技能录制入口', () => {
         ),
       )
       await launcher.commandPanel({ action: 'connect', panelId })
+      expect(
+        await launcher.commandPanel({
+          action: 'start',
+          panelId,
+          window: { id: 12, title: 'Test', embeddedId: panelId },
+        }),
+      ).toEqual({ ok: false, error: expect.stringContaining('内嵌录制') })
       for (const action of ['pause', 'resume'] as const) {
         expect(await launcher.commandPanel({ action, panelId })).toEqual({
           ok: false,

@@ -273,6 +273,8 @@ features:
       - extensions/browser/BUILD.gn
       - extensions/browser/extension_function_histogram_value.h
       - extensions/browser/api_activity_monitor.cc
+      - extensions/common/api/_api_features.json
+      - extensions/common/api/_permission_features.json
       - extensions/common/mojom/api_permission_id.mojom
       - tools/metrics/histograms/metadata/extensions/enums.xml
       - tools/metrics/histograms/metadata/toasts/enums.xml

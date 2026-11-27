@@ -29,8 +29,8 @@ export function registerReplayRecording(recorder: RecorderController): void {
     if (session === next) return;
     session = next;
     if (session) publishedSession = true;
-    const windowId = session ? recorder.activeSession()?.windowId : undefined;
-    if (process.connected) process.send?.({ type: "skill-recorder:replay-session", session, windowId }, (error) => {
+    const { windowId, embeddedId } = (session && recorder.activeSession()) || {};
+    if (process.connected) process.send?.({ type: "skill-recorder:replay-session", session, windowId, embeddedId }, (error) => {
       if (error) log.warn("同步浏览器录制状态失败", {
         function: "registerReplayRecording", session, type: error.name, message: error.message, stack: error.stack,
       });

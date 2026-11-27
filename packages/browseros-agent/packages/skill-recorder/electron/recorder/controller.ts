@@ -34,7 +34,7 @@ const BROWSER_WINDOW_CAPTURE: CaptureConfig = {
 };
 
 type RecorderStartOptions = StartOptions & {
-  browserWindow?: { id: number; nativeId: number; initialUrl?: string };
+  browserWindow?: { id: number; nativeId?: number; initialUrl?: string; embeddedId?: string };
 };
 
 function makeSessionId(d = new Date()): string {
@@ -83,6 +83,7 @@ type FinishResult = StopResult & DiscardResult;
 export class RecorderController {
   private store: SessionStore | null = null;
   private browserWindowId: number | undefined;
+  private embeddedId: string | undefined;
   private readonly listeners = new Set<(status: RecorderStatus) => void>();
   private readonly bus = new EventBus();
   private readonly host: CollectorHost;
@@ -128,10 +129,13 @@ export class RecorderController {
     return this.lastCompleted?.dir ?? null;
   }
 
-  activeSession(): { id: string; dir: string; startedAt: number; windowId?: number } | null {
+  activeSession(): { id: string; dir: string; startedAt: number; windowId?: number; embeddedId?: string } | null {
     const store = this.store;
     return store
-      ? { id: store.meta.id, dir: store.dir, startedAt: store.meta.startedAt, windowId: this.browserWindowId }
+      ? {
+          id: store.meta.id, dir: store.dir, startedAt: store.meta.startedAt,
+          windowId: this.browserWindowId, ...(this.embeddedId && { embeddedId: this.embeddedId }),
+        }
       : null;
   }
 
@@ -159,6 +163,7 @@ export class RecorderController {
       payload: {
         action: event.action === "press" ? "press_key" : event.action === "select" ? "select_option" : event.action,
         url: event.url,
+        ...(this.embeddedId && { tab: event.tab }),
         ...("selector" in event && { selector: event.selector }),
         ...(event.action === "press" && { key: event.key }),
         ...(event.action === "mark" && { kind: event.kind }),
@@ -217,14 +222,15 @@ export class RecorderController {
     return this.enqueue(async () => {
       const store = this.store;
       const video = this.video;
-      if (!store || this.browserWindowId === undefined || !video?.setPaused || this.shuttingDown) {
+      if (!store || this.browserWindowId === undefined || this.shuttingDown ||
+          (!this.embeddedId && !video?.setPaused)) {
         return { ok: false, error: "当前没有可暂停或继续的浏览器录制。" };
       }
       if (store.paused === paused) return { ok: true };
       this.transition = paused ? "pausing" : "resuming";
       this.emit();
       try {
-        await video.setPaused(paused);
+        await video?.setPaused?.(paused);
         store.setPaused(paused);
         return { ok: true };
       } catch (error) {
@@ -288,6 +294,7 @@ export class RecorderController {
 
     const browserWindow = options?.browserWindow;
     this.browserWindowId = browserWindow?.id;
+    this.embeddedId = browserWindow?.embeddedId;
     this.store = store;
     this.bus.attach(store);
     this.bus.publish({
@@ -306,7 +313,9 @@ export class RecorderController {
     this.emit();
 
     try {
-      const config = browserWindow ? BROWSER_WINDOW_CAPTURE : this.deps.resolveConfig();
+      const config = this.embeddedId
+        ? { ...BROWSER_WINDOW_CAPTURE, video: false }
+        : browserWindow ? BROWSER_WINDOW_CAPTURE : this.deps.resolveConfig();
       this.activeCollectors = this.deps.buildCollectors(config);
       await this.host.startAll(this.activeCollectors, store.dir);
 

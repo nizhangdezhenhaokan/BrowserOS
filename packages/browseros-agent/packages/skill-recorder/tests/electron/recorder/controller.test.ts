@@ -113,6 +113,33 @@ test("browser capture uses only the bound native window and browser events", asy
   });
 });
 
+test("embedded recording pauses without a native video or unrelated collectors", async () => {
+  await withSessionsRoot(async () => {
+    const controller = new RecorderController({
+      resolveConfig: () => FULL_CAPTURE,
+      buildCollectors: (config) => {
+        assert.ok(Object.values(config).every((enabled) => !enabled));
+        return [];
+      },
+      createVideoRecorder: () => assert.fail("Embedded recording must not start window video"),
+    });
+    const events: RecEvent[] = [];
+    controller.onRecordedEvent((event) => events.push(event));
+    const initialUrl = "https://example.test/start";
+    const embeddedId = "5f114e34-4408-4d22-bc59-7b0fedbb3cdb";
+    assert.ok((await controller.start({ browserWindow: { id: 8, embeddedId, initialUrl } })).ok);
+    assert.equal(controller.activeSession()?.embeddedId, embeddedId);
+    assert.ok((await controller.setPaused(true)).ok);
+    controller.recordBrowserAction({ operation: "create_tab", tab: 1 });
+    assert.ok((await controller.setPaused(false)).ok);
+    controller.recordBrowserAction({ action: "click", url: initialUrl, tab: 2, selector: "#recorded" });
+    assert.ok((await controller.stop()).ok);
+    assert.deepEqual(events.map(({ type }) => type), ["session.start", "browser.action", "browser.action", "session.stop"]);
+    assert.deepEqual(events[1].payload, { action: "navigate", url: initialUrl, initial: true });
+    assert.equal(events[2].payload.tab, 2);
+  });
+});
+
 test("browser recording stops counting while the video is being saved", async () => {
   await withSessionsRoot(async () => {
     let releaseVideo!: () => void;

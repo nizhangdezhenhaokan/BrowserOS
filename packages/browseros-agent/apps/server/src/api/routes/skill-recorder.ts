@@ -3,6 +3,7 @@
 import path from 'node:path'
 import type { BrowserSession } from '@browseros/browser-core'
 import {
+  type BrowserOperationInput,
   browserOperationInputSchema,
   recordedReplayEventSchema,
   recorderPanelActionSchema,
@@ -35,6 +36,7 @@ const panelCommandSchema = z
 const replayRequest = z.object({
   session: z.string().max(128),
   windowId: recordingWindowIdSchema.optional(),
+  embeddedId: z.string().uuid().optional(),
   event: z.union([recordedReplayEventSchema, browserOperationInputSchema]),
 })
 
@@ -55,6 +57,25 @@ function recordedUrl(url: string): string {
   )
     address.hash = ''
   return address.href
+}
+
+async function recordedOperation(
+  event: BrowserOperationInput,
+  windowId: number,
+  observer?: RecorderPageObserver,
+) {
+  const sanitized = {
+    ...event,
+    ...(event.url && { url: recordedUrl(event.url) }),
+  }
+  if (observer) return observer.classify(windowId, sanitized)
+  return {
+    ...sanitized,
+    operation:
+      sanitized.operation === 'history_traverse'
+        ? ('navigate' as const)
+        : sanitized.operation,
+  }
 }
 
 export function createSkillRecorderRoutes(
@@ -83,6 +104,11 @@ export function createSkillRecorderRoutes(
     .get('/replay', (c) => {
       c.header('Cache-Control', 'no-store')
       const value = c.req.query('windowId')
+      const embeddedId = z
+        .string()
+        .uuid()
+        .optional()
+        .safeParse(c.req.query('embeddedId'))
       const windowId = value === undefined ? undefined : Number(value)
       if (
         value !== undefined &&
@@ -91,7 +117,11 @@ export function createSkillRecorderRoutes(
       ) {
         return c.json({ session: null })
       }
-      return c.json({ session: launcher.activeReplaySessionFor(windowId) })
+      return c.json({
+        session: embeddedId.success
+          ? launcher.activeReplaySessionFor(windowId, embeddedId.data)
+          : null,
+      })
     })
     .post('/replay', bodyLimit({ maxSize: 24_000 }), async (c) => {
       const origin = c.req.header('origin') ?? ''
@@ -101,33 +131,23 @@ export function createSkillRecorderRoutes(
         await c.req.json().catch(() => null),
       )
       if (!request.success) return c.json({ error: '录制动作无效' }, 400)
-      const { session, event, windowId } = request.data
+      const { session, event, windowId, embeddedId } = request.data
       if ('operation' in event) {
         if (
           windowId === undefined ||
-          launcher.activeReplaySessionFor(windowId) !== session
+          launcher.activeReplaySessionFor(windowId, embeddedId) !== session
         )
           return c.json({ accepted: false }, 409)
-        const sanitized = {
-          ...event,
-          ...(event.url && { url: recordedUrl(event.url) }),
-        }
-        const operation = observer
-          ? await observer.classify(windowId, sanitized)
-          : {
-              ...sanitized,
-              operation:
-                sanitized.operation === 'history_traverse'
-                  ? ('navigate' as const)
-                  : sanitized.operation,
-            }
+        const pageObserver = embeddedId ? undefined : observer
+        const operation = await recordedOperation(event, windowId, pageObserver)
         const accepted = await launcher.recordReplayAction(
           session,
           operation,
           windowId,
+          embeddedId,
         )
         if (accepted && event.operation === 'switch_tab')
-          void observer?.watch(windowId, event.tab)
+          void pageObserver?.watch(windowId, event.tab)
         return c.json({ accepted }, accepted ? 200 : 409)
       }
       const accepted = await launcher.recordReplayAction(
@@ -138,6 +158,7 @@ export function createSkillRecorderRoutes(
           ...(event.frame && { frame: recordedUrl(event.frame) }),
         },
         windowId,
+        embeddedId,
       )
       return c.json({ accepted }, accepted ? 200 : 409)
     })
@@ -187,7 +208,9 @@ export function createSkillRecorderRoutes(
       )
       if (
         !command.success ||
-        (command.data.action === 'start' && !command.data.window)
+        (command.data.action === 'start' && !command.data.window) ||
+        (command.data.window?.embeddedId !== undefined &&
+          command.data.window.embeddedId !== command.data.panelId)
       )
         return c.json({ ok: false, error: '录制面板请求无效。' }, 400)
       try {
@@ -199,6 +222,7 @@ export function createSkillRecorderRoutes(
         if (
           result.ok &&
           input.action === 'start' &&
+          !window?.embeddedId &&
           window?.tabId !== undefined &&
           launcher.activeReplaySessionFor(window.id)
         ) {

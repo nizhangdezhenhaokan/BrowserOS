@@ -7,7 +7,7 @@ import {
   SlidersHorizontal,
   Video,
 } from 'lucide-react'
-import { type FormEvent, useId, useState } from 'react'
+import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import {
@@ -36,6 +36,8 @@ export function AutomationTaskDetails({
   opening,
   onRecord,
   onLinkSkill,
+  recordingArea,
+  onCloseRecording,
 }: {
   task: AutomationTask
   baseUrl: string | undefined
@@ -43,6 +45,8 @@ export function AutomationTaskDetails({
   opening: boolean
   onRecord: () => void
   onLinkSkill: () => void
+  recordingArea?: ReactNode
+  onCloseRecording?: () => void
 }) {
   const formId = useId()
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>(
@@ -79,7 +83,7 @@ export function AutomationTaskDetails({
             variant="secondary"
             className="h-[30px] rounded-lg text-xs"
           >
-            <Link to="/skill-recorder">
+            <Link to="/skill-recorder" onClick={onCloseRecording}>
               <ArrowLeft aria-hidden="true" />
               返回任务列表
             </Link>
@@ -89,101 +93,117 @@ export function AutomationTaskDetails({
           </h1>
           {task.agent === 'audit' && <AgentBadges task={task} />}
         </div>
-        <div className="flex gap-2">
+        {recordingArea ? (
           <Button
             type="button"
             size="sm"
-            disabled={!canRecord}
-            onClick={onRecord}
-            className="h-[30px] rounded-lg bg-rose-600 text-white text-xs [--ring:#e11d48] hover:bg-rose-700"
+            variant="outline"
+            onClick={onCloseRecording}
           >
-            {opening ? (
-              <Loader2 aria-hidden="true" className="animate-spin" />
-            ) : (
-              <Video aria-hidden="true" />
-            )}
-            {opening ? '正在打开…' : recorded ? '重新录制' : '开始录制'}
+            退出录制区
           </Button>
-          <Button
-            type="submit"
-            form={formId}
-            size="sm"
-            disabled={saveState === 'saving'}
-            className={primaryButtonClass}
-          >
-            <Save aria-hidden="true" />
-            保存
-          </Button>
-        </div>
+        ) : (
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="sm"
+              disabled={!canRecord}
+              onClick={onRecord}
+              className="h-[30px] rounded-lg bg-rose-600 text-white text-xs [--ring:#e11d48] hover:bg-rose-700"
+            >
+              {opening ? (
+                <Loader2 aria-hidden="true" className="animate-spin" />
+              ) : (
+                <Video aria-hidden="true" />
+              )}
+              {opening ? '正在打开…' : recorded ? '重新录制' : '开始录制'}
+            </Button>
+            <Button
+              type="submit"
+              form={formId}
+              size="sm"
+              disabled={saveState === 'saving'}
+              className={primaryButtonClass}
+            >
+              <Save aria-hidden="true" />
+              保存
+            </Button>
+          </div>
+        )}
       </header>
 
-      <div className="grid items-start gap-4 lg:grid-cols-3">
-        <section
-          className={cn(panelClass, 'min-w-0 space-y-3.5 p-5')}
-          aria-label="基本任务信息"
-        >
-          <h2 className="flex items-center gap-1.5 border-slate-100 border-b pb-2 font-bold text-slate-800 text-xs dark:border-slate-800 dark:text-slate-100">
-            <SlidersHorizontal
-              aria-hidden="true"
-              className="size-3.5 text-blue-600"
-            />
-            基本任务信息
-          </h2>
-          <form
-            id={formId}
-            onSubmit={(event) => void save(event)}
-            onChange={() => setSaveState('idle')}
-          >
-            <fieldset disabled={saveState === 'saving'}>
-              <AutomationTaskFields task={task} />
-            </fieldset>
-          </form>
-          {saveState === 'saved' && (
-            <p
-              role="status"
-              className="text-emerald-700 text-xs dark:text-emerald-400"
-            >
-              任务已保存。
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="wrap-anywhere text-destructive text-xs">
-              {error}
-            </p>
-          )}
-        </section>
-
-        {recorded ? (
-          <AutomationTaskResult
-            key={
-              task.pendingRecording?.sessionId ??
-              task.recording?.sessionId ??
-              task.skillId
-            }
-            task={task}
-            baseUrl={baseUrl}
-            onLinkSkill={onLinkSkill}
-          />
-        ) : (
+      {recordingArea || (
+        <div className="grid items-start gap-4 lg:grid-cols-3">
           <section
-            aria-label="录制结果"
-            className={cn(
-              panelClass,
-              'flex min-h-64 flex-col items-center justify-center gap-3 p-8 text-center lg:col-span-2 lg:min-h-[460px]',
-            )}
+            className={cn(panelClass, 'min-w-0 space-y-3.5 p-5')}
+            aria-label="基本任务信息"
           >
-            <div className="grid size-12 place-items-center rounded-2xl border border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-950">
-              <FileClock aria-hidden="true" className="size-6" />
-            </div>
-            <h2 className="font-bold text-slate-700 text-sm dark:text-slate-200">
-              暂无自动化任务数据
+            <h2 className="flex items-center gap-1.5 border-slate-100 border-b pb-2 font-bold text-slate-800 text-xs dark:border-slate-800 dark:text-slate-100">
+              <SlidersHorizontal
+                aria-hidden="true"
+                className="size-3.5 text-blue-600"
+              />
+              基本任务信息
             </h2>
-            <p className="max-w-sm text-slate-500 text-xs leading-relaxed dark:text-slate-400">
-              当前任务尚未录制。请点击右上角【开始录制】，打开初始网页和录制侧边栏。
-            </p>
+            <form
+              id={formId}
+              onSubmit={(event) => void save(event)}
+              onChange={() => setSaveState('idle')}
+            >
+              <fieldset disabled={saveState === 'saving'}>
+                <AutomationTaskFields task={task} />
+              </fieldset>
+            </form>
+            {saveState === 'saved' && (
+              <p
+                role="status"
+                className="text-emerald-700 text-xs dark:text-emerald-400"
+              >
+                任务已保存。
+              </p>
+            )}
+            {error && (
+              <p
+                role="alert"
+                className="wrap-anywhere text-destructive text-xs"
+              >
+                {error}
+              </p>
+            )}
           </section>
-        )}
-      </div>
+
+          {recorded ? (
+            <AutomationTaskResult
+              key={
+                task.pendingRecording?.sessionId ??
+                task.recording?.sessionId ??
+                task.skillId
+              }
+              task={task}
+              baseUrl={baseUrl}
+              onLinkSkill={onLinkSkill}
+            />
+          ) : (
+            <section
+              aria-label="录制结果"
+              className={cn(
+                panelClass,
+                'flex min-h-64 flex-col items-center justify-center gap-3 p-8 text-center lg:col-span-2 lg:min-h-[460px]',
+              )}
+            >
+              <div className="grid size-12 place-items-center rounded-2xl border border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-950">
+                <FileClock aria-hidden="true" className="size-6" />
+              </div>
+              <h2 className="font-bold text-slate-700 text-sm dark:text-slate-200">
+                暂无自动化任务数据
+              </h2>
+              <p className="max-w-sm text-slate-500 text-xs leading-relaxed dark:text-slate-400">
+                点击「开始录制」打开初始网页。
+              </p>
+            </section>
+          )}
+        </div>
+      )}
     </div>
   )
 }

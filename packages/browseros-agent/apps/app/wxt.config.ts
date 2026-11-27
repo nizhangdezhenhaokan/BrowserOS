@@ -75,6 +75,7 @@ export default defineConfig({
       'browserOS',
       'alarms',
       'webNavigation',
+      'webview',
       'downloads',
     ],
     host_permissions: ['http://127.0.0.1/*'],

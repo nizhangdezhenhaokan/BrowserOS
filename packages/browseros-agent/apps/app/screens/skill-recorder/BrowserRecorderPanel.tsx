@@ -8,7 +8,7 @@ import {
   Square,
   WandSparkles,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -33,6 +33,7 @@ import {
   type RecorderPanelAction,
   type RecorderPanelStatus,
 } from '@/modules/skill-recorder/client'
+import type { EmbeddedBrowser } from '@/modules/skill-recorder/embedded-browser'
 import {
   replayMarkerKeys,
   replayMarkerShortcut,
@@ -173,20 +174,76 @@ function RecorderReadout({
   )
 }
 
-export function BrowserRecorderPanel({
-  panelId,
-  taskName,
-  taskId,
-  sourceTabId,
-  initialUrl,
-  tabId,
-}: RecorderTab & { tabId: number }) {
-  const { baseUrl, error: serviceError } = useAgentServerUrl(5000)
+type RecorderSurface =
+  | {
+      tabId: number
+      embedded?: undefined
+      browserContent?: never
+      onGenerated?: never
+    }
+  | {
+      tabId?: never
+      embedded: EmbeddedBrowser
+      browserContent: ReactNode
+      onGenerated: () => void
+    }
+
+function RecorderEventLog({
+  status,
+  embedded,
+}: {
+  status?: RecorderPanelStatus
+  embedded: boolean
+}) {
+  const eventLog = useRef<HTMLOListElement>(null)
+  const events = recordingEventsForDisplay(status?.events ?? [])
+  const eventCount = status
+    ? status.eventCount - (status.events.length - events.length)
+    : 0
+  const latestEvent = events.at(-1)
+  useEffect(() => {
+    const log = eventLog.current
+    if (log && latestEvent) log.scrollTop = log.scrollHeight
+  }, [latestEvent])
+
+  return (
+    <section
+      aria-label="操作事件"
+      className={`flex min-h-0 flex-col gap-2 p-3 ${embedded ? 'h-32 shrink-0' : 'flex-1'}`}
+    >
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <h2 className="font-bold">操作事件</h2>
+        <span className="text-slate-500 dark:text-slate-400">
+          {eventCount} 项操作
+        </span>
+      </div>
+      <ol
+        ref={eventLog}
+        className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-xl bg-slate-950 p-2.5 font-mono text-[11px] text-slate-200 dark:border dark:border-slate-800"
+      >
+        {events.length ? (
+          events.map((event) => <EventLogRow key={event.seq} event={event} />)
+        ) : (
+          <li className="text-slate-400">暂无录制事件</li>
+        )}
+      </ol>
+    </section>
+  )
+}
+
+function useRecorderControls(
+  { panelId, tabId, initialUrl, embedded }: RecorderTab & RecorderSurface,
+  baseUrl: string | undefined,
+) {
   const client = useQueryClient()
   const connectedUrl = useRef<string | null>(null)
-  const eventLog = useRef<HTMLOListElement>(null)
-  const [privacyOpen, setPrivacyOpen] = useState(false)
   const queryKey = ['browser-recorder-panel', baseUrl, panelId]
+  const surface = embedded ?? {
+    flush: () => flushRecordingInput(tabId),
+    recordingWindow: () => focusedRecordingWindow(tabId, initialUrl),
+    mark: (kind: (typeof markerActions)[number]['kind']) =>
+      markRecordingPage(tabId, kind),
+  }
 
   const command = useMutation({
     mutationFn: async (options: {
@@ -196,20 +253,31 @@ export function BrowserRecorderPanel({
       if (!baseUrl) throw new Error('本地服务尚未连接。')
       await client.cancelQueries({ queryKey })
       if (options.action === 'pause' || options.action === 'stop') {
-        await flushRecordingInput(tabId)
+        await surface.flush()
       }
       const window =
         options.action === 'start'
-          ? await focusedRecordingWindow(tabId, initialUrl)
+          ? await surface.recordingWindow(baseUrl)
           : undefined
-      return commandRecorderPanel(baseUrl, panelId, options.action, {
-        ...options,
-        window,
-      })
+      const status = await commandRecorderPanel(
+        baseUrl,
+        panelId,
+        options.action,
+        {
+          ...options,
+          window,
+        },
+      )
+      if (embedded && status) {
+        client.setQueryData(queryKey, status)
+        await embedded.setRecordingStatus(baseUrl, status)
+      }
+      return status
     },
     onSuccess: (status, { action }) => {
       if (status) client.setQueryData(queryKey, status)
       if (
+        !embedded &&
         status?.recording &&
         !status.paused &&
         (action === 'start' || action === 'resume')
@@ -224,6 +292,7 @@ export function BrowserRecorderPanel({
     enabled: !!baseUrl,
     queryFn: async ({ signal }) => {
       if (!baseUrl) throw new Error('本地服务尚未连接。')
+      embedded?.connect(baseUrl)
       const action = connectedUrl.current === baseUrl ? 'status' : 'connect'
       const status = await commandRecorderPanel(baseUrl, panelId, action, {
         signal,
@@ -237,21 +306,38 @@ export function BrowserRecorderPanel({
     refetchInterval: (query) =>
       command.isPending || query.state.error ? false : 800,
   })
+  const reconnect = () => {
+    connectedUrl.current = null
+    command.reset()
+    void connection.refetch()
+  }
 
+  return { command, connection, mark: surface.mark.bind(surface), reconnect }
+}
+
+export function BrowserRecorderPanel(props: RecorderTab & RecorderSurface) {
+  const {
+    panelId,
+    taskName,
+    taskId,
+    sourceTabId,
+    tabId,
+    embedded,
+    browserContent,
+    onGenerated,
+  } = props
+  const { baseUrl, error: serviceError } = useAgentServerUrl(5000)
+  const { command, connection, mark, reconnect } = useRecorderControls(
+    props,
+    baseUrl,
+  )
+  const [privacyOpen, setPrivacyOpen] = useState(false)
   const status = connection.data
-  const events = recordingEventsForDisplay(status?.events ?? [])
-  const eventCount = status
-    ? status.eventCount - (status.events.length - events.length)
-    : 0
-  const latestEvent = events.at(-1)
   const {
     mutate: markPage,
     isPending: markingPage,
     error: markerError,
-  } = useMutation({
-    mutationFn: (kind: (typeof markerActions)[number]['kind']) =>
-      markRecordingPage(tabId, kind),
-  })
+  } = useMutation({ mutationFn: mark })
   const returnToTask = useMutation({
     mutationFn: async () => {
       if (!taskId) throw new Error('无法定位任务卡片，请从任务详情开始录制。')
@@ -259,7 +345,8 @@ export function BrowserRecorderPanel({
       const status = await commandRecorderPanel(baseUrl, panelId, 'result')
       if (!status?.result) throw new Error('录制器未返回已保存的结果。')
       await saveAutomationTaskRecording(taskId, status.result)
-      await returnToAutomationTask(tabId, { taskId, sourceTabId })
+      if (embedded) onGenerated()
+      else await returnToAutomationTask(tabId, { taskId, sourceTabId })
     },
   })
   const error =
@@ -286,11 +373,6 @@ export function BrowserRecorderPanel({
   const canMark = recording && !paused && !disabled && !markingPage
 
   useEffect(() => {
-    const log = eventLog.current
-    if (log && latestEvent) log.scrollTop = log.scrollHeight
-  }, [latestEvent])
-
-  useEffect(() => {
     if (!canMark) return
     const onKeyDown = (event: KeyboardEvent) => {
       const kind = replayMarkerShortcut(event)
@@ -303,9 +385,9 @@ export function BrowserRecorderPanel({
   }, [canMark, markPage])
 
   return (
-    <main
+    <section
       aria-label="技能录制器"
-      className="flex h-dvh min-h-0 flex-col bg-white text-slate-800 dark:bg-slate-950 dark:text-slate-100"
+      className={`flex min-h-0 flex-col bg-white text-slate-800 dark:bg-slate-950 dark:text-slate-100 ${embedded ? 'overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800' : 'h-dvh'}`}
     >
       <header className="space-y-2 border-slate-200 border-b bg-slate-50 px-3 py-3 dark:border-slate-800 dark:bg-slate-900">
         <p
@@ -320,14 +402,24 @@ export function BrowserRecorderPanel({
           submittedAt={command.submittedAt}
           hasError={!!error}
         />
-        <div className="grid grid-cols-2 gap-2">
+        <div
+          className={
+            embedded
+              ? 'grid max-w-sm grid-cols-2 gap-2'
+              : 'grid grid-cols-2 gap-2'
+          }
+        >
           <Button
             type="button"
             size="sm"
             className="h-[30px] rounded-lg bg-emerald-600 text-white [--ring:#059669] hover:bg-emerald-700 active:scale-95"
             aria-label={toggleLabel}
             title={toggleLabel}
-            disabled={disabled || !status}
+            disabled={
+              disabled ||
+              !status ||
+              (!recording && !!embedded && !embedded.active?.ready)
+            }
             onClick={() => {
               if (recording) {
                 command.mutate({ action: paused ? 'resume' : 'pause' })
@@ -359,7 +451,11 @@ export function BrowserRecorderPanel({
             )}
           </Button>
         </div>
-        <div className="space-y-1.5 pt-0.5">
+        <div
+          className={
+            embedded ? 'grid max-w-2xl grid-cols-2 gap-2' : 'space-y-1.5 pt-0.5'
+          }
+        >
           {markerActions.map(({ kind, shortcut, label, Icon }) => (
             <button
               key={kind}
@@ -392,11 +488,7 @@ export function BrowserRecorderPanel({
                 size="sm"
                 variant="outline"
                 disabled={!baseUrl || connection.isFetching}
-                onClick={() => {
-                  connectedUrl.current = null
-                  command.reset()
-                  void connection.refetch()
-                }}
+                onClick={reconnect}
               >
                 重新连接
               </Button>
@@ -405,27 +497,9 @@ export function BrowserRecorderPanel({
         )}
       </header>
 
-      <section
-        aria-label="操作事件"
-        className="flex min-h-0 flex-1 flex-col gap-2 p-3"
-      >
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <h2 className="font-bold">操作事件</h2>
-          <span className="text-slate-500 dark:text-slate-400">
-            {eventCount} 项操作
-          </span>
-        </div>
-        <ol
-          ref={eventLog}
-          className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-xl bg-slate-950 p-2.5 font-mono text-[11px] text-slate-200 dark:border dark:border-slate-800"
-        >
-          {events.length ? (
-            events.map((event) => <EventLogRow key={event.seq} event={event} />)
-          ) : (
-            <li className="text-slate-400">暂无录制事件</li>
-          )}
-        </ol>
-      </section>
+      {browserContent}
+
+      <RecorderEventLog status={status} embedded={!!embedded} />
 
       <footer className="border-slate-200 border-t p-3 dark:border-slate-800">
         <Button
@@ -449,7 +523,9 @@ export function BrowserRecorderPanel({
           <AlertDialogHeader>
             <AlertDialogTitle className="text-sm">录制前须知</AlertDialogTitle>
             <AlertDialogDescription className="text-xs leading-relaxed">
-              技能记录器会采集当前浏览器窗口的画面和网页操作。生成自动化任务时，浏览器当前配置的模型服务会分析录制事件和按需提取的截图。请勿在录制时展示密码、密钥和其他敏感信息。
+              {embedded
+                ? '技能记录器会采集录制区内的网页操作。生成自动化任务时，浏览器当前配置的模型服务会分析这些操作。请勿在录制时展示密码、密钥和其他敏感信息。'
+                : '技能记录器会采集当前浏览器窗口的画面和网页操作。生成自动化任务时，浏览器当前配置的模型服务会分析录制事件和按需提取的截图。请勿在录制时展示密码、密钥和其他敏感信息。'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row justify-end">
@@ -474,6 +550,6 @@ export function BrowserRecorderPanel({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </main>
+    </section>
   )
 }

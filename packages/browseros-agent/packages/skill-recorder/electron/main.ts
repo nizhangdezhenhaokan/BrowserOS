@@ -148,6 +148,11 @@ async function startRecording(): Promise<StartResult> {
 }
 
 async function startBrowserRecording(window: RecordingWindow): Promise<StartResult> {
+  if (window.embeddedId) {
+    return recorder.start({
+      browserWindow: { id: window.id, initialUrl: window.initialUrl, embeddedId: window.embeddedId },
+    });
+  }
   if (process.platform !== "win32") {
     return { ok: false, error: "当前系统不支持自动定位浏览器窗口。" };
   }
@@ -445,6 +450,7 @@ function notifyBrowserReady(): void {
   process.send?.({
     type: "skill-recorder:ready",
     canPausePanel: true,
+    canRecordEmbedded: true,
     canAnalyzeRecording: true,
     canUseBrowserSkillCapabilities: true,
   }, (error: Error | null) => {

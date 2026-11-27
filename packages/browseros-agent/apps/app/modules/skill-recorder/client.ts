@@ -79,6 +79,7 @@ export async function commandRecorderPanel(
         window: options?.window,
         privacyAcknowledged: options?.privacyAcknowledged,
       }),
+      keepalive: action === 'close',
       signal: options?.signal
         ? AbortSignal.any([options.signal, timeout])
         : timeout,

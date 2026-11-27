@@ -124,14 +124,23 @@ export class SkillRecorderLauncher {
   private childSupportsPanelPause = false
   private childSupportsRecordingAnalysis = false
   private childSupportsBrowserSkillCapabilities = false
-  private replaySession: { id: string; windowId?: number } | null = null
+  private childSupportsEmbeddedRecording = false
+  private replaySession: {
+    id: string
+    windowId?: number
+    embeddedId?: string
+  } | null = null
   private pending: Promise<RecorderLaunchResult> | null = null
 
   constructor(private readonly options: LauncherOptions = {}) {}
 
-  activeReplaySessionFor(windowId?: number): string | null {
+  activeReplaySessionFor(
+    windowId?: number,
+    embeddedId?: string,
+  ): string | null {
     const session = this.replaySession
-    if (!this.child?.connected || !session) return null
+    if (!this.child?.connected || !session || session.embeddedId !== embeddedId)
+      return null
     return session.windowId === undefined || session.windowId === windowId
       ? session.id
       : null
@@ -142,9 +151,13 @@ export class SkillRecorderLauncher {
     session: string,
     event: RecordedBrowserEvent,
     windowId?: number,
+    embeddedId?: string,
   ): Promise<boolean> {
     const child = this.child
-    if (!child?.connected || session !== this.activeReplaySessionFor(windowId))
+    if (
+      !child?.connected ||
+      session !== this.activeReplaySessionFor(windowId, embeddedId)
+    )
       return Promise.resolve(false)
     return new Promise((resolve) => {
       const action = 'operation' in event ? event.operation : event.action
@@ -223,6 +236,9 @@ export class SkillRecorderLauncher {
         ok: false,
         error: '当前录制器版本不支持暂停和继续，请更新录制器后重新打开侧栏。',
       }
+    }
+    if (command.window?.embeddedId && !this.childSupportsEmbeddedRecording) {
+      return { ok: false, error: '请更新并重启本地录制服务以使用内嵌录制。' }
     }
 
     return this.sendRecorderCommand(child, 'panel', command)
@@ -366,6 +382,7 @@ export class SkillRecorderLauncher {
       this.childSupportsPanelPause = false
       this.childSupportsRecordingAnalysis = false
       this.childSupportsBrowserSkillCapabilities = false
+      this.childSupportsEmbeddedRecording = false
       const skillStore = new RecorderSkillStore()
       // 密钥不经过浏览器页面或 HTTP 接口；子进程每次执行 AI 任务时按需读取。
       child.on('message', (input: unknown) => {
@@ -379,6 +396,8 @@ export class SkillRecorderLauncher {
           replay?: unknown
           session?: unknown
           windowId?: unknown
+          embeddedId?: unknown
+          canRecordEmbedded?: unknown
           canPausePanel?: unknown
           canAnalyzeRecording?: unknown
           canUseBrowserSkillCapabilities?: unknown
@@ -389,6 +408,8 @@ export class SkillRecorderLauncher {
             message.canAnalyzeRecording === true
           this.childSupportsBrowserSkillCapabilities =
             message.canUseBrowserSkillCapabilities === true
+          this.childSupportsEmbeddedRecording =
+            message.canRecordEmbedded === true
         }
         if (
           message.type === 'skill-recorder:replay-session' &&
@@ -397,9 +418,20 @@ export class SkillRecorderLauncher {
           const windowId = recordingWindowIdSchema
             .optional()
             .safeParse(message.windowId)
+          const embeddedId = z
+            .string()
+            .uuid()
+            .optional()
+            .safeParse(message.embeddedId)
           this.replaySession =
-            typeof message.session === 'string' && windowId.success
-              ? { id: message.session, windowId: windowId.data }
+            typeof message.session === 'string' &&
+            windowId.success &&
+            embeddedId.success
+              ? {
+                  id: message.session,
+                  windowId: windowId.data,
+                  embeddedId: embeddedId.data,
+                }
               : null
           return
         }
