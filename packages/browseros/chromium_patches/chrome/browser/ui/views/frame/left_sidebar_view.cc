@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/ui/views/frame/left_sidebar_view.cc b/chrome/browser/ui/views/frame/left_sidebar_view.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..25bc81a0f5827819cb2c7ad9a7aa40452242dfbf
+index 0000000000000000000000000000000000000000..453b449ad6e141f3bf58f515bfe23f5d32a85be8
 --- /dev/null
 +++ b/chrome/browser/ui/views/frame/left_sidebar_view.cc
-@@ -0,0 +1,293 @@
+@@ -0,0 +1,285 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -45,6 +45,7 @@ index 0000000000000000000000000000000000000000..25bc81a0f5827819cb2c7ad9a7aa4045
 +#include "ui/views/controls/button/image_button.h"
 +#include "ui/views/controls/highlight_path_generator.h"
 +#include "ui/views/controls/scroll_view.h"
++#include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
 +#include "ui/views/controls/separator.h"
 +#include "ui/views/layout/box_layout_view.h"
 +#include "url/gurl.h"
@@ -180,8 +181,6 @@ index 0000000000000000000000000000000000000000..25bc81a0f5827819cb2c7ad9a7aa4045
 +LeftSidebarView::LeftSidebarView(Browser& browser) : browser_(browser) {
 +  static_assert(std::size(kItems) == kItemCount);
 +  SetVisible(false);
-+  SetBackground(views::CreateRoundedRectBackground(
-+      kColorSidePanelContentBackground, kCornerRadius));
 +  GetViewAccessibility().SetRole(ax::mojom::Role::kNavigation);
 +  GetViewAccessibility().SetName(u"左侧功能面板");
 +
@@ -194,6 +193,9 @@ index 0000000000000000000000000000000000000000..25bc81a0f5827819cb2c7ad9a7aa4045
 +  auto* scroll = AddChildView(std::make_unique<views::ScrollView>());
 +  scroll->SetHorizontalScrollBarMode(
 +      views::ScrollView::ScrollBarMode::kDisabled);
++  // Keep the full rail width available to the icons when scrolling.
++  scroll->SetVerticalScrollBar(std::make_unique<views::OverlayScrollBar>(
++      views::ScrollBar::Orientation::kVertical));
 +  scroll->SetVerticalScrollBarMode(
 +      views::ScrollView::ScrollBarMode::kHiddenButEnabled);
 +  scroll->SetBackgroundColor(std::nullopt);
@@ -242,25 +244,15 @@ index 0000000000000000000000000000000000000000..25bc81a0f5827819cb2c7ad9a7aa4045
 +    return;
 +  }
 +
-+  auto* tabs = browser_->tab_strip_model();
-+  // Check the visible URL as well so a second click during the first load
-+  // reuses the pending tab. Highlighting still follows the committed URL.
-+  const auto matches = [&target](content::WebContents* contents) {
-+    return MatchesItem(contents->GetLastCommittedURL(), target) ||
-+           MatchesItem(contents->GetVisibleURL(), target);
-+  };
-+  if (auto* active = tabs->GetActiveWebContents(); active && matches(active)) {
++  auto* active = browser_->tab_strip_model()->GetActiveWebContents();
++  // The visible URL includes a pending navigation to the same destination.
++  if (!active || MatchesItem(active->GetVisibleURL(), target)) {
 +    return;
-+  }
-+  for (int tab = 0; tab < tabs->count(); ++tab) {
-+    if (matches(tabs->GetWebContentsAt(tab))) {
-+      tabs->ActivateTabAt(tab);
-+      return;
-+    }
 +  }
 +
 +  NavigateParams params(&*browser_, target, ui::PAGE_TRANSITION_AUTO_BOOKMARK);
-+  params.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
++  params.source_contents = active;
++  params.disposition = WindowOpenDisposition::CURRENT_TAB;
 +  Navigate(&params);
 +}
 +

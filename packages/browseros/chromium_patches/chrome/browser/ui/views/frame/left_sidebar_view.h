@@ -1,6 +1,6 @@
 diff --git a/chrome/browser/ui/views/frame/left_sidebar_view.h b/chrome/browser/ui/views/frame/left_sidebar_view.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..fbef8485fbfeb4d6f21b9bf8514faf10083df5e1
+index 0000000000000000000000000000000000000000..2dd76b872ac1481993b3fe7d403154c524093e0e
 --- /dev/null
 +++ b/chrome/browser/ui/views/frame/left_sidebar_view.h
 @@ -0,0 +1,63 @@
@@ -38,7 +38,7 @@ index 0000000000000000000000000000000000000000..fbef8485fbfeb4d6f21b9bf8514faf10
 +  METADATA_HEADER(LeftSidebarView, views::View)
 +
 + public:
-+  static constexpr int kWidth = 56;
++  static constexpr int kWidth = 46;
 +
 +  explicit LeftSidebarView(Browser& browser);
 +  ~LeftSidebarView() override;
@@ -63,7 +63,7 @@ index 0000000000000000000000000000000000000000..fbef8485fbfeb4d6f21b9bf8514faf10
 +
 +  const raw_ref<Browser> browser_;
 +  std::array<raw_ptr<views::ImageButton>, kItemCount> buttons_;
-+  bool expanded_ = false;
++  bool expanded_ = true;
 +};
 +
 +#endif  // CHROME_BROWSER_UI_VIEWS_FRAME_LEFT_SIDEBAR_VIEW_H_

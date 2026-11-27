@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 5a42610d05b88cc64b534c2e25657e542c0fc286..298c6d67abdda032644da8dd1ee278aae8d5824d 100644
+index 5a42610d05b88cc64b534c2e25657e542c0fc286..c12f6f5ead736baff72882aafbef0c890c80933c 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -22,6 +22,7 @@
@@ -31,12 +31,38 @@ index 5a42610d05b88cc64b534c2e25657e542c0fc286..298c6d67abdda032644da8dd1ee278aa
    if (!features::IsWebUIBackForwardButtonEnabled()) {
      back_ = AddChildView(std::make_unique<BackForwardButton>(
          BackForwardButton::Direction::kBack,
-@@ -1638,10 +1646,14 @@ void ToolbarView::LayoutCommon() {
+@@ -459,7 +467,7 @@ void ToolbarView::Init() {
+     if (!vts_controller || !vts_controller->ShouldDisplayVerticalTabs()) {
+       button->SetProperty(views::kMarginsKey, gfx::Insets());
+     }
+-    AddChildViewAt(std::move(button), 0);
++    AddChildViewAt(std::move(button), left_sidebar_toggle_ ? 1 : 0);
+   }
+ 
+   if (location_bar_view) {
+@@ -1638,10 +1646,31 @@ void ToolbarView::LayoutCommon() {
        browser_->GetWindow() && (browser_->GetWindow()->IsMaximized() ||
                                  browser_->GetWindow()->IsFullscreen());
    const int margin = extend_buttons_to_edge ? interior_margin.left() : 0;
 +  if (left_sidebar_toggle_) {
-+    left_sidebar_toggle_->SetLeadingMargin(margin);
++    // Center the toolbar glyph over the rail and extend its hit target to the
++    // window edge in a maximized window.
++    const int centering_offset =
++        (LeftSidebarView::kWidth -
++         GetLayoutConstant(LayoutConstant::kToolbarButtonHeight)) /
++        2;
++    const int toggle_margin = std::max(0, centering_offset);
++    // Touch mode uses a wider hit target than the rail.
++    const int icon_offset = std::min(0, centering_offset);
++    left_sidebar_toggle_->SetLayoutInsetDelta(
++        gfx::Insets::TLBR(0, icon_offset, 0, -icon_offset));
++    left_sidebar_toggle_->SetProperty(
++        views::kMarginsKey,
++        gfx::Insets::TLBR(
++            0, toggle_margin, 0,
++            GetLayoutConstant(LayoutConstant::kToolbarIconDefaultMargin)));
++    left_sidebar_toggle_->SetLeadingMargin(
++        extend_buttons_to_edge ? toggle_margin : 0);
 +  }
 +  const int back_margin = left_sidebar_toggle_ ? 0 : margin;
    if (features::IsWebUIBackForwardButtonEnabled()) {
@@ -48,7 +74,7 @@ index 5a42610d05b88cc64b534c2e25657e542c0fc286..298c6d67abdda032644da8dd1ee278aa
    }
  
    const int trailing_margin =
-@@ -1655,6 +1667,29 @@ void ToolbarView::LayoutCommon() {
+@@ -1655,6 +1684,29 @@ void ToolbarView::LayoutCommon() {
    // Cast button visibility is controlled externally.
  }
  

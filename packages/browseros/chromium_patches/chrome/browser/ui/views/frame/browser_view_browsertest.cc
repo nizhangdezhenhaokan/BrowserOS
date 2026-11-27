@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/browser_view_browsertest.cc b/chrome/browser/ui/views/frame/browser_view_browsertest.cc
-index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..1956a7cd51c7f12d9d444e511ef59c7d3751c7bd 100644
+index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..66e30e1430a53135137b1509231e49533181da6c 100644
 --- a/chrome/browser/ui/views/frame/browser_view_browsertest.cc
 +++ b/chrome/browser/ui/views/frame/browser_view_browsertest.cc
 @@ -6,12 +6,14 @@
@@ -17,14 +17,7 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..1956a7cd51c7f12d9d444e511ef59c7d
  #include "base/test/values_test_util.h"
  #include "base/time/time.h"
  #include "build/build_config.h"
-@@ -31,17 +33,20 @@
- #include "chrome/browser/ui/navigator/browser_navigator.h"
- #include "chrome/browser/ui/tab_modal_confirm_dialog.h"
- #include "chrome/browser/ui/tab_ui_helper.h"
-+#include "chrome/browser/ui/layout_constants.h"
- #include "chrome/browser/ui/tabs/public/tab_features.h"
- #include "chrome/browser/ui/tabs/split_tab_metrics.h"
- #include "chrome/browser/ui/tabs/tab_strip_model.h"
+@@ -37,11 +39,13 @@
  #include "chrome/browser/ui/tabs/tab_strip_user_gesture_details.h"
  #include "chrome/browser/ui/test/test_browser_ui.h"
  #include "chrome/browser/ui/ui_features.h"
@@ -38,7 +31,7 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..1956a7cd51c7f12d9d444e511ef59c7d
  #include "chrome/browser/ui/views/frame/multi_contents_view.h"
  #include "chrome/browser/ui/views/frame/multi_contents_view_drop_target_controller.h"
  #include "chrome/browser/ui/views/frame/scrim_view.h"
-@@ -50,7 +55,11 @@
+@@ -50,7 +54,11 @@
  #include "chrome/browser/ui/views/side_panel/side_panel_coordinator.h"
  #include "chrome/browser/ui/views/tabs/tab/tab_accessibility.h"
  #include "chrome/browser/ui/views/tabs/tab_strip.h"
@@ -50,8 +43,11 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..1956a7cd51c7f12d9d444e511ef59c7d
  #include "chrome/common/pref_names.h"
  #include "chrome/common/url_constants.h"
  #include "chrome/grit/branded_strings.h"
-@@ -74,16 +83,19 @@
+@@ -72,18 +80,22 @@
+ #include "components/tabs/public/split_tab_collection.h"
+ #include "content/public/browser/desktop_capture_pip_utils.h"
  #include "content/public/browser/invalidate_type.h"
++#include "content/public/browser/navigation_controller.h"
  #include "content/public/browser/web_contents.h"
  #include "content/public/browser/web_contents_observer.h"
 +#include "content/public/common/content_features.h"
@@ -80,7 +76,7 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..1956a7cd51c7f12d9d444e511ef59c7d
  #include "ui/views/test/views_test_utils.h"
  #include "url/url_constants.h"
  
-@@ -387,6 +402,166 @@ class TestTabModalConfirmDialogDelegate : public TabModalConfirmDialogDelegate {
+@@ -387,6 +402,188 @@ class TestTabModalConfirmDialogDelegate : public TabModalConfirmDialogDelegate {
  };
  }  // namespace
  
@@ -117,26 +113,20 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..1956a7cd51c7f12d9d444e511ef59c7d
 +    navigation = toolbar->GetWebUIToolbarViewForTesting();
 +  }
 +  ASSERT_TRUE(navigation);
-+  EXPECT_FALSE(sidebar->GetVisible());
-+  EXPECT_EQ(toggle->GetTooltipText(), u"展开左侧功能面板");
-+
-+  const auto toggle_size = toggle->GetPreferredSize({});
-+  const int previous_width = browser_view()->contents_container()->width();
-+  const int minimum_width = browser_view()->GetMinimumSize().width();
-+  views::test::ButtonTestApi(toggle).NotifyDefaultMouseClick();
 +  views::test::RunScheduledLayout(browser_view());
 +  ASSERT_TRUE(sidebar->GetVisible());
-+  EXPECT_EQ(sidebar->width(), LeftSidebarView::kWidth);
-+  const int gap = GetLayoutConstant(LayoutConstant::kSidePanelInset);
-+  EXPECT_EQ(
-+      browser_view()->contents_container()->x() - sidebar->bounds().right(),
-+      gap);
-+  EXPECT_EQ(browser_view()->contents_container()->width(),
-+            previous_width - LeftSidebarView::kWidth - gap);
-+  EXPECT_EQ(toggle_size, toggle->GetPreferredSize({}));
-+  EXPECT_EQ(browser_view()->GetMinimumSize().width(),
-+            minimum_width + LeftSidebarView::kWidth + gap);
++  EXPECT_TRUE(sidebar->expanded());
++  EXPECT_EQ(sidebar->width(), 46);
 +  EXPECT_EQ(toggle->GetTooltipText(), u"收起左侧功能面板");
++
++  const auto toggle_size = toggle->GetPreferredSize({});
++  const int expanded_width = browser_view()->contents_container()->width();
++  const int expanded_minimum_width = browser_view()->GetMinimumSize().width();
++  EXPECT_EQ(browser_view()->contents_container()->x(),
++            sidebar->bounds().right());
++  gfx::Point toggle_center = toggle->GetContentsBounds().CenterPoint();
++  views::View::ConvertPointToScreen(toggle, &toggle_center);
++  EXPECT_EQ(toggle_center.x(), sidebar->GetBoundsInScreen().CenterPoint().x());
 +  EXPECT_LE(toggle->bounds().right(), navigation->x());
 +
 +#if BUILDFLAG(IS_WIN)
@@ -149,20 +139,33 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..1956a7cd51c7f12d9d444e511ef59c7d
 +  EXPECT_TRUE(sidebar->GetVisible());
 +#endif
 +
++  views::test::ButtonTestApi(toggle).NotifyDefaultMouseClick();
++  views::test::RunScheduledLayout(browser_view());
++  EXPECT_FALSE(sidebar->GetVisible());
++  EXPECT_FALSE(sidebar->expanded());
++  EXPECT_EQ(toggle->GetTooltipText(), u"展开左侧功能面板");
++  EXPECT_EQ(toggle_size, toggle->GetPreferredSize({}));
++  EXPECT_EQ(browser_view()->contents_container()->width(),
++            expanded_width + LeftSidebarView::kWidth);
++  EXPECT_EQ(browser_view()->GetMinimumSize().width(),
++            expanded_minimum_width - LeftSidebarView::kWidth);
++
 +  auto* second_view = BrowserView::GetBrowserViewForBrowser(
 +      CreateBrowser(browser()->profile()));
 +  ASSERT_TRUE(second_view->left_sidebar());
-+  EXPECT_FALSE(second_view->left_sidebar()->expanded());
++  views::test::RunScheduledLayout(second_view);
++  EXPECT_TRUE(second_view->left_sidebar()->expanded());
++  EXPECT_TRUE(second_view->left_sidebar()->GetVisible());
 +  auto* incognito_view =
 +      BrowserView::GetBrowserViewForBrowser(CreateIncognitoBrowser());
 +  EXPECT_FALSE(incognito_view->left_sidebar());
 +  EXPECT_FALSE(incognito_view->toolbar()->left_sidebar_toggle_for_testing());
-+  EXPECT_TRUE(sidebar->expanded());
++  EXPECT_FALSE(sidebar->expanded());
 +
 +  views::test::ButtonTestApi(toggle).NotifyDefaultMouseClick();
 +  views::test::RunScheduledLayout(browser_view());
-+  EXPECT_FALSE(sidebar->GetVisible());
-+  EXPECT_EQ(browser_view()->contents_container()->width(), previous_width);
++  EXPECT_TRUE(sidebar->GetVisible());
++  EXPECT_EQ(browser_view()->contents_container()->width(), expanded_width);
 +}
 +
 +views::ImageButton* FindSidebarButton(views::View* root,
@@ -187,10 +190,8 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..1956a7cd51c7f12d9d444e511ef59c7d
 +IN_PROC_BROWSER_TEST_F(BrowserViewTest, LeftSidebarNavigation) {
 +  auto* sidebar = browser_view()->left_sidebar();
 +  ASSERT_TRUE(sidebar);
-+  auto* toggle = browser_view()->toolbar()->left_sidebar_toggle_for_testing();
-+  ASSERT_TRUE(toggle);
-+  views::test::ButtonTestApi(toggle).NotifyDefaultMouseClick();
 +  views::test::RunScheduledLayout(browser_view());
++  ASSERT_TRUE(sidebar->GetVisible());
 +  for (const auto* name : {u"智慧小财神", u"智慧共享财务平台", u"数字化工作台",
 +                           u"技能中心", u"浏览器自动化中心", u"定时任务中心"}) {
 +    SCOPED_TRACE(base::UTF16ToUTF8(name));
@@ -217,29 +218,46 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..1956a7cd51c7f12d9d444e511ef59c7d
 +        return true;
 +      },
 +      target));
-+  auto* tabs = browser()->tab_strip_model();
-+  const int original_count = tabs->count();
++
++  const GURL start(url::kAboutBlankURL);
++  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), start));
 +  auto* original_tab = active_web_contents();
-+  content::TestNavigationObserver committed(target);
-+  committed.StartWatchingNewWebContents();
-+  views::test::ButtonTestApi(workspace).NotifyDefaultMouseClick();
-+  views::test::ButtonTestApi(workspace).NotifyDefaultMouseClick();
-+  committed.Wait();
-+  auto* workspace_tab = active_web_contents();
-+  EXPECT_EQ(workspace_tab->GetLastCommittedURL(), target);
-+  EXPECT_TRUE(IsSidebarButtonSelected(*workspace));
-+  EXPECT_EQ(tabs->count(), original_count + 1);
++  auto* tabs = browser()->tab_strip_model();
 +
-+  views::test::ButtonTestApi(settings).NotifyDefaultMouseClick();
-+  EXPECT_EQ(active_web_contents(), workspace_tab);
-+  EXPECT_TRUE(IsSidebarButtonSelected(*workspace));
-+
++  // An existing copy of the destination in another tab stays in place.
++  chrome::AddTabAt(browser(), target, -1, true);
++  auto* background_tab = active_web_contents();
++  ASSERT_NE(original_tab, background_tab);
++  ASSERT_TRUE(content::WaitForLoadStop(background_tab));
++  ASSERT_EQ(target, background_tab->GetLastCommittedURL());
 +  tabs->ActivateTabAt(tabs->GetIndexOfWebContents(original_tab));
 +  EXPECT_FALSE(IsSidebarButtonSelected(*workspace));
++
++  const int original_count = tabs->count();
++  content::TestNavigationObserver committed(original_tab);
 +  views::test::ButtonTestApi(workspace).NotifyDefaultMouseClick();
-+  EXPECT_EQ(active_web_contents(), workspace_tab);
++  views::test::ButtonTestApi(workspace).NotifyDefaultMouseClick();
++  ASSERT_EQ(active_web_contents(), original_tab);
++  ASSERT_EQ(tabs->count(), original_count);
++  committed.Wait();
++  EXPECT_EQ(target, original_tab->GetLastCommittedURL());
++  EXPECT_EQ(target, background_tab->GetLastCommittedURL());
 +  EXPECT_TRUE(IsSidebarButtonSelected(*workspace));
-+  EXPECT_EQ(tabs->count(), original_count + 1);
++  EXPECT_EQ(tabs->count(), original_count);
++
++  views::test::ButtonTestApi(settings).NotifyDefaultMouseClick();
++  EXPECT_EQ(active_web_contents(), original_tab);
++  EXPECT_EQ(target, original_tab->GetVisibleURL());
++  EXPECT_TRUE(IsSidebarButtonSelected(*workspace));
++
++  content::TestNavigationObserver back(original_tab);
++  ASSERT_TRUE(original_tab->GetController().CanGoBack());
++  original_tab->GetController().GoBack();
++  back.Wait();
++  EXPECT_EQ(start, original_tab->GetLastCommittedURL());
++  EXPECT_EQ(active_web_contents(), original_tab);
++  EXPECT_FALSE(IsSidebarButtonSelected(*workspace));
++  EXPECT_EQ(tabs->count(), original_count);
 +}
 +
 +}  // namespace

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index 67fdce98388217ee031a9f1eb1c187a813a823da..057d6b26e7fbdf3fd2d3c7648e55f603223bad36 100644
+index 67fdce98388217ee031a9f1eb1c187a813a823da..7de711ac4258f3e2054c0082c40487919c55902a 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 @@ -29,6 +29,7 @@
@@ -36,7 +36,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..057d6b26e7fbdf3fd2d3c7648e55f603
  
    // Keep the width of the tabstrip stable when possible; allocate as much space
    // as possible to it (up to its maximum).
-@@ -630,6 +632,16 @@ int BrowserViewTabbedLayoutImpl::GetCollapsedVerticalTabStripRelativeTop()
+@@ -630,6 +632,15 @@ int BrowserViewTabbedLayoutImpl::GetCollapsedVerticalTabStripRelativeTop()
    return std::max(exclusion_height, provisional_toolbar_height);
  }
  
@@ -46,14 +46,13 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..057d6b26e7fbdf3fd2d3c7648e55f603
 +      delegate().GetBrowserWindowState() == WindowState::kFullscreen) {
 +    return 0;
 +  }
-+  return LeftSidebarView::kWidth +
-+         GetLayoutConstant(LayoutConstant::kSidePanelInset);
++  return LeftSidebarView::kWidth;
 +}
 +
  gfx::Size BrowserViewTabbedLayoutImpl::GetMinimumSize(
      const views::View* host) const {
    auto params = delegate().GetBrowserLayoutParams(/*use_browser_bounds=*/true);
-@@ -654,10 +666,12 @@ gfx::Size BrowserViewTabbedLayoutImpl::GetMinimumSize(
+@@ -654,10 +665,12 @@ gfx::Size BrowserViewTabbedLayoutImpl::GetMinimumSize(
  
    // This assumes a horizontal tabstrip. There is also a hard minimum on the
    // width of the browser defined by `kMainBrowserContentsMinimumWidth`.
@@ -68,7 +67,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..057d6b26e7fbdf3fd2d3c7648e55f603
  
    // Maybe adjust for additional padding when the side panel is visible.
    if (side_panel_size.width() > 0 && !delegate().IsActiveTabSplit()) {
-@@ -899,6 +913,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -899,6 +912,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      }
    }
  
@@ -77,7 +76,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..057d6b26e7fbdf3fd2d3c7648e55f603
    // Lay out the main area background.
    ProposedLayout* main_background_layout = nullptr;
    if (IsParentedTo(views().main_background_region, views().browser_view)) {
-@@ -919,7 +935,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -919,7 +934,8 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
        main_background_bounds.Outset(gfx::Outsets::TLBR(1, 0, 0, 0));
      }
      const bool show_main_background =
@@ -87,7 +86,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..057d6b26e7fbdf3fd2d3c7648e55f603
      main_background_layout =
          &layout.AddChild(views().main_background_region, main_background_bounds,
                           show_main_background);
-@@ -1003,9 +1020,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1003,9 +1019,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      }
    }
  
@@ -98,7 +97,7 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..057d6b26e7fbdf3fd2d3c7648e55f603
  
    // Lay out top container. The top container is laid out after the
    // toolbar-height side panel with a horizontal tabstrip if the browser is wide
-@@ -1022,6 +1037,39 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1022,6 +1036,40 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      params.SetTop(top_container_layout.bounds.bottom());
    }
  
@@ -110,17 +109,18 @@ index 67fdce98388217ee031a9f1eb1c187a813a823da..057d6b26e7fbdf3fd2d3c7648e55f603
 +          vertical_tab_strip_bounds.right() - params.visual_client_area.x(), 0,
 +          std::max(0, params.visual_client_area.width() - sidebar_width));
 +      params.InsetHorizontal(tab_strip_overlap, /*leading=*/true);
-+      const int gap = GetLayoutConstant(LayoutConstant::kSidePanelInset);
++      const int pane_padding =
++          GetLayoutConstant(LayoutConstant::kSidePanelInset);
 +      // Share the vertical padding already reserved for an extension panel.
 +      const gfx::Insets pane_insets = gfx::Insets::TLBR(
 +          params.visual_client_area.y() == shadow_bounds.y()
-+              ? std::max(0, gap - shadow_overlay_insets.top())
-+              : gap,
-+          0, std::max(0, gap - shadow_overlay_insets.bottom()), 0);
++              ? std::max(0, pane_padding - shadow_overlay_insets.top())
++              : pane_padding,
++          0, std::max(0, pane_padding - shadow_overlay_insets.bottom()), 0);
 +      params.Inset(pane_insets);
-+      sidebar_bounds = gfx::Rect(params.visual_client_area.origin(),
-+                                 gfx::Size(LeftSidebarView::kWidth,
-+                                           params.visual_client_area.height()));
++      sidebar_bounds = gfx::Rect(
++          params.visual_client_area.origin(),
++          gfx::Size(sidebar_width, params.visual_client_area.height()));
 +      params.InsetHorizontal(sidebar_width, /*leading=*/true);
 +      InsetHorizontal(
 +          unclipped_contents_region,
