@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/browser_view_browsertest.cc b/chrome/browser/ui/views/frame/browser_view_browsertest.cc
-index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..6f78b481cd1bc38ea48da1eae0cac49a6ec2e2b6 100644
+index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..e42f11c29158829857445622ad83d989d2b01f35 100644
 --- a/chrome/browser/ui/views/frame/browser_view_browsertest.cc
 +++ b/chrome/browser/ui/views/frame/browser_view_browsertest.cc
 @@ -6,12 +6,14 @@
@@ -76,7 +76,7 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..6f78b481cd1bc38ea48da1eae0cac49a
  #include "ui/views/test/views_test_utils.h"
  #include "url/url_constants.h"
  
-@@ -387,6 +402,215 @@ class TestTabModalConfirmDialogDelegate : public TabModalConfirmDialogDelegate {
+@@ -387,6 +402,224 @@ class TestTabModalConfirmDialogDelegate : public TabModalConfirmDialogDelegate {
  };
  }  // namespace
  
@@ -120,10 +120,13 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..6f78b481cd1bc38ea48da1eae0cac49a
 +  EXPECT_EQ(toggle->GetTooltipText(), u"收起左侧功能面板");
 +
 +  const auto toggle_size = toggle->GetPreferredSize({});
-+  const int expanded_width = browser_view()->contents_container()->width();
++  auto* const contents = browser_view()->contents_container();
++  auto* const web_view = browser_view()->GetContentsView();
++  ASSERT_TRUE(web_view);
++  const gfx::Rect expanded_bounds = contents->bounds();
++  const gfx::Rect expanded_web_bounds = web_view->GetBoundsInScreen();
 +  const int expanded_minimum_width = browser_view()->GetMinimumSize().width();
-+  EXPECT_EQ(browser_view()->contents_container()->x(),
-+            sidebar->bounds().right());
++  EXPECT_EQ(contents->x(), sidebar->bounds().right());
 +  gfx::Point toggle_center = toggle->GetContentsBounds().CenterPoint();
 +  views::View::ConvertPointToScreen(toggle, &toggle_center);
 +  EXPECT_EQ(toggle_center.x(), sidebar->GetBoundsInScreen().CenterPoint().x());
@@ -145,8 +148,13 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..6f78b481cd1bc38ea48da1eae0cac49a
 +  EXPECT_FALSE(sidebar->expanded());
 +  EXPECT_EQ(toggle->GetTooltipText(), u"展开左侧功能面板");
 +  EXPECT_EQ(toggle_size, toggle->GetPreferredSize({}));
-+  EXPECT_EQ(browser_view()->contents_container()->width(),
-+            expanded_width + LeftSidebarView::kWidth);
++  EXPECT_EQ(contents->width(),
++            expanded_bounds.width() + LeftSidebarView::kWidth);
++  EXPECT_EQ(contents->y(), expanded_bounds.y());
++  EXPECT_EQ(contents->height(), expanded_bounds.height());
++  const gfx::Rect collapsed_web_bounds = web_view->GetBoundsInScreen();
++  EXPECT_EQ(collapsed_web_bounds.y(), expanded_web_bounds.y());
++  EXPECT_EQ(collapsed_web_bounds.height(), expanded_web_bounds.height());
 +  EXPECT_EQ(browser_view()->GetMinimumSize().width(),
 +            expanded_minimum_width - LeftSidebarView::kWidth);
 +
@@ -165,7 +173,8 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..6f78b481cd1bc38ea48da1eae0cac49a
 +  views::test::ButtonTestApi(toggle).NotifyDefaultMouseClick();
 +  views::test::RunScheduledLayout(browser_view());
 +  EXPECT_TRUE(sidebar->GetVisible());
-+  EXPECT_EQ(browser_view()->contents_container()->width(), expanded_width);
++  EXPECT_EQ(contents->bounds(), expanded_bounds);
++  EXPECT_EQ(web_view->GetBoundsInScreen(), expanded_web_bounds);
 +}
 +
 +IN_PROC_BROWSER_TEST_F(BrowserViewTest, LeftSidebarFrameWithSplitView) {
