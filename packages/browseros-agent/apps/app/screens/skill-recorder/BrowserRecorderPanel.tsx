@@ -8,7 +8,7 @@ import {
   Square,
   WandSparkles,
 } from 'lucide-react'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -19,6 +19,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { useAgentServerUrl } from '@/modules/browseros/agent-server-url.hooks'
 import {
   flushRecordingInput,
@@ -178,23 +179,15 @@ type RecorderSurface =
   | {
       tabId: number
       embedded?: undefined
-      browserContent?: never
       onGenerated?: never
     }
   | {
       tabId?: never
       embedded: EmbeddedBrowser
-      browserContent: ReactNode
       onGenerated: () => void
     }
 
-function RecorderEventLog({
-  status,
-  embedded,
-}: {
-  status?: RecorderPanelStatus
-  embedded: boolean
-}) {
+function RecorderEventLog({ status }: { status?: RecorderPanelStatus }) {
   const eventLog = useRef<HTMLOListElement>(null)
   const events = recordingEventsForDisplay(status?.events ?? [])
   const eventCount = status
@@ -209,7 +202,7 @@ function RecorderEventLog({
   return (
     <section
       aria-label="操作事件"
-      className={`flex min-h-0 flex-col gap-2 p-3 ${embedded ? 'h-32 shrink-0' : 'flex-1'}`}
+      className="flex min-h-0 flex-1 flex-col gap-2 p-3"
     >
       <div className="flex items-center justify-between gap-2 text-xs">
         <h2 className="font-bold">操作事件</h2>
@@ -323,7 +316,6 @@ export function BrowserRecorderPanel(props: RecorderTab & RecorderSurface) {
     sourceTabId,
     tabId,
     embedded,
-    browserContent,
     onGenerated,
   } = props
   const { baseUrl, error: serviceError } = useAgentServerUrl(5000)
@@ -387,9 +379,12 @@ export function BrowserRecorderPanel(props: RecorderTab & RecorderSurface) {
   return (
     <section
       aria-label="技能录制器"
-      className={`flex min-h-0 flex-col bg-white text-slate-800 dark:bg-slate-950 dark:text-slate-100 ${embedded ? 'overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800' : 'h-dvh'}`}
+      className={cn(
+        'flex min-h-0 min-w-0 flex-col bg-white text-slate-800 dark:bg-slate-950 dark:text-slate-100',
+        !embedded && 'h-dvh',
+      )}
     >
-      <header className="space-y-2 border-slate-200 border-b bg-slate-50 px-3 py-3 dark:border-slate-800 dark:bg-slate-900">
+      <header className="shrink-0 space-y-2 border-slate-200 border-b bg-slate-50 px-3 py-3 dark:border-slate-800 dark:bg-slate-900">
         <p
           className="truncate text-slate-500 text-xs dark:text-slate-400"
           title={taskName}
@@ -402,13 +397,7 @@ export function BrowserRecorderPanel(props: RecorderTab & RecorderSurface) {
           submittedAt={command.submittedAt}
           hasError={!!error}
         />
-        <div
-          className={
-            embedded
-              ? 'grid max-w-sm grid-cols-2 gap-2'
-              : 'grid grid-cols-2 gap-2'
-          }
-        >
+        <div className="grid grid-cols-2 gap-2">
           <Button
             type="button"
             size="sm"
@@ -451,11 +440,7 @@ export function BrowserRecorderPanel(props: RecorderTab & RecorderSurface) {
             )}
           </Button>
         </div>
-        <div
-          className={
-            embedded ? 'grid max-w-2xl grid-cols-2 gap-2' : 'space-y-1.5 pt-0.5'
-          }
-        >
+        <div className="space-y-1.5 pt-0.5">
           {markerActions.map(({ kind, shortcut, label, Icon }) => (
             <button
               key={kind}
@@ -497,11 +482,9 @@ export function BrowserRecorderPanel(props: RecorderTab & RecorderSurface) {
         )}
       </header>
 
-      {browserContent}
+      <RecorderEventLog status={status} />
 
-      <RecorderEventLog status={status} embedded={!!embedded} />
-
-      <footer className="border-slate-200 border-t p-3 dark:border-slate-800">
+      <footer className="shrink-0 border-slate-200 border-t p-3 dark:border-slate-800">
         <Button
           type="button"
           size="sm"

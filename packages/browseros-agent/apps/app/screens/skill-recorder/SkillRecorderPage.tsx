@@ -77,6 +77,7 @@ export function SkillRecorderPage() {
   const { baseUrl, error: serviceError } = useAgentServerUrl(5000)
   const [opening, setOpening] = useState(false)
   const [embedded, setEmbedded] = useState<{ taskId: string; url: string }>()
+  const recording = embedded?.taskId === selectedTask?.id ? embedded : undefined
   const openingRecorder = useRef(false)
   const canRecord = !opening
   const taskToDelete =
@@ -157,11 +158,18 @@ export function SkillRecorderPage() {
   )
 
   return (
-    <main className="min-h-screen space-y-2.5 bg-slate-100 p-4 dark:bg-slate-950">
+    <main
+      className={cn(
+        'bg-slate-100 p-4 dark:bg-slate-950',
+        recording
+          ? 'flex h-dvh min-h-96 flex-col gap-2.5'
+          : 'min-h-screen space-y-2.5',
+      )}
+    >
       {(storageError || serviceError) && (
         <p
           role="alert"
-          className="wrap-anywhere rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-800 text-xs dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200"
+          className="wrap-anywhere shrink-0 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-800 text-xs dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200"
         >
           {storageError ?? serviceError?.message}
         </p>
@@ -176,11 +184,11 @@ export function SkillRecorderPage() {
           onRecord={() => recordTask(selectedTask)}
           onLinkSkill={() => setLinking(true)}
           recordingArea={
-            embedded?.taskId === selectedTask.id && (
+            recording && (
               <EmbeddedRecorder
                 taskId={selectedTask.id}
                 taskName={selectedTask.name}
-                initialUrl={embedded.url}
+                initialUrl={recording.url}
                 onClose={() => setEmbedded(undefined)}
               />
             )
