@@ -1,5 +1,5 @@
 import { BookOpen, Bot, Layout, ShieldCheck } from 'lucide-react'
-import type { FC } from 'react'
+import { type FC, useLayoutEffect, useRef } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { AttachmentViewerLayout } from '@/components/chat/AttachmentViewer'
@@ -79,6 +79,14 @@ async function sendHomeMessageToSidePanel(input: ConversationInputSendInput) {
 
 export const AgentCommandHome: FC = () => {
   const navigate = useNavigate()
+  const homeMounted = useRef(false)
+  useLayoutEffect(() => {
+    homeMounted.current = true
+    return () => {
+      homeMounted.current = false
+    }
+  }, [])
+
   const recordedTasks = useRecordedAutomationTasks()
   const { supports, isLoading: capabilitiesLoading } = useCapabilities()
   const supportsInlineChat = supports(Feature.NEWTAB_CHAT_SUPPORT)
@@ -102,17 +110,26 @@ export const AgentCommandHome: FC = () => {
         entry.id === selectedProvider.id,
     )
     if (!target) return
+
+    // 原生左栏可能先更新地址，再由路由卸载旧首页。两处都要确认，避免迟到的提交打开聊天页。
+    const sourceHash = window.location.hash
+    const isCurrentHome = () =>
+      homeMounted.current && window.location.hash === sourceHash
+
     try {
       // 财务凭据须先交给本地安全通道处理，避免随消息进入 URL 或聊天记录。
       if (target.kind === 'llm')
         input = { ...input, ...(await prepareFinanceDraft(input)) }
     } catch {
+      if (!isCurrentHome()) return
       toast.error(
         '无法安全接收登录凭据，请更新浏览器，或仅发送取数指令后通过专用表单输入。',
       )
       return
     }
+    if (!isCurrentHome()) return
     await selectChatTarget(target)
+    if (!isCurrentHome()) return
     if (target.kind === 'llm' && llmRoutingMode === 'sidepanel') {
       await sendHomeMessageToSidePanel(input)
       return
