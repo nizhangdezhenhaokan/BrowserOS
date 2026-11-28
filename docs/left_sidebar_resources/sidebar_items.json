@@ -45,7 +45,7 @@
     "id": "settings",
     "name": "设置",
     "icon": "settings.svg",
-    "url": "",
+    "url": "chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/settings/ai",
     "group": "bottom"
   }
 ]

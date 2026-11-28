@@ -1,6 +1,6 @@
 diff --git a/chrome/browser/ui/views/frame/left_sidebar_view.cc b/chrome/browser/ui/views/frame/left_sidebar_view.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..453b449ad6e141f3bf58f515bfe23f5d32a85be8
+index 0000000000000000000000000000000000000000..f3f38d90b215ae9cac74325fbd87e90131174f3a
 --- /dev/null
 +++ b/chrome/browser/ui/views/frame/left_sidebar_view.cc
 @@ -0,0 +1,285 @@
@@ -97,7 +97,7 @@ index 0000000000000000000000000000000000000000..453b449ad6e141f3bf58f515bfe23f5d
 +    {u"定时任务中心",
 +     "chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/scheduled",
 +     Group::kCapabilities, 0, &kGensideaiSidebarScheduleIcon},
-+    {u"设置", "", Group::kSystem, 0, &kGensideaiSidebarSettingsIcon},
++    {u"设置", "chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/settings/ai", Group::kSystem, 0, &kGensideaiSidebarSettingsIcon},
 +};
 +
 +bool MatchesItem(const GURL& url, const GURL& target) {
