@@ -1,0 +1,249 @@
+import { expect, test } from 'bun:test'
+import type { ExecutionContext } from '@browseros/harness-core-api/execution-context'
+import { createHookRegistry } from '../../src/hooks/hook-registry'
+import type { HookDefinition, HookDiagnostic } from '../../src/hooks/hook-types'
+import { createToolRegistry } from '../../src/tools/tool-registry'
+
+const definition: HookDefinition<'tool/before-execute'> = {
+  hookName: 'tool/before-execute',
+  handlerId: 'first',
+  ownerId: 'owner',
+  profileId: 'profile',
+  scopeId: 'tools',
+  capabilities: [],
+  priority: 0,
+  timeoutMs: 1000,
+}
+const descriptor = createToolRegistry().register(
+  {
+    toolName: 'counter',
+    revision: '1',
+    namespace: 'test',
+    ownerId: 'tool-owner',
+    scopeId: 'tools',
+    schemaVersion: 1,
+    description: '',
+    inputSchema: { type: 'integer' },
+    outputSchema: { type: 'integer' },
+    effects: ['read'],
+    requiredCapabilities: ['counter'],
+    timeoutMs: 1000,
+    concurrencyKey: null,
+    idempotency: 'none',
+  },
+  {
+    execute: async () => {
+      throw new Error('本测试不派发工具')
+    },
+  },
+).descriptor
+
+function fixture() {
+  const diagnostics: HookDiagnostic[] = []
+  const registry = createHookRegistry({
+    hostEpoch: 'host',
+    maxRegistrations: 8,
+    maxPendingObservers: 2,
+    onDiagnostic: (event) => {
+      diagnostics.push(event)
+    },
+  })
+  const signal = new AbortController().signal
+  const context: ExecutionContext = {
+    hostEpoch: 'host',
+    signal,
+    principal: { profileId: 'profile', subjectId: 'subject' },
+    authorization: { scopeId: 'policy', policyRevision: '1', readOnly: true },
+    budget: {
+      accountId: 'budget',
+      limits: {
+        maxSteps: null,
+        maxModelAttempts: null,
+        maxToolCalls: null,
+        maxInputTokens: null,
+        maxOutputTokens: null,
+        timeoutMs: null,
+        maxConcurrency: null,
+        maxArtifactBytes: null,
+      },
+    },
+    deadlineAt: null,
+    resources: { scopeId: 'resources', workspace: null, references: [] },
+  }
+  return { registry, context, diagnostics }
+}
+
+test('Hook 固定 priority/handlerId 顺序并隔离 Profile、scope 和能力', async () => {
+  const f = fixture()
+  const trace: string[] = []
+  for (const [handlerId, priority] of [
+    ['b', 0],
+    ['a', 0],
+    ['z', -1],
+  ] as const)
+    f.registry.register(
+      { ...definition, handlerId, priority },
+      ({ arguments: value }) => {
+        trace.push(handlerId)
+        return Number(value) + 1
+      },
+    )
+  for (const extra of [
+    { profileId: 'other' },
+    { scopeId: 'other' },
+    { capabilities: ['missing'] },
+  ])
+    f.registry.register(
+      { ...definition, ...extra, handlerId: JSON.stringify(extra) },
+      () => {
+        throw new Error('不应跨范围调用')
+      },
+    )
+  const snapshot = f.registry.captureTurn(f.context.signal)
+  snapshot.bind(f.context)
+  try {
+    expect(
+      await f.registry
+        .beginTool(f.context)
+        .transform(descriptor, 1, f.context.signal, 128),
+    ).toBe(4)
+    expect(trace).toEqual(['z', 'a', 'b'])
+    expect(f.diagnostics).toEqual([])
+  } finally {
+    snapshot.dispose()
+    await f.registry.drain()
+  }
+})
+
+test('旧 Turn 持有原集合，撤销与同名重注册仅影响新 Turn', async () => {
+  const f = fixture()
+  const old = f.registry.register(
+    definition,
+    ({ arguments: value }) => Number(value) + 1,
+  )
+  const snapshot = f.registry.captureTurn(f.context.signal)
+  snapshot.bind(f.context)
+  let disposed = false
+  const disposing = old.dispose().then(() => {
+    disposed = true
+  })
+  f.registry.register(definition, ({ arguments: value }) => Number(value) + 10)
+  const next = { ...f.context, signal: new AbortController().signal }
+  const newer = f.registry.captureTurn(next.signal)
+  newer.bind(next)
+  try {
+    expect(newer.revision).toBeGreaterThan(snapshot.revision)
+    expect(
+      await f.registry
+        .beginTool(f.context)
+        .transform(descriptor, 1, f.context.signal, 128),
+    ).toBe(2)
+    expect(
+      await f.registry
+        .beginTool(next)
+        .transform(descriptor, 1, next.signal, 128),
+    ).toBe(11)
+    expect(disposed).toBe(false)
+  } finally {
+    snapshot.dispose()
+    newer.dispose()
+    await disposing
+  }
+  expect(disposed).toBe(true)
+  await old.dispose()
+})
+
+test.each(['timeout', 'cancelled'] as const)(
+  '%s 不抛弃原任务，也不继续后续变换',
+  async (code) => {
+    const f = fixture()
+    const entered = Promise.withResolvers<AbortSignal>()
+    const release = Promise.withResolvers<number>()
+    const registration = f.registry.register(
+      { ...definition, timeoutMs: code === 'timeout' ? 15 : 1000 },
+      ({ signal }) => {
+        entered.resolve(signal)
+        return release.promise
+      },
+    )
+    let later = false
+    f.registry.register(
+      { ...definition, handlerId: 'later', priority: 1 },
+      () => {
+        later = true
+        return 0
+      },
+    )
+    const snapshot = f.registry.captureTurn(f.context.signal)
+    snapshot.bind(f.context)
+    const run = f.registry.beginTool(f.context)
+    const cancelled = new AbortController()
+    const failed = run
+      .transform(descriptor, 1, cancelled.signal, 128)
+      .catch((error) => error)
+    const signal = await entered.promise
+    if (code === 'cancelled') cancelled.abort()
+    expect(await failed).toBeInstanceOf(Error)
+    expect(signal.aborted).toBe(true)
+    expect(later).toBe(false)
+    expect(f.diagnostics.map((d) => d.code)).toEqual([code])
+    snapshot.dispose()
+    let drained = false
+    const closing = Promise.all([
+      run.finished(),
+      f.registry.drain(),
+      registration.dispose(),
+    ]).then(() => {
+      drained = true
+    })
+    await Bun.sleep(5)
+    expect(drained).toBe(false)
+    release.resolve(5)
+    await closing
+    expect(drained).toBe(true)
+  },
+)
+
+test.each([undefined, { value: () => {} }, 'x'.repeat(129)])(
+  '变换非法或超限输出失败且不继续',
+  async (output) => {
+    const f = fixture()
+    f.registry.register(definition, () => output)
+    const snapshot = f.registry.captureTurn(f.context.signal)
+    snapshot.bind(f.context)
+    try {
+      await expect(
+        f.registry
+          .beginTool(f.context)
+          .transform(descriptor, 1, f.context.signal, 128),
+      ).rejects.toThrow('Hook 变换结果')
+      expect(f.diagnostics.map((d) => d.code)).toEqual(['invalid-output'])
+    } finally {
+      snapshot.dispose()
+      await f.registry.drain()
+    }
+  },
+)
+
+test('缺少快照、跨 Host、重复注册和非法期限明确拒绝', async () => {
+  const f = fixture()
+  expect(() => f.registry.beginTool(f.context)).toThrow('快照')
+  f.registry.register(definition, () => 1)
+  expect(() => f.registry.register(definition, () => 2)).toThrow('重复')
+  expect(() =>
+    f.registry.register({ ...definition, timeoutMs: 0 }, () => 2),
+  ).toThrow('元数据')
+  const snapshot = f.registry.captureTurn(f.context.signal)
+  snapshot.bind(f.context)
+  expect(() =>
+    f.registry.beginTool({
+      ...f.context,
+      principal: { ...f.context.principal, profileId: 'other' },
+    }),
+  ).toThrow('快照')
+  expect(() => f.registry.captureTurn(f.context.signal)).toThrow('独立')
+  expect(() =>
+    f.registry.beginTool({ ...f.context, hostEpoch: 'other' }),
+  ).toThrow('快照')
+  snapshot.dispose()
+})

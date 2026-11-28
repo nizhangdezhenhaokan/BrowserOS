@@ -105,6 +105,11 @@ export interface SqliteStorageOptions {
   readonly hostEpoch: PersistenceScope['hostEpoch']
   /** 已有 owner 时才调用；省略即拒绝接管。 */
   readonly verifyPreviousHost?: VerifyPreviousSqliteHost
+  /** 维护启动时显式指定的可信写范围。重新授权后在同一事务恢复缺失 Item。 */
+  readonly rebuildItemProjections?: readonly Extract<
+    PersistenceScope,
+    { access: 'write' }
+  >[]
   readonly resolveAccess: StorageAccessResolver
   readonly projector: StorageProjector
   readonly limits: SqliteStorageLimits

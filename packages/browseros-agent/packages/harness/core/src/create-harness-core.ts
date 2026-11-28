@@ -55,7 +55,7 @@ export type HarnessCoreStartupCheck = (
   context: HarnessCoreStartupContext,
 ) => Promise<void>
 
-/** 当前实际消费的窄构造参数；八项基础类型保持原形，不强制装配未消费的观察/模型服务。 */
+/** 当前实际消费的窄构造参数；八项基础类型保持原形，直接构造可省略观察面。 */
 export type HarnessCoreDependencies = Pick<
   CoreDependencies,
   'hostEpoch' | 'callerAccess' | 'persistence' | 'clock' | 'ids' | 'drivers'
@@ -65,6 +65,8 @@ export type HarnessCoreDependencies = Pick<
     TurnControllerDependencies,
     | 'resolveOwnerScope'
     | 'scopeRegistry'
+    | 'hooks'
+    | 'observability'
     | 'authorizeDispatch'
     | 'verifySettlement'
     | 'verifyWait'
@@ -135,7 +137,9 @@ function capture(input: HarnessCoreDependencies) {
         typeof name !== 'string' ||
         (!required.includes(name as (typeof required)[number]) &&
           name !== 'verifyWait' &&
-          name !== 'scopeRegistry'),
+          name !== 'scopeRegistry' &&
+          name !== 'observability' &&
+          name !== 'hooks'),
     )
   )
     throw new Error('Core 构造参数字段不匹配')
@@ -270,6 +274,10 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
     const registry = createDriverRegistry(
       values.drivers as CoreDependencies['drivers'],
     )
+    // 只向运行服务移交观察面，关闭和统计留在 Host。
+    const observability = values.observability as
+      | CoreDependencies['observability']
+      | undefined
     const common = { hostEpoch, callerAccess, persistence, clock }
     const admissionResolver = createAdmissionResolver(
       callerAccess,
@@ -284,6 +292,7 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
     })
     const admission = createTurnAdmission({
       ...common,
+      ...(observability ? { observability } : {}),
       ids,
       driverRegistry: registry,
       admissionResolver,
@@ -294,6 +303,7 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
     })
     const turns = createTurnController({
       ...common,
+      ...(observability ? { observability } : {}),
       admission,
       reconciliation,
       driverRegistry: registry,
@@ -306,6 +316,13 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
       scheduleDeadline,
       limits: values.limits as TurnControllerDependencies['limits'],
       ...(verifyWait ? { verifyWait } : {}),
+      ...(values.hooks
+        ? {
+            hooks: values.hooks as NonNullable<
+              TurnControllerDependencies['hooks']
+            >,
+          }
+        : {}),
     })
     controller = turns
 

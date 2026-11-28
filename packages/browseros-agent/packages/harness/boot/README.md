@@ -1,11 +1,14 @@
 # Harness Boot
 
-`@browseros/harness-boot` 是 Harness 的 Host 静态装配包。`createCoreBootstrap()` 按依赖顺序装配 SQLite、Core 和可选的工具运行服务。工具接线使用 `createResolveToolPolicy()` 读取产品 Host 提供的权威状态。
+`@browseros/harness-boot` 提供 Harness Host 的静态与 Cordis 装配。`createCoreBootstrap()` 按依赖顺序装配 SQLite、Core 和可选的工具运行服务，`createPluginBootstrap()` 通过薄插件调用同一工厂。工具接线使用 `createResolveToolPolicy()` 读取产品 Host 提供的权威状态。
 
 | 文件 | 职责 |
 | --- | --- |
 | [core-bootstrap.ts](src/core-bootstrap.ts) | 装配 SQLite、Core、工具策略与账本，提供 Host 启停句柄 |
+| [plugin-bootstrap.ts](src/plugin-bootstrap.ts) | 按依赖顺序组合静态插件，返回同一 CoreBootstrap 契约 |
+| [plugins/core-plugin.ts](src/plugins/core-plugin.ts) | 持有唯一 Core 实例，向插件发布借用服务，登记构造回滚 |
 | [lifecycle/host-lifecycle.ts](src/lifecycle/host-lifecycle.ts) | 管理产品 Host 就绪、控制面接纳、启动回滚和关闭顺序 |
+| [lifecycle/shutdown-task.ts](src/lifecycle/shutdown-task.ts) | 共享原关闭任务，独立处理每次等待的取消、期限与时钟异常 |
 | [lifecycle/startup-recovery.ts](src/lifecycle/startup-recovery.ts) | 将可信恢复工作集、原批次核对和排空屏障接入启动检查 |
 | [read-current-tool-policy.ts](src/factories/read-current-tool-policy.ts) | 用活跃 Turn 登记与资源 owner 的当前规则实现 Host 查询 |
 | [thread-tool-policy-owner.ts](src/factories/thread-tool-policy-owner.ts) | 为活跃根 Turn 签发和撤销当前 Thread 的只读授权，提供当前策略读面 |
@@ -13,24 +16,45 @@
 | [verify-dispatch-claim.ts](src/factories/verify-dispatch-claim.ts) | 在派发占用事务内核对原执行、接纳授权及工具次数预算 |
 | [resolve-tool-policy.ts](src/factories/resolve-tool-policy.ts) | 按权威读取结果核对主体、执行及祖先链，组装策略快照 |
 | [core-bootstrap.test.ts](tests/core-bootstrap.test.ts) | 用真实 SQLite 验证启停、权威复核、审批消费和重开 |
+| [plugin-bootstrap.test.ts](tests/plugin-bootstrap.test.ts) | 验证单实例、依赖消费者、插件回滚及排空后释放 |
+| [composition-equivalence.test.ts](tests/composition-equivalence.test.ts) | 同 fixtures 下对比真实 WS、正式 Client、持久事件、投影和工具结果 |
 | [resolve-tool-policy.test.ts](tests/resolve-tool-policy.test.ts) | 验证范围绑定、祖先约束、撤权、过期和版本更新 |
 
 目录沿用 [实施方案 §15.2](../../../GensideAI_Native_Harness_Implementation_V1.md#152-harness-workspace-包目录)，包与 TypeScript 配置沿用现有 [Core](../core/package.json) 的工作区约定。
 
-## 待填充的文件骨架
+## Cordis 装配与实例所有权
 
-空文件对应已有接线点和规划阶段，后续按工作包顺序填充。 [实施方案 §16.4](../../../GensideAI_Native_Harness_Implementation_V1.md#164-按新顺序拆分的可评审工作包)
+从 `@browseros/harness-boot/plugin-bootstrap` 导入 `createPluginBootstrap(options, extensions?)`，返回与静态装配相同的 `start()`、门面、审批、Driver 描述、`stop()` 与 `shutdown()`。Core 插件只调用一次原 Core 工厂，数据库、执行器和持久化端口继续由该工厂装配。Host 独占生命周期句柄；其他插件声明 `inject: [CORE_SERVICE]` 后，通过 `getCoreServices(ctx)` 借用原 `facade`、`approvals`、`respondApproval` 与 `driverDescriptors`。
 
-| 文件 | 计划职责 |
+`extensions` 使用 Cordis 模块现有的静态入口表和实例配置：
+
+| 字段 | 用法 |
 | --- | --- |
-| [plugin-bootstrap.ts](src/plugin-bootstrap.ts) | Cordis 阶段的插件装配入口 |
-| [plugins/core-plugin.ts](src/plugins/core-plugin.ts) | Cordis 阶段的 Core 服务绑定 |
+| `catalog` | 可信插件定义；整批配置在取得 Core 资源前校验 |
+| `beforeCore` | 工具和其他前置服务的实例，先注册再构造 Driver |
+| `afterCore` | 借用 Core 服务的消费者实例 |
+| `toolRegistry` | 插件使用的完整注册表，启用工具时必须与 `options.tools.executor.registry` 为同一实例 |
+| `scopedServices` | 按 `scopeId` 隔离的业务服务；Core 服务必须在 Host 内共享 |
+
+未提供工具注册表时不发布对应 Cordis 服务，缺失必需依赖会拒绝装配。Core 服务发布时尚未启动，门面仍受原启动与恢复检查约束。配置、插件应用或依赖就绪检查失败会按逆序回收原注册；Core 构造成功后立即登记 effect，后续服务发布失败也会关闭原实例。
+
+正常关闭依次停止接纳、排空控制面、排空 Core 执行、逆序释放插件，最后关闭 SQLite。Core 插件的 disposer 在正常排空后只撤销服务，避免递归关闭。插件构造失败时则通过原 Core 的关闭句柄回收未启动实例。Model、Driver 与工具资源仍遵循原 owner 契约，插件贡献的注册由所属 Fiber 精确撤销。
+
+插件异步释放超时或等待被取消时，`shutdown()` 返回 `incomplete`，保留原清理任务和数据库资格。下次调用可以继续等待；实际 disposer 抛错会使关闭拒绝并保留 SQLite。Core 工厂的可选 `beforeStorageClose` 回调用于这一排空后、存储关闭前的释放阶段。
+
+### 工具 Hook 接线
+
+Host 创建一个 `createHookRegistry({ hostEpoch, maxRegistrations, maxPendingObservers, onDiagnostic })`，通过 `bootstrap.core.hooks` 提供。静态和 Cordis 装配将该原实例同时交给 TurnController 与 ToolExecutor；未配置时沿用原执行路径。Plugin Bootstrap 自动把它发布为 `HOOK_REGISTRY_SERVICE`，Hook 插件声明对应 inject 后调用 `registerPluginHook()`。插件实例 owner/scope 绑定注册，业务定义另行指定 Profile 和适用能力。
+
+Core 在接纳开始前固定集合，工具消费同一原执行的快照。关闭时先排空 Core，再等待 Registry 的独立观察任务，随后释放插件和 SQLite。观察超时仍在运行时 `shutdown()` 可以返回 `incomplete`；再次关闭继续等待原任务。静态 Host 自己持有注册返回的 disposer，Cordis 注册由所属 Fiber 持有。[Hook 契约与复用](../core/README.md#最小工具-hookregistry)
 
 ## Core 启停装配
 
 从 `@browseros/harness-boot/core-bootstrap` 导入 `createCoreBootstrap()`。工厂取得 SQLite 写入资格并使用 Core 的公共投影版本。Core、PolicyService 和工具账本借用同一个持久化实例，准备、派发和事件时间共用 Host 时钟。
 
-基础装配直接提供实际 Driver 列表。Core 注册表校验并捕获描述，Boot 将描述随就绪服务提供给 WebSocket。启用工具时，Host 提供 Registry、`readCurrent`、工具资源及动作解析、`notifyApproval`、账本访问范围和占用事务内的 owner 与预算校验。Boot 向 `createDrivers(executor, persistence)` 提供统一 ToolExecutor 和同一 SQLite 持久化端口。NativeLoopDriver 借用这两个端口，Host 注入 Model、Context、可选的 Compaction 及每轮固定设置。Driver 在 `DriverRun.finished` 确认本轮模型和工具活动退出。SQLite 的关闭权由 Boot 持有。Host 可使用既有的 `waitForApproval` 注入服务。 [NativeLoopDriver](../core/README.md#nativeloopdriver)
+基础装配直接提供实际 Driver 列表。Core 注册表校验并捕获描述，Boot 将描述随就绪服务提供给 WebSocket。启用工具时，Host 提供 Registry、`readCurrent`、工具资源及动作解析、`notifyApproval`、账本访问范围和占用事务内的 owner 与预算校验。Boot 向 `createDrivers(executor, persistence, observability)` 提供统一 ToolExecutor、同一 SQLite 持久化端口及本 Host 的观察面。NativeLoopDriver 将观察面传给模型账本，Host 注入 Model、Context、可选的 Compaction 及每轮固定设置。Driver 在 `DriverRun.finished` 确认本轮模型和工具活动退出。SQLite 的关闭权由 Boot 持有。Host 可使用既有的 `waitForApproval` 注入服务。 [NativeLoopDriver](../core/README.md#nativeloopdriver)
+
+静态和 Cordis 装配共用 `CoreBootstrapOptions.observability`。Boot 的 `readStats()` 可读取独立丢弃计数。Core、插件与 SQLite 正常关闭后，Boot 在 `stopped.diagnostics` 报告诊断排空结果，支持到期后再次等待同一后端关闭。[本地诊断选项与生命周期](../observability/README.md)
 
 工厂返回后，由 Host 调用 `start()`。可信启动检查借用同一 SQLite 端口，验证资格和恢复工作完成后开放 Core 门面。构造失败时工厂关闭已取得的 SQLite。启动检查失败时，Core 停止其入口，Host 通过原句柄调用 `shutdown()` 完成收尾。关闭期限约束 Core 的本次排空等待。未确认排空时保留原 SQLite 实例与写入资格，可再次调用关闭。确认排空后由 Storage 等待自身事务退出并释放写入资格。
 
@@ -40,11 +64,11 @@ Host 可按本次 hostEpoch 创建 ScopeRegistry，将它传给 `core.scopeRegis
 
 ## 产品 Host 启停与就绪
 
-从 `@browseros/harness-boot/lifecycle/host-lifecycle` 导入 `createHostLifecycle({ bootstrap, controlPlane, startupRollbackTimeoutMs })`。工厂取得一套 Core 与 SQLite 句柄。`start()` 先等待 Core 启动检查和恢复，再调用 `controlPlane.start({ signal, getServices })`。传输完成绑定后，`phase()` 才返回 `ready`。这个状态可用于控制面就绪探测，进程存活与浏览器连接各有独立探测。
+从 `@browseros/harness-boot/lifecycle/host-lifecycle` 导入 `createHostLifecycle({ bootstrap, controlPlane, startupRollbackTimeoutMs, composition, plugins })`。`composition` 默认 `static`，设为 `cordis` 时调用插件装配，`plugins` 提供上述可选扩展。选择在构造时固定，每次 Host 只取得一套 Core 与 SQLite 句柄。`start()` 先等待 Core 启动检查和恢复，再调用 `controlPlane.start({ signal, getServices })`。传输完成绑定后，`phase()` 才返回 `ready`。这个状态可用于控制面就绪探测，进程存活与浏览器连接各有独立探测。
 
 传输负责鉴权、挂载与跟踪在途请求。每次接纳 RPC、订阅或审批答复时调用 `getServices()`。返回 `null` 时拒绝接纳，返回句柄时可向当前 Core 门面或审批服务转发。挂载完成即可返回，接纳随后由就绪状态开放。
 
-`shutdown({ signal, deadlineAt })` 同步撤销就绪并请求 Core 停止，然后通知挂载取消。它等待原挂载退出，再关闭传输并等在途请求退出。传输的 `close()` 支持回收部分挂载和重试失败的关闭。Host 调用原 Boot 的 `shutdown()` 核对 Core 排空，随后由 Storage 排空事务并释放 SQLite 写入资格。传输和 Core 等待接受每次调用的独立取消与期限。等待未完成时保留原资源，再次调用 `shutdown()` 可以继续核对。
+`shutdown({ signal, deadlineAt })` 同步撤销就绪并请求 Core 停止，然后通知挂载取消。它等待原挂载退出，再关闭传输并等在途请求退出。传输的 `close()` 支持回收部分挂载和重试失败的关闭。Host 调用原 Boot 的 `shutdown()` 核对 Core 排空，Cordis 装配随后释放插件，再由 Storage 排空事务并释放 SQLite 写入资格。传输、Core 和插件等待接受每次调用的独立取消与期限。等待未完成时保留原资源，再次调用 `shutdown()` 可以继续核对。
 
 启动失败使用从失败时开始计算的 `startupRollbackTimeoutMs` 执行同一关闭顺序。回滚成功时 `start()` 抛出原错误，回滚未确认时同时保留启动与回滚问题。已停止的 Host 重新启动需要创建新实例。独立 Bun WebSocket 绑定已通过该入口接线。 [App Server](../app-server/README.md)
 
@@ -106,6 +130,8 @@ const readCurrent = createReadCurrentToolPolicy({
 
 ## 源码复用
 
+- 插件装配直接复用本仓库 `createCoreBootstrap()`、Cordis 的静态预检及 `startPluginRuntime()`；`shutdown-task.ts` 从原 Host 关闭观察器提取，服务于控制面与插件两个真实消费者。新增内容为 Core 薄插件、装配选择和排空后的释放接线。查阅 DeepSeek `packages/boot/app-boot/src/index.ts` 的根 Fiber 回滚，以及 Codex `codex-rs/core-plugins/src/loader.rs` 的插件加载边界；其 Profile/环境 Loader、热更新或 Rust 市场安装逻辑不符合这里的可信静态目录，未移植。实际 Context/Fiber 运行代码沿用已固定的 DeepSeek Cordis。[来源记录](../cordis/README.md#复用依据)
+
 - Host 启停直接复用 `createCoreBootstrap()`、Core 的 `stop()` / `shutdown()` 和已有启动检查。Codex `67f0994b53` 的 `ShutdownState::on_signal()` 先封闭 Turn 接纳，再等待进入中的工作，连接清理结束后才关闭线程。该路径使用 Rust 锁、Tokio 和连接任务队列，Boot 采用同一停止次序，通过就绪读面关闭传输接纳。DeepSeek Harness `47f943859b` 的 `boot()` 在挂载失败时释放根 Fiber，写入协调器借助 Cordis 逆序撤销接纳、排空并释放后端。Boot 通过显式传输句柄回收部分挂载，复用现有 Bun SQLite owner 保存未确认的关闭。 [Codex 停止接纳](../../../../../../codex/codex-rs/app-server/src/lib.rs#L266) · [Codex 连接清理](../../../../../../codex/codex-rs/app-server/src/lib.rs#L1365) · [DeepSeek Boot 回滚](../../../../../../deepseek-harness/packages/boot/app-boot/src/index.ts#L757) · [DeepSeek 写入关闭](../../../../../../deepseek-harness/packages/session/session-persistence/src/coordinator.ts#L1086)
 - 启动恢复直接复用 Core 的 `recoverTurn()`、`wait()` 和 `reconcile()`，使用既有 Boot 门禁及 SQLite Host 交接。Codex 的 `start_recovery()` 消费旧 daemon 交接名单，再通过内部线程恢复路径逐项处理。它使用 Rust/Tokio 在后台恢复运行时。DeepSeek 的 `prepareCore()` 与 `commitPrepared()` 校验已保存会话和原版本，保留已确认前缀并耐久提交收尾。该实现依赖 Cordis Session 与合成消息契约。Harness 采用同一批次核对和保留原证据的职责，按持久 Turn 中断来决定 Boot 是否可以开放。 [Codex daemon 恢复](../../../../../../codex/codex-rs/app-server/src/daemon_thread_recovery.rs#L32) · [DeepSeek 持久恢复](../../../../../../deepseek-harness/packages/session/session-persistence/src/coordinator.ts#L891) · [Core 恢复](../core/src/recovery/startup-recovery.ts)
 
@@ -131,7 +157,19 @@ const readCurrent = createReadCurrentToolPolicy({
 
 Host 生命周期用例使用测试传输与真实 Core、SQLite，覆盖启动就绪、停止时撤销接纳、挂载失败回滚、挂载期间取消与超时、重试、在途 Driver 工具退出及 SQLite 写入资格释放。
 
+上述 Core Bootstrap 用例全部在 `static`、`cordis` 下运行。同样参数化 [Native Loop SQLite/WS 联调](../storage/tests/integration/native-loop-sqlite.test.ts) 和新进程启动恢复。`composition-equivalence.test.ts` 对比同 fixtures 的 RPC、事件顺序和 seq、历史投影、审批与取消、模型次数及工具结果；只按一致映射规范化时间、随机 UUID 及由模型请求 UUID 派生的 invocationId，保留引用关系、参数摘要和业务内容。Cordis 路径的 Fake Tool 通过真实插件登记并交给同一 Executor，关闭后核对注册撤销。
+
+Windows 使用 `bun run test:harness:composition:windows`，同一 `dist/harness-c6/harness-host.exe` 分别以两种装配从临时目录运行。2026-11-28，Windows x64 / Bun 1.4.2 上两种装配均通过正式 Client 握手、能力公告核对、查询、退出码 0、端口重绑与 SQLite 后继 owner 接管。[编译验收命令](../../../apps/server/README.md#c6-windows-编译验收)
+
+2026-11-28，`bun run test:harness` 通过 10 个包的类型检查与 3,372 项测试。新增/扩展证据包括 52 项双装配 Core Bootstrap 测试、14 项双装配 Native Loop 联调、两种新进程恢复，以及 5 项插件生命周期与行为对比测试。
+
+同日工具 Hook 接线后，根 Harness 增至 3,391 项通过，10 个包类型检查通过。新增 19 项覆盖固定集合、作用域、顺序、取消/超时、变换后授权及审批、只读观察失败隔离、观察容量、历史读取和卸载/启动回滚；Windows 双装配独立 Host 验收再次通过。
+
 ## 变更记录
+
+- 2026-11-28 接入 `core.hooks`，共用一个 Registry 完成接纳、Executor 与 Cordis 接线。真实 SQLite 双装配对比参数变换、拒绝、Schema 失败、策略拒绝、观察失败及审批；接纳后的注册变更不影响本轮。变换及观察原任务未退出时保留插件资源和 SQLite，历史读取不触发 Hook。[测试](tests/hooks-composition.test.ts)
+
+- 2026-11-28 实现 Core 薄插件和 Plugin Bootstrap，Host 增加启动时装配选择。共享原服务实例与关闭观察器，插件释放位于 Core 排空和 SQLite 关闭之间；新增单实例与失败回滚测试，复用原契约进行双装配验收。生产认证、真实 Provider 及实施方案 §16.2 尚未关闭的专项核对继续单独登记。
 
 - 2026-11-25 向 WebSocket Host 发布类型化审批答复，复用现有 SQLite 提交收据、CallerAccess 和等待器唤醒。真实联调覆盖授权拒绝、批准、幂等和冲突。 [C5 验证](../app-server/README.md#变更记录)
 
@@ -151,3 +189,5 @@ Host 生命周期用例使用测试传输与真实 Core、SQLite，覆盖启动�
 - 2026-11-25 启动恢复从 SQLite 分页发现定位，由 Host 提供当前授权和隔离证明。复用 Core 单目标核对和已有 Boot 门禁，并在开门前检查遗漏。Codex 从交接文件读取候选，DeepSeek 校验原 Session revision 后提交收尾。本实现从数据库部分索引发现候选，继续对同一原接纳和事务水位核对。新进程集成测试覆盖三个遗留 Turn，Boot 测试覆盖拒绝和遗漏。 [候选发现](src/lifecycle/startup-recovery.ts) · [硬退出回归](../storage/tests/integration/crash-recovery.test.ts)
 
 - 2026-11-26 Host 控制面读取 Boot 装配的 Driver 描述，WebSocket 配置从实际注册派生能力。 [Host 服务](src/lifecycle/host-lifecycle.ts)
+
+- 2026-11-28 向两种装配接入同一观察控制器，每个 Host 独立拥有队列和关闭任务。`stopped` 增加 `diagnostics`，已有 Driver 工厂可以继续忽略第三个参数。验收覆盖后端关闭逾期、迟到拒绝和重复关闭。[双装配验收](../storage/tests/integration/observability-composition.test.ts)

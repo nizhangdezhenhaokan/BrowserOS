@@ -1,6 +1,10 @@
 import { PaginationLimitSchema } from '@browseros/harness-protocol/app/common'
 import type { SqliteStorage, SqliteStorageOptions } from './api'
-import { sqliteIdentity } from './sqlite/access-scope'
+import {
+  captureSqliteScope,
+  resolveSqliteAccessScope,
+  sqliteIdentity,
+} from './sqlite/access-scope'
 import {
   openSqliteConnection,
   type SqliteConnection,
@@ -14,6 +18,7 @@ import {
   type SqliteHostOwnership,
 } from './sqlite/host-ownership'
 import { migrateSqliteStorage } from './sqlite/migrate'
+import { rebuildSqliteItemProjections } from './sqlite/projection-rebuild'
 import { captureSqliteCheckpointProjector } from './sqlite/repositories/checkpoint-repository'
 import { scanSqliteStartupTurns } from './sqlite/repositories/turn-repository'
 import { createSqliteRepositoryViews } from './sqlite/repository-views'
@@ -58,6 +63,8 @@ export async function createSqliteStorage(
 ): Promise<SqliteStorage> {
   const { projector: source, limits: capacity, verifyPreviousHost } = options
   const hostEpoch = sqliteIdentity(options.hostEpoch)
+  const rebuildScopes =
+    options.rebuildItemProjections?.map(captureSqliteScope) ?? []
   const verify =
     verifyPreviousHost === undefined
       ? undefined
@@ -101,6 +108,24 @@ export async function createSqliteStorage(
     )
     host = ownership
     connection.applyJournalMode()
+    if (rebuildScopes.length) {
+      const scopes = []
+      for (const request of rebuildScopes) {
+        if (request.access !== 'write' || request.hostEpoch !== hostEpoch)
+          throw new Error('投影恢复需要当前 Host 的写范围')
+        scopes.push(await resolveSqliteAccessScope(resolveAccess, request))
+      }
+      // 发布连接前持有同一写锁；任何范围失败时外层收尾回滚整批。
+      ownership.beginWrite(connection.db, { access: 'write', hostEpoch })
+      for (const scope of scopes)
+        rebuildSqliteItemProjections(
+          connection.db,
+          scope,
+          projector,
+          limits.maxPageSize,
+        )
+      connection.db.query('COMMIT').run()
+    }
     const lease = createConnectionLease(connection, limits.maxPendingOperations)
     const persistence = createSqliteUnitOfWork({
       lease,

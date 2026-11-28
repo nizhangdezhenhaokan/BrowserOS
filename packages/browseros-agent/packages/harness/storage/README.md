@@ -380,6 +380,16 @@ storage.types.ts 只参与编译，覆盖真实 Core 投影器的签名兼容、
 
 Boot 已通过同一 SQLite 端口接入启动恢复。进程终止测试使用本地文件库、可控 Driver 和显式核验接线。产品 Host 负责提供实际授权、外部资源隔离证明和完整可信恢复工作集。 [Boot 启动恢复](../boot/README.md#启动恢复)
 
+维护启动时，可信 Host 可在静态或 Cordis Boot 的 `storage.rebuildItemProjections` 传入当前 Host 的写 scope 数组。Storage 重新调用 `resolveAccess`，取得写锁并核验 Host 资格，然后扫描各授权范围内的 Thread（包括已结束和内部 Thread）。每个 Thread 按事件头选择同版本检查点，核验锚点并回放后缀；没有匹配检查点时从首条事实回放。确认 Thread、Turn 与现存 Item 和回放一致后，只插入缺失的 `harness_items` 行。整批修复成功才提交并发布 Storage。再次维护启动会重新核对，已存在的行无需写入。未配置该选项的普通启动不做全库回放。
+
+此入口用于 **Item 物化行被删除、Thread/Turn 身份行和权威账本仍在** 的文件库。恢复所用检查点、后缀以及 Item 外键所引用的事实必须保留。缺少必要事实或存在冲突时启动失败，已暂存的修复回滚。授权范围较大时，同一写事务会持锁到所有目标检查完毕，可通过可信解析器限定需维护的 Thread。[实现](src/sqlite/projection-rebuild.ts) · [双装配验收](tests/integration/projection-rebuild.test.ts)
+
+恢复和历史读取直接共享原 `history-query.ts` 的固定边界回放，函数现位于 `checkpoint-repository.ts`。写回共用原 Item 行插入语句，正常业务写仍校验本事务追加的事实。Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的 Rust/sqlx 投影按 rollout 字节偏移和 ordinal 在事务内推进，本项目采用其失败回滚断言，水位沿用 Thread seq。DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 的 `restore` / `coldSnapshot` 依赖 Cordis 注册的 Session 投影单元和各自的缓存版本，这里采用版本不匹配时回读完整日志的场景，持久 Item 写入失败则终止启动。[Codex 投影事务](../../../../../../codex/codex-rs/thread-store/src/local/thread_history.rs) · [DeepSeek 单元回放](../../../../../../deepseek-harness/packages/session/session-projection/src/index.ts) · [DeepSeek 冷读取](../../../../../../deepseek-harness/packages/session/session-projection-cache/src/index.ts)
+
+模型与取消硬退出验收使用真实 NativeLoop、SQLite 和进程内 FakeModel。当模型已进入派发、独立连接可读取完整请求时，旧进程保持事件流和 `finished` 未完成。取消场景还要求模型已收到取消信号、Turn 已提交 `cancelling`。父进程收到完整标记后终止旧进程，等待其退出，再启动继任 Boot。静态与 Cordis 的四种前后组合共用断言，原事件前缀、接纳凭据、预算占用和未结算请求均保留，恢复只追加一次 `turn/settled`，重试与再次启动均无模型或工具派发。另有四项用例分别拒绝写入资格交接和旧执行退出证明。复现命令为 `bun test packages/harness/storage/tests/integration/native-loop-crash-recovery.test.ts`，在 browseros-agent 根目录运行。[验收入口](tests/integration/native-loop-crash-recovery.test.ts)
+
+该验收直接使用现有 Bun 进程终止握手、NativeLoop fixture 和 Boot 恢复扫描。DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 的 JSONL 崩溃测试与子进程夹具提供了完整标记和请求落盘断言，其 execa 用例跳过 Windows。这里将断言用于 Bun stdout 和 SQLite 独立连接。Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 在任务取消后等待退出并 join，验收据此分别观察取消信号和进程死亡。Codex daemon 的 handoff 文件用于后台恢复，本项目的 Boot 在扫描完成后开放入口。这两处上游用于行为对照。[DeepSeek 崩溃测试](../../../../../../deepseek-harness/packages/session/session-checkpoint-policy/tests/crash-recovery.e2e.ts) · [Codex 任务取消](../../../../../../codex/codex-rs/core/src/tasks/mod.rs) · [Codex daemon 恢复](../../../../../../codex/codex-rs/app-server/src/daemon_thread_recovery.rs)
+
 本次目录骨架检查（2026-11-18）：已核对 34 个具名文件及 fixtures 目录，package.json、tsconfig.json 均可解析。直接调用仓库已安装的 TypeScript 编译器，通过 `node node_modules/typescript/bin/tsc --noEmit --project packages/harness/storage/tsconfig.json` 检查，退出码为 0。该结果仅说明当前配置和占位模块可编译，没有验证运行时或编译期业务断言。
 
 api.ts 契约检查（2026-11-18）：上述 TypeScript 命令再次通过，包含新增编译期正反向断言及真实 Core 投影器签名检查；本地 Biome 对 api.ts、storage.types.ts 的格式与 lint 检查通过。首次编译暴露 Storage 尚无 workspace 依赖链接，已在被 Git 忽略的 storage/node_modules/@browseros 下建立到现有 core-api、protocol 的本地目录链接；未下载安装依赖，也未修改 bun.lock。该结果只验证声明与类型兼容，不证明授权、Host 隔离、事务或关闭行为已经实现。
@@ -428,7 +438,11 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 
 审批和派发批次（2026-11-21）新增 8 项真实 SQLite 集成测试和 1 项版本 3 升级测试。Storage 130 项、Core 1315 项和 CI 套件选择 17 项通过。两个工具窗口的独立进程测试验证重开保留原占用，并通过现有启动恢复中断原 Turn。
 
+双装配诊断验收使用同一 NativeLoop、可控模型与真实 SQLite。每个场景对照完整事件与历史、Turn 终态、三笔模型用量、两笔工具结算及工具实际执行次数。单独在 `harness_events` 插入时中止事务，核对原错误传播、零接纳与零派发。[验收脚本](tests/integration/observability-composition.test.ts)
+
 ## 变更记录
+
+- 2026-11-28 Native Loop/真实 WS 集成与新进程分页恢复使用同 fixtures 分别运行静态和 Cordis Boot。共享计数工具允许由 Fiber 注册，派发仍走原 Executor、授权和持久账本。Windows 编译验收增加双装配选择，核对两种 Host 退出后的端口重绑和同库 owner 交接；根 Harness 3,372 项通过。[Boot 对比证据](../boot/README.md#验证) · [编译验收](../../../apps/server/README.md#c6-windows-编译验收)
 
 - 2026-11-25 C5 复用已提交 SQLite 事件窗口提供 WebSocket 事件查询和回补。真实闭环同时验证持久审批、跨 Profile 行过滤、断线继续执行、完整 Item 历史和关闭。接纳与 Item 仓储先收窄事实类型，再读取其关联字段。 [端到端测试](tests/integration/native-loop-sqlite.test.ts)
 
@@ -475,3 +489,11 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 - 2026-11-25 SQLite 为取消和审批预留两笔等待操作，按类 FIFO 并限制连续控制操作数。订阅按页回补，追平后由提交提示唤醒。真实测试覆盖连接排队、并发订阅、审批和取消。 [租约测试](tests/lifecycle.test.ts) · [真实传输测试](tests/integration/native-loop-sqlite.test.ts)
 
 - 2026-11-25 增加仅 Storage owner 持有的分页启动扫描，沿用非终态 Turn 部分索引和原 Host 交接。独立进程硬退出验证新进程只凭数据库路径和自身 Host 身份发现三项遗留执行。 [硬退出回归](tests/integration/crash-recovery.test.ts)
+
+- 2026-11-27 源码联调与编译产物共用 Native Loop、FakeModel、只读工具和 SQLite 装配。Windows 验收直接观察同库的运行 owner、退出后的空 owner 和后继 owner。启动、释放与认证沿用本仓库 Boot 和 WebSocket。Codex app-server 的 Rust 启动入口及 DeepSeek SDK Server 的 Cordis Context 仅用作边界对照。[共享装配](tests/fixtures/native-loop.ts) · [进程外验收](tests/acceptance/verify-host.ts) · [构建与运行](../../../apps/server/README.md#c6-windows-编译验收)
+
+- 2026-11-28 Windows x64 / Bun 1.4.2 通过模型请求中与取消中的双装配硬退出验收，覆盖 8 个恢复组合与 4 个拒绝启动场景。`bun run test:harness` 通过 10 个包类型检查、84 个测试文件和 3,403 项测试。[专项回归](tests/integration/native-loop-crash-recovery.test.ts)
+
+- 2026-11-28 增加显式授权的 SQLite Item 投影恢复。静态及 Cordis Boot 覆盖完整日志与检查点后缀，另有跨 Thread 回滚、范围限制和冲突拒绝。Windows x64 / Bun 1.4.2 专项 6 项通过，`bun run test:harness` 通过 10 个包类型检查、85 个测试文件、3,409 项测试。复现命令为 `bun test packages/harness/storage/tests/integration/projection-rebuild.test.ts`。
+
+- 2026-11-28 补齐 CoreReady §16.2 第 10 项。静态及 Cordis 各覆盖健康、无 exporter、sink 抛错、队列满、取消、诊断关闭超时和 EventStore 写入失败。测试同时检查实际导出内容与故障时的累计缺口。全量回归通过 11 个包类型检查、87 个文件和 3,426 项测试。SQLite 协议与迁移版本沿用原版。[本地诊断](../observability/README.md)

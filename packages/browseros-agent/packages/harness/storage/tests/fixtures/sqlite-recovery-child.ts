@@ -1,6 +1,7 @@
 /** 新进程只接收文件路径和新 Host 身份。目标从 Boot 的持久扫描发现。 */
 import { createCoreBootstrap } from '../../../boot/src/core-bootstrap'
 import { createBootStartupRecovery } from '../../../boot/src/lifecycle/startup-recovery'
+import { createPluginBootstrap } from '../../../boot/src/plugin-bootstrap'
 import {
   caller,
   coreOptions,
@@ -10,7 +11,9 @@ import {
   sqliteOptions,
 } from './core-sqlite-harness'
 
-const [path, hostEpoch] = process.argv.slice(2)
+const [path, hostEpoch, composition = 'static'] = process.argv.slice(2)
+if (composition !== 'static' && composition !== 'cordis')
+  throw new Error('未知装配方式')
 if (!path || !hostEpoch) throw new Error('缺少 SQLite 路径或新 Host 身份')
 const core = coreOptions(hostEpoch)
 const writeScope = scope(hostEpoch, 'write')
@@ -42,7 +45,9 @@ const recovery = createBootStartupRecovery({
     return { ok: true, value: null }
   },
 })
-const boot = await createCoreBootstrap({
+const createBootstrap =
+  composition === 'cordis' ? createPluginBootstrap : createCoreBootstrap
+const boot = await createBootstrap({
   hostEpoch,
   storage: {
     ...storage,

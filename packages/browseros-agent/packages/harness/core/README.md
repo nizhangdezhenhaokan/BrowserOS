@@ -246,7 +246,9 @@ Clock 和 IdFactory 只声明同步函数，没有默认 Date.now、随机数实
 
 drivers 是启动时提供的静态只读列表，可只包含一个 FakeDriver；类型也允许空列表用于只读测试，这不代表启动已就绪或任意 Driver 可用。已实现的 Registry 核对重复 kind、捕获能力并与固定快照逐项比较，不静默选择/回退。Core 借用执行面，单轮并行消费 DriverRun.events 并监督 finished；boot/注册 owner 保留完整 Driver 及 dispose 责任，不能用实例 dispose 等待某一轮而关闭其他 Thread。CoreDriver 类型本身不会剥除原对象额外成员，readonly 也不复制/冻结列表；只有经过 createDriverRegistry 才实际得到独立冻结且仅含四成员的借用对象。原实例和其内部活动不被冻结。
 
-observability 在基础集合中只声明已有观察面，Host 单独持有 ObservabilityController 并负责独立期限 flush/shutdown。当前窄构造尚无观察调用，因此不要求这个未消费参数，也不创建默认观察服务。Model、Context、ToolExecutor、工具 Policy、Cordis、服务查找器及具体平台后端未纳入当前集合；FakeDriver 不需要为了装配而创建这些服务。
+`createHarnessCore()` 可接收 `observability`。Turn 在接纳、开始、取消及终态提交确认后投递事实引用。模型账本在请求记录及结算确认后投递 attempt 状态和已知用量，工具执行器在进入实际派发及确认结算时使用真实调用身份。每次观察单独隔离，持久化原有的失败和未确认语义继续生效。Boot 持有关闭权。[本地运行时及双装配验收](../observability/README.md)
+
+Model、Context、ToolExecutor、工具 Policy、Cordis、服务查找器及具体平台后端未纳入当前集合；FakeDriver 不需要为了装配而创建这些服务。
 
 本类型文件不取得资源、不执行注册、不创建 owner，也不改变外部服务生命周期；静态构造和局部执行面关闭已有实现，完整 Host 退出仍归 boot 接线。编译消费者核对最小单 Driver/空列表组合、只读窄面与按 kind 配对，不能证明授权、唯一性、取消、时间校验或真实释放已实现。
 
@@ -492,6 +494,24 @@ const selection = registry.resolve(fixedDriver.kind, fixedDriver.capabilities)
 - DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a`。提取 `fuseToolSignals` 的中止转接与解除监听，适配三路独立信号和原生读口，并保留 MIT 声明。借鉴 `dispatchToolBody` 的临界前检查与等待已进入的工具体，此处按实际边界证据保留迟到成功与未知。 [ToolRuntime](../../../../../../deepseek-harness/packages/core/tools/src/index.ts) · [上游取消测试](../../../../../../deepseek-harness/packages/core/tools/tests/tools.spec.ts) · [信号合成](src/tools/tool-signals.ts)
 - 本仓库 SQLite 租约队列已用原生依赖信号观察实际取消。工具模块复用这一做法，保留 DeepSeek 转接器的提前解除与本次调用独立所有权。 [SQLite 租约](../storage/src/sqlite/connection-lease.ts) · [工具信号](src/tools/tool-signals.ts)
 - Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6`。参考 `dispatch_any_with_state` 的调用预留、最新版审查与实际 handler 边界，以及 `ToolOrchestrator` 的审批和执行分工。Rust 的 Session 预留、Tokio 和沙箱/升级重试契约用于设计对照。实际运行代码复用本仓库注册、intent 数据捕获、事务回执检查、紧凑 JSON 比较和结果校验。 [派发与调用预留](../../../../../../codex/codex-rs/core/src/tools/registry.rs) · [ToolOrchestrator](../../../../../../codex/codex-rs/core/src/tools/orchestrator.rs) · [共用上下文](src/tools/tool-context.ts) · [写入回执](src/persistence/projection-transaction.ts)
+
+## 最小工具 HookRegistry
+
+`@browseros/harness-core/hooks/hook-registry` 导出 `createHookRegistry()`，类型位于 `hooks/hook-types`。当前实际消费 `tool/before-execute` 与 `tool/after-execute`，分别用于参数变换和已提交结果观察。Core 保持普通 TypeScript 实现，Cordis 通过注册桥接接入同一实例。
+
+工厂配置包含 `hostEpoch`、`maxRegistrations`、`maxPendingObservers` 与可选 `onDiagnostic`。每项注册显式提供 `hookName`、`handlerId`、`ownerId`、`profileId`、`scopeId`、`capabilities`、`priority` 和 `timeoutMs`。`scopeId` 是工具描述的目录范围；Profile 必须精确匹配，`capabilities` 是工具所需能力的匹配条件，实际能力授权仍由 Policy 决定。执行顺序为 priority 升序、handlerId 字符顺序，同 Hook/Profile/scope 内 handlerId 唯一。
+
+TurnController 在异步接纳开始前 `captureTurn(signal)` 固定 Registry revision 和注册集合。接纳成功后 `bind(context)` 固定原 Host、主体、执行身份及范围，Executor 的 `beginTool(context)` 必须匹配该绑定。新增注册和撤销仅影响新快照；旧 Turn 使用原处理器直到原执行、结算和短操作退出。快照属于进程内扩展状态，重启恢复不重新执行 Hook，也不增加持久事件或数据库版本。
+
+变换 Hook 按顺序等待，输入参数与 ToolDescriptor 保持冻结；只返回候选参数，抛错可拒绝本次执行。每个返回值复用 `captureToolJson()` 校验 JSON 与原参数字节上限，最终仍经过 Executor 的 Schema、资源动作、Policy、审批和派发前撤权检查。既有 `transformArguments` 回调先执行，其结果再进入 Registry 管线。
+
+结果 Hook 只读取 `recorded` 且有 intent 的已提交工具快照。结果被深度冻结，观察失败仅产生诊断，不修改原结果、不重试工具；历史查询不会重新触发。观察任务按一次结果占用一个容量槽，同一结果的处理器顺序启动。超时后可以继续后续观察者，但槽位保持到全部原 Promise 退出；容量已满则拒绝新的观察任务并报告 `capacity`。`onDiagnostic` 只得到 Hook/handler/owner 标识及错误类别，不带原参数、结果或异常正文。
+
+`timeoutMs` 使用本地计时器并向处理器发送取消信号。超时/取消不表示原函数退出：变换原 Promise 纳入 `ToolRun.finished`，观察原 Promise 纳入 Registry 的 `drain()`。注册的 `dispose()` 同步撤销新快照可见性，随后等待旧快照和原任务退出。`retireOwner()` 在插件卸载期间暂停新快照；考虑 Cordis 会连带释放依赖消费者，销毁 Fiber 前保守等待全部当前 Hook 集合排空。处理器不退出时，Host 可结束本次关闭等待，但继续持有原资源与 SQLite 资格。
+
+复用本仓库的工具 JSON 捕获、身份校验、Executor 的最终 intent/策略/审批链，以及 TurnController 原 owner 和退出屏障。查阅 DeepSeek `packages/core/scope/src/store.ts` 的 NamedEntries 精确撤销、`vendor/cordis/src/events.ts` 的 serial/waterfall 与 `packages/core/tools/src/index.ts` 的工具扩展；其 Context、scope 对象及可替代执行的 continuation 与本项目的冻结接纳和强制策略不同。Codex `codex-rs/hooks/src/registry.rs` 的 Rust/Tokio、命令/MCP Hook 与配置运行时也不能直接接入。新增部分是有界 Registry、快照租约、超时报告与原任务排空；没有移植第二套 Hook 总线。
+
+验证见 [Registry 回归](tests/hooks/hook-registry.test.ts)、[真实 SQLite 双装配](../boot/tests/hooks-composition.test.ts) 和 [Cordis 卸载](../cordis/tests/hook-registration.test.ts)。当前覆盖参数与结果两个扩展点；上下文、模型准备和 Turn 通知 Hook 按真实消费者另行接入。
 
 ## 统一工具执行
 
@@ -1113,6 +1133,12 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 
 ## 变更记录
 
+### 2026-11-28 工具 HookRegistry 与冻结接纳
+
+- 新增两个实际工具扩展点的 Registry、Profile/scope/能力匹配、稳定顺序与精确撤销。Turn 接纳固定集合并绑定原执行；变换超时后保留原活动，观察异步且有界。复用原 JSON、Policy、Approval、账本和 owner 收尾，不改变协议或持久化格式。
+- 新增 8 项 Registry 回归、8 项 Boot 双装配/排空回归和 3 项 Cordis 注册/依赖连带卸载回归。工具输入变换后的重新授权与审批、拒绝零派发、只读观察失败隔离、原任务退出前保留 SQLite 均有真实装配证据。
+- `bun run test:harness`：10 个包类型检查通过，3,391 项测试通过。Windows 独立 Host 两种装配编译验收通过；最终控制器内部整理后另通过 92 项针对性回归。
+
 ### 2026-11-25 持久事件门面和 WebSocket 接线
 
 - 新增两项已授权事件读取，复用 SQLite 事件窗口和公共 Schema。App Server 的真实 WebSocket 测试验证回补到实时的接续、断线完成和再次回补。
@@ -1506,3 +1532,5 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 - 2026-11-25 Core 门面为取消预留一笔调用，取消目标读取及收尾提交和审批账本使用控制调度。订阅复用授权事件页和固定水位，在回补与实时接续交界主动补查一次。Codex 的 Thread watcher 提供变更等待参考，DeepSeek 的持久快照刷新边界提供提交后观察的参考。本实现沿用本地 SQLite 事务确认和现有事件页。 [订阅读取](src/events/thread-events.ts) · [Codex Thread watcher](../../../../../../codex/codex-rs/app-server/src/thread_state.rs#L475) · [DeepSeek 持久快照](../../../../../../deepseek-harness/packages/session/session-persistence/src/coordinator.ts#L973)
 
 - 2026-11-26 Core 从实际 Driver 注册表暴露冻结描述，Boot 与 WebSocket 握手消费同一来源。真实 Native Loop 集成核对 `approvalBridge=false` 及独立平台审批答复。 [Core 工厂](src/create-harness-core.ts) · [WebSocket 验证](../storage/tests/integration/native-loop-sqlite.test.ts)
+
+- 2026-11-28 `createHarnessCore`、NativeLoop 模型账本和统一工具执行器接入既有观察面。已有直接构造可省略该参数。观察端口抛错与 EventStore 注入失败分别验证。[工厂测试](tests/create-harness-core.test.ts) · [双装配联调](../storage/tests/integration/observability-composition.test.ts)

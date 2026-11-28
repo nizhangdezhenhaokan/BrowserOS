@@ -68,6 +68,6 @@ export interface CoreDependencies {
    * createHarnessCore 从此列表构造静态注册器，不隐式挑选或回退。
    */
   readonly drivers: readonly CoreDriver[]
-  /** 仅声明观察面；Host 保留后端 controller，当前窄构造尚未消费此项。 */
+  /** Core 借用观察面，Host 独占后端 controller。 */
   readonly observability: Observability
 }

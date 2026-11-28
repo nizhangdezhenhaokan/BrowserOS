@@ -24,6 +24,7 @@
  * SOFTWARE.
  */
 import type { CallerContext } from '@browseros/harness-core-api/execution-context'
+import type { Observability } from '@browseros/harness-core-api/ports/observability'
 import type { PersistenceWriteResult } from '@browseros/harness-core-api/ports/persistence'
 import type {
   PolicyService,
@@ -56,7 +57,9 @@ import {
 import { identity, keys, record, timestamp } from '../access/execution-data'
 import { captureCaller } from '../access/service-boundary'
 import { bindDependencyMethod } from '../dependency-member'
+import type { HookRegistry, HookToolRun } from '../hooks/hook-types'
 import { captureWriteConfirmation } from '../persistence/projection-transaction'
+import { observeOperation } from '../runtime/observations'
 import type { TurnControllerDependencies } from '../runtime/turn-controller'
 import { requireSynchronousCompletion } from '../synchronous-completion'
 import { ownMember } from './tool-context'
@@ -169,6 +172,9 @@ export interface ToolExecutorDependencies
   ) => unknown | Promise<unknown>
   /** 结果确定后仅观察。观察者自行管理后续异步活动。 */
   readonly onSettled?: (result: ToolExecutionResult) => unknown
+  readonly observability?: Observability
+  /** 接纳与执行共用同一 Registry，强制策略继续直接调用。 */
+  readonly hooks?: HookRegistry
 }
 
 const messages = {
@@ -438,10 +444,20 @@ async function runInvocation(
     readonly schedule: (at: number, onDue?: () => void) => void
     readonly emit: (event: ToolExecutionEvent) => void
     readonly publishResult: (result: ToolExecutionResult) => void
+    readonly hooks?: HookToolRun
   },
   deps: ToolExecutorDependencies,
 ): Promise<ToolExecutionResult> {
   const { invocation, liveContext, argumentsSnapshot } = input
+  // 来源、主体和 invocationId 均来自已捕获的实际调用，不复制参数或返回值。
+  const trace = {
+    scope: 'tool',
+    span: null,
+    hostEpoch: liveContext.hostEpoch,
+    principal: liveContext.principal,
+    invocationId: invocation.invocationId,
+    origin: invocation.origin,
+  } as const
   const { ledger, registry, clock, policy } = deps
   const { signal, deadlineSignal, emit } = owner
   const original = {
@@ -520,12 +536,22 @@ async function runInvocation(
       revision: crypto.randomUUID(),
       updatedAt: observedAt(),
     } as Terminal)
-    return commit.confirm(
+    const result = commit.confirm(
       // 参数校验前的失败也按原主体结算，写入独立于调用取消。
       await attempt(() =>
         ledger.settle(previous, commit.snapshot, liveContext),
       ),
     )
+    if (result.status === 'recorded')
+      observeOperation(
+        deps.observability,
+        trace,
+        'tool/commit',
+        result.snapshot.status,
+        result.snapshot.updatedAt,
+        result.snapshot.error !== null,
+      )
+    return result
   }
   const fail = (code: keyof typeof messages) =>
     settle(localFailure(executorError(code)))
@@ -574,14 +600,27 @@ async function runInvocation(
     const args = argumentsSnapshot.value
 
     let finalArguments: unknown = args
-    if (deps.transformArguments) {
-      try {
+    try {
+      if (deps.transformArguments) {
         finalArguments = await deps.transformArguments(registered, args, signal)
-      } catch {
-        return settle(
-          stopped() ?? localFailure(executorError('argument-hook-failed')),
+      }
+      if (owner.hooks) {
+        const candidate = captureToolJson(
+          finalArguments,
+          invocation.limits.maxArgumentsBytes,
+        )
+        if (candidate.status !== 'captured') throw new Error('Hook 输入无效')
+        finalArguments = await owner.hooks.transform(
+          registered,
+          candidate.value,
+          signal,
+          invocation.limits.maxArgumentsBytes,
         )
       }
+    } catch {
+      return settle(
+        stopped() ?? localFailure(executorError('argument-hook-failed')),
+      )
     }
     let stop = stopped()
     if (stop) return settle(stop)
@@ -773,6 +812,13 @@ async function runInvocation(
     if (!(await entered.promise)) return await finishReport(await report)
 
     // 先进入实际适配器，再独立提交进展，避免在最终 Policy 与调用之间插入异步写入。
+    observeOperation(
+      deps.observability,
+      trace,
+      'tool/dispatch',
+      'dispatched',
+      lastTime,
+    )
     const recording = recordDispatch(authorized)
     const exit = Promise.allSettled([recording, report])
     try {
@@ -898,6 +944,8 @@ function captureDependencies(
     resolveScope: bindDependencyMethod(deps, 'resolveScope'),
     resolveAction: bindDependencyMethod(deps, 'resolveAction'),
     waitForApproval: bindDependencyMethod(deps, 'waitForApproval'),
+    ...(deps.hooks ? { hooks: deps.hooks } : {}),
+    ...(deps.observability ? { observability: deps.observability } : {}),
     ...(deps.transformArguments === undefined
       ? {}
       : {
@@ -1015,6 +1063,7 @@ export function createToolExecutor(
   const executor: ToolExecutor = {
     execute(request) {
       const input = captureRequest(request)
+      const hooks = deps.hooks?.beginTool(input.liveContext)
       const { invocationId, signal, contextSignal } = input.invocation
       if (owned.has(invocationId)) throw new DuplicateToolInvocationError()
       const startedAt = timestamp(deps.clock.now())
@@ -1027,6 +1076,12 @@ export function createToolExecutor(
         settled = true
         channel.emit({ type: 'settled', result })
         notifyResult(deps.onSettled, result)
+        // 只观察已提交的结果，异步观察收尾不阻塞工具事实和后续模型步骤。
+        try {
+          hooks?.observe(result)
+        } catch {
+          /* 观察失败保持原结算。 */
+        }
       }
       const linked = fuseToolSignals(
         signal,
@@ -1059,6 +1114,7 @@ export function createToolExecutor(
               schedule,
               emit: channel.emit,
               publishResult,
+              ...(hooks ? { hooks } : {}),
             },
             deps,
           )
@@ -1073,7 +1129,8 @@ export function createToolExecutor(
           if (error instanceof ToolObservationHandoffError) handoffError = error
           throw error
         })
-        .finally(() => {
+        .finally(async () => {
+          await hooks?.finished()
           let releaseFailed = false
           for (const release of timers) {
             try {

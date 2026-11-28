@@ -30,6 +30,7 @@ import {
   modelCount,
   modelString,
 } from '@browseros/harness-core-api/ports/model-data'
+import type { Observability } from '@browseros/harness-core-api/ports/observability'
 import type {
   HarnessPersistence,
   PersistenceReadView,
@@ -58,6 +59,8 @@ type CompactionAssembly = Extract<
 >
 
 export interface RunCompactionDependencies {
+  /** 普通及辅助 attempt 共用 Host 的借用观察面。 */
+  readonly observability?: Observability
   readonly persistence: HarnessPersistence
   readonly clock: CoreClock
   readonly compaction: CompactionService
@@ -234,7 +237,11 @@ export async function runCompaction(
       : null
   }
 
-  const ledger = createModelExecutionLedger(persistence, clock)
+  const ledger = createModelExecutionLedger(
+    persistence,
+    clock,
+    dependencies.observability,
+  )
   let modelRun: ReturnType<CompactionRequest['runModel']> | undefined
   let callbackOpen = true
   const runSummary: CompactionRequest['runModel'] = async (rawInput) => {

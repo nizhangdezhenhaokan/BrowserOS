@@ -8,11 +8,19 @@
 
 `@browseros/server/harness/websocket` 导出 `createHarnessWebSocket()`。将它作为 `createHostLifecycle()` 的 `controlPlane`，并在同一装配中提供 Core Bootstrap、精确 Origin 白名单和可信认证函数。入口在 `127.0.0.1` 的独立端口监听 `/harness/ws`，支持显式设置连接、消息、普通待处理请求和订阅容量。每条连接为取消和审批各保留一个请求名额，发送队列计入这两个名额。关闭时先停止接纳并释放套接字和订阅，再由 Boot 排空 Core 与 SQLite。
 
-2026-11-25 接入独立 WebSocket Host，使用测试身份和真实 SQLite 验证启动、关闭和断线接续。生产凭据与 Profile 认证待实际扩展握手验收。Driver 能力从 Boot 的注册结果派生。当前编译入口启动现有 `Application`，独立 Harness 产物握手在 CoreReady 路线图单列。 [App Server](../../packages/harness/app-server/README.md) · [真实传输测试](../../packages/harness/storage/tests/integration/native-loop-sqlite.test.ts)
+2026-11-25 接入独立 WebSocket Host，使用测试身份和真实 SQLite 验证启动、关闭和断线接续。生产凭据与 Profile 认证待实际扩展握手验收。Driver 能力从 Boot 的注册结果派生。 [App Server](../../packages/harness/app-server/README.md) · [真实传输测试](../../packages/harness/storage/tests/integration/native-loop-sqlite.test.ts)
 
 下行短消息保持单条 JSON 文本。长消息按实际 UTF-8 字节拆分，收到完整消息后才应用原事件游标。客户端接入方式见 [Harness WebSocket 编解码](../../packages/harness/protocol/src/rpc/websocket-framing.ts)。
 
 2026-11-25 下行分片共用每连接的有序写入和 drain 背压，覆盖长回答的完成事件、历史响应及中途断线回补。
+
+### C6 Windows 编译验收
+
+在 `packages/browseros-agent` 运行 `bun run test:harness:c6` 即可构建并验证。仅构建用 `bun run build:harness:c6`。目标为 `bun-windows-x64`，输出为 `dist/harness-c6/harness-host.exe`。验收进程从临时目录启动该 exe，为本次运行生成独立凭据和 SQLite 库。入口复用源码联调的 FakeModel、只读计数工具和测试主体。产品 Server 有单独的构建入口。[Host 源码](../../packages/harness/storage/tests/acceptance/host.ts) · [共享装配](../../packages/harness/storage/tests/fixtures/native-loop.ts)
+
+2026-11-27 在 Windows x64、Bun 1.4.2 上验证了 Host 版本 1、协议版本 1、事件版本 1 和 SQLite 迁移 0001–0009。正式 Client 完成两阶段握手、`health/ping` 和 `capabilities/read`。握手能力与实际注册的 native-loop Driver 一致。保持 WebSocket 连接并关闭子进程标准输入后，Host 有序退出，退出码为 0。父进程重新绑定原端口，并确认 SQLite 写入资格从运行中的 Host 转为空，再由后继 owner 取得。[验收断言](../../packages/harness/storage/tests/acceptance/verify-host.ts)
+
+2026-11-28 增加 `bun run test:harness:composition:windows`。该命令编译同一产物，再分别指定 `static` 与 `cordis` 装配验收；两次均通过上述断言。单独复验可运行 `bun packages/harness/storage/tests/acceptance/verify-host.ts dist/harness-c6/harness-host.exe cordis`。Host 根据 `HARNESS_COMPOSITION` 在启动时选择装配，默认静态；正式 Host API 的选择参数为 `composition`。[双装配实现与行为对比](../../packages/harness/boot/README.md#验证)
 
 ## 架构
 

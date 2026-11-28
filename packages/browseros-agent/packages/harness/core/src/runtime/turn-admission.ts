@@ -28,6 +28,7 @@ import {
 } from '@browseros/harness-protocol/app/turn'
 import {
   ItemCreatedEventSchema,
+  type TurnCreatedEvent,
   TurnCreatedEventSchema,
 } from '@browseros/harness-protocol/events/lifecycle'
 import {
@@ -47,6 +48,8 @@ import {
   captureWriteConfirmation,
   loadTurnProjection,
 } from '../persistence/projection-transaction'
+
+import { observeTurnFact } from './observations'
 
 /** 仅映射有限 DTO；原生 signal 不参与复制或冻结。 */
 type ReadonlyData<T> = T extends readonly (infer I)[]
@@ -95,6 +98,7 @@ export type TurnAdmissionDependencies = Pick<
   CoreDependencies,
   'hostEpoch' | 'callerAccess' | 'admissionResolver' | 'persistence' | 'clock'
 > & {
+  readonly observability?: CoreDependencies['observability']
   readonly ids: Pick<
     CoreDependencies['ids'],
     'nextTurnId' | 'nextAgentInstanceId' | 'nextItemId'
@@ -104,7 +108,11 @@ export type TurnAdmissionDependencies = Pick<
 
 /** 事务只返回有限数据；活 signal/资源关联留在外层，确认提交后才移交。 */
 type StoredOutcome =
-  | { readonly status: 'accepted'; readonly admission: PersistedTurnAdmission }
+  | {
+      readonly status: 'accepted'
+      readonly admission: PersistedTurnAdmission
+      readonly createdFact: TurnCreatedEvent
+    }
   | Extract<TurnAdmissionOutcome, { status: 'replayed' | 'rejected' }>
 
 /** 先按描述符取字段，不执行 getter，也不遍历尚未剥离的原生句柄。 */
@@ -708,7 +716,11 @@ export function createTurnAdmission(
             if (!transaction.readTurnProjection)
               await transaction.checkpoints.insert(checkpoint)
             checkOwner()
-            return decide('commit', { status: 'accepted', admission })
+            return decide('commit', {
+              status: 'accepted',
+              admission,
+              createdFact: created,
+            })
           },
           { signal },
         )
@@ -728,8 +740,10 @@ export function createTurnAdmission(
       )
         return unconfirmed()
       if (decision.value.status !== 'accepted') return decision.value
+      const { status, admission, createdFact } = decision.value
+      observeTurnFact(dependencies.observability, prepared.context, createdFact)
       // 已确认提交不被晚到取消抹去；Controller 必须监督退出/结算，不能盲目派发。
-      return Object.freeze({ ...decision.value, context: prepared.context })
+      return Object.freeze({ status, admission, context: prepared.context })
     },
   })
 }

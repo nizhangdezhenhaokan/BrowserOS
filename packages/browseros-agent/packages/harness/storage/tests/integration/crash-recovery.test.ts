@@ -211,32 +211,39 @@ for (const boundary of boundaries) {
   }, 25_000)
 }
 
-test('新进程仅凭数据库和 Host 身份分页恢复多个遗留执行', async () => {
-  await withSqliteFile(async (path) => {
-    await killSqliteHostAt(childScript, 'multiple-targets', path)
-    const recoveryScript = fileURLToPath(
-      new URL('../fixtures/sqlite-recovery-child.ts', import.meta.url),
-    )
-    const fresh = Bun.spawn([process.execPath, recoveryScript, path, newHost], {
-      stdin: 'ignore',
-      stdout: 'pipe',
-      stderr: 'pipe',
+test.each(['static', 'cordis'] as const)(
+  '%s 新进程仅凭数据库和 Host 身份分页恢复多个遗留执行',
+  async (composition) => {
+    await withSqliteFile(async (path) => {
+      await killSqliteHostAt(childScript, 'multiple-targets', path)
+      const recoveryScript = fileURLToPath(
+        new URL('../fixtures/sqlite-recovery-child.ts', import.meta.url),
+      )
+      const fresh = Bun.spawn(
+        [process.execPath, recoveryScript, path, newHost, composition],
+        {
+          stdin: 'ignore',
+          stdout: 'pipe',
+          stderr: 'pipe',
+        },
+      )
+      const deadline = setTimeout(() => fresh.kill('SIGKILL'), 12_000)
+      try {
+        const [status, stdout, stderr] = await Promise.all([
+          fresh.exited,
+          new Response(fresh.stdout).text(),
+          new Response(fresh.stderr).text(),
+        ])
+        if (status !== 0) throw new Error(`新 Host 恢复进程失败：${stderr}`)
+        expect(JSON.parse(stdout)).toEqual([
+          { before: 'running', after: 'interrupted', activeTurnId: null },
+          { before: 'running', after: 'interrupted', activeTurnId: null },
+          { before: 'created', after: 'interrupted', activeTurnId: null },
+        ])
+      } finally {
+        clearTimeout(deadline)
+      }
     })
-    const deadline = setTimeout(() => fresh.kill('SIGKILL'), 12_000)
-    try {
-      const [status, stdout, stderr] = await Promise.all([
-        fresh.exited,
-        new Response(fresh.stdout).text(),
-        new Response(fresh.stderr).text(),
-      ])
-      if (status !== 0) throw new Error(`新 Host 恢复进程失败：${stderr}`)
-      expect(JSON.parse(stdout)).toEqual([
-        { before: 'running', after: 'interrupted', activeTurnId: null },
-        { before: 'running', after: 'interrupted', activeTurnId: null },
-        { before: 'created', after: 'interrupted', activeTurnId: null },
-      ])
-    } finally {
-      clearTimeout(deadline)
-    }
-  })
-}, 30_000)
+  },
+  30_000,
+)

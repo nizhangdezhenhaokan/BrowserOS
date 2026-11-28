@@ -32,6 +32,7 @@ import type { CoreDependencies, CoreDriver } from '../core-dependencies'
 import { bindDependencyMethod } from '../dependency-member'
 import type { DriverRegistry } from '../drivers/driver-registry'
 import { CORE_PROJECTOR_VERSION, projectEvent } from '../events/project-event'
+import type { HookRegistry } from '../hooks/hook-types'
 import type { CommitReconciliation } from '../persistence/commit-reconciliation'
 import {
   appendLifecycleFact,
@@ -53,6 +54,7 @@ import {
   type DriverRunSupervision,
   superviseDriverRun,
 } from './driver-run-supervisor'
+import { observeTurnFact } from './observations'
 import type { TurnAdmission, TurnAdmissionPending } from './turn-admission'
 import { planTurnSettlement } from './turn-settlement'
 
@@ -74,11 +76,14 @@ export type TurnControllerDependencies = Pick<
   CoreDependencies,
   'hostEpoch' | 'callerAccess' | 'persistence' | 'clock'
 > & {
+  readonly observability?: CoreDependencies['observability']
   readonly admission: TurnAdmission
   readonly reconciliation: CommitReconciliation
   readonly driverRegistry: DriverRegistry
   /** Host 可共享同一注册表供策略点查。Controller 只持有登记能力。 */
   readonly scopeRegistry?: Pick<ScopeRegistry, 'register'>
+  /** 与 Executor 共用；接纳开始固定集合，原 Turn 完全退出后释放租约。 */
+  readonly hooks?: HookRegistry
   /** 独立于 Turn signal 和 Client 权限的当前 owner 写范围，Storage 仍执行最终授权。 */
   readonly resolveOwnerScope: (
     target: DriverExecutionTarget,
@@ -178,6 +183,7 @@ interface OwnedTurn {
   readonly unconfirmedTimerReturns: unknown[]
   readonly unconfirmedScopeReturns: unknown[]
   disposeScope: (() => void) | null
+  readonly releaseHooks: (() => void) | undefined
   readonly mailbox: ControlMailbox
   interrupt: Promise<void> | null
   interruptPending: boolean
@@ -368,6 +374,26 @@ function assistantOf(
   return { ...item, payload: item.payload }
 }
 
+/** 核对原接纳的完整执行绑定，再把运行资源移交给唯一 owner。 */
+function assertAdmissionTransfer(
+  accepted: PersistedTurnAdmission,
+  context: TurnExecutionContext,
+  target: DriverExecutionTarget,
+  hostEpoch: string,
+  signal: AbortSignal,
+) {
+  if (
+    context.signal !== signal ||
+    target.hostEpoch !== hostEpoch ||
+    target.execution.threadId !== accepted.receipt.threadId ||
+    target.execution.turnId !== accepted.receipt.turnId ||
+    target.principal.profileId !== accepted.configuration.profileId ||
+    !same(accepted.context.execution, target.execution) ||
+    !same(accepted.context.principal, target.principal)
+  )
+    throw new Error('Controller 接纳移交身份不一致')
+}
+
 /** 构造后只借用注入端口；停止 Controller 不关闭共享 Driver、观察后端或 Storage。 */
 export function createTurnController(
   dependencies: TurnControllerDependencies,
@@ -387,6 +413,9 @@ export function createTurnController(
     scheduleDeadline,
   } = dependencies
   const limits = copy(dependencies.limits)
+  const hookRegistry = dependencies.hooks
+  if (hookRegistry && hookRegistry.hostEpoch !== hostEpoch)
+    throw new Error('HookRegistry 属于其他 Host')
   if (Object.keys(limits).length !== 4)
     throw new Error('Controller 容量字段不匹配')
   integer(limits.maxControlTasks, 1)
@@ -534,6 +563,9 @@ export function createTurnController(
       entry.pending = pending
       throw new Error('Controller 提交确认与原回调不一致')
     }
+    // 只在原事务确认后发布真实位置，回滚与未决批次都不生成提交诊断。
+    for (const event of pending.events)
+      observeTurnFact(dependencies.observability, entry.context, event)
     return captured.snapshot
   }
 
@@ -851,6 +883,7 @@ export function createTurnController(
     entry.mailbox.close()
     // 仍持有已接纳的短操作直到退出，避免终态后立即删 owner 而丢弃在途读取/核对。
     await entry.mailbox.idle()
+    entry.releaseHooks?.()
     owned.delete(key(entry.target))
   }
 
@@ -1052,6 +1085,27 @@ export function createTurnController(
     return result
   }
 
+  /** 取得 owner 后初始化本轮资源；任何准备失败仍由原 launch/settlement 收尾。 */
+  function launchAccepted(
+    entry: OwnedTurn,
+    hooks: ReturnType<HookRegistry['captureTurn']> | undefined,
+  ) {
+    try {
+      hooks?.bind(entry.context)
+    } catch {
+      halt(entry, false)
+    }
+    if (!accepting || entry.abort.signal.aborted) halt(entry, true)
+    if (entry.context.deadlineAt !== null) {
+      try {
+        armDeadline(entry)
+      } catch {
+        halt(entry, false)
+      }
+    }
+    entry.work = Promise.resolve().then(() => launch(entry))
+  }
+
   const facade: TurnController['facade'] = Object.freeze({
     startTurn: (caller, params) => {
       if (!accepting)
@@ -1067,7 +1121,17 @@ export function createTurnController(
       const abort = new AbortController()
       const pool = replayOnly ? replaying : preparing
       pool.add(abort)
+      let hooks: ReturnType<HookRegistry['captureTurn']> | undefined
+      let transferred = false
       const task = (async () => {
+        try {
+          hooks = hookRegistry?.captureTurn(abort.signal)
+        } catch {
+          return unavailable(
+            'HOST_UNAVAILABLE',
+            'Hook 注册正在释放或无法固定接纳集合',
+          )
+        }
         const outcome = await admission.admit(
           copy(caller),
           copy(TurnStartParamsSchema.parse(params)),
@@ -1088,16 +1152,14 @@ export function createTurnController(
           principal: context.principal,
           execution: context.execution,
         })
-        if (
-          context.signal !== abort.signal ||
-          target.hostEpoch !== hostEpoch ||
-          target.execution.threadId !== accepted.receipt.threadId ||
-          target.execution.turnId !== accepted.receipt.turnId ||
-          target.principal.profileId !== accepted.configuration.profileId ||
-          !same(accepted.context.execution, target.execution) ||
-          !same(accepted.context.principal, target.principal) ||
-          owned.has(key(target))
+        assertAdmissionTransfer(
+          accepted,
+          context,
+          target,
+          hostEpoch,
+          abort.signal,
         )
+        if (owned.has(key(target)))
           throw new Error('Controller 接纳移交身份不一致')
         const entry: OwnedTurn = {
           target,
@@ -1113,6 +1175,7 @@ export function createTurnController(
           unconfirmedTimerReturns: [],
           unconfirmedScopeReturns: [],
           disposeScope: null,
+          releaseHooks: hooks?.dispose,
           interrupt: null,
           interruptPending: false,
           cancellation: null,
@@ -1126,17 +1189,12 @@ export function createTurnController(
           pending: null,
         }
         owned.set(key(target), entry)
-        if (!accepting || abort.signal.aborted) halt(entry, true)
-        if (context.deadlineAt !== null) {
-          try {
-            armDeadline(entry)
-          } catch {
-            halt(entry, false)
-          }
-        }
-        entry.work = Promise.resolve().then(() => launch(entry))
+        transferred = true
+        launchAccepted(entry, hooks)
         return freeze({ ok: true as const, value: accepted.receipt })
-      })()
+      })().finally(() => {
+        if (!transferred) hooks?.dispose()
+      })
       preparations.add(task)
       void task.then(
         () => {

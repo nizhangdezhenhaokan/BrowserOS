@@ -24,9 +24,18 @@ import {
   createToolExecutor,
   type ToolExecutorDependencies,
 } from '@browseros/harness-core/tools/tool-executor'
+import type {
+  Observability,
+  ObservabilityController,
+  ObservabilityDrainResult,
+} from '@browseros/harness-core-api/ports/observability'
 import type { HarnessPersistence } from '@browseros/harness-core-api/ports/persistence'
 import type { ToolExecutor } from '@browseros/harness-core-api/ports/tool-executor'
 import type { RuntimeFacade } from '@browseros/harness-core-api/runtime-facade'
+import {
+  createObservabilityController,
+  type ObservabilityOptions,
+} from '@browseros/harness-observability/controller'
 import { ApprovalRespondParamsSchema } from '@browseros/harness-protocol/app/approval'
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import type {
@@ -43,6 +52,7 @@ import {
   type NotifyToolApproval,
   type ToolApprovalLedger,
 } from './factories/tool-approval-waiter'
+import { createShutdownTask } from './lifecycle/shutdown-task'
 
 type Drivers = HarnessCoreDependencies['drivers']
 type WaitForApproval = ToolExecutorDependencies['waitForApproval']
@@ -55,12 +65,19 @@ export type CoreBootstrapTools = {
   readonly ledger: Omit<ToolExecutionLedgerDependencies, 'persistence' | 'now'>
   readonly executor: Omit<
     ToolExecutorDependencies,
-    'clock' | 'scheduleDeadline' | 'policy' | 'ledger' | 'waitForApproval'
+    | 'clock'
+    | 'scheduleDeadline'
+    | 'policy'
+    | 'ledger'
+    | 'waitForApproval'
+    | 'hooks'
+    | 'observability'
   >
   /** Driver 借用同一 SQLite 持久化端口与 Executor，收尾纳入 DriverRun.finished。 */
   readonly createDrivers: (
     executor: ToolExecutor,
     persistence: HarnessPersistence,
+    observability: Observability,
   ) => Drivers
 } & (
   | {
@@ -78,6 +95,8 @@ export type CoreBootstrapTools = {
 )
 
 export type CoreBootstrapOptions = {
+  /** Boot 为当前 Host 创建一个 controller，并负责其最终排空。 */
+  readonly observability?: ObservabilityOptions
   readonly hostEpoch: HarnessCoreDependencies['hostEpoch']
   readonly storage: Omit<
     SqliteStorageOptions,
@@ -85,7 +104,7 @@ export type CoreBootstrapOptions = {
   >
   readonly core: Omit<
     HarnessCoreDependencies,
-    'hostEpoch' | 'persistence' | 'drivers' | 'checkStartup'
+    'hostEpoch' | 'persistence' | 'drivers' | 'checkStartup' | 'observability'
   > & {
     /** 借用同一持久化端口检查资格、恢复，退出后 Core 才开放门面。 */
     readonly checkStartup: (
@@ -99,7 +118,14 @@ export type CoreBootstrapOptions = {
   | { readonly drivers?: never; readonly tools: CoreBootstrapTools }
 )
 
+export type BootstrapShutdownResult =
+  | Extract<CoreShutdownResult, { status: 'incomplete' }>
+  | (Extract<CoreShutdownResult, { status: 'stopped' }> & {
+      readonly diagnostics: ObservabilityDrainResult
+    })
+
 export interface CoreBootstrap {
+  readonly readStats: ObservabilityController['readStats']
   /** Core 实际装配的静态 Driver 描述。 */
   readonly driverDescriptors: HarnessCore['driverDescriptors']
   readonly facade: HarnessCore['facade']
@@ -114,7 +140,7 @@ export interface CoreBootstrap {
   /** Core 确认排空后才关闭 SQLite。未排空时保留原实例供再次核对。 */
   readonly shutdown: (
     options: CoreShutdownOptions,
-  ) => Promise<CoreShutdownResult>
+  ) => Promise<BootstrapShutdownResult>
 }
 
 function composeTools(
@@ -123,6 +149,8 @@ function composeTools(
   persistence: HarnessPersistence,
   clock: HarnessCoreDependencies['clock'],
   scheduleDeadline: HarnessCoreDependencies['scheduleDeadline'],
+  hooks: HarnessCoreDependencies['hooks'],
+  observability: Observability,
 ) {
   const access = tools.ledger
   const ledger = createToolExecutionLedger({
@@ -170,6 +198,8 @@ function composeTools(
     resolveScope: executor.resolveScope.bind(executor),
     resolveAction: executor.resolveAction.bind(executor),
     waitForApproval,
+    observability,
+    ...(hooks ? { hooks } : {}),
     ...(executor.transformArguments === undefined
       ? {}
       : { transformArguments: executor.transformArguments.bind(executor) }),
@@ -178,7 +208,7 @@ function composeTools(
       : { onSettled: executor.onSettled.bind(executor) }),
   })
   return {
-    drivers: tools.createDrivers(toolExecutor, persistence),
+    drivers: tools.createDrivers(toolExecutor, persistence, observability),
     approvals,
   }
 }
@@ -186,6 +216,8 @@ function composeTools(
 /** 只在 Host 装配处持有 SQLite 的关闭权。运行依赖借用同一持久化实例。 */
 export async function createCoreBootstrap(
   options: CoreBootstrapOptions,
+  /** 插件装配在 Core 排空后撤销注册，SQLite 随后释放。 */
+  beforeStorageClose?: () => Promise<void>,
 ): Promise<CoreBootstrap> {
   const { hostEpoch, core, storage: settings } = options
   const clock = { now: core.clock.now.bind(core.clock) }
@@ -206,7 +238,13 @@ export async function createCoreBootstrap(
       : { verifyPreviousHost: settings.verifyPreviousHost.bind(settings) }),
   })
   const { persistence } = storage
+  let controller: ObservabilityController | undefined
   try {
+    const diagnostics = createObservabilityController(
+      options.observability,
+      clock.now,
+    )
+    controller = diagnostics
     const { drivers, approvals } = options.tools
       ? composeTools(
           options.tools,
@@ -214,6 +252,8 @@ export async function createCoreBootstrap(
           persistence,
           clock,
           scheduleDeadline,
+          core.hooks,
+          diagnostics.observability,
         )
       : { drivers: options.drivers, approvals: null }
     const checkStartup = core.checkStartup.bind(core)
@@ -258,6 +298,7 @@ export async function createCoreBootstrap(
       : null
     const runtime = createHarnessCore({
       ...core,
+      observability: diagnostics.observability,
       hostEpoch,
       clock,
       persistence,
@@ -283,7 +324,16 @@ export async function createCoreBootstrap(
           throw new Error('启动检查后仍有非终态 Turn 待恢复')
       },
     })
+    const closePlugins =
+      beforeStorageClose || core.hooks
+        ? createShutdownTask(async () => {
+            // 观察者独立于 Turn 结算，但必须在插件及 SQLite 释放前确认退出。
+            await core.hooks?.drain()
+            await beforeStorageClose?.()
+          }, clock.now)
+        : null
     return Object.freeze<CoreBootstrap>({
+      readStats: diagnostics.readStats,
       facade: runtime.facade,
       driverDescriptors: runtime.driverDescriptors,
       approvals,
@@ -292,7 +342,25 @@ export async function createCoreBootstrap(
       stop: runtime.owner.stop,
       async shutdown(shutdownOptions) {
         const result = await runtime.owner.shutdown(shutdownOptions)
-        if (result.status === 'stopped') await storage.owner.close()
+        if (result.status === 'stopped') {
+          if (closePlugins) {
+            const closed = await closePlugins(shutdownOptions)
+            if (closed.status === 'incomplete') {
+              if (closed.reason === 'close-failed') throw closed.cause
+              return {
+                status: 'incomplete',
+                reason: closed.reason,
+                snapshot: result.snapshot,
+              }
+            }
+          }
+          await storage.owner.close()
+          // 权威事实和 SQLite 已收尾；单列诊断结果，保留后续等待原关闭的能力。
+          return {
+            ...result,
+            diagnostics: await diagnostics.shutdown(shutdownOptions),
+          }
+        }
         return result
       },
     })
@@ -308,6 +376,18 @@ export async function createCoreBootstrap(
           cause,
         },
       )
+    } finally {
+      if (controller) {
+        // 使用控制器的时钟计算期限，同时限制异常时钟下的真实等待。
+        const rollbackLimit = 30_000
+        await controller.shutdown({
+          signal: AbortSignal.timeout(rollbackLimit),
+          deadlineAt: Math.min(
+            Number.MAX_SAFE_INTEGER,
+            controller.readStats().observedAt + rollbackLimit,
+          ),
+        })
+      }
     }
     throw cause
   }

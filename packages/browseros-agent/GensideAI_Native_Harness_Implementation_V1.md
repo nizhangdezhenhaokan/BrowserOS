@@ -1827,7 +1827,7 @@ CoreReady 是开始 P4 的门槛，CordisReady 表示插件装配成立；P6 是
 | 证据 | 验收标准 | 当前源码与证据 |
 | --- | --- | --- |
 | 独立 Host 源码联调 | 实际静态 Boot、Native Loop、SQLite 与 WebSocket 完成握手、查询、持久事件和关闭。公告与已注册 Driver 一致 | 已有 Bun 客户端注入测试身份的集成测试。 [真实传输测试](packages/harness/storage/tests/integration/native-loop-sqlite.test.ts) |
-| 编译后的独立 Host 可握手 | P3 / C6 记录独立 Harness 入口、构建命令、产物和版本。运行该产物并验证 `initialize`、`initialized`、`health/ping`、实际能力公告和干净关闭 | 待验。当前产品构建从 `compiled-bootstrap.ts` 转入 `index.ts` 并启动现有 `Application`。 [构建入口](scripts/build/server/descriptor.ts) · [产品启动](apps/server/src/index.ts) |
+| 编译后的独立 Host 可握手 | P3 / C6 记录独立 Harness 入口、构建命令、产物和版本。运行该产物并验证 `initialize`、`initialized`、`health/ping`、实际能力公告和干净关闭 | 2026-11-27 在 Windows x64 通过。正式 Client 完成握手和查询，进程退出码 0，原端口重新绑定，后继 SQLite owner 成功取得写入资格。[编译入口](packages/harness/storage/tests/acceptance/host.ts) · [进程外验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [复现命令](apps/server/README.md#c6-windows-编译验收) |
 | 真实扩展完成 Profile 绑定 | P6 用实际 Chromium 扩展、宿主凭据和允许的 Origin 连接产品 Host。核对初始化返回的 Profile/主体，验证未认证、错误 Origin、跨 Profile 访问及重连重新绑定 | 待验。现有集成测试由 Bun 客户端添加 Authorization 请求头，使用测试凭据。 [连接夹具](packages/harness/storage/tests/integration/native-loop-sqlite.test.ts) |
 
 ### 16.1 第一阶段：不依赖 Cordis 的核心闭环如何施工
@@ -1924,7 +1924,7 @@ CoreReady 表示契约和执行行为已形成稳定基线，不要求冻结未�
 
 **CoreReady 的 CI 门禁**
 
-受影响矩阵的 `harness-storage` 套件与本地根测试均调用 `bun run test:harness`。命令先运行 8 个 Harness 包的类型检查，再通过逐文件隔离的 Bun runner 递归执行整个 Harness 的运行时测试。验收至少包含以下已落地回归。 [CI 套件](ci/affected-suites.ts) · [根测试入口](scripts/run-test-suite.ts)
+受影响矩阵的 `harness-storage` 套件与本地根测试均调用 `bun run test:harness`。命令先运行 Harness 包的类型检查，再通过逐文件隔离的 Bun runner 递归执行整个 Harness 的运行时测试。Windows x64 编译产物另用 `bun run test:harness:c6` 验证。 [CI 套件](ci/affected-suites.ts) · [根测试入口](scripts/run-test-suite.ts)
 
 - **长会话。** 原始历史超过记录上限时，下一模型步骤只用有效摘要和未覆盖记录继续派发。 [压缩回归](packages/harness/storage/tests/integration/context-compaction-sqlite.test.ts)
 - **首段流式。** 模型仍在运行时，客户端收到 SQLite 已提交的首段正文。超限长回答分片，断线后从最后应用的持久游标恢复。 [传输回归](packages/harness/storage/tests/integration/native-loop-sqlite.test.ts)
@@ -1940,7 +1940,44 @@ CoreReady 表示契约和执行行为已形成稳定基线，不要求冻结未�
 
 产出一份 CoreReady 记录：协议/事件 Schema 版本、数据库迁移版本、核心服务接口、通过的场景及测试命令、编译验证和未关闭风险。只有上述核心项全部通过，才开始 P4 的 Cordis 包接入与插件装配改造；真实 Native 能力仍留待 P6。
 
+**2026-11-27 核对记录**　基线为 `16e92170d` 加本次 C6 入口。`bun run test:harness:c6` 通过编译产物验收。`bun run test:harness` 通过 9 个包的类型检查及 3,323 项测试。`bun test apps/server/tests/api/routes/chat-hub.test.ts` 另通过 5 项旧 HTTP/SSE 回归。以下按本节编号索引已有回归，保留需要补证的场景。
+
+| 项 | 已有回归与待核实范围 |
+| --- | --- |
+| 1 静态启动与编译 | Windows x64 独立产物通过静态 Boot、WebSocket 握手、查询和关闭。核心接口沿用 `createHostLifecycle`、`createCoreBootstrap` 和 `RuntimeFacade`。[复现命令与版本](apps/server/README.md#c6-windows-编译验收) |
+| 2 协议与执行闭环 | 源码进程覆盖 SQLite、真实 WS、三次模型请求、两次工具执行及连接鉴权。历史 HTTP 路由有单独回归。[Native Loop 联调](packages/harness/storage/tests/integration/native-loop-sqlite.test.ts) · [HTTP/SSE](apps/server/tests/api/routes/chat-hub.test.ts) |
+| 3 幂等与并发 | 覆盖接纳冲突、Turn 控制、过载时的 interrupt 与审批。[接纳](packages/harness/core/tests/runtime/turn-admission.test.ts) · [控制器](packages/harness/core/tests/runtime/turn-controller.test.ts) · [负载联调](packages/harness/storage/tests/integration/native-loop-sqlite.test.ts) |
+| 4 策略与失败 | 工具审批、变换后重判、派发与失败结算，模型预算和步骤上限均有回归。[工具账本](packages/harness/storage/tests/integration/tool-ledger-sqlite.test.ts) · [模型账本](packages/harness/storage/tests/integration/model-attempt-sqlite.test.ts) · [模型监督](packages/harness/core/tests/loop/model-run-supervisor.test.ts) |
+| 5 断线与续接 | 源码联调验证断线期间执行继续、已应用游标回补、重复请求和有界容量。旧 SSE 恢复通过原路由独立测试。[订阅](packages/harness/client/tests/thread-subscriptions.test.ts) · [端到端续接](packages/harness/storage/tests/integration/native-loop-sqlite.test.ts) · [旧 SSE](apps/server/tests/api/routes/chat-hub.test.ts) |
+| 6 硬退出 | 已覆盖接纳提交前后、工具占用后和结果提交前，以及模型请求中和取消中的独立进程恢复。后两种窗口覆盖静态/Cordis 四种重启组合，核对旧 Turn 中断、原模型请求待结算、重复启动幂等和缺少隔离证据时拒绝就绪。[接纳恢复](packages/harness/storage/tests/integration/crash-recovery.test.ts) · [工具恢复](packages/harness/storage/tests/integration/tool-ledger-sqlite.test.ts) · [模型与取消恢复](packages/harness/storage/tests/integration/native-loop-crash-recovery.test.ts) |
+| 7 独立 Host | 新入口静态导入 Harness 装配，验收从临时目录直接执行 exe。生产切换与旧数据导入留在对应阶段。[入口](packages/harness/storage/tests/acceptance/host.ts) |
+| 8 释放与 Hook | 挂载失败回滚、shutdown 排空、端口和写入资格释放均有证据。2026-11-28 补齐工具 before/after Hook 的稳定顺序、冻结接纳、范围隔离、超时与原活动排空、只读观察和依赖连带卸载；上下文、模型准备及 Turn 通知 Hook 仍待实际接线。[Registry](packages/harness/core/tests/hooks/hook-registry.test.ts) · [双装配](packages/harness/boot/tests/hooks-composition.test.ts) · [卸载](packages/harness/cordis/tests/hook-registration.test.ts) |
+| 9 持久事实与回放 | 已覆盖事务、按检查点及保留日志回放、授权分页和内部 Thread 过滤。静态及 Cordis 维护启动已验证删除 Item 物化行后，从完整日志或检查点加后缀原子恢复。覆盖实际持久行、重开历史、搜索、固定水位分页、Profile/Thread 过滤、回放零派发及缺失事实回滚。[投影恢复](packages/harness/storage/tests/integration/projection-rebuild.test.ts) · [事务](packages/harness/storage/tests/unit-of-work.test.ts) · [回放](packages/harness/storage/tests/history-query.test.ts) · [过滤](packages/harness/storage/tests/repositories.test.ts) |
+| 10 诊断隔离 | 2026-11-28 通过静态与 Cordis 双装配验收。健康 sink 的 Turn 事实引用、模型 attempt 和工具 invocation 与 SQLite 逐条配对。关闭 exporter、sink 抛错、缓冲满时，Turn、事件、历史、三笔模型用量及两次工具执行均与健康基线一致，已知丢弃可查。prompt、工具参数、结果与异常中的假凭据均未出现在实际输出。单独中止 EventStore 写入会回滚接纳并向调用方传播原错误。另覆盖取消、限时排空、迟到拒绝与幂等关闭。外部 OTel Collector 后续接入，stdio 隔离由 P6 验收。[双装配回归](packages/harness/storage/tests/integration/observability-composition.test.ts) · [控制器回归](packages/harness/observability/tests/controller.test.ts) · [上游复用记录](packages/harness/observability/README.md) |
+
+第 10 项验收使用 Windows x64 / Bun 1.4.2。`bun run test:harness` 通过 11 个包类型检查、87 个测试文件和 3,426 项测试。`bun run test:harness:composition:windows` 验证两个独立 Host 均正常退出、端口可重新绑定且 SQLite owner 已释放。
+
+Core API 冻结前的独立 MCP 审计与本地委派事务用例仍待核对。真实 Provider 冒烟及 P6 的 Chromium 扩展 Profile 绑定、原生授权与 OS 隔离另行验收。CoreReady 总门禁保持待核验，P4 以总门禁通过为起点。
+
 ### 16.3 第二阶段：在稳定核心外接 Cordis
+
+2026-11-27 按用户要求完成 packages/harness/cordis 的独立模块实现及 Bun/Windows 编译 POC，复用固定 DeepSeek 框架和现有 ToolRegistry。已实现静态配置、依赖就绪、服务隔离、注册撤销、异步释放及启动失败回滚。[模块接口与验证](packages/harness/cordis/README.md)
+
+2026-11-28 按用户指定的后续范围完成 Core 薄插件、Plugin Bootstrap 和 Host 启动时的 `static` / `cordis` 选择。两种装配复用原 Core、SQLite、审批和 Driver 工厂，每次启动只创建一套实例。正常关闭先排空控制面与 Core，再释放插件，SQLite 最后释放；插件等待超时保留原清理任务与写入资格。默认装配仍为 `static`。[实现与所有权](packages/harness/boot/README.md#cordis-装配与实例所有权)
+
+| 双装配验收项 | 2026-11-28 证据 |
+| --- | --- |
+| 就绪、启动失败、排空与重试 | 原 Core Bootstrap 契约参数化后 52 项通过；插件服务引用相同、工厂只调用一次，Core 前/后插件失败均逆序撤销注册，异步释放完成后才交出数据库。[生命周期](packages/harness/boot/tests/core-bootstrap.test.ts) · [插件资源](packages/harness/boot/tests/plugin-bootstrap.test.ts) |
+| RPC、事件、投影与工具 | 同 fixtures 的真实 WS + 正式 Client 对比能力、RPC 结果、持久事件及 seq、历史投影、幂等、审批与取消、模型次数和工具结果；仅规范化时间与随机关联 ID。Cordis 的 Fake Tool 通过真实 Fiber 注册、实际 Executor 派发并在关闭后撤销。原 Native Loop 联调两种装配共 14 项通过。[对比](packages/harness/boot/tests/composition-equivalence.test.ts) · [联调](packages/harness/storage/tests/integration/native-loop-sqlite.test.ts) |
+| 重启恢复 | 两种新进程均从同一崩溃夹具留下的数据库分页发现原执行，保留原接纳/工具证据，按相同断言完成恢复。[新进程恢复](packages/harness/storage/tests/integration/crash-recovery.test.ts) |
+| Windows 编译产物 | `bun run test:harness:composition:windows` 编译 `dist/harness-c6/harness-host.exe`，两种装配均完成握手、能力与健康查询、退出码 0、原端口重绑和 SQLite 后继 owner 接管。[复现命令](apps/server/README.md#c6-windows-编译验收) |
+| 全量回归 | `bun run test:harness`：10 个 Harness 包类型检查通过，3,372 项测试通过。 |
+
+本次完成 PR-08 的现有 Core 服务装配与上述行为对比。模型请求中与取消中硬退出的后续验收见 §16.2 第 6 项。删除 Item 投影后的恢复验收见 §16.2 第 9 项。诊断失败隔离的双装配验收见 §16.2 第 10 项。完整 Hook 顺序等专项仍待核对，CoreReady / CordisReady 总门禁尚未整体关闭。真实 Provider 与 Native 能力按原阶段单独验收。
+
+**2026-11-28 工具 Hook 补充验收**　实现 Core 最小 HookMap/HookRegistry，通过 `core.hooks` 将同一实例交给 TurnController、Executor 和 Cordis。接纳前固定集合及 revision，接纳后绑定原主体、执行和范围；参数变换继续走原 Schema、Policy、审批与最终撤权检查。结果观察只读已提交快照，异常/超时/容量拒绝仅报告脱敏诊断，历史读取不重触发。Fiber 卸载前暂停新接纳并排空原集合，覆盖依赖连带卸载；处理器超时后仍保留原 Promise、插件资源与 SQLite，直至实际退出。
+
+新增 19 项测试全部通过：Registry 8 项、真实 SQLite 双装配与超时排空 8 项、Cordis 注册与卸载 3 项。`bun run test:harness` 通过 10 个包类型检查和 3,391 项测试；Windows 独立 Host 双装配握手、查询、退出码 0、端口重绑和 SQLite 交接回归通过。协议、Core API 与数据库格式保持原版本。此次关闭工具参数与结果两个 Hook 的实现/验收项，其余 Hook 和 §16.2 的其他专项验收继续保留。[实现与边界](packages/harness/core/README.md#最小工具-hookregistry)
 
 接入顺序：
 
@@ -2075,8 +2112,8 @@ Server OTA 轮询在当前 Chromium 配置中暂时关闭，但版本管理和�
 | 待验证事项 | 已有依据 | 关闭条件 |
 | --- | --- | --- |
 | 真实 Profile 身份如何送到扩展/Host | 现有原生扩展 API 可取得 BrowserContext；当前 Server 单例 | 指定可信 API/IPC 契约、允许扩展及撤权机制，真实多 Profile 测试 |
-| 无 Cordis 的稳定核心 | 本文明确的接口和步骤，当前尚未实现 | 第 16.2 节 CoreReady 全部通过，形成版本/测试/风险记录 |
-| Cordis 选型和打包 | 官方架构/教程，当前依赖未接入 | 先通过 CoreReady，再固定版本/许可证、完成 Bun/Windows POC 及装配契约对照 |
+| 无 Cordis 的稳定核心 | 已有静态 Boot、Native Loop、SQLite、正式 Client 及 Windows 编译产物验收，逐项证据见 §16.2 | 第 16.2 节 CoreReady 全部通过，形成版本/测试/风险记录 |
+| Cordis 选型和打包 | 已固定 DeepSeek Cordis 4.0.1 源码与许可证；独立 POC、Core 薄插件、工具 Hook 桥接及双装配/Windows 编译验收通过 | 完成 §16.2 剩余专项核对与其他实际消费的 Hook 接线后关闭总门禁 |
 | Win32 双向管道和子进程树 | 当前隐藏 CreateProcessW + ProcessController | 真实安装二进制的句柄、退出、背压、崩溃和 ACP/Python 回收测试 |
 | 观察/输入在浏览器内的复用方式 | AX/ref、CDP 与 C++ handler 已存在 | 明确每个工具底层调用及授权点；验证文档/导航/frame 竞态 |
 | run/evaluate/Python 的权限收口 | 当前 run 注入完整 BrowserSession，存在原始 CDP | 不可绕过的 SDK/网关、真正超时终止、明确进程权限模型 |

@@ -1,0 +1,22 @@
+{
+  "name": "@browseros/harness-cordis",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "dependencies": {
+    "@browseros/harness-core": "workspace:*",
+    "@deepseek-ai/cordis": "workspace:*"
+  },
+  "exports": {
+    "./bindings/hook-registration": "./src/bindings/hook-registration.ts",
+    "./services/hook-registry-service": "./src/services/hook-registry-service.ts",
+    "./plugin-manager/plugin-runtime": "./src/plugin-manager/plugin-runtime.ts",
+    "./bindings/tool-registration": "./src/bindings/tool-registration.ts",
+    "./loader/static-plugins": "./src/loader/static-plugins.ts",
+    "./services/tool-registry-service": "./src/services/tool-registry-service.ts"
+  }
+}

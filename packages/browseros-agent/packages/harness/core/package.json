@@ -13,6 +13,8 @@
     "@browseros/harness-protocol": "workspace:*"
   },
   "exports": {
+    "./hooks/hook-types": "./src/hooks/hook-types.ts",
+    "./hooks/hook-registry": "./src/hooks/hook-registry.ts",
     "./state/turn-state": "./src/state/turn-state.ts",
     "./events/projectors/turn-projector": "./src/events/projectors/turn-projector.ts",
     "./events/projectors/thread-projector": "./src/events/projectors/thread-projector.ts",

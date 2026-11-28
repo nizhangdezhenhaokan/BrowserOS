@@ -1,0 +1,13 @@
+{
+  "name": "@deepseek-ai/cosmokit",
+  "version": "1.8.2",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.ts"
+    }
+  }
+}

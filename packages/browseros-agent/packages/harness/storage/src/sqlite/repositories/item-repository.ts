@@ -1,6 +1,7 @@
 import type {
   PersistenceReadView,
   PersistenceTransaction,
+  ThreadProjectionCheckpoint,
 } from '@browseros/harness-core-api/ports/persistence'
 import {
   type ThreadItem,
@@ -96,6 +97,27 @@ export function readSqliteItems(
     .map(decodeItem)
 }
 
+/** 调用方先核验正常提交事实或同一写事务内的完整回放结果。 */
+export function insertSqliteItemRow(
+  db: LeasedDatabase,
+  item: ThreadProjectionCheckpoint['items'][number],
+  json: string,
+) {
+  db.query(
+    `INSERT INTO harness_items
+          (profile_id, thread_id, item_id, turn_id, created_seq, last_seq, item_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    item.profileId,
+    item.threadId,
+    sqliteIdentity(item.itemId),
+    item.turnId === null ? null : sqliteIdentity(item.turnId),
+    item.createdSeq,
+    item.lastSeq,
+    json,
+  )
+}
+
 function isItemFact(
   event: ReturnType<AppendedEvents>[number],
 ): event is ItemFact {
@@ -175,7 +197,6 @@ export function createSqliteItemRepository(
       context.run(() => {
         const item = ThreadItemSchema.parse(input)
         scope.assertThreadWrite(item.profileId, item.threadId)
-        const itemId = sqliteIdentity(item.itemId)
         const turnId = item.turnId === null ? null : sqliteIdentity(item.turnId)
         if (turnId !== null) {
           const filter = scope.whereThread(item.threadId)
@@ -194,19 +215,7 @@ export function createSqliteItemRepository(
         const json = JSON.stringify(item)
         assertProjection(options, null, item, json)
         context.recordRows(item.threadId, item.turnId, item.itemId)
-        db.query(
-          `INSERT INTO harness_items
-          (profile_id, thread_id, item_id, turn_id, created_seq, last_seq, item_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
-          item.profileId,
-          item.threadId,
-          itemId,
-          turnId,
-          item.createdSeq,
-          item.lastSeq,
-          json,
-        )
+        insertSqliteItemRow(db, item, json)
       }),
     save: (input, expectedLastSeq) =>
       context.run(() => {

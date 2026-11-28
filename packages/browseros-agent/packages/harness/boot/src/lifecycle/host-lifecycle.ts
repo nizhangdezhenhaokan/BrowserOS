@@ -1,13 +1,15 @@
-import { addAbortListener } from 'node:events'
-import type {
-  CoreShutdownOptions,
-  CoreShutdownResult,
-} from '@browseros/harness-core/core-owner'
+import type { CoreShutdownOptions } from '@browseros/harness-core/core-owner'
 import {
+  type BootstrapShutdownResult,
   type CoreBootstrap,
   type CoreBootstrapOptions,
   createCoreBootstrap,
 } from '../core-bootstrap'
+import {
+  createPluginBootstrap,
+  type PluginBootstrapExtensions,
+} from '../plugin-bootstrap'
+import { createShutdownTask } from './shutdown-task'
 
 export type HostPhase =
   | 'created'
@@ -36,11 +38,17 @@ export interface HostControlPlane {
   readonly close: () => Promise<void>
 }
 
-export interface HostLifecycleOptions {
+export type HostLifecycleOptions = {
   readonly bootstrap: CoreBootstrapOptions
   readonly controlPlane: HostControlPlane
   readonly startupRollbackTimeoutMs: number
-}
+} & (
+  | { readonly composition?: 'static'; readonly plugins?: never }
+  | {
+      readonly composition: 'cordis'
+      readonly plugins?: PluginBootstrapExtensions
+    }
+)
 
 type ControlPlaneIncomplete =
   | {
@@ -55,7 +63,10 @@ type ControlPlaneIncomplete =
       readonly cause: unknown
     }
 
-export type HostShutdownResult = CoreShutdownResult | ControlPlaneIncomplete
+/** 已停止的业务面同时保留独立诊断收尾结果。 */
+export type HostShutdownResult =
+  | BootstrapShutdownResult
+  | ControlPlaneIncomplete
 
 export interface HostLifecycle {
   readonly phase: () => HostPhase
@@ -65,17 +76,13 @@ export interface HostLifecycle {
   ) => Promise<HostShutdownResult>
 }
 
-type CloseResult = { readonly status: 'closed' } | ControlPlaneIncomplete
-type CloseAttempt = {
-  result: CloseResult | null
-  readonly observers: Set<(result: CloseResult) => void>
-}
-
 /** Host 持有 Boot 和传输，控制面就绪只取决于恢复与挂载。 */
 export async function createHostLifecycle({
   bootstrap,
   controlPlane,
   startupRollbackTimeoutMs,
+  composition = 'static',
+  plugins,
 }: HostLifecycleOptions): Promise<HostLifecycle> {
   if (
     !Number.isSafeInteger(startupRollbackTimeoutMs) ||
@@ -84,7 +91,12 @@ export async function createHostLifecycle({
     throw new Error('Host 启动回滚期限必须是正整数毫秒')
 
   const now = bootstrap.core.clock.now.bind(bootstrap.core.clock)
-  const boot = await createCoreBootstrap(bootstrap)
+  if (composition !== 'static' && composition !== 'cordis')
+    throw new Error('未知 Host 装配方式')
+  const boot =
+    composition === 'cordis'
+      ? await createPluginBootstrap(bootstrap, plugins)
+      : await createCoreBootstrap(bootstrap)
   const services = Object.freeze({
     facade: boot.facade,
     driverDescriptors: boot.driverDescriptors,
@@ -99,92 +111,10 @@ export async function createHostLifecycle({
   let phase: HostPhase = 'created'
   let startTask: Promise<void> | undefined
   let mountTask: Promise<void> | undefined
-  let closing: CloseAttempt | undefined
-
-  function observeClose(
-    attempt: CloseAttempt,
-    { signal, deadlineAt }: CoreShutdownOptions,
-  ): Promise<CloseResult> {
-    if (attempt.result) return Promise.resolve(attempt.result)
-    function remaining(): number | ControlPlaneIncomplete {
-      if (signal.aborted)
-        return {
-          status: 'incomplete',
-          stage: 'control-plane',
-          reason: 'cancelled',
-        }
-      try {
-        const time = now()
-        if (Number.isSafeInteger(time) && time >= 0) {
-          if (time < deadlineAt) return deadlineAt - time
-          return {
-            status: 'incomplete',
-            stage: 'control-plane',
-            reason: 'deadline',
-          }
-        }
-      } catch {
-        // 时钟故障仍保留原关闭任务，当前观察者可以结束。
-      }
-      return {
-        status: 'incomplete',
-        stage: 'control-plane',
-        reason: 'clock-failed',
-      }
-    }
-
-    const delay = remaining()
-    if (typeof delay !== 'number') return Promise.resolve(delay)
-
-    // 观察超时只移除当前等待，原挂载和关闭任务仍由 Host 持有。
-    return new Promise((resolve) => {
-      let timer: ReturnType<typeof setTimeout>
-      const abort = addAbortListener(signal, () => check())
-      function finish(result: CloseResult) {
-        if (!attempt.observers.delete(check)) return
-        clearTimeout(timer)
-        abort[Symbol.dispose]()
-        resolve(result)
-      }
-      function check(result?: CloseResult) {
-        const left = remaining()
-        if (typeof left !== 'number') finish(left)
-        else if (result) finish(result)
-        else timer = setTimeout(check, Math.min(left, 2_147_483_647))
-      }
-      attempt.observers.add(check)
-      timer = setTimeout(check, Math.min(delay, 2_147_483_647))
-    })
-  }
-
-  function closeControlPlane(
-    mount: Promise<void>,
-    options: CoreShutdownOptions,
-  ) {
-    if (!closing || closing.result?.status === 'incomplete') {
-      const attempt: CloseAttempt = { result: null, observers: new Set() }
-      closing = attempt
-      function finish(result: CloseResult) {
-        attempt.result = result
-        for (const observe of attempt.observers) observe(result)
-      }
-      // 挂载可能已取得部分资源，等待原任务退出后再回收。
-      void mount
-        .catch(() => {})
-        .then(() => controlPlane.close())
-        .then(
-          () => finish({ status: 'closed' }),
-          (cause: unknown) =>
-            finish({
-              status: 'incomplete',
-              stage: 'control-plane',
-              reason: 'close-failed',
-              cause,
-            }),
-        )
-    }
-    return observeClose(closing, options)
-  }
+  const closeControlPlane = createShutdownTask(async () => {
+    await mountTask?.catch(() => {})
+    await controlPlane.close()
+  }, now)
 
   async function shutdown({
     signal,
@@ -209,8 +139,9 @@ export async function createHostLifecycle({
 
     const options = { signal, deadlineAt }
     if (mountTask) {
-      const closed = await closeControlPlane(mountTask, options)
-      if (closed.status === 'incomplete') return closed
+      const closed = await closeControlPlane(options)
+      if (closed.status === 'incomplete')
+        return { ...closed, stage: 'control-plane' }
     }
     const result = await boot.shutdown(options)
     if (result.status === 'stopped') phase = 'stopped'

@@ -1,0 +1,435 @@
+/** 源码联调和编译验收共用真实装配与可控模型、工具。 */
+import type { DriverExecutionRequest } from '@browseros/harness-core-api/execution-driver'
+import type {
+  ModelEvent,
+  ModelPrepareRequest,
+  ModelRequestSnapshot,
+  ModelResult,
+  ModelService,
+  PreparedModelCall,
+} from '@browseros/harness-core-api/ports/model'
+import type { CoreBootstrapOptions } from '../../../boot/src/core-bootstrap'
+import { createReadCurrentToolPolicy } from '../../../boot/src/factories/read-current-tool-policy'
+import { createVerifyDispatchClaim } from '../../../boot/src/factories/verify-dispatch-claim'
+import { contextDigest } from '../../../context/src/data'
+import {
+  CONTEXT_ASSEMBLY_REVISION,
+  createContextService,
+} from '../../../context/src/service'
+import { createCallerAccess } from '../../../core/src/access/caller-access'
+import { createNativeLoopDriver } from '../../../core/src/drivers/native-loop-driver'
+import { createScopeRegistry } from '../../../core/src/scopes/scope-registry'
+import {
+  createToolRegistry,
+  type ToolImplementation,
+  type ToolRegistrationDefinition,
+} from '../../../core/src/tools/tool-registry'
+import {
+  checkSqliteStartup,
+  coreOptions,
+  scope,
+  sqliteOptions,
+} from './core-sqlite-harness'
+
+const defaultDefinition = {
+  name: 'echo-count',
+  description: '返回原计数',
+  inputSchema: { type: 'integer' },
+} as const
+const usage = {
+  inputTokens: 30,
+  outputTokens: 10,
+  cacheReadInputTokens: null,
+  reasoningOutputTokens: null,
+} as const
+
+export function reply(
+  step: number,
+  argumentsText = String(step),
+): Extract<ModelResult, { status: 'completed' }> {
+  const text = { type: 'text', text: `第 ${step} 步` } as const
+  return {
+    status: 'completed',
+    finishReason: step < 3 ? 'tool-calls' : 'stop',
+    response: {
+      role: 'assistant',
+      content:
+        step < 3
+          ? [
+              { type: 'reasoning', text: '内部推理' },
+              text,
+              {
+                type: 'tool-call',
+                modelCallId: `proposal-${step}`,
+                toolName: defaultDefinition.name,
+                argumentsText,
+              },
+            ]
+          : [text],
+    },
+    usage,
+    providerRequestId: null,
+    error: null,
+  }
+}
+
+export function modelFixture(
+  options: {
+    readonly onExecute?: (
+      snapshot: ModelRequestSnapshot,
+      prepare: ModelPrepareRequest,
+    ) => void
+    readonly finished?: Promise<void>
+    readonly onFirstText?: () => void
+    readonly firstTextGate?: Promise<void>
+    readonly lastText?: string
+    readonly argumentsText?: (step: number) => string
+    readonly beforeStep?: (step: number) => Promise<void> | undefined
+  } = {},
+) {
+  const requests: ModelRequestSnapshot[] = []
+  const prepare: ModelService['prepare'] = async (request) => {
+    const execute: PreparedModelCall['execute'] = (snapshot) => {
+      requests.push(snapshot)
+      options.onExecute?.(snapshot, request)
+      const { purpose } = snapshot.call
+      if (purpose.type !== 'step') throw new Error('测试期待普通模型步骤')
+      const base = reply(purpose.step, options.argumentsText?.(purpose.step))
+      const result =
+        options.lastText && purpose.step === 3
+          ? ({
+              ...base,
+              response: {
+                role: 'assistant',
+                content: [
+                  { type: 'text', text: options.lastText.slice(0, 2) },
+                  { type: 'text', text: options.lastText.slice(2) },
+                ],
+              },
+            } as const)
+          : base
+      return {
+        events: (async function* (): AsyncGenerator<ModelEvent> {
+          await options.beforeStep?.(purpose.step)
+          for (const [index, part] of result.response.content.entries()) {
+            if (
+              options.firstTextGate &&
+              purpose.step === 1 &&
+              part.type === 'text'
+            ) {
+              yield {
+                type: 'part/started',
+                index,
+                part: { type: 'text', text: '' },
+              }
+              yield { type: 'part/delta', index, delta: part.text }
+              options.onFirstText?.()
+              await options.firstTextGate
+            } else if (options.lastText && purpose.step === 3 && index === 0) {
+              yield {
+                type: 'part/started',
+                index,
+                part: { type: 'text', text: options.lastText.slice(0, 1) },
+              }
+            } else yield { type: 'part/started', index, part }
+          }
+          if (options.lastText && purpose.step === 3) {
+            // 第二块先有内容，第一块稍后追加。最终正文仍按模型块序排列。
+            yield {
+              type: 'part/delta',
+              index: 0,
+              delta: options.lastText.slice(1, 2),
+            }
+          }
+          yield { type: 'settled', result }
+        })(),
+        finished:
+          options.finished ??
+          (purpose.step === 1 ? options.firstTextGate : undefined) ??
+          Promise.resolve(),
+      }
+    }
+    return {
+      configuration: {
+        model: request.model,
+        settings: request.settings,
+        adapterId: 'fake-loop',
+        adapterRevision: '1',
+        capabilities: {
+          contextWindowTokens: 4096,
+          maxOutputTokens: 256,
+          reasoning: true,
+          toolCalls: true,
+        },
+      },
+      execute,
+      dispose: async () => {},
+    }
+  }
+  return { prepare, requests }
+}
+
+export function loopFixture(
+  path: string,
+  model: ModelService,
+  webSocket = false,
+  beforeHistory?: () => Promise<void>,
+  host = 'native-loop-sqlite',
+  toolRegistration: 'static' | 'plugin' = 'static',
+  tool?: ToolImplementation & Pick<ToolRegistrationDefinition, 'inputSchema'>,
+) {
+  // 模型提议与实际注册使用相同输入 Schema，允许联调注入特定工具行为。
+  const definition = {
+    ...defaultDefinition,
+    inputSchema: tool?.inputSchema ?? defaultDefinition.inputSchema,
+  }
+  const scopes = createScopeRegistry(host)
+  const core = coreOptions(host)
+  const own = scope(host, 'read')
+  const guest = { profileId: 'guest-profile', subjectId: 'guest-subject' }
+  const callerAccess = webSocket
+    ? createCallerAccess(
+        host,
+        async ({ caller: incoming, access, operation }) => {
+          if (operation.method === 'history/read') await beforeHistory?.()
+          const identity =
+            incoming.type === 'connection'
+              ? incoming.session
+              : incoming.principal
+          const matches = (principal: typeof guest) =>
+            identity.profileId === principal.profileId &&
+            identity.subjectId === principal.subjectId
+          return matches(own.principal) || (access === 'read' && matches(guest))
+            ? { allowed: true, authorization: own.authorization }
+            : { allowed: false }
+        },
+      )
+    : core.callerAccess
+  const {
+    hostEpoch: _host,
+    projector: _projector,
+    now: _now,
+    ...storage
+  } = sqliteOptions(path, host)
+  const registry = createToolRegistry()
+  const values: number[] = []
+  const toolDefinition: ToolRegistrationDefinition = {
+    toolName: definition.name,
+    revision: 'echo-v1',
+    scopeId: 'native-tools',
+    namespace: 'test',
+    ownerId: 'test-owner',
+    schemaVersion: 1,
+    description: definition.description,
+    inputSchema: definition.inputSchema,
+    outputSchema: { type: 'integer' },
+    effects: ['read'],
+    requiredCapabilities: [],
+    timeoutMs: 10_000,
+    concurrencyKey: null,
+    idempotency: 'none',
+  }
+  const toolImplementation: ToolImplementation = tool ?? {
+    async execute(intent) {
+      const value = intent.arguments
+      if (typeof value !== 'number') throw new Error('工具期待整数')
+      values.push(value)
+      return {
+        value,
+        modelContent: [{ type: 'text', text: `真实反馈 ${value}` }],
+        artifactIds: [],
+        delegation: null,
+        effects: { coverage: 'complete', resources: [] },
+      }
+    },
+  }
+  if (toolRegistration === 'static')
+    registry.register(toolDefinition, toolImplementation)
+  // 两种装配共享工具内容；插件注册由 Core 构造前的 Fiber 持有。
+  let registered: ReturnType<typeof registry.find>
+  function toolReference() {
+    if (!registered) throw new Error('Core 构造前必须注册测试工具')
+    return registered.reference
+  }
+  const readyDriver =
+    Promise.withResolvers<ReturnType<typeof createNativeLoopDriver>>()
+  const accepted =
+    Promise.withResolvers<DriverExecutionRequest<'native-loop'>>()
+  const expiresAt = Date.now() + 30_000
+  const options: CoreBootstrapOptions = {
+    hostEpoch: host,
+    storage: {
+      ...storage,
+      async resolveAccess(input, options) {
+        // 第二个 Profile 可以使用自己的只读 SQLite 范围，用于验证真实行过滤。
+        if (
+          webSocket &&
+          input.access === 'read' &&
+          input.principal.profileId === guest.profileId &&
+          input.principal.subjectId === guest.subjectId
+        )
+          return { type: 'profile' }
+        return storage.resolveAccess(input, options)
+      },
+    },
+    core: {
+      ...core,
+      limits: {
+        ...core.limits,
+        maxAssistantTextLength: webSocket
+          ? 8192
+          : core.limits.maxAssistantTextLength,
+      },
+      callerAccess,
+      scopeRegistry: scopes,
+      checkStartup: checkSqliteStartup,
+    },
+    tools: {
+      readCurrent: createReadCurrentToolPolicy({
+        hostEpoch: host,
+        scopes,
+        now: core.clock.now,
+        async readOwnerPolicy(_live, request) {
+          // Fixture 只授权当前执行的只读计数工具，Boot 仍核对活跃作用域和最终 intent。
+          if (
+            request.intent.descriptor.reference.registrationId !==
+            toolReference().registrationId
+          )
+            return null
+          return {
+            binding: request.binding,
+            policyRevision: request.intent.context.authorization.policyRevision,
+            active: true,
+            expiresAt: null,
+            limits: { readOnly: true, effects: ['read'], capabilities: [] },
+            resourceGrants: [],
+            approval:
+              webSocket && request.intent.arguments === 1
+                ? {
+                    reason: '确认第一次计数',
+                    argumentsSummary: '计数 1',
+                    resourceScopeSummary: '只读测试工具',
+                    expiresAt,
+                  }
+                : null,
+          }
+        },
+      }),
+      ledger: {
+        async resolveAccess(input, request) {
+          if (
+            (!webSocket && input.type !== 'internal') ||
+            input.hostEpoch !== host
+          )
+            throw new Error('工具测试需要原 Host 主体')
+          const { profileId, subjectId } =
+            input.type === 'internal' ? input.principal : input.session
+          return {
+            ...scope(host, request.method === 'tool/read' ? 'read' : 'write'),
+            principal: { profileId, subjectId },
+          }
+        },
+        verifyDispatchClaim: createVerifyDispatchClaim(scopes),
+      },
+      executor: {
+        registry,
+        resolveScope: () => 'native-tools',
+        resolveAction: () => ({ effects: ['read'], resources: [] }),
+      },
+      notifyApproval: () => {},
+      createDrivers(executor, persistence, observability) {
+        registered = registry.find(
+          toolDefinition.scopeId,
+          toolDefinition.toolName,
+        )
+        toolReference()
+        const driver = createNativeLoopDriver({
+          // 使用 Boot 给出的同一观察面连接模型账本。
+          observability,
+          executor,
+          persistence,
+          model,
+          clock: core.clock,
+          nextId: (kind) => `${kind}-${crypto.randomUUID()}`,
+          nextItemId: core.ids.nextItemId,
+          context: createContextService({
+            now: core.clock.now,
+            scheduleDeadline: core.scheduleDeadline,
+            estimateTokens: async () => ({
+              estimatorId: 'fake-loop',
+              estimatorRevision: '1',
+              estimatedTokens: 64,
+              upperBoundTokens: 96,
+            }),
+          }),
+          resolveTurnSetup(request) {
+            accepted.resolve(request)
+            const reference = toolReference()
+            return {
+              settings: {
+                maxOutputTokens: 64,
+                temperature: null,
+                reasoningEffort: null,
+                stop: [],
+              },
+              modelLimits: {
+                maxRequestBytes: 8192,
+                maxStreamBytes: webSocket ? 32768 : 8192,
+                maxParts: 16,
+              },
+              maxHistoryRecords: 32,
+              assembly: {
+                assemblyRevision: CONTEXT_ASSEMBLY_REVISION,
+                instructions: [],
+                data: [],
+                tools: [
+                  {
+                    definition,
+                    source: {
+                      type: 'tool-definition',
+                      toolName: reference.toolName,
+                      revision: reference.revision,
+                      digest: contextDigest(definition),
+                    },
+                  },
+                ],
+                toolChoice: 'auto',
+                limits: {
+                  maxInputTokens: 1024,
+                  maxInputBytes: 8192,
+                  maxMessages: 16,
+                  maxTools: 1,
+                  maxInstructionParts: 0,
+                  maxMetadataBytes: 8192,
+                },
+              },
+              toolReferences: [reference],
+              toolLimits: {
+                maxArgumentsBytes: 64,
+                maxResultBytes: 1024,
+                maxModelContentBytes: 256,
+                maxArtifacts: 0,
+                maxResourceEffects: 0,
+              },
+            }
+          },
+        })
+        readyDriver.resolve(driver)
+        return [driver]
+      },
+    },
+  }
+  return {
+    options,
+    own: own.principal,
+    guest,
+    values,
+    tool: {
+      registry,
+      definition: toolDefinition,
+      implementation: toolImplementation,
+    },
+    driver: readyDriver.promise,
+    accepted: accepted.promise,
+  }
+}

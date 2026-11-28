@@ -450,6 +450,33 @@ describe('Core 静态装配与显式启动', () => {
     })
   })
 
+  test('注入的诊断端口同步抛错仍只执行一次并提交终态', async () => {
+    const h = harness()
+    const emit = mock(() => {
+      throw new Error('诊断不可用')
+    })
+    const core = createHarnessCore({
+      ...h.dependencies,
+      observability: {
+        diagnostics: { emit },
+        tracer: { start: () => null },
+        metrics: { record: () => ({ status: 'queued' }) },
+      },
+    })
+    await core.start()
+    try {
+      await core.facade.createThread(caller(), {})
+      const receipt = await core.facade.startTurn(caller(), params())
+      expect(receipt).toMatchObject({ ok: true, value: { turnId: 'turn-1' } })
+      await until(() => emit.mock.calls.length === 3)
+      expect(await core.facade.startTurn(caller(), params())).toEqual(receipt)
+      expect(h.state.turns[0]?.status).toBe('completed')
+      expect(h.execute).toHaveBeenCalledTimes(1)
+    } finally {
+      await core.owner.shutdown(shutdownOptions())
+    }
+  })
+
   test('每次业务调用仍走可信访问解析，拒绝时不触库或分配身份', async () => {
     const h = harness()
     h.dependencies.callerAccess = createCallerAccess('host-1', async () => ({

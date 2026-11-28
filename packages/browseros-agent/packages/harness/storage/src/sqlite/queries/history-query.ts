@@ -8,12 +8,10 @@ import {
 import type { SqliteStorageLimits } from '../../api'
 import type { SqliteAccessScope } from '../access-scope'
 import type { LeasedDatabase } from '../connection-lease'
-import { iterateSqliteEventWindow, readSqliteEventPage } from '../event-store'
 import type { SqliteHistoryCursor } from '../pagination-cursor'
 import {
   captureSqliteCheckpointProjector,
-  findLatestSqliteCheckpoint,
-  projectSqliteCheckpoint,
+  replaySqliteProjection,
   type SqliteCheckpointProjector,
 } from '../repositories/checkpoint-repository'
 import { readSqliteThreadSnapshot } from '../repositories/thread-repository'
@@ -36,37 +34,6 @@ export function createSqliteHistoryQuery(
   const projector = captureSqliteCheckpointProjector(configuredProjector)
   const { version } = projector
 
-  function replayHistory(threadId: string, throughSeq: number) {
-    let state = findLatestSqliteCheckpoint(
-      db,
-      scope,
-      threadId,
-      throughSeq,
-      version,
-    )
-    const afterSeq = state?.snapshot.throughSeq ?? 0
-    if (afterSeq > 0) {
-      // 即使检查点恰好位于目标水位，也要检查锚点事实的格式和索引。
-      readSqliteEventPage(
-        db,
-        scope,
-        { threadId, afterSeq: afterSeq - 1, throughSeq: afterSeq },
-        1,
-      )
-    }
-    for (const fact of iterateSqliteEventWindow(
-      db,
-      scope,
-      { threadId, afterSeq, throughSeq },
-      maximum,
-    )) {
-      state = projectSqliteCheckpoint(projector, state, fact)
-    }
-    if ((state?.snapshot.throughSeq ?? 0) !== throughSeq)
-      throw new Error('SQLite 历史投影未到达固定边界')
-    return state
-  }
-
   return (input) =>
     context.run(() => {
       const params = HistoryReadParamsSchema.parse(input)
@@ -78,7 +45,14 @@ export function createSqliteHistoryQuery(
       if (throughSeq > current.throughSeq)
         throw new Error('SQLite 历史边界超出当前 Thread 投影水位')
 
-      const state = replayHistory(threadId, throughSeq)
+      const state = replaySqliteProjection(
+        db,
+        scope,
+        projector,
+        threadId,
+        throughSeq,
+        maximum,
+      )
       if (
         state !== null &&
         throughSeq === current.throughSeq &&

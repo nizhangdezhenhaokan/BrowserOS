@@ -5,22 +5,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ThreadProjectionCheckpoint } from '@browseros/harness-core-api/ports/persistence'
 import type { HistoryReadParams } from '@browseros/harness-protocol/app/history'
-import type { Thread } from '@browseros/harness-protocol/app/thread'
 import { createCallerAccess } from '../../core/src/access/caller-access'
 import {
   CORE_PROJECTOR_VERSION,
   projectEvent,
 } from '../../core/src/events/project-event'
 import { createHistoryService } from '../../core/src/history/history-service'
+import {
+  addItems,
+  historyReadScope as readScope,
+  seedThread,
+  historyWriteScope as writeScope,
+} from './fixtures/history-projection'
 import { openThreadEventStorage } from './fixtures/sqlite-thread-event-storage'
 
-const readScope = {
-  access: 'read',
-  hostEpoch: 'history-host',
-  principal: { profileId: 'profile-1', subjectId: 'subject-1' },
-  authorization: { scopeId: 'scope-1', policyRevision: 'policy-1' },
-} as const
-const writeScope = { ...readScope, access: 'write' } as const
 const foreignRead = {
   ...readScope,
   principal: { profileId: 'profile-2', subjectId: 'subject-2' },
@@ -29,7 +27,6 @@ const foreignWrite = { ...foreignRead, access: 'write' } as const
 
 type TestStorage = Awaited<ReturnType<typeof openThreadEventStorage>>
 type ReadScope = Parameters<TestStorage['read']>[0]
-type WriteScope = Parameters<TestStorage['write']>[0]
 type TestOptions = Parameters<typeof openThreadEventStorage>[0]
 
 function openHistory(options: Partial<TestOptions> = {}) {
@@ -39,95 +36,6 @@ function openHistory(options: Partial<TestOptions> = {}) {
     validateCommits: true,
     ...options,
   })
-}
-
-/** 测试通过事实和仓储创建 Thread，可保留完整前缀用于无检查点的回放。 */
-async function seedThread(
-  storage: TestStorage,
-  threadId: string,
-  {
-    scope = writeScope,
-    checkpoint = true,
-  }: { scope?: WriteScope; checkpoint?: boolean } = {},
-) {
-  const thread: Thread = {
-    threadId,
-    profileId: scope.principal.profileId,
-    agentDefinitionId: 'agent-1',
-    driver: 'native-loop',
-    title: '',
-    archived: false,
-    origin: { type: 'root' },
-    createdAt: 1,
-    updatedAt: 1,
-  }
-  const result = await storage.write(scope, async (tx) => {
-    await tx.threads.insert(thread)
-    const fact = await tx.events.append(threadId, 0, (position) => ({
-      ...position,
-      type: 'thread/created',
-      payload: { thread },
-    }))
-    const state = projectEvent(null, fact)
-    await tx.threads.save(state.snapshot, 0)
-    if (checkpoint) await tx.checkpoints.insert(state)
-    return { action: 'commit', value: state }
-  })
-  if (result.status !== 'committed')
-    throw new Error('测试 Thread 创建失败', { cause: result })
-  return result.value
-}
-
-/** 附件标签有历史版本，使用真实的 Item 投影与统一提交入口。 */
-async function addItems(
-  storage: TestStorage,
-  before: ThreadProjectionCheckpoint,
-  entries: readonly (readonly [string, string])[],
-  {
-    scope = writeScope,
-    checkpoint = false,
-  }: { scope?: WriteScope; checkpoint?: boolean } = {},
-) {
-  const { thread, throughSeq } = before.snapshot
-  const result = await storage.write(scope, async (tx) => {
-    let state = before
-    for (const [itemId, label] of entries) {
-      const fact = await tx.events.append(
-        thread.threadId,
-        state.snapshot.throughSeq,
-        (position) => ({
-          ...position,
-          type: 'item/created',
-          itemId,
-          payload: {
-            item: {
-              itemId,
-              threadId: thread.threadId,
-              profileId: thread.profileId,
-              turnId: null,
-              createdAt: 1,
-              updatedAt: 1,
-              createdSeq: position.seq,
-              lastSeq: position.seq,
-              payload: {
-                type: 'artifact_reference',
-                artifactId: itemId,
-                label,
-              },
-            },
-          },
-        }),
-      )
-      state = projectEvent(state, fact)
-      await tx.items.insert(fact.payload.item)
-    }
-    await tx.threads.save(state.snapshot, throughSeq)
-    if (checkpoint) await tx.checkpoints.insert(state)
-    return { action: 'commit', value: state }
-  })
-  if (result.status !== 'committed')
-    throw new Error('测试 Item 创建失败', { cause: result })
-  return result.value
 }
 
 async function relabelItem(

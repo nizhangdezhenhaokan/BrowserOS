@@ -3,12 +3,16 @@ export async function killSqliteHostAt(
   childScript: string,
   boundary: string,
   path: string,
+  ...args: string[]
 ) {
-  const child = Bun.spawn([process.execPath, childScript, boundary, path], {
-    stdin: 'ignore',
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
+  const child = Bun.spawn(
+    [process.execPath, childScript, boundary, path, ...args],
+    {
+      stdin: 'ignore',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+  )
   const stderr = new Response(child.stderr).text()
   const stdout = child.stdout.pipeThrough(new TextDecoderStream()).getReader()
   let timedOut = false

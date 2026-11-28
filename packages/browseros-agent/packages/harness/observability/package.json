@@ -1,0 +1,20 @@
+{
+  "name": "@browseros/harness-observability",
+  "version": "0.1.0",
+  "description": "Harness 有界本地诊断与 Host 收尾",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "exports": {
+    "./controller": "./src/controller.ts",
+    "./shutdown-task": "./src/shutdown-task.ts"
+  },
+  "dependencies": {
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-protocol": "workspace:*",
+    "zod": "4.5.2"
+  }
+}

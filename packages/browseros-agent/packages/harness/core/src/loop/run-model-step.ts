@@ -147,7 +147,11 @@ export async function runModelStep(
   const maxHistoryRecords = modelCount(fixed.maxHistoryRecords, 1)
   const maxCompactions = modelCount(fixed.compaction?.maxCompactions ?? 0)
   const readScope = { ...scope, access: 'read' as const }
-  const ledger = createModelExecutionLedger(persistence, clock)
+  const ledger = createModelExecutionLedger(
+    persistence,
+    clock,
+    dependencies.observability,
+  )
 
   const isExpired = () =>
     context.deadlineAt !== null && clock.now() >= context.deadlineAt
@@ -308,6 +312,10 @@ export async function runModelStep(
         model,
         context: dependencies.context,
         compaction: compaction.service,
+        // 辅助请求也按自己的结算投递用量。
+        ...(dependencies.observability
+          ? { observability: dependencies.observability }
+          : {}),
         estimateTokens: (snapshot, operationSignal) =>
           compaction.estimateTokens(snapshot, operationSignal),
         ...(dependencies.authorizeAttempt === undefined

@@ -19,6 +19,7 @@ import type {
   ModelService,
 } from '@browseros/harness-core-api/ports/model'
 import { modelCount } from '@browseros/harness-core-api/ports/model-data'
+import type { Observability } from '@browseros/harness-core-api/ports/observability'
 import type {
   HarnessPersistence,
   ModelAttemptTarget,
@@ -37,6 +38,12 @@ import {
   type ModelRunOptions,
   superviseModelRun,
 } from '../loop/model-run-supervisor'
+
+import {
+  observeOperation,
+  observeUsage,
+  turnTrace,
+} from '../runtime/observations'
 
 type WriteScope = Extract<PersistenceScope, { access: 'write' }>
 type WriteStatus = PersistenceWriteResult<boolean>['status']
@@ -286,6 +293,7 @@ export async function readModelHistory(
 export function createModelExecutionLedger(
   persistence: HarnessPersistence,
   clock: CoreClock,
+  observability?: Observability,
 ) {
   return {
     async readHistory(
@@ -373,21 +381,42 @@ export function createModelExecutionLedger(
           if (record.status !== 'committed')
             throw new Error('模型请求尚未确认首次记录')
           record.at = recordedAt
+          observeOperation(
+            observability,
+            { ...turnTrace(context), scope: 'model', call: request.call },
+            'model/request',
+            'requested',
+            recordedAt,
+          )
         },
       })
       const target: ModelAttemptTarget = { execution, call: report.call }
       const { status } = report
       // 独立于已取消的执行信号，保存已观察的结果和用量。
+      let settledAt = 0
       const settlement =
         record.at === null || status === 'skipped'
           ? null
-          : await write((tx) =>
-              tx.modelAttempts.settle(target, {
-                settledAt: Math.max(modelCount(clock.now()), record.at ?? 0),
+          : await write((tx) => {
+              settledAt = Math.max(modelCount(clock.now()), record.at ?? 0)
+              return tx.modelAttempts.settle(target, {
+                settledAt,
                 status,
                 result: report.result,
-              }),
-            )
+              })
+            })
+      // 只有首次结算写入确认后才观察用量；核对和历史读取不会重计。
+      if (settlement === 'committed') {
+        observeOperation(
+          observability,
+          { ...turnTrace(context), scope: 'model', call: report.call },
+          'model/request',
+          status,
+          settledAt,
+          status === 'failed' || status === 'faulted',
+        )
+        if (report.result) observeUsage(observability, report.result.usage)
+      }
       return {
         report,
         admission: record.status,

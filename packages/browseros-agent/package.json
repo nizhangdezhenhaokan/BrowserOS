@@ -8,6 +8,8 @@
     "apps/*",
     "packages/*",
     "packages/harness/*",
+    "vendor/deepseek-harness/vendor/cordis",
+    "vendor/deepseek-harness/vendor/cosmokit",
     "crates/*"
   ],
   "scripts": {
@@ -61,6 +63,11 @@
     "upload:onboarding-video": "FORCE_COLOR=1 bun scripts/build/upload-onboarding-video.ts",
     "test": "bun run test:all",
     "test:all": "bun run ./scripts/run-test-suite.ts all",
+    "build:harness:c6": "bun build --compile --target=bun-windows-x64 ./packages/harness/storage/tests/acceptance/host.ts --outfile ./dist/harness-c6/harness-host.exe",
+    "build:harness:cordis": "bun build --compile --target=bun-windows-x64 ./packages/harness/cordis/tests/acceptance/compiled-poc.ts --outfile ./dist/harness-cordis/cordis-poc.exe",
+    "test:harness:cordis:windows": "bun run build:harness:cordis && ./dist/harness-cordis/cordis-poc.exe",
+    "test:harness:c6": "bun run build:harness:c6 && bun ./packages/harness/storage/tests/acceptance/verify-host.ts ./dist/harness-c6/harness-host.exe",
+    "test:harness:composition:windows": "bun run build:harness:c6 && bun ./packages/harness/storage/tests/acceptance/verify-host.ts ./dist/harness-c6/harness-host.exe static && bun ./packages/harness/storage/tests/acceptance/verify-host.ts ./dist/harness-c6/harness-host.exe cordis",
     "test:harness": "bun run --filter \"@browseros/harness-*\" typecheck && bun run ./scripts/run-bun-test.ts ./packages/harness",
     "test:fixtures": "bun apps/server/tests/__fixtures__/browser-fixtures/serve.ts",
     "test:main": "bun run ./scripts/run-test-suite.ts main",

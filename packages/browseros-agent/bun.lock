@@ -417,10 +417,13 @@
       "name": "@browseros/harness-boot",
       "version": "0.1.0",
       "dependencies": {
+        "@browseros/harness-cordis": "workspace:*",
         "@browseros/harness-core": "workspace:*",
         "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-observability": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
         "@browseros/harness-storage": "workspace:*",
+        "@deepseek-ai/cordis": "workspace:*",
       },
     },
     "packages/harness/client": {
@@ -446,6 +449,14 @@
         "@browseros/harness-protocol": "workspace:*",
       },
     },
+    "packages/harness/cordis": {
+      "name": "@browseros/harness-cordis",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core": "workspace:*",
+        "@deepseek-ai/cordis": "workspace:*",
+      },
+    },
     "packages/harness/core": {
       "name": "@browseros/harness-core",
       "version": "0.1.0",
@@ -459,6 +470,15 @@
       "version": "0.1.0",
       "dependencies": {
         "@browseros/harness-protocol": "workspace:*",
+      },
+    },
+    "packages/harness/observability": {
+      "name": "@browseros/harness-observability",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
+        "zod": "4.5.2",
       },
     },
     "packages/harness/protocol": {
@@ -538,6 +558,18 @@
       "optionalDependencies": {
         "get-windows": "^9.3.0",
       },
+    },
+    "vendor/deepseek-harness/vendor/cordis": {
+      "name": "@deepseek-ai/cordis",
+      "version": "4.0.1",
+      "dependencies": {
+        "@deepseek-ai/cosmokit": "workspace:*",
+        "@standard-schema/spec": "1.1.0",
+      },
+    },
+    "vendor/deepseek-harness/vendor/cosmokit": {
+      "name": "@deepseek-ai/cosmokit",
+      "version": "1.8.2",
     },
   },
   "trustedDependencies": [
@@ -786,11 +818,15 @@
 
     "@browseros/harness-context": ["@browseros/harness-context@workspace:packages/harness/context"],
 
+    "@browseros/harness-cordis": ["@browseros/harness-cordis@workspace:packages/harness/cordis"],
+
     "@browseros/harness-core": ["@browseros/harness-core@workspace:packages/harness/core"],
 
     "@browseros/harness-core-api": ["@browseros/harness-core-api@workspace:packages/harness/core-api"],
 
     "@browseros/harness-integrations-rust": ["@browseros/harness-integrations-rust@workspace:crates/harness-integrations"],
+
+    "@browseros/harness-observability": ["@browseros/harness-observability@workspace:packages/harness/observability"],
 
     "@browseros/harness-protocol": ["@browseros/harness-protocol@workspace:packages/harness/protocol"],
 
@@ -869,6 +905,10 @@
     "@codemirror/state": ["@codemirror/state@6.6.0", "https://registry.npmmirror.com/@codemirror/state/-/state-6.6.0.tgz", { "dependencies": { "@marijn/find-cluster-break": "^1.0.0" } }, "sha512-4nbvra5R5EtiCzr9BTHiTLc+MLXK2QGiAVYMyi8PkQd3SR+6ixar/Q/01Fa21TBIDOZXgeWV4WppsQolSreAPQ=="],
 
     "@codemirror/view": ["@codemirror/view@6.43.1", "https://registry.npmmirror.com/@codemirror/view/-/view-6.43.1.tgz", { "dependencies": { "@codemirror/state": "^6.6.0", "crelt": "^1.0.6", "style-mod": "^4.1.0", "w3c-keyname": "^2.2.4" } }, "sha512-+BIjw/AG3tDQ4pJgTLPYdAW25eDE66YsvM4LKyVPgGzVgZ4a9Wj1SRX8kPVKgBDdPt8oHtZ15F0qx7p0oOHdHw=="],
+
+    "@deepseek-ai/cordis": ["@deepseek-ai/cordis@workspace:vendor/deepseek-harness/vendor/cordis"],
+
+    "@deepseek-ai/cosmokit": ["@deepseek-ai/cosmokit@workspace:vendor/deepseek-harness/vendor/cosmokit"],
 
     "@devicefarmer/adbkit": ["@devicefarmer/adbkit@3.3.8", "https://registry.npmmirror.com/@devicefarmer/adbkit/-/adbkit-3.3.8.tgz", { "dependencies": { "@devicefarmer/adbkit-logcat": "^2.1.2", "@devicefarmer/adbkit-monkey": "~1.2.1", "bluebird": "~3.7", "commander": "^9.1.0", "debug": "~4.3.1", "node-forge": "^1.3.1", "split": "~1.0.1" }, "bin": { "adbkit": "bin/adbkit" } }, "sha512-7rBLLzWQnBwutH2WZ0EWUkQdihqrnLYCUMaB44hSol9e0/cdIhuNFcqZO0xNheAU6qqHVA8sMiLofkYTgb+lmw=="],
 

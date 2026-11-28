@@ -564,7 +564,7 @@ Core 须并行消费有界事件流并等待 finished，避免背压死锁；fin
 
 同 invocationId 只有一次接纳和派发机会。返回 ToolRun 后才确认重复时，事件流交付接纳错误，finished 继续确认本地收尾。调用者使用独立 caller 和 signal 的 read 查询授权范围内当前已提交且符合对应阶段的快照。null 仅表示当前授权范围内未找到记录。当前 Host 认证可读取获准的旧 hostEpoch 记录。远端查询、记录修复、执行资格或恢复均由对应 owner 在独立路径核对。
 
-本包仅完成类型契约和消费者，没有 ToolExecutor/ToolRegistry、Policy/Approval、预算/租约、私有账本、事务、观察者或 Chromium/MCP 工具实现；真实幂等、一次消费、撤权、意图提交先于派发、结果核对、取消/收尾和观察隔离仍待运行时验证。Policy 与 Observability 的调用契约见后文。
+本包仅完成类型契约和消费者，没有 ToolExecutor/ToolRegistry、Policy/Approval、预算/租约、私有账本、事务、观察者或 Chromium/MCP 工具实现；真实幂等、一次消费、撤权、意图提交先于派发、结果核对与取消/收尾由对应运行时验证。观察隔离的双装配证据见 [本地运行时](../observability/README.md)。Policy 与 Observability 的调用契约见后文。
 
 ## ports/policy.ts
 
@@ -655,7 +655,7 @@ Core 只取得 Observability，不能 shutdown 整个观察后端；TraceSpan �
 
 收尾使用独立 Host signal 与明确 deadlineAt，期限包含进入队列、等待前一个收尾任务和整个 SDK forceFlush/shutdown，不能只给一次 exporter HTTP 请求设 timeout。drained 只表示本次边界没有尚待本地处理的记录，累计 stats 不清零，也不保证历史无丢弃或远端耐久接收；incomplete 明确原因，未完成数量不可确定时用 null。到期/取消后及时返回并继续观察后台 Promise，不能产生未处理 reject；incomplete 不证明后台已静止，最终进程资源处置由 Host 监督。重复关闭不重开后端或重复导出，后续拒收仍须反映缺口。
 
-本次只声明类型、编译消费者及 Host/Core 边界，没有实现 noop、隔离包装、采样器、队列、logger、OTel SDK、Collector/exporter、文件轮转、诊断读取/导出或 stdio 重定向。Exporter 由 Host 按明确配置注入，默认不因引用本包开启外发；无 Collector 时 Core 仍应正常执行。新 Host 的 stdout 仅供协议，应用/依赖日志进入 stderr 或文件；旧 logger 的 stdout 行为不能用来声称此项已经成立。真实脱敏、字节/序列容量、span 配对、失败隔离、缺口统计、限时 flush/关闭及 stdio 均待运行时验证；关键状态/EventStore 失败始终不能按遥测丢弃忽略。
+本次只声明类型、编译消费者及 Host/Core 边界，没有实现 noop、隔离包装、采样器、队列、logger、OTel SDK、Collector/exporter、文件轮转、诊断读取/导出或 stdio 重定向。Exporter 由 Host 按明确配置注入，默认不因引用本包开启外发；无 Collector 时 Core 仍应正常执行。新 Host 的 stdout 仅供协议，应用/依赖日志进入 stderr 或文件；旧 logger 的 stdout 行为不能用来声称此项已经成立。本地 sink 已验证脱敏、字节与条数容量、失败隔离、缺口统计及限时收尾。双装配均覆盖关键 EventStore 失败传播。开启 span 的配对、外部 Collector 及二进制 stdio 另行验收。[运行时证据](../observability/README.md)
 
 ## 源码参考
 
@@ -891,3 +891,5 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 - 2026-11-25 写事务增加可选的单轮投影读取入口，支持后端定期生成完整公共检查点。SQLite 集成验证短回复多轮写入和重开回放。 [回归测试](../storage/tests/integration/core-sqlite.test.ts)
 
 - 2026-11-25 持久化端口增加可选的控制调度和提交提示，保持授权事件窗口与事务确认规则。 [契约](src/ports/persistence.ts)
+
+- 2026-11-28 补充原观察契约在本地 sink、Core 与双装配中的运行时验证范围。端口签名沿用原版。[双装配验收](../storage/tests/integration/observability-composition.test.ts)

@@ -57,7 +57,9 @@ describe('computeAffectedSuites', () => {
       'core-api',
       'protocol',
       'context',
+      'cordis',
       'compaction',
+      'observability',
       'app-server',
       'boot',
     ]) {

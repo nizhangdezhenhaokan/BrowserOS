@@ -17,6 +17,7 @@ import { JsonValueSchema } from '@browseros/harness-protocol/rpc/schema'
 import type { StorageProjector } from '../../api'
 import { type SqliteAccessScope, sqliteIdentity } from '../access-scope'
 import type { LeasedDatabase } from '../connection-lease'
+import { iterateSqliteEventWindow, readSqliteEventPage } from '../event-store'
 import {
   requireSqliteSync,
   type SqliteTransactionContext,
@@ -199,6 +200,45 @@ export function findLatestSqliteCheckpoint(
   )
     throw new Error('SQLite 检查点 JSON 与归属、版本或边界索引不一致')
   return checkpoint
+}
+
+/** 读历史和修复物理行共用固定边界、锚点校验及纯投影。 */
+export function replaySqliteProjection(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  projector: SqliteCheckpointProjector,
+  threadId: string,
+  throughSeq: number,
+  maximum: number,
+) {
+  let state = findLatestSqliteCheckpoint(
+    db,
+    scope,
+    threadId,
+    throughSeq,
+    projector.version,
+  )
+  const afterSeq = state?.snapshot.throughSeq ?? 0
+  if (afterSeq > 0) {
+    // 即使检查点恰好位于目标水位，也要检查锚点事实的格式和索引。
+    readSqliteEventPage(
+      db,
+      scope,
+      { threadId, afterSeq: afterSeq - 1, throughSeq: afterSeq },
+      1,
+    )
+  }
+  for (const fact of iterateSqliteEventWindow(
+    db,
+    scope,
+    { threadId, afterSeq, throughSeq },
+    maximum,
+  )) {
+    state = projectSqliteCheckpoint(projector, state, fact)
+  }
+  if ((state?.snapshot.throughSeq ?? 0) !== throughSeq)
+    throw new Error('SQLite 历史投影未到达固定边界')
+  return state
 }
 
 /** 当前授权范围内只选择指定版本及给定边界前的检查点。 */

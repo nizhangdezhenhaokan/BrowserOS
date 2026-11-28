@@ -10,6 +10,8 @@
   },
   "exports": {
     "./core-bootstrap": "./src/core-bootstrap.ts",
+    "./plugin-bootstrap": "./src/plugin-bootstrap.ts",
+    "./plugins/core-plugin": "./src/plugins/core-plugin.ts",
     "./factories/read-current-tool-policy": "./src/factories/read-current-tool-policy.ts",
     "./factories/thread-tool-policy-owner": "./src/factories/thread-tool-policy-owner.ts",
     "./factories/verify-dispatch-claim": "./src/factories/verify-dispatch-claim.ts",
@@ -17,8 +19,11 @@
     "./lifecycle/startup-recovery": "./src/lifecycle/startup-recovery.ts"
   },
   "dependencies": {
+    "@browseros/harness-cordis": "workspace:*",
+    "@deepseek-ai/cordis": "workspace:*",
     "@browseros/harness-core": "workspace:*",
     "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-observability": "workspace:*",
     "@browseros/harness-protocol": "workspace:*",
     "@browseros/harness-storage": "workspace:*"
   }
