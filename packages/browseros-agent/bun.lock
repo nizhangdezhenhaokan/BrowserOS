@@ -421,6 +421,7 @@
         "@browseros/harness-cordis": "workspace:*",
         "@browseros/harness-core": "workspace:*",
         "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-credentials": "workspace:*",
         "@browseros/harness-observability": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
         "@browseros/harness-storage": "workspace:*",
@@ -477,6 +478,13 @@
         "@browseros/harness-protocol": "workspace:*",
       },
     },
+    "packages/harness/credentials": {
+      "name": "@browseros/harness-credentials",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+      },
+    },
     "packages/harness/models": {
       "name": "@browseros/harness-models",
       "version": "0.1.0",
@@ -511,6 +519,7 @@
         "@browseros/harness-protocol": "workspace:*",
       },
       "devDependencies": {
+        "@browseros/harness-credentials": "workspace:*",
         "@browseros/harness-models": "workspace:*",
       },
     },
@@ -842,6 +851,8 @@
     "@browseros/harness-core": ["@browseros/harness-core@workspace:packages/harness/core"],
 
     "@browseros/harness-core-api": ["@browseros/harness-core-api@workspace:packages/harness/core-api"],
+
+    "@browseros/harness-credentials": ["@browseros/harness-credentials@workspace:packages/harness/credentials"],
 
     "@browseros/harness-integrations-rust": ["@browseros/harness-integrations-rust@workspace:crates/harness-integrations"],
 

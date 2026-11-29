@@ -63,6 +63,7 @@ describe('computeAffectedSuites', () => {
       'app-server',
       'boot',
       'bundle',
+      'credentials',
     ]) {
       expect(
         suiteNames([

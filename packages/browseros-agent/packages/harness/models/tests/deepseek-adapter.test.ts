@@ -152,6 +152,62 @@ test('准备阶段无 HTTP，执行只接受原快照并限制为一次', async 
   }
 })
 
+test('异步检查刚完成即撤权时，fetch 前的同步复核拒绝派发', async () => {
+  let requests = 0
+  let checks = 0
+  let revoked = false
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch() {
+      requests++
+      return new Response(null, { status: 500 })
+    },
+  })
+  try {
+    const modelService = service(server.url, {
+      async resolveCredential() {
+        const dispatch = ++checks === 2
+        return {
+          key,
+          revision: '1',
+          isCurrent() {
+            if (dispatch && !revoked)
+              queueMicrotask(() => {
+                revoked = true
+              })
+            return !revoked
+          },
+        }
+      },
+    })
+    const prepared = await modelService.prepare(request)
+    try {
+      expect(
+        await collect(
+          prepared.execute({
+            call: request.call,
+            configuration: prepared.configuration,
+            input,
+          }),
+        ),
+      ).toMatchObject([
+        {
+          type: 'settled',
+          result: { status: 'failed', error: { code: 'deepseek-authority' } },
+        },
+      ])
+      expect(checks).toBe(2)
+      expect(revoked).toBe(true)
+      expect(requests).toBe(0)
+    } finally {
+      await prepared.dispose()
+    }
+  } finally {
+    await server.stop(true)
+  }
+})
+
 test('身份、设置和凭据版本失效均在生成前拒绝', async () => {
   let http = 0
   let resolution = 0

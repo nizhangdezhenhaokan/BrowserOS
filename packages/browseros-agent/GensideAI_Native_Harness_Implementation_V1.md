@@ -2068,6 +2068,14 @@ P4 基础插件装配通过。可信 Base 声明固定必装 Core 插件入口�
 
 可根据规模进一步拆分 PR，但不能把 Cordis POC 移回 CoreReady 之前，也不能把真实 Native 演示当作运行控制稳定性的替代。每个 PR 标明新增/复用/替换文件、数据版本、兼容接口、测试和回退条件；涉及上游源码时同步落实第 15.9 节的 K/E/A/R/N 清单、来源/差异和测试对应，不以新目录为由默认重写。
 
+#### 2026-11-29 PR-09 Provider 凭据解析与派发前撤权
+
+新增凭据解析服务、显式启动环境来源和 Boot 模型接线。现有 Provider 入口按 Host、Profile、主体、授权范围、用途与 Provider/model 版本选择凭据，查询前后核对原授权与执行登记。DeepSeek 使用 Core 已提交的原请求，在实际 HTTP 派发前同步复核。来源只读取 Host 明确捕获的启动环境值。持久系统凭据库和 OAuth 随后续切片验收。协议与投影版本 1，SQLite 迁移 11。[契约和来源](packages/harness/credentials/README.md) · [Boot 接线](packages/harness/boot/src/factories/resolve-model-credential.ts)
+
+Windows x64 / Bun 1.4.2 下，凭据服务 4 项、Boot 作用域 1 项、DeepSeek 适配器 11 项、本地 SQLite/HTTP 双装配 14 项通过。撤权、同值重授和查询中取消均保留原 attempt，HTTP 请求与工具派发均为零。合成密钥检查覆盖公开事件、私有模型账本和诊断。Windows C6 双装配回归通过；独立 Provider 冒烟入口编译通过，两种模式缺少显式配置时均退出 2。官方端点沿用 §16.2 的前轮实测记录，本轮 HTTP/SSE 验收使用本地对端。[双装配用例](packages/harness/storage/tests/integration/deepseek-provider-sqlite.test.ts)
+
+`bun run test:harness` 通过 14 个包类型检查、97 个测试文件共 3,535 项。`bun test ci/affected-suites.test.ts` 通过 17 项，凭据包变更纳入 Harness 回归选择。
+
 <a id="chapter-17"></a>
 
 ## 17. 数据切换、功能开关与旧实现退出

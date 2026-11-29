@@ -22,6 +22,13 @@ import { DeepSeekFailure } from './adapters/deepseek/error'
 import { MAX_TIMER_DELAY_MS } from './adapters/deepseek/idle-watchdog'
 import { serializeRequest } from './adapters/deepseek/serialize'
 
+interface DeepSeekCredential {
+  readonly key: string
+  readonly revision: string
+  /** 宿主可在最后一个异步边界之后同步复核原授权。 */
+  readonly isCurrent?: () => boolean
+}
+
 export interface DeepSeekModelOptions {
   readonly hostEpoch: string
   readonly profileId: string
@@ -39,7 +46,7 @@ export interface DeepSeekModelOptions {
     context: TurnExecutionContext,
     model: ModelSelectionReference,
     signal: AbortSignal,
-  ) => Promise<Readonly<{ key: string; revision: string }> | null>
+  ) => Promise<DeepSeekCredential | null>
 }
 
 function endpointFor(baseURL: string) {
@@ -134,6 +141,7 @@ export function createDeepSeekModelService(
         principal: Object.freeze({ ...context.principal }),
         execution: Object.freeze({ ...context.execution }),
         authorization: Object.freeze({ ...context.authorization }),
+        resources: Object.freeze({ ...context.resources }),
       })
 
       async function credential(active: AbortSignal) {
@@ -149,7 +157,16 @@ export function createDeepSeekModelService(
             !/^[!-~]{1,4096}$/.test(value.key)
           )
             throw new DeepSeekFailure('deepseek-authority')
-          return { key: value.key, revision: value.revision }
+          const check = value.isCurrent?.bind(value)
+          const isCurrent = () => {
+            try {
+              return !active.aborted && (check?.() ?? true)
+            } catch {
+              return false
+            }
+          }
+          if (!isCurrent()) throw new DeepSeekFailure('deepseek-authority')
+          return { key: value.key, revision: value.revision, isCurrent }
         } catch {
           throw new DeepSeekFailure('deepseek-authority')
         }
@@ -189,7 +206,10 @@ export function createDeepSeekModelService(
                 current.key !== fixed.key
               )
                 throw new DeepSeekFailure('deepseek-authority')
-              return current.key
+              return {
+                key: current.key,
+                isCurrent: () => fixed.isCurrent() && current.isCurrent(),
+              }
             },
           })
           return run

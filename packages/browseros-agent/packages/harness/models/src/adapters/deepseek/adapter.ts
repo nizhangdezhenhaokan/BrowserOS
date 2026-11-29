@@ -17,7 +17,9 @@ export interface RunOptions {
   readonly maxParts: number
   readonly idleTimeoutMs: number
   readonly allowTools: boolean
-  readonly authorize: (signal: AbortSignal) => Promise<string>
+  readonly authorize: (
+    signal: AbortSignal,
+  ) => Promise<{ readonly key: string; readonly isCurrent: () => boolean }>
 }
 
 type Finish = Extract<ModelResult, { status: 'completed' }>['finishReason']
@@ -57,8 +59,10 @@ export function runDeepSeek(
     let providerRequestId: string | null = null
 
     async function* request(): AsyncGenerator<ModelEvent, Finish | undefined> {
-      const key = await options.authorize(watchdog.signal)
+      const { key, isCurrent } = await options.authorize(watchdog.signal)
       watchdog.signal.throwIfAborted()
+      // 复核和 fetch 之间没有异步边界，撤权不会越过最后一次复核。
+      if (!isCurrent()) throw new DeepSeekFailure('deepseek-authority')
       const response = await fetch(options.endpoint, {
         method: 'POST',
         headers: {

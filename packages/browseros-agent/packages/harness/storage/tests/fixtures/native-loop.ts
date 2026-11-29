@@ -180,13 +180,14 @@ export function loopFixture(
   tool?: ToolImplementation & Pick<ToolRegistrationDefinition, 'inputSchema'>,
   /** 真实 Provider 冒烟使用明确的生成设置和低输出预算。 */
   modelSettings?: ModelGenerationSettings,
+  /** Provider 装配可传入与凭据解析共用的执行作用域。 */
+  scopes = createScopeRegistry(host),
 ) {
   // 模型提议与实际注册使用相同输入 Schema，允许联调注入特定工具行为。
   const definition = {
     ...defaultDefinition,
     inputSchema: tool?.inputSchema ?? defaultDefinition.inputSchema,
   }
-  const scopes = createScopeRegistry(host)
   const core = coreOptions(host)
   const own = scope(host, 'read')
   const guest = { profileId: 'guest-profile', subjectId: 'guest-subject' }

@@ -3,21 +3,35 @@ import { Database } from 'bun:sqlite'
 import type { ModelRequestSnapshot } from '@browseros/harness-core-api/ports/model'
 import type { ModelAttemptSettlement } from '@browseros/harness-core-api/ports/persistence'
 import {
+  type CredentialSource,
+  credentialRef,
+} from '@browseros/harness-credentials/api'
+import { createCredentialResolver } from '@browseros/harness-credentials/service'
+import {
   createDeepSeekModelService,
   type DeepSeekModelOptions,
 } from '@browseros/harness-models/service'
 import { createCoreBootstrap } from '../../../boot/src/core-bootstrap'
+import {
+  createModelCredentialResolver,
+  MODEL_CREDENTIAL_PURPOSE,
+} from '../../../boot/src/factories/resolve-model-credential'
 import { createPluginBootstrap } from '../../../boot/src/plugin-bootstrap'
+import { createScopeRegistry } from '../../../core/src/scopes/scope-registry'
 import { caller, requireSuccess, scope } from './core-sqlite-harness'
 import { loopFixture } from './native-loop'
+
+export const deepSeekCredentialRef = credentialRef('HARNESS_DEEPSEEK_API_KEY')
 
 export async function openDeepSeekLoop(
   path: string,
   composition: 'static' | 'cordis',
-  endpoint: Pick<
-    DeepSeekModelOptions,
-    'baseURL' | 'resolveCredential' | 'idleTimeoutMs'
-  > & { modelId: string },
+  endpoint: Pick<DeepSeekModelOptions, 'baseURL' | 'idleTimeoutMs'> & {
+    modelId: string
+    credentialSource: CredentialSource
+    beforeCredentialCheck?: () => Promise<void> | void
+    observability?: Parameters<typeof createCoreBootstrap>[0]['observability']
+  },
 ) {
   const host = `deepseek-${crypto.randomUUID()}`
   const owner = scope(host, 'write')
@@ -26,8 +40,23 @@ export async function openDeepSeekLoop(
     providerRevision: 'test-1',
     modelId: endpoint.modelId,
   }
+  const scopes = createScopeRegistry(host)
+  const credentials = createCredentialResolver(host, endpoint.credentialSource)
+  const grant = () =>
+    credentials.grant(
+      {
+        principal: owner.principal,
+        authorization: owner.authorization,
+        model,
+        purpose: MODEL_CREDENTIAL_PURPOSE,
+      },
+      deepSeekCredentialRef,
+    )
+  let credentialGrant = grant()
+  const resolveCredential = createModelCredentialResolver(scopes, credentials)
   const service = createDeepSeekModelService({
-    ...endpoint,
+    baseURL: endpoint.baseURL,
+    idleTimeoutMs: endpoint.idleTimeoutMs,
     hostEpoch: host,
     profileId: owner.principal.profileId,
     model,
@@ -37,17 +66,12 @@ export async function openDeepSeekLoop(
     maxRequestBytes: 16_384,
     maxStreamBytes: 65_536,
     maxParts: 16,
-    resolveCredential(context, requested, signal) {
-      signal.throwIfAborted()
-      if (
-        context.principal.subjectId !== owner.principal.subjectId ||
-        context.authorization.scopeId !== owner.authorization.scopeId ||
-        context.authorization.policyRevision !==
-          owner.authorization.policyRevision
-      )
-        return Promise.resolve(null)
-      return endpoint.resolveCredential(context, requested, signal)
-    },
+    resolveCredential: endpoint.beforeCredentialCheck
+      ? async (context, requested, signal) => {
+          await endpoint.beforeCredentialCheck?.()
+          return resolveCredential(context, requested, signal)
+        }
+      : resolveCredential,
   })
   const observed: number[] = []
   const { options } = loopFixture(
@@ -88,9 +112,13 @@ export async function openDeepSeekLoop(
       reasoningEffort: 'off',
       stop: [],
     },
+    scopes,
   )
   const configuration = {
     ...options,
+    ...(endpoint.observability
+      ? { observability: endpoint.observability }
+      : {}),
     core: {
       ...options.core,
       async resolveAdmissionPlan(
@@ -123,6 +151,13 @@ export async function openDeepSeekLoop(
     boot,
     who,
     observed,
+    revokeCredential() {
+      credentialGrant.revoke()
+    },
+    regrantCredential() {
+      credentialGrant.revoke()
+      credentialGrant = grant()
+    },
     async start(prompt: string, timeoutMs = 5000) {
       const { thread } = requireSuccess(await boot.facade.createThread(who, {}))
       const { turnId } = requireSuccess(
@@ -160,6 +195,7 @@ export async function openDeepSeekLoop(
       }
     },
     async close() {
+      credentialGrant.revoke()
       const result = await boot.shutdown({
         signal: AbortSignal.timeout(5000),
         deadlineAt: Date.now() + 5000,

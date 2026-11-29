@@ -1,6 +1,8 @@
 /** 显式使用冒烟专用凭据，真实 Provider 只收到固定提示与测试工具反馈。 */
+import { createLaunchEnvCredentialSource } from '@browseros/harness-credentials/launch-env'
 import { requireSuccess, withSqliteFile } from '../fixtures/core-sqlite-harness'
 import {
+  deepSeekCredentialRef,
   openDeepSeekLoop,
   readDeepSeekAttempts,
 } from '../fixtures/deepseek-provider'
@@ -15,7 +17,10 @@ async function smoke(
       baseURL: 'https://api.deepseek.com',
       modelId,
       idleTimeoutMs: 15_000,
-      resolveCredential: async () => ({ key, revision: 'smoke-1' }),
+      credentialSource: createLaunchEnvCredentialSource(
+        [deepSeekCredentialRef],
+        { [deepSeekCredentialRef]: key },
+      ),
     })
     try {
       const target = await f.start(
@@ -74,7 +79,7 @@ async function smoke(
   })
 }
 
-const key = process.env.HARNESS_DEEPSEEK_API_KEY
+const key = process.env[deepSeekCredentialRef]
 const model = process.env.HARNESS_DEEPSEEK_MODEL
 const composition = Bun.argv[2] ?? 'static'
 if (composition !== 'static' && composition !== 'cordis')

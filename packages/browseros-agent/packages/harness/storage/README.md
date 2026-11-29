@@ -486,6 +486,7 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 
 ## 变更记录
 
+- 2026-11-29 DeepSeek 双装配在私有 attempt 已提交后注入撤权、同值重授和读取取消，均验证零 HTTP 请求、零工具派发且原 attempt 如实结算；合成密钥只到达测试对端的授权头。[Provider SQLite 验收](tests/integration/deepseek-provider-sqlite.test.ts)
 - 2026-11-29 Windows Cordis exe 通过实际 Fiber 注册的工具与观察者跑完同一 Turn。两种 exe 的审批、持久事件、历史投影和关闭证据一致。 [CordisReady 门禁](../../../GensideAI_Native_Harness_Implementation_V1.md#cordis-ready-gate)
 - 2026-11-29 C6 验收将两种独立 exe 分别复制到临时目录执行。正式 Client 创建 Thread 后读到同一投影和首条持久事件，SQLite 迁移版本和关闭后的写入资格通过独立连接核对。 [Windows 验收](tests/acceptance/verify-host.ts)
 - 2026-11-29 DeepSeek 单次调用的 8 项 SQLite 双装配回归通过，沿用现有模型与工具账本。 [Models 文档](../models/README.md) · [验收](tests/integration/deepseek-provider-sqlite.test.ts)

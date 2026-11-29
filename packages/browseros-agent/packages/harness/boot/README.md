@@ -187,6 +187,7 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 
 ## 变更记录
 
+- 2026-11-29 新增 Provider 凭据接线工厂，固定模型用途并复用 Turn 作用域登记判定当前执行。静态和 Cordis Provider 装配共用同一工厂。[凭据契约](../credentials/README.md) · [作用域回归](tests/resolve-model-credential.test.ts)
 - 2026-11-29 接入可信 Base 声明与 Windows Cordis 实际贡献验收。沿用原 Core 工厂、工具注册、Hook 排空和 SQLite 关闭顺序。 [装配与复用记录](../bundle/README.md)
 - 2026-11-29 分离 C6 静态与 Cordis 编译入口，共用原 Host 启停与回滚逻辑。新增实际产物依赖图核对和从临时目录独立运行的验证。 [C6 验证](../storage/tests/acceptance/verify-host.ts)
 - 2026-11-29 复用现有 Boot 边界验证 DeepSeek 真实 HTTP/SSE 适配器。静态与 Cordis 各四项本地 SQLite 回归通过。 [验收](../storage/tests/integration/deepseek-provider-sqlite.test.ts)

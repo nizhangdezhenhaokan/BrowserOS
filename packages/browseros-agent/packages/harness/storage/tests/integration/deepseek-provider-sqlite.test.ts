@@ -1,8 +1,10 @@
 /** 同一个本地 SSE 对端验证真实网络边界、SQLite 提交与双装配。 */
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
+import { createLaunchEnvCredentialSource } from '@browseros/harness-credentials/launch-env'
 import { requireSuccess, withSqliteFile } from '../fixtures/core-sqlite-harness'
 import {
+  deepSeekCredentialRef,
   openDeepSeekLoop,
   readDeepSeekAttempts,
 } from '../fixtures/deepseek-provider'
@@ -11,7 +13,9 @@ const fakeKey = 'test-provider-key'
 const options = {
   modelId: 'deepseek-test',
   idleTimeoutMs: 2_000,
-  resolveCredential: async () => ({ key: fakeKey, revision: '1' }),
+  credentialSource: createLaunchEnvCredentialSource([deepSeekCredentialRef], {
+    [deepSeekCredentialRef]: fakeKey,
+  }),
 }
 const toolStart = {
   choices: [
@@ -85,9 +89,17 @@ for (const composition of ['static', 'cordis'] as const) {
         },
       })
       try {
+        const diagnostics: unknown[] = []
         const f = await openDeepSeekLoop(path, composition, {
           ...options,
           baseURL: server.url.href,
+          observability: {
+            sink: {
+              write(record) {
+                diagnostics.push(record)
+              },
+            },
+          },
         })
         try {
           const target = await f.start('请获取计数')
@@ -141,6 +153,58 @@ for (const composition of ['static', 'cordis'] as const) {
             status: 'completed',
             response: { content: [{ type: 'text', text: '计数完成' }] },
           })
+          // 检查公开事件以及已经结算的私有模型账本。
+          const { events } = requireSuccess(
+            await f.boot.facade.readEvents(f.who, {
+              threadId: target.threadId,
+              afterSeq: 0,
+              limit: 32,
+            }),
+          )
+          expect(
+            JSON.stringify({ events, attempts: readDeepSeekAttempts(path) }),
+          ).not.toContain(fakeKey)
+        } finally {
+          await f.close()
+        }
+        expect(diagnostics.length).toBeGreaterThan(0)
+        expect(JSON.stringify(diagnostics)).not.toContain(fakeKey)
+      } finally {
+        await server.stop(true)
+      }
+    })
+  })
+
+  test(`${composition} 截断工具响应不执行工具`, async () => {
+    await withSqliteFile(async (path) => {
+      let requests = 0
+      const server = Bun.serve({
+        hostname: '127.0.0.1',
+        port: 0,
+        fetch() {
+          requests++
+          return new Response(frame(toolStart) + frame(toolEnd), {
+            headers: sseHeaders,
+          })
+        },
+      })
+      try {
+        const f = await openDeepSeekLoop(path, composition, {
+          ...options,
+          baseURL: server.url.href,
+        })
+        try {
+          expect((await f.terminal(await f.start('调用工具'))).status).toBe(
+            'failed',
+          )
+          expect(f.observed).toEqual([])
+          expect(requests).toBe(1)
+          expect(
+            readDeepSeekAttempts(path)[0]?.settlement?.result,
+          ).toMatchObject({
+            status: 'failed',
+            error: { code: 'deepseek-truncated' },
+          })
         } finally {
           await f.close()
         }
@@ -150,51 +214,77 @@ for (const composition of ['static', 'cordis'] as const) {
     })
   })
 
-  test(`${composition} 截断工具响应与派发前撤权均不执行工具`, async () => {
-    for (const revoked of [false, true]) {
+  for (const action of ['revoke', 'regrant', 'cancel'] as const) {
+    test(`${composition} 派发前 ${action} 保留原 attempt 且不发 HTTP`, async () => {
       await withSqliteFile(async (path) => {
+        const entered = Promise.withResolvers<void>()
+        const release = Promise.withResolvers<void>()
         let requests = 0
         let checks = 0
+        const waitForChange = async () => {
+          if (++checks !== 2) return
+          entered.resolve()
+          await release.promise
+        }
         const server = Bun.serve({
           hostname: '127.0.0.1',
           port: 0,
           fetch() {
             requests++
-            return new Response(frame(toolStart) + frame(toolEnd), {
-              headers: sseHeaders,
-            })
+            return new Response(null, { status: 500 })
           },
         })
         try {
+          // 同值重授发生于第二次查授权前，其余在已进入来源读取后执行。
           const f = await openDeepSeekLoop(path, composition, {
             ...options,
             baseURL: server.url.href,
-            resolveCredential: async () =>
-              ++checks === 2 && revoked ? null : options.resolveCredential(),
+            ...(action === 'regrant'
+              ? { beforeCredentialCheck: waitForChange }
+              : {
+                  async credentialSource(ref, signal) {
+                    await waitForChange()
+                    return options.credentialSource(ref, signal)
+                  },
+                }),
           })
           try {
-            expect((await f.terminal(await f.start('调用工具'))).status).toBe(
-              'failed',
+            const target = await f.start('测试派发前变化')
+            await entered.promise
+            const original = readDeepSeekAttempts(path)
+            expect(original).toHaveLength(1)
+            expect(original[0]?.settlement).toBeNull()
+            expect(requests).toBe(0)
+            if (action === 'revoke') f.revokeCredential()
+            else if (action === 'regrant') f.regrantCredential()
+            else
+              requireSuccess(await f.boot.facade.interruptTurn(f.who, target))
+            release.resolve()
+
+            expect((await f.terminal(target)).status).toBe(
+              action === 'cancel' ? 'cancelled' : 'failed',
             )
+            expect(requests).toBe(0)
             expect(f.observed).toEqual([])
-            expect(requests).toBe(revoked ? 0 : 1)
-            expect(
-              readDeepSeekAttempts(path)[0]?.settlement?.result,
-            ).toMatchObject({
-              status: 'failed',
-              error: {
-                code: revoked ? 'deepseek-authority' : 'deepseek-truncated',
-              },
-            })
+            const attempts = readDeepSeekAttempts(path)
+            expect(attempts).toHaveLength(1)
+            expect(attempts[0]?.requestJson).toBe(original[0]?.requestJson)
+            expect(attempts[0]?.settlement?.result).toMatchObject(
+              action === 'cancel'
+                ? { status: 'cancelled' }
+                : { status: 'failed', error: { code: 'deepseek-authority' } },
+            )
+            expect(JSON.stringify(attempts)).not.toContain(fakeKey)
           } finally {
+            release.resolve()
             await f.close()
           }
         } finally {
           await server.stop(true)
         }
       })
-    }
-  })
+    })
+  }
 
   test(`${composition} attempt 事务回滚时 Provider 零请求`, async () => {
     await withSqliteFile(async (path) => {

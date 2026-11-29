@@ -1,0 +1,16 @@
+# Harness Provider 凭据
+
+Host 为明确的 Profile、主体、授权范围与策略版本、用途以及 Provider/模型版本登记一个凭据引用。`createCredentialResolver()` 在读取来源前后核对同一登记和取消信号。撤销句柄只删除原登记，同值重授会产生新版本。来源异常按不可用处理。解析结果只交付给可信适配器一次网络操作使用。[解析服务](src/service.ts)
+
+首个实际来源是 `createLaunchEnvCredentialSource()`。宿主显式提供允许的名称和启动环境输入，来源捕获对应值，空值视为缺失。Windows 变量名大小写等价，捕获时拒绝冲突。现有 Provider 冒烟入口接入该来源，源码运行使用 `--no-env-file`，独立冒烟编译使用 `--env=disable --no-compile-autoload-dotenv`。持久系统凭据库与 OAuth 使用后续的受保护来源。[启动环境来源](src/launch-env.ts) · [冒烟入口](../storage/tests/acceptance/deepseek-provider-smoke.ts)
+
+Boot 将 `model-request` 用途固定于模型接线，复用与 TurnController 共享的 `ScopeRegistry`。同名执行定位重登记会使旧凭据版本失效。DeepSeek 准备时解析一次，Core 保存原 attempt 后派发时再解析一次，`fetch` 前在同一同步调用段复核原授权和当前授权。已派发的流继续由 Core 的取消和排空流程持有。[Boot 接线](../boot/src/factories/resolve-model-credential.ts) · [HTTP 派发边界](../models/src/adapters/deepseek/adapter.ts)
+
+## 来源与适配
+
+- DeepSeek Harness `47f943859b` 提取 `credentialRef()` 的符号校验与启动环境的 `lookupKey()`。本地使用自己的类型品牌和固定错误信息，由 Host 限定只读来源；上游 local Provider 依赖 Cordis、YAML 文件、watcher 和多层 `.env` 回退。MIT 许可保留在提取文件中。[引用校验](../../../../../../deepseek-harness/packages/credentials/credentials/src/index.ts#L23) · [环境名称](../../../../../../deepseek-harness/packages/util/launch-environment/src/index.ts#L60) · [来源记录](../../../vendor/deepseek-harness/UPSTREAM.json)
+- Codex `67f0994b53` 的 `prepare_provider_request()` 区分主体变更和凭据更新。其 Rust 版本依赖 `AuthManager`，可因更新重做准备；这里保留 Core 已提交的原 attempt，派发前发现授权版本变化即结束该 attempt。系统 keyring 与加密文件的 Rust 存储实现用于后续后端对照。[请求准备](../../../../../../codex/codex-rs/model-provider/src/request_preparation.rs#L14) · [系统存储](../../../../../../codex/codex-rs/secrets/src/local.rs#L267)
+
+## 验证与变更记录
+
+- 2026-11-29 接入主体及用途解析、撤权和派发前同步复核。服务测试覆盖跨 Profile、主体、用途、授权范围及模型拒绝。Boot 验证同名作用域替换，适配器验证异步检查结束后、`fetch` 之前的撤权。双装配使用本地真实 HTTP/SSE 和合成凭据，验证撤权、同值重授和查询中取消均为零 HTTP 请求，并检查事件、SQLite 请求/结果和诊断的秘密隔离。[服务测试](tests/credential-resolver.test.ts) · [作用域测试](../boot/tests/resolve-model-credential.test.ts) · [双装配验收](../storage/tests/integration/deepseek-provider-sqlite.test.ts)

@@ -2,6 +2,31 @@
   "verificationScope": "Local HTTP/SSE and SQLite regressions. Official deepseek-flash smoke passed in both static and Cordis source compositions.",
   "entries": [
     {
+      "id": "credential-reference-and-launch-environment",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/credentials/credentials/src/index.ts",
+        "packages/util/launch-environment/src/index.ts"
+      ],
+      "sourceSha256": {
+        "packages/credentials/credentials/src/index.ts": "8a61bde507c631c7d45595f9e410980af7b725effd690224a5f6912ddd967f29",
+        "packages/util/launch-environment/src/index.ts": "ba49f3bf82ec8d48711a500d313956d8fe76588d85f708e815e93779841b4126"
+      },
+      "symbols": ["REF_PATTERN", "credentialRef", "lookupKey"],
+      "targetFiles": [
+        "packages/harness/credentials/src/api.ts",
+        "packages/harness/credentials/src/launch-env.ts"
+      ],
+      "localChanges": "Use a local type brand and redact rejected input. Capture only Host-allowed inherited values with platform-aware lookup; empty values are absent and folded name collisions are rejected.",
+      "runtimeDependencies": [],
+      "testMapping": [
+        "packages/harness/credentials/tests/credential-resolver.test.ts",
+        "packages/harness/storage/tests/integration/deepseek-provider-sqlite.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
       "id": "deepseek-wire-types",
       "decision": "E+A",
       "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
