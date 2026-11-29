@@ -2,6 +2,7 @@
 import type { TurnExecutionIdentity } from '@browseros/harness-core-api/execution-context'
 import type {
   HarnessPersistence,
+  PersistedLocalDelegation,
   PersistedTurnAdmission,
   PersistenceOperationOptions,
   PersistenceReadView,
@@ -29,6 +30,7 @@ import { CORE_PROJECTOR_VERSION } from '../events/project-event'
 import { projectTurnEvent } from '../events/projectors/turn-projector'
 import type { TurnAdmissionPending } from '../runtime/turn-admission'
 import { occupiesActiveTurnSlot } from '../state/turn-state'
+import { readLifecycleBatch } from './projection-transaction'
 
 /** 仅转换有限持久 DTO，不转换函数、signal 或仓储。 */
 type ReadonlyData<T> = T extends readonly (infer I)[]
@@ -205,7 +207,20 @@ function captureAdmission(
   ])
   keys(value.context.principal, ['profileId', 'subjectId'])
   keys(value.context.execution, ['threadId', 'turnId', 'agentInstanceId'])
-  keys(value.context.lineage, ['type'])
+  const { lineage } = value.context
+  keys(
+    lineage,
+    lineage.type === 'root'
+      ? ['type']
+      : [
+          'type',
+          'parentThreadId',
+          'parentTurnId',
+          'parentItemId',
+          'parentInvocationId',
+          'delegationId',
+        ],
+  )
   identity(value.context.hostEpoch)
   identity(value.context.principal.subjectId)
   identity(value.context.execution.agentInstanceId)
@@ -219,8 +234,7 @@ function captureAdmission(
     value.context.principal.profileId !== pending.principal.profileId ||
     value.configuration.profileId !== pending.principal.profileId ||
     value.context.execution.threadId !== request.threadId ||
-    value.context.execution.turnId !== receipt.turnId ||
-    value.context.lineage.type !== 'root'
+    value.context.execution.turnId !== receipt.turnId
   )
     throw new Error('已观察接纳记录的键、凭据或历史执行关联损坏')
   return freeze({ ...value, request, receipt })
@@ -241,7 +255,12 @@ async function evidence(
     thread.thread.threadId !== receipt.threadId ||
     thread.thread.agentDefinitionId !== configuration.agent.agentDefinitionId ||
     thread.thread.driver !== configuration.driver.kind ||
-    thread.thread.origin.type !== 'root' ||
+    thread.thread.origin.type !== context.lineage.type ||
+    (thread.thread.origin.type === 'delegation' &&
+      (context.lineage.type !== 'delegation' ||
+        thread.thread.origin.delegationId !== context.lineage.delegationId ||
+        thread.thread.origin.parentThreadId !==
+          context.lineage.parentThreadId)) ||
     thread.thread.driver === 'tool-task' ||
     thread.throughSeq < receipt.acceptedSeq
   )
@@ -299,8 +318,129 @@ async function evidence(
   return copy({ receipt, thread, turn, execution: context.execution })
 }
 
+/** 在同一只读快照核对双流、工具卡、私有边与原子接纳。返回证据不移交 owner。 */
+export async function readLocalDelegationCommit(
+  view: PersistenceReadView,
+  edge: PersistedLocalDelegation,
+  profileId: string,
+  checkQuery: () => void,
+) {
+  const { parent, child, reference, parentSeq } = edge
+  const parentTurn = await view.turns.read(parent.threadId, parent.turnId)
+  const parentAdmission =
+    parentTurn &&
+    (await view.admissions.find(
+      parent.threadId,
+      parentTurn.turn.clientRequestId,
+    ))
+  const original = await view.admissions.find(
+    child.threadId,
+    edge.childRequestId,
+  )
+  const lineage = original?.context.lineage
+  if (
+    parentAdmission?.context.lineage.type !== 'root' ||
+    !same(parentAdmission.context.execution, parent) ||
+    !original ||
+    lineage?.type !== 'delegation' ||
+    original.context.budget.accountId !==
+      parentAdmission.context.budget.accountId ||
+    !same(original.context.execution, child) ||
+    lineage.parentThreadId !== parent.threadId ||
+    lineage.parentTurnId !== parent.turnId ||
+    lineage.parentItemId !== edge.parentItemId ||
+    lineage.parentInvocationId !== edge.parentInvocationId ||
+    lineage.delegationId !== reference.delegationId ||
+    original.configuration.agent.agentDefinitionId !==
+      reference.targetAgentId ||
+    original.context.principal.profileId !== profileId
+  )
+    throw new Error('委派关联缺少对应的子接纳')
+  const observed = await evidence(view, original, checkQuery)
+  const parentEvents = await readLifecycleBatch(
+    view,
+    { profileId, threadId: parent.threadId },
+    parentSeq - 1,
+    parentSeq + 1,
+    checkQuery,
+  )
+  const [created, updated] = parentEvents
+  const card = await view.items.read(parent.threadId, edge.parentItemId)
+  const childEvents = await readLifecycleBatch(
+    view,
+    { profileId, threadId: child.threadId },
+    0,
+    observed.receipt.acceptedSeq + 1,
+    checkQuery,
+  )
+  const [threadCreated, turnCreated, input] = childEvents
+  if (
+    created?.type !== 'delegation/created' ||
+    created.turnId !== parent.turnId ||
+    created.itemId !== edge.parentItemId ||
+    created.payload.invocationId !== edge.parentInvocationId ||
+    !same(created.payload.delegation, reference) ||
+    updated?.type !== 'item/updated' ||
+    updated.itemId !== edge.parentItemId ||
+    updated.payload.item.payload.type !== 'tool_call' ||
+    !same(updated.payload.item.payload.delegation, reference) ||
+    card?.turnId !== parent.turnId ||
+    card.payload.type !== 'tool_call' ||
+    card.payload.invocationId !== edge.parentInvocationId ||
+    !same(card.payload.delegation, reference) ||
+    threadCreated?.type !== 'thread/created' ||
+    !same(threadCreated.payload.thread.origin, observed.thread.thread.origin) ||
+    turnCreated?.type !== 'turn/created' ||
+    turnCreated.seq !== observed.receipt.acceptedSeq ||
+    input?.type !== 'item/created' ||
+    input.turnId !== child.turnId ||
+    input.payload.item.payload.type !== 'user_message' ||
+    !same(input.payload.item.payload.content, original.request.input)
+  )
+    throw new Error('原委派的父流、子流或工具卡证据不完整')
+  checkQuery()
+  return { edge, admission: original, child: observed }
+}
+
+/** 恢复任一端前都核对该 Turn 实际关联的父子事实。 */
+async function verifyAdmissionDelegations(
+  view: PersistenceReadView,
+  admission: PersistedTurnAdmission,
+  checkQuery: () => void,
+) {
+  const { lineage, execution } = admission.context
+  if (lineage.type === 'delegation') {
+    const edge = await view.delegations?.parentOf(
+      execution.threadId,
+      execution.turnId,
+    )
+    if (!edge || !same(edge.child, execution))
+      throw new Error('子 Turn 缺少原委派关联')
+    await readLocalDelegationCommit(
+      view,
+      edge,
+      admission.context.principal.profileId,
+      checkQuery,
+    )
+  } else {
+    const children = await view.delegations?.children(
+      execution.threadId,
+      execution.turnId,
+    )
+    for (const edge of children ?? []) {
+      if (!same(edge.parent, execution)) throw new Error('委派父 owner 不一致')
+      await readLocalDelegationCommit(
+        view,
+        edge,
+        admission.context.principal.profileId,
+        checkQuery,
+      )
+    }
+  }
+}
+
 /**
- * 只消费当前公共 root TurnAdmissionPending，不建设通用事务查询/重试或第二份权威账本。
+ * 按原接纳定位核对，子执行还须证明本地委派边。
  * 当前 scope 由可信 owner 在调用前解析，Storage 仍须执行真实授权/范围过滤。
  */
 export function createCommitReconciliation(
@@ -342,6 +482,7 @@ export function createCommitReconciliation(
             })
           const admission = captureAdmission(found, pending)
           const observed = await evidence(view, admission, checkQuery)
+          await verifyAdmissionDelegations(view, admission, checkQuery)
           if (!same(admission.request, pending.request))
             return complete({
               status: 'conflict',

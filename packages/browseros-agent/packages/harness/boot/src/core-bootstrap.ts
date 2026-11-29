@@ -132,6 +132,9 @@ export type BootstrapShutdownResult =
     })
 
 export interface CoreBootstrap {
+  /** 仅由可信工具装配及 Host 查询借用。 */
+  readonly admitLocalDelegation: HarnessCore['owner']['admitLocalDelegation']
+  readonly reconcileLocalDelegation: HarnessCore['owner']['reconcileLocalDelegation']
   /** 仅可信连接适配器可取得此独立工具入口。 */
   readonly externalMcp:
     | ReturnType<typeof createExternalMcpToolAccess>['access']
@@ -361,6 +364,8 @@ export async function createCoreBootstrap(
           }, clock.now)
         : null
     return Object.freeze<CoreBootstrap>({
+      admitLocalDelegation: runtime.owner.admitLocalDelegation,
+      reconcileLocalDelegation: runtime.owner.reconcileLocalDelegation,
       externalMcp: mcp?.access ?? null,
       readStats: diagnostics.readStats,
       facade: runtime.facade,

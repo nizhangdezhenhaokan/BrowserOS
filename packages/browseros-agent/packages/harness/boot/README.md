@@ -72,17 +72,21 @@ Host 可按本次 hostEpoch 创建 ScopeRegistry，将它传给 `core.scopeRegis
 
 启动失败使用从失败时开始计算的 `startupRollbackTimeoutMs` 执行同一关闭顺序。回滚成功时 `start()` 抛出原错误，回滚未确认时同时保留启动与回滚问题。已停止的 Host 重新启动需要创建新实例。独立 Bun WebSocket 绑定已通过该入口接线。 [App Server](../app-server/README.md)
 
+## 可信本地委派
+
+静态和 Cordis 的 `CoreBootstrap` 提供 `admitLocalDelegation` 和 `reconcileLocalDelegation` 给可信 Host 装配。前者要求来自实际已进入工具体的 intent，后者按当前父子权限读取原关联。两种装配共用 Core 和同一个 SQLite owner。 [内部命令](../core/README.md#本地委派接纳与提交核对)
+
 ## 启动恢复
 
 Host 从 `@browseros/harness-boot/lifecycle/startup-recovery` 导入 `createBootStartupRecovery()`，将返回句柄的 `checkStartup` 传给 `core.checkStartup`，并保留该句柄供核对。Boot 取得 SQLite 写入资格后，通过 `scanStartupTurns` 按页发现数据库内的非终态 Turn。定位包含 Profile、Thread、Turn 和原 clientRequestId。Host 用 `resolveScope(target, context)` 解析每项的当前写权限。Boot 通过授权仓储读取原接纳并校对 Turn，Host 在 `verifyRecovery` 确认旧执行与外部资源已经退出，以及工具等领域的原证据已保存。Host 交接仍由 Storage 的 `verifyPreviousHost` 核验。
 
-启动检查先分页捕获最多 `maxTargets` 个定位，超限时停止启动并保留原事实。Boot 使用 Core 的单目标恢复顺序核对。自定义检查返回后，Bootstrap 也检查库内是否仍有非终态 Turn，有遗漏即拒绝开放门面。现有 Core 恢复核对支持根 Turn。扫描会发现其他非终态记录，须由对应恢复能力处理后才可开放。成功恢复或已终态的目标允许继续。受阻时启动失败。恢复提交未确认时，门面保持关闭，启动任务持有 Core 的 `wait()` 屏障。Host 用 `pending()` 找到原批次，携带新授权范围及独立信号调用 `reconcile()`。确认原批次后，原启动尝试以失败结束，Host 在新实例中重新核对启动资格。停止会结束后续目标处理，原写入和核对继续由当前 owner 等待完成。原工具占用、私有调用和观察记录继续供授权查询，恢复只写入原 Turn 的中断事实。
+启动检查先分页捕获最多 `maxTargets` 个定位，超限时停止启动并保留原事实。Boot 使用 Core 的单目标恢复顺序核对。自定义检查返回后，Bootstrap 也检查库内是否仍有非终态 Turn，有遗漏即拒绝开放门面。Core 恢复核对支持根及本地委派 Turn。通过原父调用核对两条流，再优先恢复遗留子 Turn，以便父结束前确认子资源退出。成功恢复或已终态的目标允许继续。受阻时启动失败。恢复提交未确认时，门面保持关闭，启动任务持有 Core 的 `wait()` 屏障。Host 用 `pending()` 找到原批次，携带新授权范围及独立信号调用 `reconcile()`。确认原批次后，原启动尝试以失败结束，Host 在新实例中重新核对启动资格。停止会结束后续目标处理，原写入和核对继续由当前 owner 等待完成。原工具占用、私有调用和观察记录继续供授权查询，恢复只写入原 Turn 的中断事实。
 
 ## 派发占用核验
 
-Host 将 `createVerifyDispatchClaim(scopes)` 返回的方法传给 `tools.ledger.verifyDispatchClaim`。同一 `scopes` 也传给 `core.scopeRegistry`。核验先查普通根 Turn 的现行执行实例，再借用写事务读取原接纳记录，核对主体、授权范围、预算账户和限额。异步读操作完成后再次确认同一份 ScopeRegistry 登记。
+Host 将 `createVerifyDispatchClaim(scopes)` 返回的方法传给 `tools.ledger.verifyDispatchClaim`。同一 `scopes` 也传给 `core.scopeRegistry`。核验先查原 Turn 的现行执行实例，再借用写事务读取原接纳记录，核对主体、授权范围、预算账户和限额。异步读操作完成后再次确认同一份 ScopeRegistry 登记。
 
-SQLite 按 Profile 与原预算账户统计持久占用，统计包含本次暂存占用。额度耗尽或归属失配时，原事务回滚。已提交的占用继续计入预算，供重启及未知结果核对。当前覆盖根 Turn 的 `maxToolCalls`，最终派发策略仍由 PolicyService 复核。 [SQLite 工具调用仓储](../storage/README.md#私有工具调用仓储)
+SQLite 按 Profile 与原预算账户统计持久占用，统计包含本次暂存占用。额度耗尽或归属失配时，原事务回滚。已提交的占用继续计入预算，供重启及未知结果核对。子工具占用还检查原父活跃槽位、持久关联及同一父作用域，根账户和子额度分别核对。最终派发策略仍由 PolicyService 复核。 [SQLite 工具调用仓储](../storage/README.md#私有工具调用仓储)
 
 ## 审批通知与等待
 
@@ -172,6 +176,8 @@ Windows 使用 `bun run test:harness:composition:windows`，同一 `dist/harness
 同日工具 Hook 接线后，根 Harness 增至 3,391 项通过，10 个包类型检查通过。新增 19 项覆盖固定集合、作用域、顺序、取消/超时、变换后授权及审批、只读观察失败隔离、观察容量、历史读取和卸载/启动回滚；Windows 双装配独立 Host 验收再次通过。
 
 ## 变更记录
+
+- 2026-11-29 发布可信委派命令并接入子工具占用核验及遗留父子恢复。 [本地委派](#可信本地委派)
 
 - 2026-11-28 接入 `core.hooks`，共用一个 Registry 完成接纳、Executor 与 Cordis 接线。真实 SQLite 双装配对比参数变换、拒绝、Schema 失败、策略拒绝、观察失败及审批；接纳后的注册变更不影响本轮。变换及观察原任务未退出时保留插件资源和 SQLite，历史读取不触发 Hook。[测试](tests/hooks-composition.test.ts)
 

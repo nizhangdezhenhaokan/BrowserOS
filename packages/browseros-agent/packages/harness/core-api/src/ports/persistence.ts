@@ -16,6 +16,7 @@ import type {
   HistoryReadResult,
 } from '@browseros/harness-protocol/app/history'
 import type {
+  DelegationReference,
   ItemError,
   ThreadItem,
 } from '@browseros/harness-protocol/app/item'
@@ -41,6 +42,7 @@ import type {
   ExecutionBudgetLimits,
   ExecutionContext,
   TurnExecutionContext,
+  TurnExecutionIdentity,
 } from '../execution-context'
 import type { ContextCompactionCheckpoint } from './context'
 import type {
@@ -56,6 +58,34 @@ import type {
   ToolInvocationOutcome,
   ToolInvocationSnapshot,
 } from './tool-executor'
+
+/** 原父派发身份和独立子执行的私有关联。子接纳的有效额度即本边的预留。 */
+export interface PersistedLocalDelegation {
+  readonly parent: TurnExecutionIdentity
+  readonly parentItemId: string
+  readonly parentInvocationId: string
+  readonly authorizationRevision: string
+  readonly reference: DelegationReference
+  readonly child: TurnExecutionIdentity
+  readonly childRequestId: string
+  readonly parentSeq: number
+}
+
+export interface LocalDelegationReader {
+  readonly find: (
+    parentThreadId: string,
+    parentInvocationId: string,
+  ) => Promise<PersistedLocalDelegation | null>
+  readonly parentOf: (
+    childThreadId: string,
+    childTurnId: string,
+  ) => Promise<PersistedLocalDelegation | null>
+  readonly children: (
+    parentThreadId: string,
+    parentTurnId: string,
+    activeOnly?: boolean,
+  ) => Promise<readonly PersistedLocalDelegation[]>
+}
 
 /** 只转换协议和持久数据，不将事务函数、signal 或仓储句柄转成 JSON。 */
 type ReadonlyData<TData> = TData extends readonly (infer TItem)[]
@@ -235,6 +265,8 @@ export interface ThreadProjectionCheckpoint {
  * 句柄仅在回调期间有效；可返回已物化数据，不能让游标、事务或仓储逃逸后继续使用。
  */
 export interface PersistenceReadView {
+  /** 只按当前授权读取，涉及父子两条 Thread。 */
+  readonly delegations?: LocalDelegationReader
   /** 当前公共投影版本；不支持的检查点不能按当前结构直接加载。 */
   readonly projectorVersion: ThreadProjectionCheckpoint['projectorVersion']
   /** 事件页必须校验为已知 lifecycle，固定数字窗口内不得静默漏失或忽略未来版本。 */
@@ -365,6 +397,10 @@ export interface PersistenceReadView {
  * 回调内可见自己的暂存写入；只有提交前校验完成的投影才可对外发布。
  */
 export interface PersistenceTransaction extends PersistenceReadView {
+  /** 检查原授权占用、父子生存性与账户余额，再在同一事务预留并保存边。 */
+  readonly insertLocalDelegation?: (
+    record: PersistedLocalDelegation,
+  ) => Promise<boolean>
   /** 支持增量投影的后端按提交水位维护完整检查点。只返回目标 Turn 的 Item、
    * 目标和活跃 Turn 的行，供本次写事务演算，不可将此工作集作为完整检查点保存。 */
   readonly readTurnProjection?: (

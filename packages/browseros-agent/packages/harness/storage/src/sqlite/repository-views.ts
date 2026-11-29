@@ -22,6 +22,10 @@ import {
   createSqliteContextCompactionRepository,
 } from './repositories/context-compaction-repository'
 import {
+  createSqliteDelegationReader,
+  createSqliteDelegationRepository,
+} from './repositories/delegation-repository'
+import {
   createSqliteItemReader,
   createSqliteItemRepository,
   readSqliteItems,
@@ -85,6 +89,7 @@ export function createSqliteRepositoryViews(
         history: createSqliteHistoryQuery(db, scope, context, historyOptions),
       },
       admissions: createSqliteAdmissionReader(db, scope, context),
+      delegations: createSqliteDelegationReader(db, scope, context),
       modelAttempts: createSqliteModelAttemptReader(db, scope, context),
       contextCompactions: createSqliteContextCompactionReader(
         db,
@@ -153,6 +158,13 @@ export function createSqliteRepositoryViews(
             scope,
             writeContext,
             appendedEvents,
+          ),
+          delegations: createSqliteDelegationReader(db, scope, writeContext),
+          insertLocalDelegation: createSqliteDelegationRepository(
+            db,
+            scope,
+            writeContext,
+            validator.recordDelegation,
           ),
           // 模型记录共用原连接和访问范围，保持私有写入独立于公共投影。
           modelAttempts: createSqliteModelAttemptRepository(

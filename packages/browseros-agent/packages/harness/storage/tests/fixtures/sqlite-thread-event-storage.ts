@@ -72,6 +72,9 @@ export async function openThreadEventStorage({
               recordRows: () => {},
               recordToolInvocation: () => {},
             },
+            recordDelegation() {
+              throw new Error('测试替身不接纳委派')
+            },
             validateCommit: (batch) => batch,
           }),
       cursorClock,

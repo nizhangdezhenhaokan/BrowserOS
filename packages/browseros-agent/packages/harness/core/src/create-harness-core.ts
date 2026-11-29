@@ -22,6 +22,11 @@ import {
 } from './history/history-service'
 import { createCommitReconciliation } from './persistence/commit-reconciliation'
 import {
+  createLocalDelegation,
+  type LocalDelegation,
+  rejectLocalDelegation,
+} from './runtime/local-delegation'
+import {
   type CoreRuntimeFacade,
   createRuntimeFacade,
   type RuntimeFacadeHandle,
@@ -35,6 +40,7 @@ import {
   createTurnController,
   type TurnController,
   type TurnControllerDependencies,
+  type TurnControllerOwner,
 } from './runtime/turn-controller'
 import {
   createScopeRegistry,
@@ -87,6 +93,9 @@ export type HarnessCoreFacade = CoreRuntimeFacade
 
 /** 未确认的 Thread 创建只有定位信息；核对时仍须重新解析当前可信访问范围。 */
 export interface HarnessCoreOwner extends CoreOwner {
+  /** 工具和 Host 的内部委派命令，普通 RuntimeFacade 不暴露。 */
+  readonly admitLocalDelegation: TurnControllerOwner['admitLocalDelegation']
+  readonly reconcileLocalDelegation: LocalDelegation['reconcile']
   readonly pendingThreadCreations: () => readonly string[]
   /** 可信检查违反 Promise<void> 移交约定时，无法证明启动工作/意外资源已收尾。 */
   readonly startupUnconfirmed: () => boolean
@@ -301,11 +310,20 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
       hostEpoch,
       persistence,
     })
+    const localDelegation = createLocalDelegation({
+      ...common,
+      ids,
+      driverRegistry: registry,
+      admissionResolver,
+      resolveBinding,
+      ...(observability ? { observability } : {}),
+    })
     const turns = createTurnController({
       ...common,
       ...(observability ? { observability } : {}),
       admission,
       reconciliation,
+      localDelegation,
       driverRegistry: registry,
       resolveOwnerScope,
       scopeRegistry: Object.hasOwn(values, 'scopeRegistry')
@@ -422,8 +440,26 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
       void startTask.catch(() => {})
       return startTask
     }
-    const lifecycle: HarnessCoreOwner = Object.freeze({
+    const lifecycle = Object.freeze<HarnessCoreOwner>({
       ...owner,
+      admitLocalDelegation: (intent, task) =>
+        gate === 'running'
+          ? turns.owner.admitLocalDelegation(intent, task)
+          : Promise.resolve(
+              rejectLocalDelegation(
+                'HOST_UNAVAILABLE',
+                'Core 委派入口尚未开放',
+              ),
+            ),
+      reconcileLocalDelegation: (caller, request, options) =>
+        gate === 'running'
+          ? localDelegation.reconcile(caller, request, options)
+          : Promise.resolve(
+              rejectLocalDelegation(
+                'HOST_UNAVAILABLE',
+                'Core 委派核对入口尚未开放',
+              ),
+            ),
       pendingThreadCreations: runtimeHandle.owner.pendingThreadCreations,
       startupUnconfirmed: () => startupReturns.length > 0,
     })

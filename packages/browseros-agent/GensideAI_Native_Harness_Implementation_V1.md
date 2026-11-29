@@ -1056,7 +1056,7 @@ Orchestrator 父 Thread / Turn
 
 父取消先提交时拒绝新子接纳。子接纳先提交时，后续父取消从已提交关联找到子 Turn。子 Driver 取得派发资格前继续核对同一父 owner、持久关联及撤销状态。事务回滚同时撤销关联、预留和公开事实。提交未确认时按原身份只读核对，保留待恢复证据。Boot 发现遗留父子 Turn 后须核对关联及外部资源退出，再写入中断状态。
 
-实现时，从现有根接纳提取能在调用方已持有事务内保存接纳的部分，复用事件分配、投影、提交确认和监督。当前 `startTurn` 处理根文本 Turn 并开启自己的事务，公开委派事件已声明，Core 子接纳命令和私有委派仓储仍待实现。Codex 的独立内部会话入口和 DeepSeek 的会话事实原子提交可作职责参考。本项目的父子双流与共享预算需在本地事务中核对。 [现有接纳](packages/harness/core/src/runtime/turn-admission.ts#L381) · [委派事件](packages/harness/protocol/src/events/lifecycle.ts#L385) · [Codex 内部会话](../../../codex/codex-rs/core/src/thread_manager.rs#L1242) · [DeepSeek 批次提交](../../../deepseek-harness/packages/session/session-persistence-sqlite/src/index.ts#L284)
+2026-11-29 已实现可信内部接纳和按父调用只读核对。Core 共用根接纳的事实写入、投影及 Controller，在 SQLite 迁移 11 中保存父子关联和预算预留。新提交确认后才移交子 Driver，授权版本来自实际工具占用。父取消按原关系中断子 owner，Boot 先核对并恢复遗留子 Turn，再结束父 Turn。静态与 Cordis 使用同一套真实事务回归。 [内部接纳](packages/harness/core/src/runtime/local-delegation.ts) · [双流核对](packages/harness/core/src/persistence/commit-reconciliation.ts) · [SQLite 委派仓储](packages/harness/storage/src/sqlite/repositories/delegation-repository.ts) · [复用与差异](packages/harness/core/README.md#本地委派接纳与提交核对)
 
 ### 14.5 权限、预算、取消与恢复
 
@@ -1959,7 +1959,11 @@ CoreReady 表示契约和执行行为已形成稳定基线，不要求冻结未�
 
 **2026-11-29 独立 MCP 私有审计验收通过。** 静态与 Cordis 各执行 6 个真实 SQLite 场景。独立调用的 Thread、Turn、Item 和公共事件均为零。按原审计引用重连可读，跨客户端、主体及 Profile 查询均隔离。占用后硬退出的工具实际执行 0 次，工具进入后、结果提交前硬退出的实际执行 1 次，接管后两者均未再次派发。SQLite v9 升级保留旧 Turn 调用、原审批消费和版本化效果证据。 Windows x64 / Bun 1.4.2 的 `bun run test:harness` 通过 11 个包的类型检查、88 个文件、3,439 项测试。`bun run test:harness:composition:windows` 验证两种装配的独立产物均可正常退出并释放端口和 SQLite 写入资格。 [双装配回归](packages/harness/storage/tests/integration/external-mcp-audit-sqlite.test.ts) · [迁移回归](packages/harness/storage/tests/migrations.test.ts) · [上游复用与复现命令](packages/harness/storage/README.md#无-thread-的外部-mcp-私有审计)
 
-Core API 冻结前的本地委派事务及第 8 项其余 Hook 仍待验收。真实 Provider 冒烟及 P6 的 Chromium 扩展 Profile 绑定、原生授权与 OS 隔离另行验收。CoreReady 总门禁保持待核验，P4 以总门禁通过为起点。
+**2026-11-29 本地委派事务验收通过。** 协议版本、事件 Schema 和 Core 投影版本均为 1，SQLite 迁移为 11。可信接口为 `CoreBootstrap.admitLocalDelegation` 与 `reconcileLocalDelegation`。静态与 Cordis 各通过 8 项真实 SQLite 场景。覆盖并发重复和输入冲突、子读取权限、父取消先提交、子提交后取消和派发前撤销、授权占用已提交而 dispatched 尚未写入、父卡故障触发全批回滚、根与子额度和未用预留归还，以及实际 COMMIT 后丢失确认并硬退出。旧 Host 子派发为零，接管按原父调用核对双流，父子恢复为中断，查询与重试均未增加派发。 [双装配事务用例](packages/harness/storage/tests/integration/local-delegation-sqlite.test.ts) · [持久化与复用](packages/harness/storage/README.md#本地委派事务与预算)
+
+Windows x64 / Bun 1.4.2 上，`bun run test:harness` 通过 11 个包的类型检查、89 个测试文件、3,455 项测试。`bun run test:harness:composition:windows` 验证静态与 Cordis 独立 Host 都可正常退出、端口重新绑定并释放 SQLite 写入资格。
+
+第 8 项的上下文、模型准备与 Turn 通知 Hook 仍待验收。产品 `delegate_agent`、Browser Agent 定义、结构化委派结果和相关资源计量随产品阶段实施。真实 Provider 冒烟及 P6 的 Chromium 扩展 Profile 绑定、原生授权与 OS 隔离另行验收。CoreReady 总门禁保持待核验，P4 以总门禁通过为起点。
 
 ### 16.3 第二阶段：在稳定核心外接 Cordis
 

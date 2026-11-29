@@ -29,10 +29,6 @@ import {
   ThreadReadResultSchema,
   ThreadSchema,
 } from '@browseros/harness-protocol/app/thread'
-import {
-  type ThreadCreatedEvent,
-  ThreadCreatedEventSchema,
-} from '@browseros/harness-protocol/events/lifecycle'
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import type { JsonValue } from '@browseros/harness-protocol/rpc/types'
 import type { CallerAccessRequest } from '../access/caller-access'
@@ -49,7 +45,8 @@ import {
 } from '../access/service-boundary'
 import type { CoreDependencies } from '../core-dependencies'
 import type { DriverRegistry } from '../drivers/driver-registry'
-import { CORE_PROJECTOR_VERSION, projectEvent } from '../events/project-event'
+import { CORE_PROJECTOR_VERSION } from '../events/project-event'
+import { stageThreadCreation } from '../persistence/admission-facts'
 
 /** 仅处理有限 DTO，不转换仓储、函数或取消句柄。 */
 type ReadonlyData<T> = T extends readonly (infer I)[]
@@ -273,50 +270,11 @@ export function createThreadService(
         outcome = await write(scope, async (transaction) => {
           if (++callbacks !== 1) throw new Error('Thread 创建事务回调不能重跑')
           assertVersion(transaction)
-          await transaction.threads.insert(thread)
-          let factories = 0
-          let created: ThreadCreatedEvent | undefined
-          const appended = await transaction.events.append(
-            threadId,
-            0,
-            (position) => {
-              if (++factories !== 1)
-                throw new Error('Thread 创建事件工厂不能重跑')
-              const data = record(position)
-              keys(data, [
-                'schemaVersion',
-                'eventId',
-                'profileId',
-                'threadId',
-                'seq',
-                'occurredAt',
-              ])
-              if (
-                data.profileId !== thread.profileId ||
-                data.threadId !== threadId
-              )
-                throw new Error('创建事件分配位置不能替换 Profile 或 Thread')
-              created = freeze(
-                ThreadCreatedEventSchema.parse({
-                  ...data,
-                  type: 'thread/created',
-                  payload: { thread },
-                }),
-              )
-              return created
-            },
+          snapshot = freeze(
+            ThreadCreateResultSchema.parse(
+              await stageThreadCreation(transaction, thread),
+            ),
           )
-          const event = ThreadCreatedEventSchema.parse(appended)
-          if (
-            factories !== 1 ||
-            created === undefined ||
-            JSON.stringify(event) !== JSON.stringify(created)
-          )
-            throw new Error('持久化 append 必须原样返回本次创建事实')
-          const checkpoint = freeze(projectEvent(null, event))
-          await transaction.threads.save(checkpoint.snapshot, 0)
-          await transaction.checkpoints.insert(checkpoint)
-          snapshot = freeze(ThreadCreateResultSchema.parse(checkpoint.snapshot))
           return { action: 'commit', value: snapshot }
         })
       } catch {

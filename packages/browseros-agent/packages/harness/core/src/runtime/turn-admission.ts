@@ -26,11 +26,7 @@ import {
   type TurnStartResult,
   TurnStartResultSchema,
 } from '@browseros/harness-protocol/app/turn'
-import {
-  ItemCreatedEventSchema,
-  type TurnCreatedEvent,
-  TurnCreatedEventSchema,
-} from '@browseros/harness-protocol/events/lifecycle'
+import type { TurnCreatedEvent } from '@browseros/harness-protocol/events/lifecycle'
 import {
   HARNESS_ERROR_CODES,
   type HarnessErrorCode,
@@ -42,12 +38,9 @@ import {
 import type { ResolvedAdmission } from '../access/admission-resolver'
 import type { CoreDependencies } from '../core-dependencies'
 import type { DriverRegistry } from '../drivers/driver-registry'
-import { CORE_PROJECTOR_VERSION, projectEvent } from '../events/project-event'
-import {
-  appendLifecycleFact,
-  captureWriteConfirmation,
-  loadTurnProjection,
-} from '../persistence/projection-transaction'
+import { CORE_PROJECTOR_VERSION } from '../events/project-event'
+import { stageAdmissionFacts } from '../persistence/admission-facts'
+import { captureWriteConfirmation } from '../persistence/projection-transaction'
 
 import { observeTurnFact } from './observations'
 
@@ -275,6 +268,12 @@ function replay(
 ): Extract<StoredOutcome, { status: 'replayed' | 'rejected' }> | null {
   if (input === null) return null
   const stored = copy(input)
+  if (stored.context.lineage.type !== 'root')
+    return reject(
+      HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED,
+      '公共入口仅重放根接纳',
+      request.threadId,
+    )
   fields(stored, ['request', 'receipt', 'configuration', 'context'])
   const original = TurnStartParamsSchema.parse(stored.request)
   const receipt = TurnStartResultSchema.parse(stored.receipt)
@@ -539,11 +538,6 @@ export function createTurnAdmission(
       )
       if (!selected.ok)
         return Object.freeze({ status: 'rejected', error: selected.error })
-      const {
-        signal: _signal,
-        resources: _resources,
-        ...persistedContext
-      } = prepared.context
       const pending: TurnAdmissionPending = copy({
         hostEpoch,
         principal: {
@@ -622,100 +616,14 @@ export function createTurnAdmission(
               )
                 throw new Error('Turn 接纳期限已过')
             }
-            checkOwner()
-            if (current.throughSeq > Number.MAX_SAFE_INTEGER - 2)
-              throw new Error('接纳事件序号溢出')
-            let checkpoint = await loadTurnProjection(
-              transaction,
-              current,
-              execution.turnId,
-              checkOwner,
-            )
-            checkOwner()
-            const created = TurnCreatedEventSchema.parse(
-              await appendLifecycleFact(
+            const { admission, createdFact: created } =
+              await stageAdmissionFacts(
                 transaction,
                 current,
-                current.throughSeq,
-                (position) =>
-                  TurnCreatedEventSchema.parse({
-                    ...position,
-                    turnId: execution.turnId,
-                    type: 'turn/created',
-                    payload: {
-                      turn: {
-                        threadId: params.threadId,
-                        turnId: execution.turnId,
-                        clientRequestId: params.clientRequestId,
-                        driver: current.thread.driver,
-                        status: 'created',
-                        acceptedSeq: position.seq,
-                        createdAt: prepared.createdAt,
-                        startedAt: null,
-                        completedAt: null,
-                        error: null,
-                      },
-                    },
-                  }),
-              ),
-            )
-            checkpoint = projectEvent(checkpoint, created)
-            const input = ItemCreatedEventSchema.parse(
-              await appendLifecycleFact(
-                transaction,
-                current,
-                created.seq,
-                (position) =>
-                  ItemCreatedEventSchema.parse({
-                    ...position,
-                    turnId: execution.turnId,
-                    itemId,
-                    type: 'item/created',
-                    payload: {
-                      item: {
-                        profileId: principal.profileId,
-                        threadId: params.threadId,
-                        turnId: execution.turnId,
-                        itemId,
-                        createdAt: prepared.createdAt,
-                        updatedAt: prepared.createdAt,
-                        createdSeq: position.seq,
-                        lastSeq: position.seq,
-                        payload: {
-                          type: 'user_message',
-                          content: params.input,
-                        },
-                      },
-                    },
-                  }),
-              ),
-            )
-            checkpoint = projectEvent(checkpoint, input)
-            const admission: PersistedTurnAdmission = copy({
-              request: params,
-              receipt: TurnStartResultSchema.parse({
-                threadId: params.threadId,
-                turnId: execution.turnId,
-                status: 'created',
-                acceptedSeq: created.seq,
-              }),
-              configuration: prepared.configuration,
-              context: persistedContext,
-            })
-            // 所有记录与事实同事务，不以公共 Item 代替完整接纳请求或私有账本。
-            await transaction.turns.insert({
-              ...created.payload.turn,
-              status: 'created',
-            })
-            await transaction.items.insert(input.payload.item)
-            await transaction.admissions.insert(admission)
-            await transaction.threads.save(
-              checkpoint.snapshot,
-              current.throughSeq,
-            )
-            if (!transaction.readTurnProjection)
-              await transaction.checkpoints.insert(checkpoint)
-            checkOwner()
+                prepared,
+                itemId,
+                checkOwner,
+              )
             return decide('commit', {
               status: 'accepted',
               admission,

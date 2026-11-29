@@ -49,7 +49,7 @@ function fields<Key extends string>(
   return input as Record<Key, JsonValue>
 }
 
-function reference(input: JsonValue): string {
+function reference(input: JsonValue | undefined): string {
   if (typeof input !== 'string' || input.length === 0)
     throw new Error('SQLite 接纳记录引用必须为非空字符串')
   return input
@@ -150,8 +150,25 @@ function captureContext(input: JsonValue): PersistedTurnAdmission['context'] {
     'policyRevision',
     'readOnly',
   ])
-  const lineage = ThreadOriginSchema.parse(value.lineage)
-  if (lineage.type !== 'root') throw new Error('SQLite 公共接纳仅支持根执行')
+  // 委派来源沿用协议字段，额外保存实际父执行和工具身份。
+  const lineageData = value.lineage
+  const { parentTurnId, parentItemId, parentInvocationId, ...origin } =
+    lineageData &&
+    typeof lineageData === 'object' &&
+    !Array.isArray(lineageData)
+      ? lineageData
+      : {}
+  const parsed = ThreadOriginSchema.parse(origin)
+  const lineage =
+    parsed.type === 'delegation'
+      ? {
+          ...parsed,
+          parentTurnId: reference(parentTurnId),
+          parentItemId: reference(parentItemId),
+          parentInvocationId: reference(parentInvocationId),
+        }
+      : parsed
+  if (parsed.type === 'root') fields(lineageData, ['type'])
   const { deadlineAt } = value
   if (
     deadlineAt !== null &&
@@ -348,6 +365,11 @@ export function createSqliteAdmissionRepository(
           thread.profileId !== execution.principal.profileId ||
           thread.threadId !== request.threadId ||
           thread.origin.type !== execution.lineage.type ||
+          (thread.origin.type === 'delegation' &&
+            (execution.lineage.type !== 'delegation' ||
+              thread.origin.parentThreadId !==
+                execution.lineage.parentThreadId ||
+              thread.origin.delegationId !== execution.lineage.delegationId)) ||
           thread.driver !== configuration.driver.kind ||
           thread.agentDefinitionId !== configuration.agent.agentDefinitionId
         )

@@ -63,6 +63,8 @@ export interface AdmissionRequest {
   readonly thread: ReadonlyData<ThreadSnapshot>
   readonly params: ReadonlyData<TurnStartParams>
   readonly execution: TurnExecutionIdentity
+  /** 仅内部命令提供，绑定真实父 owner 与本次工具。 */
+  readonly delegation?: AdmissionParent
 }
 
 /** 可信 owner 提供真实父上下文与工具 Item；公共摘要不能证明父执行仍存活。 */
@@ -101,6 +103,7 @@ export interface AdmissionPlanRequest {
   readonly thread: ReadonlyData<ThreadSnapshot>
   readonly execution: TurnExecutionIdentity
   readonly requestedBudget: Readonly<TurnBudgetLimits>
+  readonly parent?: AdmissionParent
 }
 
 /**
@@ -401,6 +404,27 @@ function assertAccessBinding(
     throw new Error('访问解析替换了接纳 Host 或主体')
 }
 
+/** 入口在首次 await 前固定父定位和原始请求。 */
+function captureAdmissionRequest(input: AdmissionRequest) {
+  const value = record(input)
+  keys(value, [
+    'caller',
+    'thread',
+    'params',
+    'execution',
+    ...(value.delegation === undefined ? [] : ['delegation']),
+  ])
+  const parent =
+    value.delegation === undefined ? null : captureParent(value.delegation)
+  const request = freeze({
+    caller: captureCaller(value.caller),
+    thread: ThreadSnapshotSchema.parse(value.thread),
+    params: TurnStartParamsSchema.parse(value.params),
+    execution: captureExecution(value.execution),
+  })
+  return { request, parent }
+}
+
 /**
  * 创建接纳前解析入口；实例 owner 须与 Core 核对 Host 及同一访问解析器接线。
  * 不做幂等/互斥/CAS、不分配 acceptedSeq，不创建持久记录或释放外部服务。
@@ -427,14 +451,7 @@ export function createAdmissionResolver(
       if (!(signal instanceof AbortSignal))
         throw new Error('接纳必须使用 owner 的原生执行 signal')
       signal.throwIfAborted()
-      const value = record(input)
-      keys(value, ['caller', 'thread', 'params', 'execution'])
-      const request = freeze({
-        caller: captureCaller(value.caller),
-        thread: ThreadSnapshotSchema.parse(value.thread),
-        params: TurnStartParamsSchema.parse(value.params),
-        execution: captureExecution(value.execution),
-      })
+      const { request, parent } = captureAdmissionRequest(input)
       const rawAccess = await resolveAccess(
         request.caller,
         { method: 'turn/start', params: request.params },
@@ -472,12 +489,17 @@ export function createAdmissionResolver(
         thread: request.thread,
         execution: request.execution,
         requestedBudget: request.params.budget ?? {},
+        ...(parent === null ? {} : { parent }),
       })
       const rawPlan = await resolvePlan(metadata, signal)
       signal.throwIfAborted()
       const result = captureResult(rawPlan, capturePlan)
       if (!result.ok) return result
-      const plan = freeze(result.value)
+      // 专用命令的父身份由 Core 固定，配置 owner 只选择目标配置、授权和资源。
+      const plan = freeze({
+        ...result.value,
+        parent: parent ?? result.value.parent,
+      })
       const configuration = plan.configuration
       if (
         configuration.profileId !== scope.principal.profileId ||

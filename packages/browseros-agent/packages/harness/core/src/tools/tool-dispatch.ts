@@ -44,6 +44,20 @@ type AuthorizedSnapshot = Extract<
   { status: 'authorized' }
 >
 
+/** 只在实际已占用的工具体内提供原 authorized 快照，普通 intent 副本不能取得此证明。 */
+const activeDispatches = new WeakMap<
+  ToolInvocationIntent,
+  {
+    readonly snapshot: AuthorizedSnapshot
+    readonly signal: AbortSignal
+    readonly expiresAt: number
+  }
+>()
+
+export function activeToolDispatch(intent: ToolInvocationIntent) {
+  return activeDispatches.get(intent)
+}
+
 /** 占用须在权威短事务核对原 authorized 版本、运行状态及预算，且只能成功一次。 */
 export interface ToolDispatchDependencies {
   readonly registry: Pick<ToolRegistry, 'resolve'>
@@ -308,11 +322,14 @@ function policyDenial(
 /** 已进入工具体后继续等待适配器，不把晚到的本地取消改写成远端终态。 */
 async function runTool(
   tool: RegisteredTool,
-  intent: ToolInvocationIntent,
+  snapshot: AuthorizedSnapshot,
   signal: AbortSignal,
   schema: PreparedToolSchema,
+  expiresAt: number,
 ): Promise<ToolDispatchReport> {
+  const { intent } = snapshot
   let output: ToolOutput
+  activeDispatches.set(intent, Object.freeze({ snapshot, signal, expiresAt }))
   try {
     output = await tool.execute(intent, signal)
   } catch (error) {
@@ -335,6 +352,8 @@ async function runTool(
       output: null,
       error: dispatchError('dispatch-unknown'),
     })
+  } finally {
+    activeDispatches.delete(intent)
   }
   return observed(
     captureToolOutcome(
@@ -446,7 +465,7 @@ export async function dispatchTool(
     } catch {
       return blocked('dispatch-check-unavailable')
     }
-    const report = runTool(tool, intent, signal, schema)
+    const report = runTool(tool, snapshot, signal, schema, expiresAt)
     // 适配器已进入本地调用边界。通知发生在实际调用之后，继续等待原工具退出。
     try {
       void Promise.resolve(onEntered?.()).catch(() => {})

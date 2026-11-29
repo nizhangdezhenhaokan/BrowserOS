@@ -10,6 +10,7 @@ import type {
   PersistenceWriteResult,
   ThreadProjectionCheckpoint,
 } from '@browseros/harness-core-api/ports/persistence'
+import type { ToolInvocationIntent } from '@browseros/harness-core-api/ports/tool-executor'
 import type {
   RuntimeFacade,
   RuntimeReadOptions,
@@ -47,6 +48,7 @@ import {
 } from '../scopes/scope-registry'
 import { canTransitionTurnStatus } from '../state/turn-state'
 import { requireSynchronousCompletion } from '../synchronous-completion'
+import { activeToolDispatch } from '../tools/tool-dispatch'
 import { type ControlMailbox, createControlMailbox } from './control-mailbox'
 import {
   type DriverProgressEvent,
@@ -54,6 +56,14 @@ import {
   type DriverRunSupervision,
   superviseDriverRun,
 } from './driver-run-supervisor'
+import {
+  captureLocalDelegationTask,
+  type LocalDelegation,
+  type LocalDelegationOutcome,
+  type LocalDelegationPending,
+  type LocalDelegationTask,
+  rejectLocalDelegation,
+} from './local-delegation'
 import { observeTurnFact } from './observations'
 import type { TurnAdmission, TurnAdmissionPending } from './turn-admission'
 import { planTurnSettlement } from './turn-settlement'
@@ -79,6 +89,7 @@ export type TurnControllerDependencies = Pick<
   readonly observability?: CoreDependencies['observability']
   readonly admission: TurnAdmission
   readonly reconciliation: CommitReconciliation
+  readonly localDelegation?: LocalDelegation
   readonly driverRegistry: DriverRegistry
   /** Host 可共享同一注册表供策略点查。Controller 只持有登记能力。 */
   readonly scopeRegistry?: Pick<ScopeRegistry, 'register'>
@@ -131,6 +142,10 @@ export interface TurnControllerOwner {
   readonly stop: () => void
   readonly inspect: () => readonly TurnControllerObservation[]
   readonly pendingAdmissions: () => readonly TurnAdmissionPending[]
+  readonly admitLocalDelegation: (
+    intent: ToolInvocationIntent,
+    task: LocalDelegationTask,
+  ) => Promise<LocalDelegationOutcome>
   readonly wait: (
     options?: RuntimeReadOptions,
   ) => Promise<TurnControllerWaitReport>
@@ -184,6 +199,8 @@ interface OwnedTurn {
   readonly unconfirmedScopeReturns: unknown[]
   disposeScope: (() => void) | null
   readonly releaseHooks: (() => void) | undefined
+  readonly parent?: OwnedTurn | undefined
+  releaseParent?: (() => void) | undefined
   readonly mailbox: ControlMailbox
   interrupt: Promise<void> | null
   interruptPending: boolean
@@ -435,6 +452,12 @@ export function createTurnController(
   const replaying = new Set<AbortController>()
   const preparations = new Set<Promise<unknown>>()
   const admissions = new Map<string, TurnAdmissionPending>()
+  const delegationTasks = new Map<
+    string,
+    { parent: OwnedTurn | undefined; task: Promise<LocalDelegationOutcome> }
+  >()
+  const unknownDelegations = new Map<string, LocalDelegationPending>()
+  const delegationParents = new WeakSet<OwnedTurn>()
   let accepting = true
 
   /** 不使用已经取消的 Turn signal 做收尾写入；可由可信 owner 主体代为记账。 */
@@ -646,13 +669,41 @@ export function createTurnController(
   /** 并发取消合并为一个短控制操作，避免重复 interrupt 请求堆积事务队列。 */
   function cancelFact(entry: OwnedTurn) {
     if (entry.cancellation) return entry.cancellation
-    const task = serial(entry, () => status(entry, 'cancelling'))
+    const task = serial(entry, () => status(entry, 'cancelling')).then(
+      async (snapshot) => {
+        await linkedChildren(entry, true)
+        return snapshot
+      },
+    )
     entry.cancellation = task
     const clear = () => {
       if (entry.cancellation === task) entry.cancellation = null
     }
     void task.then(clear, clear)
     return task
+  }
+
+  /** 在取消事实提交后沿持久父索引定位，子 owner 尚在交接时由其父信号补上撤销。 */
+  async function linkedChildren(entry: OwnedTurn, cancel: boolean) {
+    if (!delegationParents.has(entry)) return []
+    const { threadId, turnId } = entry.target.execution
+    const scope = await ownerScope(entry.target)
+    const edges = await persistence.read(
+      scope,
+      (view) =>
+        view.delegations?.children(threadId, turnId, true) ??
+        Promise.resolve([]),
+      { priority: 'control' },
+    )
+    return edges.map((edge) => {
+      if (!same(edge.parent, entry.target.execution))
+        throw new Error('持久委派父 owner 不一致')
+      const child = owned.get(key({ ...entry.target, execution: edge.child }))
+      if (child && child.parent !== entry)
+        throw new Error('持久委派子 owner 不一致')
+      if (child && cancel) halt(child, true)
+      return child
+    })
   }
 
   /** 抛错的同步释放可显式再核对；已返回异步/非 void 的原函数不能重新调用。 */
@@ -836,6 +887,22 @@ export function createTurnController(
     )
       return
     await entry.interrupt
+    if (delegationParents.has(entry)) {
+      await Promise.allSettled(
+        [...delegationTasks.values()]
+          .filter((pending) => pending.parent === entry)
+          .map((pending) => pending.task),
+      )
+      const children = await linkedChildren(
+        entry,
+        entry.cancelRequested || entry.faulted,
+      )
+      await Promise.all(children.map((child) => child?.work))
+      if ((await linkedChildren(entry, false)).length > 0) {
+        entry.blocked = true
+        return
+      }
+    }
     revokeScope(entry)
     releaseDeadline(entry)
     if (entry.disposeScope || entry.unconfirmedScopeReturns.length)
@@ -884,6 +951,7 @@ export function createTurnController(
     // 仍持有已接纳的短操作直到退出，避免终态后立即删 owner 而丢弃在途读取/核对。
     await entry.mailbox.idle()
     entry.releaseHooks?.()
+    entry.releaseParent?.()
     owned.delete(key(entry.target))
   }
 
@@ -918,7 +986,21 @@ export function createTurnController(
 
   /** 每次 await 后重查本轮资格，取消与关闭不能被晚到的授权结果覆盖。 */
   function eligible(entry: OwnedTurn) {
-    return !entry.abort.signal.aborted && accepting
+    return (
+      !entry.abort.signal.aborted &&
+      accepting &&
+      (!entry.parent || currentParent(entry.parent))
+    )
+  }
+
+  function currentParent(entry: OwnedTurn) {
+    return (
+      owned.get(key(entry.target)) === entry &&
+      entry.dispatched &&
+      entry.disposeScope !== null &&
+      !entry.abort.signal.aborted &&
+      !entry.launchEnded
+    )
   }
 
   /** 登记及实际调用各自核对期限，同步 Host 回调也可能耗时或停止 Controller。 */
@@ -950,6 +1032,39 @@ export function createTurnController(
     if (started.turn.status !== 'running' || !eligible(entry)) return
     if (!allowed(await authorizeDispatch(check)))
       throw new Error('实际派发前授权已撤回')
+    const {
+      parent,
+      context: { lineage },
+    } = entry
+    if (parent && lineage.type === 'delegation') {
+      const scope = await ownerScope(entry.target)
+      const live = await persistence.read(
+        scope,
+        async (view) => {
+          const edge = await view.delegations?.find(
+            lineage.parentThreadId,
+            lineage.parentInvocationId,
+          )
+          const snapshot = await view.turns.read(
+            lineage.parentThreadId,
+            lineage.parentTurnId,
+          )
+          const thread = await view.threads.read(lineage.parentThreadId)
+          return (
+            edge &&
+            same(edge.parent, parent.target.execution) &&
+            same(edge.child, entry.target.execution) &&
+            snapshot?.turn.status === 'running' &&
+            thread?.activeTurnId === lineage.parentTurnId
+          )
+        },
+        { priority: 'control' },
+      )
+      if (!live) {
+        halt(entry, true)
+        return
+      }
+    }
     if (!withinDispatchWindow(entry)) return
     const registration = registerScope({
       ...entry.target,
@@ -1106,6 +1221,67 @@ export function createTurnController(
     entry.work = Promise.resolve().then(() => launch(entry))
   }
 
+  /** 根和子接纳都只在明确提交后交给同一执行 owner。 */
+  function transfer(
+    input: PersistedTurnAdmission,
+    context: TurnExecutionContext,
+    abort: AbortController,
+    hooks: ReturnType<HookRegistry['captureTurn']> | undefined,
+    parent?: OwnedTurn,
+    toolSignal?: AbortSignal,
+  ) {
+    const accepted = copy(input)
+    const target = copy({
+      hostEpoch: context.hostEpoch,
+      principal: context.principal,
+      execution: context.execution,
+    })
+    assertAdmissionTransfer(accepted, context, target, hostEpoch, abort.signal)
+    if (owned.has(key(target))) throw new Error('Controller 接纳移交身份不一致')
+    const entry: OwnedTurn = {
+      target,
+      admission: accepted,
+      context,
+      abort,
+      driver: null,
+      supervision: null,
+      report: null,
+      mailbox: createControlMailbox(limits.maxControlTasks),
+      work: Promise.resolve(),
+      settlement: null,
+      unconfirmedTimerReturns: [],
+      unconfirmedScopeReturns: [],
+      disposeScope: null,
+      releaseHooks: hooks?.dispose,
+      parent,
+      releaseParent: undefined,
+      interrupt: null,
+      interruptPending: false,
+      cancellation: null,
+      cancelTimer: null,
+      cancelRequested: false,
+      faulted: false,
+      dispatched: false,
+      executeFailed: false,
+      launchEnded: false,
+      blocked: false,
+      pending: null,
+    }
+    owned.set(key(target), entry)
+    if (parent && toolSignal) {
+      const stop = () => halt(entry, true)
+      parent.abort.signal.addEventListener('abort', stop, { once: true })
+      toolSignal.addEventListener('abort', stop, { once: true })
+      entry.releaseParent = () => {
+        parent.abort.signal.removeEventListener('abort', stop)
+        toolSignal.removeEventListener('abort', stop)
+      }
+      if (!currentParent(parent) || toolSignal.aborted) stop()
+    }
+    launchAccepted(entry, hooks)
+    return accepted
+  }
+
   const facade: TurnController['facade'] = Object.freeze({
     startTurn: (caller, params) => {
       if (!accepting)
@@ -1145,52 +1321,13 @@ export function createTurnController(
         }
         if (outcome.status === 'replayed')
           return freeze({ ok: true as const, value: outcome.receipt })
-        const accepted = copy(outcome.admission)
-        const context = outcome.context
-        const target = copy({
-          hostEpoch: context.hostEpoch,
-          principal: context.principal,
-          execution: context.execution,
-        })
-        assertAdmissionTransfer(
-          accepted,
-          context,
-          target,
-          hostEpoch,
-          abort.signal,
-        )
-        if (owned.has(key(target)))
-          throw new Error('Controller 接纳移交身份不一致')
-        const entry: OwnedTurn = {
-          target,
-          admission: accepted,
-          context,
+        const accepted = transfer(
+          outcome.admission,
+          outcome.context,
           abort,
-          driver: null,
-          supervision: null,
-          report: null,
-          mailbox: createControlMailbox(limits.maxControlTasks),
-          work: Promise.resolve(),
-          settlement: null,
-          unconfirmedTimerReturns: [],
-          unconfirmedScopeReturns: [],
-          disposeScope: null,
-          releaseHooks: hooks?.dispose,
-          interrupt: null,
-          interruptPending: false,
-          cancellation: null,
-          cancelTimer: null,
-          cancelRequested: false,
-          faulted: false,
-          dispatched: false,
-          executeFailed: false,
-          launchEnded: false,
-          blocked: false,
-          pending: null,
-        }
-        owned.set(key(target), entry)
+          hooks,
+        )
         transferred = true
-        launchAccepted(entry, hooks)
         return freeze({ ok: true as const, value: accepted.receipt })
       })().finally(() => {
         if (!transferred) hooks?.dispose()
@@ -1276,6 +1413,101 @@ export function createTurnController(
 
   const owner: TurnControllerOwner = Object.freeze({
     hostEpoch,
+    admitLocalDelegation: async (
+      intent: ToolInvocationIntent,
+      request: LocalDelegationTask,
+    ) => {
+      const delegation = dependencies.localDelegation
+      const proof = activeToolDispatch(intent)
+      const origin = proof?.snapshot.origin
+      if (!delegation || !proof || origin?.source !== 'model')
+        return rejectLocalDelegation(
+          'PERMISSION_DENIED',
+          '委派须从已取得排他占用的工具进入',
+        )
+      const taskInput = captureLocalDelegationTask(request)
+      const { principal } = intent.context
+      const target = { hostEpoch, principal, execution: origin.turn }
+      const parent = owned.get(key(target))
+      if (parent) delegationParents.add(parent)
+      const invocationKey = JSON.stringify([
+        principal.profileId,
+        proof.snapshot.invocationId,
+      ])
+      if (
+        (delegationTasks.size >= limits.maxControlTasks &&
+          !delegationTasks.has(invocationKey)) ||
+        preparations.size >= limits.maxOwnedTurns + limits.maxControlTasks
+      )
+        return rejectLocalDelegation('HOST_UNAVAILABLE', '委派接纳容量已满')
+      const previous = delegationTasks.get(invocationKey)
+      const abort = new AbortController()
+      let hooks: ReturnType<HookRegistry['captureTurn']> | undefined
+      let transferred = false
+      const task = (async () => {
+        if (previous) await previous.task.catch(() => {})
+        const replayOnly =
+          unknownDelegations.get(invocationKey) ??
+          (!accepting ||
+            owned.size + preparing.size + admissions.size >=
+              limits.maxOwnedTurns)
+        if (!replayOnly && parent) {
+          preparing.add(abort)
+          try {
+            hooks = hookRegistry?.captureTurn(abort.signal)
+          } catch {
+            return rejectLocalDelegation(
+              'HOST_UNAVAILABLE',
+              '无法固定子执行 Hook 集合',
+            )
+          }
+        }
+        const outcome = await delegation.admit(
+          proof,
+          taskInput,
+          parent?.context,
+          abort.signal,
+          replayOnly,
+          () => parent !== undefined && currentParent(parent),
+        )
+        if (outcome.status === 'unconfirmed') {
+          unknownDelegations.set(invocationKey, copy(outcome.pending))
+          admissions.set(
+            admissionKey(outcome.pending.child),
+            copy(outcome.pending.child),
+          )
+        }
+        if (outcome.status !== 'accepted') return outcome
+        if (!parent) throw new Error('新委派缺少父 owner')
+        transfer(
+          outcome.admission,
+          outcome.context,
+          abort,
+          hooks,
+          parent,
+          proof.signal,
+        )
+        transferred = true
+        return freeze({
+          status: outcome.status,
+          delegation: outcome.delegation,
+          execution: outcome.execution,
+          receipt: outcome.receipt,
+        })
+      })().finally(() => {
+        preparing.delete(abort)
+        if (!transferred) hooks?.dispose()
+      })
+      delegationTasks.set(invocationKey, { parent, task })
+      preparations.add(task)
+      const finished = () => {
+        if (delegationTasks.get(invocationKey)?.task === task)
+          delegationTasks.delete(invocationKey)
+        preparations.delete(task)
+      }
+      void task.then(finished, finished)
+      return task
+    },
     stop: () => {
       if (!accepting) return
       accepting = false

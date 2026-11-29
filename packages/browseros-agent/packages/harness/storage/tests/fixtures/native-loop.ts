@@ -421,6 +421,7 @@ export function loopFixture(
   }
   return {
     options,
+    scopes,
     own: own.principal,
     guest,
     values,

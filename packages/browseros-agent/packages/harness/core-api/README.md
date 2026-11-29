@@ -237,7 +237,7 @@ readThread、listThreads、readTurn、readEvents、readHistory 及 openThreadEve
 
 startTurn 的成功只表示输入、幂等记录、接纳事实和逻辑活跃槽位已同事务提交；重复相同请求返回原凭据，冲突由既有业务错误表达。当前状态另查 readTurn。断连、查询停止、事件流释放都不撤销已接纳执行。审批 recorded 同样只表示决定已提交，有效凭据、一次性消费与执行前重新授权/派发继续分开。
 
-初始化/initialized、健康、连接可见能力、RPC 等待表及消息字节限制属于 Host/App Server；本门面不复制完整 RPC dispatcher。公共 root 创建不扩张为内部委派入口；确定性任务与真实子委派的可信接纳契约待对应服务实施时补充。门面不返回具体 Thread/Driver 管理器、任意仓储写入或关闭整个 Core 的句柄。
+初始化/initialized、健康、连接可见能力、RPC 等待表及消息字节限制属于 Host/App Server；本门面不复制完整 RPC dispatcher。公共入口处理根文本接纳。可信本地委派命令由 Core owner 提供，确定性任务接纳留待对应服务实施。门面不返回具体 Thread/Driver 管理器、任意仓储写入或关闭整个 Core 的句柄。
 
 ### 业务失败
 
@@ -280,10 +280,13 @@ Core 须保证队列有界、等待期间可取消、当前权限变更会停止
 | `PersistenceDecision` | 回调显式选择 commit 或 rollback，并返回已物化的业务值 |
 | `PersistenceWriteResult` | 已提交、主动回滚、确认失败或提交结果未知的明确结果 |
 | `HarnessPersistence` | 统一一致读取/写事务入口，管理事务连接及视图生命周期 |
+| `PersistedLocalDelegation` / `LocalDelegationReader` | 私有父调用、原授权版本和实际子执行。按父调用或子执行定位，查询范围同时覆盖父子 Thread |
 
 ### 访问范围与统一事务
 
 PersistenceScope 绑定 hostEpoch、principal、持久化授权 scopeId/policyRevision 和 access。授权关联复用执行上下文的字段类型，但应解析为实际持久记录的访问范围；引用和普通字符串都不能充当凭据。Storage 必须在查询中限定 Profile，并落实获准的 Thread/资源范围，Core/策略服务仍须核对当前权限。hostEpoch 字符串不能代替实际单 Host 写入隔离、锁或租约，旧 owner 必须被拒绝。
+
+支持本地委派的适配器通过可选 `delegations` 读取关联，并在写视图通过 `insertLocalDelegation` 锁定原父调用、同事务检查并预留子额度。子接纳有效额度与关联同事务保存，查询与重放沿用原凭据。 [端口](src/ports/persistence.ts) · [SQLite 实现](../storage/README.md#本地委派事务与预算)
 
 access 分为 read 和 write；HarnessPersistence.write 只接收 write 分支，read 接收两种分支。它独立于 ExecutionAuthorization.readOnly：只读浏览器/文件任务仍须正常持久化接纳、执行和工具事实，而持久化 write 不授权修改工具目标资源。同进程代码仍能伪造对象或使用类型断言，因此适配器必须检查实际访问范围，不能只信任 TypeScript 收窄。
 
@@ -729,6 +732,8 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 观察适配器、工具注册、领域实现、内部任务/子委派与 Job/Workflow 来源按对应 owner 的真实消费点扩展。本包没有剩余空占位，也不按目录完整度推导运行时已完成；后续接口变更继续补正文、消费者、窄导出和记录。
 
 ## 变更记录
+
+- 2026-11-29 增加本地委派的可选读写仓储契约，复用原 Turn 与委派类型。 [端口](src/ports/persistence.ts)
 
 ### 2026-11-03：建立执行上下文契约
 

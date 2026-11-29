@@ -9,8 +9,7 @@ export function createVerifyDispatchClaim(
   const resolve = scopes.resolve.bind(scopes)
   return async (tx, snapshot) => {
     const { intent, origin } = snapshot
-    if (origin.source === 'external-mcp' || origin.lineage.type !== 'root')
-      return false
+    if (origin.source === 'external-mcp') return false
     const {
       hostEpoch,
       principal,
@@ -50,10 +49,44 @@ export function createVerifyDispatchClaim(
     )
       return false
 
+    const { lineage } = origin
+    let parentStillLive: (() => boolean) | undefined
+    if (lineage.type === 'delegation') {
+      // 子工具占用也经过原父执行的持久槽位和实际作用域。
+      const edge = await tx.delegations?.find(
+        lineage.parentThreadId,
+        lineage.parentInvocationId,
+      )
+      const parent = await tx.turns.read(
+        lineage.parentThreadId,
+        lineage.parentTurnId,
+      )
+      const original = await tx.toolInvocations.read(lineage.parentInvocationId)
+      if (
+        !edge ||
+        !isDeepStrictEqual(edge.child, origin.turn) ||
+        parent?.turn.status !== 'running' ||
+        original?.origin.source !== 'model' ||
+        !original.intent ||
+        !isDeepStrictEqual(original.origin.turn, edge.parent)
+      )
+        return false
+      const parentTarget = {
+        hostEpoch,
+        principal,
+        execution: edge.parent,
+        resourceScopeId: original.intent.context.resources.scopeId,
+      }
+      const parentOwner = resolve(parentTarget)
+      if (!parentOwner) return false
+      parentStillLive = () => resolve(parentTarget) === parentOwner
+    }
+
     // 等待事务读操作期间，取消或同名重登记可以撤销原执行资格。
     return (
       (await tx.toolInvocations.withinDispatchBudget(snapshot)) &&
-      resolve(target) === live
+      resolve(target) === live &&
+      (parentStillLive?.() ?? true)
     )
   }
 }

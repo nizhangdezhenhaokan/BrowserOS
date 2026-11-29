@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import type {
+  PersistedLocalDelegation,
   PersistedToolApproval,
   ThreadProjectionCheckpoint,
 } from '@browseros/harness-core-api/ports/persistence'
@@ -28,6 +29,7 @@ import {
   type SqliteCheckpointProjector,
   storeSqliteCheckpoint,
 } from './repositories/checkpoint-repository'
+import { readSqliteLocalDelegation } from './repositories/delegation-repository'
 import { findItem, readSqliteItems } from './repositories/item-repository'
 import { readSqliteThreadSnapshot } from './repositories/thread-repository'
 import { readSqliteToolInvocation } from './repositories/tool-invocation-repository'
@@ -108,6 +110,11 @@ export function createSqliteCommitValidator(
   const pageSize = PaginationLimitSchema.parse(maxPageSize)
   const { subjectId } = scope.scope.principal
   const touched = new Map<string, ThreadWrite>()
+  const delegations = new Map<string, PersistedLocalDelegation>()
+
+  function recordDelegation(edge: PersistedLocalDelegation) {
+    delegations.set(edge.parentInvocationId, edge)
+  }
 
   function threadWrite(threadId: string) {
     let entry = touched.get(threadId)
@@ -255,6 +262,21 @@ export function createSqliteCommitValidator(
       )
         throw new Error('SQLite Turn 创建缺少一致的接纳记录')
       requireSqliteAdmissionInputFact(admission, appended)
+      const { lineage, execution } = admission.context
+      if (lineage.type === 'delegation') {
+        const edge = delegations.get(lineage.parentInvocationId)
+        if (
+          !edge ||
+          !isDeepStrictEqual(execution, edge.child) ||
+          lineage.delegationId !== edge.reference.delegationId ||
+          lineage.parentThreadId !== edge.parent.threadId ||
+          lineage.parentTurnId !== edge.parent.turnId ||
+          lineage.parentItemId !== edge.parentItemId ||
+          admission.request.clientRequestId !== edge.childRequestId ||
+          thread.agentDefinitionId !== edge.reference.targetAgentId
+        )
+          throw new Error('SQLite 子接纳缺少同批委派关联')
+      }
     }
   }
 
@@ -360,6 +382,35 @@ export function createSqliteCommitValidator(
     return { actual, before }
   }
 
+  function validateDelegationCards(
+    threadId: string,
+    entry: ThreadWrite,
+    appended: readonly StoredFact[],
+  ) {
+    // 工具结果只能延续已提交的委派引用，首次绑定由当前私有边证明。
+    for (const fact of appended) {
+      if (
+        fact.type !== 'item/created' &&
+        fact.type !== 'item/updated' &&
+        fact.type !== 'item/completed'
+      )
+        continue
+      const payload = fact.payload.item.payload
+      if (payload.type !== 'tool_call' || !payload.delegation) continue
+      const before = entry.items.get(fact.itemId)?.payload
+      const edge = delegations.get(payload.invocationId)
+      if (
+        (before?.type !== 'tool_call' ||
+          !isDeepStrictEqual(before.delegation, payload.delegation)) &&
+        (!edge ||
+          edge.parent.threadId !== threadId ||
+          edge.parentItemId !== fact.itemId ||
+          !isDeepStrictEqual(edge.reference, payload.delegation))
+      )
+        throw new Error('SQLite 工具卡首次绑定缺少同批委派关联')
+    }
+  }
+
   function validateThread(
     threadId: string,
     entry: ThreadWrite,
@@ -413,6 +464,7 @@ export function createSqliteCommitValidator(
       throw new Error('SQLite Item 投影与事件不一致')
 
     validateAdmissions(expected.snapshot.thread, appended)
+    validateDelegationCards(threadId, entry, appended)
     validateToolInvocations(expected, invocations)
     validateApprovalFacts(expected, appended)
     if (complete) pruneSqliteCheckpoints(db, scope, threadId, version)
@@ -432,9 +484,51 @@ export function createSqliteCommitValidator(
     }
     for (const [threadId, entry] of touched)
       validateThread(threadId, entry, byThread.get(threadId) ?? [])
+    // 新增私有边必须有本批父事件和卡片更新，也必须有独立的子接纳。
+    const matched = new Set<string>()
+    for (const fact of events) {
+      if (fact.type !== 'delegation/created') continue
+      const { invocationId, delegation } = fact.payload
+      const edge = delegations.get(invocationId)
+      const stored = readSqliteLocalDelegation(
+        db,
+        scope,
+        fact.threadId,
+        invocationId,
+      )
+      const card = byThread
+        .get(fact.threadId)
+        ?.find((event) => event.seq === fact.seq + 1)
+      const child = edge && byThread.get(edge.child.threadId)
+      if (
+        !edge ||
+        !isDeepStrictEqual(stored, edge) ||
+        matched.has(invocationId) ||
+        edge.parent.threadId !== fact.threadId ||
+        edge.parent.turnId !== fact.turnId ||
+        edge.parentItemId !== fact.itemId ||
+        edge.parentSeq !== fact.seq ||
+        !isDeepStrictEqual(edge.reference, delegation) ||
+        card?.type !== 'item/updated' ||
+        card.itemId !== fact.itemId ||
+        card.payload.item.payload.type !== 'tool_call' ||
+        !isDeepStrictEqual(card.payload.item.payload.delegation, delegation) ||
+        child?.[0]?.type !== 'thread/created' ||
+        child[1]?.type !== 'turn/created' ||
+        child[1].turnId !== edge.child.turnId
+      )
+        throw new Error('SQLite 父委派事实、工具卡及子接纳必须同事务保存')
+      matched.add(invocationId)
+    }
+    if (matched.size !== delegations.size)
+      throw new Error('SQLite 委派边缺少同批事件')
     // 保留跨 Thread 的实际追加顺序，供协调器确认提交后返回。
     return events
   }
 
-  return Object.freeze({ context: writeContext, validateCommit })
+  return Object.freeze({
+    context: writeContext,
+    recordDelegation,
+    validateCommit,
+  })
 }

@@ -632,7 +632,7 @@ signal 只作用于本次尚未接纳的准备/事务，调用方必须持有独
 
 ## 接纳提交的只读核对
 
-源码：[commit-reconciliation.ts](src/persistence/commit-reconciliation.ts)。窄入口为 `@browseros/harness-core/persistence/commit-reconciliation`，运行时只导出 createCommitReconciliation。
+源码：[commit-reconciliation.ts](src/persistence/commit-reconciliation.ts)。窄入口为 `@browseros/harness-core/persistence/commit-reconciliation`，运行时导出 createCommitReconciliation 和同快照内的 readLocalDelegationCommit。
 
 | 类型/入口 | 已实现或声明的职责 |
 | --- | --- |
@@ -646,7 +646,7 @@ signal 只作用于本次尚未接纳的准备/事务，调用方必须持有独
 
 在一个 persistence.read 回调内先按 Profile + Thread + clientRequestId 找原接纳记录。未观察到记录时返回 pending/not-observed，不以 Thread 不存在、重复 null、超时、取消或原 Turn signal 已终止推断回滚。本文件没有“确认未提交”分支，因为现有端口不提供原事务最终退出/未提交的负面证明；后续 Storage/owner 若有真实消费需求，须单独设计并验证该证明，不能凭轮询次数或默认期限补造。
 
-命中原键后，完整请求继续按 TurnStartParamsSchema 比较，保留文本空格、输入顺序、预算值及省略语义。历史记录必须是首期公共 root 接纳，Profile/请求键、receipt、context.execution 与 configuration 归属一致；历史配置/预算仅作有限数据捕获与关联复核，不重新加载最新 Agent、Driver 或模型，也不将历史权限交给执行入口。
+命中原键后，完整请求继续按 TurnStartParamsSchema 比较，保留文本空格、输入顺序、预算值及省略语义。历史根与本地委派接纳均须满足 Profile/请求键、receipt、context.execution 和 configuration 归属一致，委派另核对原关联与双流；历史配置/预算仅作有限数据捕获与关联复核，不重新加载最新 Agent、Driver 或模型，也不将历史权限交给执行入口。
 
 随后从同一读取快照取得当前 Thread 和凭据指向的 Turn。核对 Profile/Thread、Agent/Driver 绑定、相同 throughSeq、接纳序号、请求身份及活跃槽位：非终态仍须占自己的槽位，终态不能继续占该槽位，另一新 Turn 已活跃不影响历史核对。读取固定窗口 `(acceptedSeq - 1, acceptedSeq]`，必须恰好一条对应的 turn/created，不能漂移上界、缺失、换类型或携带续页。复用已有 Turn projector 核对创建事实，并比较当前 Turn 的全部固定接纳字段；当前状态及时间仍按当前快照返回，原 receipt 永远为 created，不用最终 Thread 水位替换 acceptedSeq。
 
@@ -867,7 +867,7 @@ replay-only 是 Core 内部接纳方法的可选第四参数，原三参数消�
 | `StartupRecoveryReconciliation` | confirmed/pending；没有从空观察推导“已回滚”的分支 |
 | `StartupRecovery` / `createStartupRecovery` | recoverTurn、pending、共享 wait、显式只读 reconcile；构造不读取后端，不取得实例关闭权 |
 
-**目标与权限来源。** recoverTurn 直接消费既有 TurnAdmissionPending，它可描述已持久接纳的历史尝试，也可能仍待确认。调用者须是 boot/可信 owner，提供原完整请求、Host、Profile/subject、Thread/Turn/AgentInstance 和新解析的当前写范围。首期拒绝当前 Host 的目标，只接受现有 CommitReconciliation 支持的 root 文本接纳。范围必须绑定当前 Host/相同 Profile；获准的收尾主体可与原 subject 不同，旧 context 不恢复授权。Storage 仍须最终核对范围、当前写资格和 Host fencing。
+**目标与权限来源。** recoverTurn 直接消费既有 TurnAdmissionPending，它可描述已持久接纳的历史尝试，也可能仍待确认。调用者须是 boot/可信 owner，提供原完整请求、Host、Profile/subject、Thread/Turn/AgentInstance 和新解析的当前写范围。启动恢复拒绝当前 Host 的目标，支持现有 CommitReconciliation 可核对的根文本接纳与本地委派接纳。范围必须绑定当前 Host/相同 Profile；获准的收尾主体可与原 subject 不同，旧 context 不恢复授权。Storage 仍须最终核对范围、当前写资格和 Host fencing。
 
 **直接复用和真实前置证据。** 先调用 createCommitReconciliation 的 reconcileTurnAdmission，核对同快照的原记录、凭据、固定接纳事实、当前投影及精确旧实例。未观察到记录、原输入冲突或实际胜出尝试不同都阻塞，不写替代接纳。然后必须调用 verifyRecovery：它须确认当前 Host 已有有效独占写资格、旧 writers/派发资格已隔离、原活动资源确已退出，以及未知工具/审批/模型/预算等事实已由同一权威持久设施保留。公共投影无法证明这些条件，本模块不补造私有账本，也不接受把取消 signal 当退出证明。端口当前尚无这些领域仓储，真实后端接线仍是工具/模型接入前置；测试使用显式有限替身。
 
@@ -883,7 +883,7 @@ reconcile 只核对本实例持有且已结束写尝试的完整原批次，需�
 
 **源码依据与差异。** 实际阅读 Codex handle_task_abort 的取消后等待/join、保存 marker 并 flush 后才发 TurnAborted，及 append_interrupted_boundary 的中断边界；采纳“退出证据、持久事实与发布分别处理”，不复制 Rust/Tokio 强制 abort、fork/rollout marker 或自动后继执行。另读 rollout_reconstruction：读取/上下文重建不是旧执行重启。实际阅读 DeepSeek interruptedTurnClosers、repair.spec.ts 和 PersistenceCoordinator.prepareCore/commitPrepared/isPreparedSourceCurrent：采纳保留完整终态、先关开放内部部分再结束 Turn、提交前复核原持久 revision，以及 live owner 不走冷恢复。其 Session 数值 Turn/Step、dsh-llm 合成 tool-result、seq=0、Cordis Session 和独立 commitRepair 与本项目不同，不能直接接入，也不能用合成工具错误证明操作失败或未派发。本轮实际复用本项目接纳核对、结算规划、统一投影、原事务算法和依赖成员捕获；上游仅作职责及测试意图依据。
 
-**范围与后续。** 51 项运行时测试覆盖九态、原尝试/范围、强制隔离/退出/领域检查、前态竞争、原子失败、未知批次、取消/容量、稳定副本及两项真实 Core 启动组合；Storage/领域检查仍为替身。没有全局扫描、内部委派/确定性任务恢复、Thread 创建未知的专用确认、跨进程未决移交、真实旧资源清理或完整私有领域恢复。现有 Persistence 没有全局目标/原事务负面证明接口，不能按 null 擅自重做；这些后端与接线仍须随真实消费实现。
+**范围与后续。** 51 项运行时测试覆盖九态、原尝试/范围、强制隔离/退出/领域检查、前态竞争、原子失败、未知批次、取消/容量、稳定副本及两项真实 Core 启动组合；Storage/领域检查仍为替身。Boot 已接入全局扫描与本地委派双流恢复。确定性任务、Thread 创建未知的专用确认、产品旧资源清理及完整私有领域恢复留在后续阶段。现有 Persistence 没有全局目标/原事务负面证明接口，不能按 null 擅自重做；这些后端与接线仍须随真实消费实现。
 
 ## Turn 纯状态规则
 
@@ -1131,7 +1131,26 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 
 审批答复由 Boot 复用工具账本和既有等待器。连接订阅身份及响应与通知的顺序由 App Server 管理。 [事件服务](src/events/thread-events.ts) · [App Server](../app-server/README.md)
 
+## 本地委派接纳与提交核对
+
+可信工具体调用 `HarnessCore.owner.admitLocalDelegation(intent, task)`。Core 以 ToolExecutor 实际传入的 intent 找到原授权版本、排他占用和有效期限。任务参数使用有序文本与可选预算，父身份来自实际派发。配置 owner 按请求目标解析固定 Agent 和 Driver。当前支持由根模型工具发起的一层串行文本委派，子资源受父范围和本次工具授权约束。接纳解析器沿用父子 lineage、只读继承及更早期限。 [内部命令](src/runtime/local-delegation.ts) · [派发边界](src/tools/tool-dispatch.ts) · [接纳解析](src/access/admission-resolver.ts)
+
+同一 SQLite 写事务创建独立子 Thread、Turn 及输入 Item，记录共享账户预留，并追加父 `delegation/created` 和原工具卡引用。根接纳和子接纳共用同事务事实写入与投影。同一父 invocation 的重复请求如实返回原接纳凭据，目标、任务、业务输入或请求额度不同则冲突。只有明确提交的 `accepted` 移交现有 TurnController。提交确认丢失时保留原父调用和拟分配定位，`reconcileLocalDelegation` 在当前父子查询授权下只读核对，返回原关联及子执行投影。空查询继续保留未确认语义。 [共享接纳事实](src/persistence/admission-facts.ts) · [双流核对](src/persistence/commit-reconciliation.ts)
+
+父取消通过同一持久活跃槽限制新接纳。已提交子执行通过父索引定位，通过现有 Driver owner 中断并监督退出。实际子派发前重查父 owner、持久关联及撤销状态。Boot 恢复逐项核对父子关联和旧资源退出证据，再在子、父 Turn 各自的流保存中断。产品委派工具、Browser Agent 配置、结构化结果及 Chromium 资源接入由后续阶段消费。 [运行 owner](src/runtime/turn-controller.ts) · [Boot 恢复](../boot/src/lifecycle/startup-recovery.ts)
+
+| 已核对的上游源码 | 采用情况及对应测试 |
+| --- | --- |
+| Codex `67f0994b53` [spawn_agent_internal](../../../../../../codex/codex-rs/core/src/agent/control/spawn.rs#L769) 与 [spawn_publication_tests](../../../../../../codex/codex-rs/core/src/agent/control/spawn_publication_tests.rs#L195) | 参考父向索引、移交前所有权及提交前与确认前的故障窗口。Rust/Tokio 的边写入与子接纳分步。这里复用原 TurnController 和 SQLite 同事务接纳，验证回滚、硬退出重开及零重派。 |
+| DeepSeek Harness `47f943859b` [startInProcessRun](../../../../../../deepseek-harness/packages/subagent/subagent-in-process-driver/src/index.ts#L102) 与 [appendBatch](../../../../../../deepseek-harness/packages/session/session-persistence-sqlite/src/index.ts#L284) | 参考固定父策略、发布后移交取消和退出监督。上游依赖 Cordis Agent/Session 和 node:sqlite 单 Session 批次。这里沿用 Harness 接纳解析与作用域监督，双流、私有关联和额度由 Bun SQLite 一起提交。双装配覆盖取消先后、实际派发前复核与子退出等待。 |
+
+复现命令为 `bun test packages/harness/storage/tests/integration/local-delegation-sqlite.test.ts`。 [真实 SQLite 双装配测试](../storage/tests/integration/local-delegation-sqlite.test.ts)
+
 ## 变更记录
+
+### 2026-11-29 本地委派原子接纳
+
+- 提取根接纳事实与 Thread 创建投影，接入内部接纳、按原父调用核对和父子 owner 取消。启动恢复使用同一双流证据与旧资源退出检查。 [实现与溯源](#本地委派接纳与提交核对)
 
 ### 2026-11-28 工具 HookRegistry 与冻结接纳
 

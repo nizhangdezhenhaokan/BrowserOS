@@ -43,6 +43,33 @@ export function createBootStartupRecovery(
   const verifyRecovery = options.verifyRecovery.bind(options)
   let recovery: StartupRecovery | undefined
 
+  /** 当前授权只用于读取已发现的精确接纳。 */
+  async function loadOriginal(
+    target: StartupTurnTarget,
+    context: Parameters<CheckStartup>[0],
+    persistence: Parameters<CheckStartup>[1],
+  ) {
+    const { hostEpoch, signal } = context
+    signal.throwIfAborted()
+    const input = await resolveScope(Object.freeze(target), context)
+    JsonValueSchema.parse(input)
+    const scope = structuredClone(input)
+    if (
+      scope.access !== 'write' ||
+      scope.hostEpoch !== hostEpoch ||
+      scope.principal.profileId !== target.profileId
+    )
+      throw new Error('启动恢复写范围与数据库目标不一致')
+    const record = await persistence.read(
+      scope,
+      (view) => view.admissions.find(target.threadId, target.clientRequestId),
+      { signal },
+    )
+    if (!record || record.receipt.turnId !== target.turnId)
+      throw new Error('启动恢复目标缺少匹配的原接纳')
+    return { scope, record }
+  }
+
   return Object.freeze<BootStartupRecovery>({
     async checkStartup(context, persistence, scanStartupTurns) {
       const { hostEpoch, signal } = context
@@ -77,25 +104,18 @@ export function createBootStartupRecovery(
             throw new Error('启动恢复工作集超出上限')
         } while (after)
 
+        const originals = []
         for (const target of targets) {
+          originals.push(await loadOriginal(target, context, persistence))
+        }
+        // 先确认遗留子资源退出并写入中断，再结束父执行。
+        originals.sort(
+          (left, right) =>
+            Number(left.record.context.lineage.type === 'root') -
+            Number(right.record.context.lineage.type === 'root'),
+        )
+        for (const { scope, record } of originals) {
           signal.throwIfAborted()
-          const input = await resolveScope(Object.freeze(target), context)
-          JsonValueSchema.parse(input)
-          const scope = structuredClone(input)
-          if (
-            scope.access !== 'write' ||
-            scope.hostEpoch !== hostEpoch ||
-            scope.principal.profileId !== target.profileId
-          )
-            throw new Error('启动恢复写范围与数据库目标不一致')
-          const record = await persistence.read(
-            scope,
-            (view) =>
-              view.admissions.find(target.threadId, target.clientRequestId),
-            { signal },
-          )
-          if (!record || record.receipt.turnId !== target.turnId)
-            throw new Error('启动恢复目标缺少匹配的原接纳')
           const {
             hostEpoch: previousHost,
             principal,

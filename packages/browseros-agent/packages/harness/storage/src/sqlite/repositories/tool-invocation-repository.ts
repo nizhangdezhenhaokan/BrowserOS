@@ -20,7 +20,13 @@ import type {
   SqliteTransactionContext,
   SqliteWriteTransactionContext,
 } from '../transaction-context'
+import { readSqliteAdmission } from './admission-repository'
 import { consumeSqliteToolApproval } from './approval-repository'
+import {
+  delegationBudgetBalance,
+  delegationRootLimits,
+} from './delegation-budget'
+import { readSqliteTurn } from './turn-repository'
 
 /** 严格限制私有记录字段，防止把活动句柄或额外参数带入接纳快照。 */
 function fields<Key extends string>(
@@ -578,7 +584,7 @@ export function createSqliteToolInvocationRepository(
           return false
         const { changes } = db
           .query(
-            `UPDATE harness_tool_invocations SET dispatch_claimed = 1
+            `UPDATE harness_tool_invocations SET dispatch_claimed = 1, claimed_revision = ?
          WHERE invocation_id = ? AND host_epoch = ? AND dispatch_claimed = 0
            AND snapshot_json = ? AND (source = 'external-mcp' OR EXISTS (
              SELECT 1 FROM harness_turns AS t
@@ -587,7 +593,12 @@ export function createSqliteToolInvocationRepository(
                AND t.turn_id = harness_tool_invocations.turn_id AND t.status = 'running'
            ))`,
           )
-          .run(input.invocationId, hostEpoch, current.row.snapshot_json)
+          .run(
+            input.revision,
+            input.invocationId,
+            hostEpoch,
+            current.row.snapshot_json,
+          )
         return changes === 1
       }),
     withinDispatchBudget: (input) =>
@@ -599,6 +610,31 @@ export function createSqliteToolInvocationRepository(
         )
           return false
         const { accountId, limits } = current.snapshot.intent.context.budget
+        const { origin } = current.snapshot
+        if (origin.source !== 'external-mcp') {
+          const { threadId, turnId } = origin.turn
+          const turn = readSqliteTurn(db, scope, threadId, turnId)
+          const admission =
+            turn &&
+            readSqliteAdmission(db, scope, threadId, turn.clientRequestId)
+          if (admission) {
+            const allocation = admission.context
+            if (
+              !isDeepStrictEqual(
+                allocation.budget,
+                current.snapshot.intent.context.budget,
+              )
+            )
+              return false
+            const { maxToolCalls } = delegationBudgetBalance(
+              db,
+              allocation,
+              delegationRootLimits(db, allocation),
+              ['maxToolCalls'],
+            )
+            return maxToolCalls === null || maxToolCalls >= 0
+          }
+        }
         const maximum = limits.maxToolCalls
         if (maximum === null) return true
         if (!Number.isSafeInteger(maximum) || maximum < 0)

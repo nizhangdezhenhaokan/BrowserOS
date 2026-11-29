@@ -43,7 +43,7 @@ const memory = {
   journalMode: 'wal',
   busyTimeoutMs: 0,
 } as const
-const latestVersion = 10n
+const latestVersion = 11n
 
 function readHeader({ db }: SqliteConnection) {
   return {
@@ -78,6 +78,7 @@ test('首次建库后重开，业务数据和版本均保留', async () => {
         ['harness_admissions'],
         ['harness_checkpoints'],
         ['harness_context_compactions'],
+        ['harness_delegations'],
         ['harness_events'],
         ['harness_host_ownership'],
         ['harness_items'],
@@ -467,7 +468,7 @@ test('v9 工具、原审批、占用与逐版本效果外键随来源迁移，�
       ).toEqual([[expected.consumptionId]])
       db.exec("DELETE FROM harness_tool_invocations WHERE invocation_id='bad'")
       migrateSqliteStorage(original)
-      expect(readHeader(original).user_version).toBe(10n)
+      expect(readHeader(original).user_version).toBe(latestVersion)
       expect(
         db
           .query(

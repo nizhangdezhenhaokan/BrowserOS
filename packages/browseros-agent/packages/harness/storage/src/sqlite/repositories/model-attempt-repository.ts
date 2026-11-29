@@ -16,7 +16,6 @@ import type {
   PersistedTurnAdmission,
   PersistenceReadView,
   PersistenceTransaction,
-  RemainingModelBudget,
 } from '@browseros/harness-core-api/ports/persistence'
 import { ItemCreatedEventSchema } from '@browseros/harness-protocol/events/lifecycle'
 import { JsonValueSchema } from '@browseros/harness-protocol/rpc/schema'
@@ -24,6 +23,11 @@ import { type SqliteAccessScope, sqliteIdentity } from '../access-scope'
 import type { LeasedDatabase } from '../connection-lease'
 import type { SqliteTransactionContext } from '../transaction-context'
 import { readSqliteAdmission } from './admission-repository'
+import {
+  delegationBudgetBalance,
+  delegationRootLimits,
+  modelBudgetFields,
+} from './delegation-budget'
 import { readHistoryCoverage } from './history-coverage'
 import { readSqliteThreadSnapshot } from './thread-repository'
 import { readSqliteModelInvocations } from './tool-invocation-repository'
@@ -387,60 +391,18 @@ function usableBalance(balance: number | null): number | null {
   return balance === null ? null : Math.max(0, balance)
 }
 
-/** 负余额表示超额，或有限额度下存在无法计量的原尝试。 */
-function debitModelBudget(
-  balance: number | null,
-  used: bigint | null,
-): number | null {
-  if (balance === null || balance < 0) return balance
-  if (typeof used !== 'bigint' || used < 0n || used > BigInt(balance)) return -1
-  return balance - Number(used)
-}
-
-/** 预读与写事务复核共用逐笔扣减，避免求和溢出。 */
+/** 预读和提交复核共用父账户及子额度的逐笔扣减。 */
 function modelBudgetBalance(
   db: LeasedDatabase,
   admission: PersistedTurnAdmission,
-): RemainingModelBudget {
-  const { principal, budget } = admission.context
-  let { maxModelAttempts, maxInputTokens, maxOutputTokens } = budget.limits
-  if (
-    maxModelAttempts === null &&
-    maxInputTokens === null &&
-    maxOutputTokens === null
+) {
+  const context = admission.context
+  return delegationBudgetBalance(
+    db,
+    context,
+    delegationRootLimits(db, context),
+    [...modelBudgetFields, 'maxSteps'],
   )
-    return { maxModelAttempts, maxInputTokens, maxOutputTokens }
-
-  // 旧尝试从原 Turn 接纳记录关联账户，已知用量逐项替换预留。
-  const statement = db.prepare<
-    { input_tokens: bigint | null; output_tokens: bigint | null },
-    [string, string]
-  >(
-    `SELECT
-         COALESCE(json_extract(m.settlement_json, '$.result.usage.inputTokens'),
-                  m.input_upper_bound_tokens) AS input_tokens,
-         COALESCE(json_extract(m.settlement_json, '$.result.usage.outputTokens'),
-                  json_extract(m.request_json, '$.configuration.settings.maxOutputTokens')) AS output_tokens
-       FROM harness_admissions AS a
-       JOIN harness_turns AS u USING (profile_id, thread_id, client_request_id)
-       JOIN harness_model_attempts AS m USING (profile_id, thread_id, turn_id)
-       WHERE a.profile_id = ? AND json_extract(a.admission_json, '$.context.budget.accountId') = ?`,
-  )
-  try {
-    const rows = statement.iterate(
-      principal.profileId,
-      sqliteIdentity(budget.accountId),
-    )
-    for (const { input_tokens, output_tokens } of rows) {
-      maxModelAttempts = debitModelBudget(maxModelAttempts, 1n)
-      maxInputTokens = debitModelBudget(maxInputTokens, input_tokens)
-      maxOutputTokens = debitModelBudget(maxOutputTokens, output_tokens)
-    }
-    return { maxModelAttempts, maxInputTokens, maxOutputTokens }
-  } finally {
-    // 本次事务结束前释放局部查询。
-    statement.finalize()
-  }
 }
 
 function withinModelAttemptBudget(
@@ -448,11 +410,13 @@ function withinModelAttemptBudget(
   admission: PersistedTurnAdmission,
   inputUpperBoundTokens: number | null,
   outputReservation: number,
+  startsStep: boolean,
 ): boolean {
-  const { maxModelAttempts, maxInputTokens, maxOutputTokens } =
+  const { maxModelAttempts, maxInputTokens, maxOutputTokens, maxSteps } =
     modelBudgetBalance(db, admission)
   return (
     (maxModelAttempts === null || maxModelAttempts > 0) &&
+    (!startsStep || maxSteps === null || maxSteps > 0) &&
     (maxInputTokens === null ||
       (inputUpperBoundTokens !== null &&
         inputUpperBoundTokens <= maxInputTokens)) &&
@@ -567,6 +531,7 @@ export function createSqliteModelAttemptRepository(
             admission,
             upperBound,
             request.configuration.settings.maxOutputTokens,
+            call.purpose.type === 'step' && call.attempt === 1,
           )
         )
           return false

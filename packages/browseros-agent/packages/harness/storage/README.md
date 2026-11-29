@@ -81,7 +81,8 @@ storage/
 │       ├── 0007-context-compactions.sql # 私有压缩检查点和写入顺序索引
 │       ├── 0008-model-attempt-budget.sql # 私有模型输入预留和账户索引
 │       ├── 0009-projection-indexes.sql   # 单轮 Item 读取、领域身份唯一索引和旧检查点轮转
-│       └── 0010-external-mcp-audit.sql  # 无 Thread 调用、审计唯一键和原版本证据
+│       ├── 0010-external-mcp-audit.sql  # 无 Thread 调用、审计唯一键和原版本证据
+│       └── 0011-local-delegations.sql  # 委派父子外键、预算关联及占用版本
 └── tests/
     ├── unit-of-work.test.ts           # 上下文有效期、SQLite 快照和提交结果
     ├── scope-and-host.test.ts         # 访问范围与双连接 Host 写入隔离
@@ -264,6 +265,19 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 | DeepSeek Harness `47f943859b` [callToolUncached / syncTools](../../../../../../deepseek-harness/packages/mcp/mcp-client/src/tools.ts#L65) | 上游负责通过 SDK 向远端派发并把工具登记到 Cordis。本次入站调用直接复用统一 ToolExecutor、Policy、注册表及排他占用，新增 Host 连接授权和私有审计查询。 | 同一用例跑静态与 Cordis，实际检查派发次数 |
 
 在 browseros-agent 目录运行 `bun test packages/harness/storage/tests/integration/external-mcp-audit-sqlite.test.ts packages/harness/storage/tests/migrations.test.ts` 可复现双装配及迁移验收。 [双装配测试](tests/integration/external-mcp-audit-sqlite.test.ts)
+
+### 本地委派事务与预算
+
+SQLite 迁移 11 建立 `harness_delegations`。Profile 与父 invocationId 唯一，子 Thread/Turn 有唯一反向定位。外键绑定父实际工具调用、原卡片、父创建委派事实，以及子 Turn 和子接纳。取得排他占用时同时保存原 authorized 版本。升级前的占用继续保留可核对的历史，只有迁移后带明确版本证据的占用可建立新委派。 [迁移 SQL](src/migrations/0011-local-delegations.sql) · [委派仓储](src/sqlite/repositories/delegation-repository.ts)
+
+子接纳的有效额度作为同事务预留。账户计入全部已占用工具、持久模型尝试、模型步骤及 token 用量。活跃子任务仅额外占用未消费份额，子任务自身再按该子执行的实际用量核对本地额度。子进入终态时自动释放未用额度，已用量继续留在账户。模型等待结算时沿用原 token 预留。这一账本覆盖模型和工具相关消耗。时限和单层串行由接纳及 owner 限制，产品 artifact 计量随资源服务接入。 [预算核对](src/sqlite/repositories/delegation-budget.ts)
+
+提交校验对照同一批父事件、卡片更新、子创建和接纳输入。父子使用各自日志水位。注入父工具卡事件故障后，已暂存的子接纳、额度、关联和两条流一起回滚。确认丢失用例在实际执行 SQLite COMMIT 后抛出确认异常，终止旧进程并重开数据库，按原父调用核对关联和两条流。 [提交校验](src/sqlite/validate-commit.ts) · [双装配验收](tests/integration/local-delegation-sqlite.test.ts)
+
+| 已核对的上游源码 | 采用情况及对应测试 |
+| --- | --- |
+| Codex `67f0994b53` [spawn.rs](../../../../../../codex/codex-rs/core/src/agent/control/spawn.rs#L769) 与 [spawn_publication_tests.rs](../../../../../../codex/codex-rs/core/src/agent/control/spawn_publication_tests.rs#L195) | 参考父向查找和确认前后故障位置。Rust/Tokio 图写入独立于子接纳。本仓库沿用同一个 SQLite 写锁与原提交确认，测试在两个窗口分别检查整笔回滚及同一关联重放。 |
+| DeepSeek Harness `47f943859b` [startInProcessRun](../../../../../../deepseek-harness/packages/subagent/subagent-in-process-driver/src/index.ts#L102) 与 [appendBatch](../../../../../../deepseek-harness/packages/session/session-persistence-sqlite/src/index.ts#L284) | 参考发布前取消与原子批次回滚。上游的事务保存单 Session 事件及 revision，本仓库直接复用 Bun SQLite 事务、事件分配、投影器和提交校验，扩展到两条 Thread 日志和同一预算账户。 |
 
 ### 检查点仓储
 
@@ -459,6 +473,8 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 双装配诊断验收使用同一 NativeLoop、可控模型与真实 SQLite。每个场景对照完整事件与历史、Turn 终态、三笔模型用量、两笔工具结算及工具实际执行次数。单独在 `harness_events` 插入时中止事务，核对原错误传播、零接纳与零派发。[验收脚本](tests/integration/observability-composition.test.ts)
 
 ## 变更记录
+
+- 2026-11-29 迁移 11 支持本地委派父子外键、固定占用版本、同事务预留和双流核对。Windows 上的静态与 Cordis 复用同一套真实 SQLite 验收。 [事务与测试](#本地委派事务与预算)
 
 - 2026-11-28 Native Loop/真实 WS 集成与新进程分页恢复使用同 fixtures 分别运行静态和 Cordis Boot。共享计数工具允许由 Fiber 注册，派发仍走原 Executor、授权和持久账本。Windows 编译验收增加双装配选择，核对两种 Host 退出后的端口重绑和同库 owner 交接；根 Harness 3,372 项通过。[Boot 对比证据](../boot/README.md#验证) · [编译验收](../../../apps/server/README.md#c6-windows-编译验收)
 
