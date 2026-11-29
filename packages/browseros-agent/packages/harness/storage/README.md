@@ -233,6 +233,8 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 
 模型准备 Hook 复用双装配夹具，通过独立连接核对进入模型执行时已提交的最终请求。失败、取消和适配器改写用例核对派发和账本写入为零。真实压缩回归验证摘要沿用自己的设置，普通步骤在摘要扣减后按新余额重新限制输出。 [模型准备双装配](tests/integration/model-prepare-hooks-sqlite.test.ts) · [真实压缩回归](tests/integration/context-compaction-sqlite.test.ts)
 
+DeepSeek 联调的本地 HTTP/SSE 对端收到请求时，用独立连接读取 `harness_model_attempts`，确认该步请求已提交且结算仍为空。回归验证分片工具参数进入原 Executor，原调用 ID 对应的反馈进入下一请求，已知用量与 Provider 请求 ID 随结算保存。SQLite 回滚零 HTTP，截断或派发前撤权零工具，取消后等待原连接退出。 [双装配验收](tests/integration/deepseek-provider-sqlite.test.ts)
+
 ### Turn 提交后通知的 SQLite 验收
 
 静态和 Cordis 各运行四个场景。回调从独立只读连接按 Profile、Thread、Turn 和 seq 联查 `harness_events`、`harness_turns`，核对 eventId、完整事件和 Turn 投影。故障用例在更新 running 投影时用 SQLite 触发器中止事务，开始事件和通知均为零，随后提交的中断终态可见。另覆盖等待恢复、历史读取、观察满槽、取消，以及限时关闭前后的 `harness_host_ownership.host_epoch`。本批沿用迁移 11。 [双装配用例](tests/integration/turn-hooks-sqlite.test.ts) · [提交确认故障注入](../core/tests/runtime/turn-controller.test.ts)
@@ -482,6 +484,7 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 
 ## 变更记录
 
+- 2026-11-29 DeepSeek 单次调用的 8 项 SQLite 双装配回归通过，沿用现有模型与工具账本。 [Models 文档](../models/README.md) · [验收](tests/integration/deepseek-provider-sqlite.test.ts)
 - 2026-11-29 Turn 通知双装配的 8 项 SQLite 回归通过，独立连接核对事件、投影、回滚和观察者退出前后的写入资格。 [验收](#turn-提交后通知的-sqlite-验收)
 - 2026-11-29 增加模型准备 Hook 的真实 SQLite 双装配测试，核对逐步收紧、派发前快照和压缩后预算。 [验收](tests/integration/model-prepare-hooks-sqlite.test.ts)
 - 2026-11-29 增加上下文 Hook 双装配验收和真实压缩重组回归，使用现有模型尝试与检查点仓储。

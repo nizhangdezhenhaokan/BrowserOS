@@ -54,6 +54,8 @@ Turn 开始与终态由 Controller 在提交确认后投递到接纳时固定的
 
 ## Core 启停装配
 
+DeepSeek 冒烟通过现有 Driver 工厂注入显式配置的 `ModelService`。静态和 Cordis 共用可信 Profile、单路 Adapter、真实 Native Loop 和只读计数工具。原 Boot 负责关闭，模型监督等本次 HTTP 流退出后归还准备句柄。 [Models 装配](../models/README.md) · [双装配验证](../storage/tests/integration/deepseek-provider-sqlite.test.ts)
+
 从 `@browseros/harness-boot/core-bootstrap` 导入 `createCoreBootstrap()`。工厂取得 SQLite 写入资格并使用 Core 的公共投影版本。Core、PolicyService 和工具账本借用同一个持久化实例，准备、派发和事件时间共用 Host 时钟。
 
 基础装配直接提供实际 Driver 列表。Core 注册表校验并捕获描述，Boot 将描述随就绪服务提供给 WebSocket。启用工具时，Host 提供 Registry、`readCurrent`、工具资源及动作解析、`notifyApproval`、账本访问范围和占用事务内的 owner 与预算校验。Boot 向 Driver 工厂提供统一 ToolExecutor、同一 SQLite 持久化端口、本 Host 的观察面和可选的步骤 Hook。NativeLoopDriver 将观察面传给模型账本，Host 注入 Model、Context、可选的 Compaction 及每轮固定设置。Driver 在 `DriverRun.finished` 确认本轮模型和工具活动退出。SQLite 的关闭权由 Boot 持有。Host 可使用既有的 `waitForApproval` 注入服务。 [NativeLoopDriver](../core/README.md#nativeloopdriver)
@@ -181,6 +183,7 @@ Windows 使用 `bun run test:harness:composition:windows`，同一 `dist/harness
 
 ## 变更记录
 
+- 2026-11-29 复用现有 Boot 边界验证 DeepSeek 真实 HTTP/SSE 适配器。静态与 Cordis 各四项本地 SQLite 回归通过。 [验收](../storage/tests/integration/deepseek-provider-sqlite.test.ts)
 - 2026-11-29 用两种装配验证 Turn 提交后通知和限时 shutdown，复用 Boot 的 `hooks.drain()`、插件和 SQLite 释放顺序。Windows x64 的两种独立 Host 均以退出码 0 结束，端口可重新绑定，SQLite 写入资格已释放。 [Hook 验收](../storage/tests/integration/turn-hooks-sqlite.test.ts) · [独立 Host 验收](../storage/tests/acceptance/verify-host.ts)
 - 2026-11-29 向 Native Loop 工厂传递原 Registry 的模型准备能力，复用上下文 Hook 的双装配夹具并核对超时取消期间的资源持有。 [验收](../storage/tests/integration/model-prepare-hooks-sqlite.test.ts)
 - 2026-11-29 向 Native Loop 工厂传递原 Registry 的上下文调用能力，复用双装配注册与释放。 [验收](../storage/tests/integration/context-hooks-sqlite.test.ts)

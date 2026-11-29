@@ -1146,7 +1146,7 @@ TurnController 在最终授权通过后、调用 Driver 前同步登记作用域
 
 PR-04 已将统一 Executor 接到 SQLite 私有调用和审批账本，并通过 Boot 接入由 Host 注入的准备与派发权威读面。Boot 提供 SQLite 审批等待、根 Turn 派发预算核验和启动恢复编排。产品 Host 提供经过鉴权的通知路由及完整可信恢复工作集。独立 MCP 的执行和审计使用 Host 连接的独立授权范围。Thread 创建结果未知时的可信交接仍待接线。 [Boot 审批等待](../boot/README.md#审批通知与等待) · [Boot 启动恢复](../boot/README.md#启动恢复)
 
-Boot 已接入普通根 Turn 的 SQLite 派发归属和 `maxToolCalls` 核验。NativeLoopDriver 已串接普通模型步骤和工具批次，真实 SQLite 闭环通过 FakeModel 与测试工具验证。真实 Provider、产品工具与 App Server 传输随产品装配接线。 [NativeLoopDriver](#nativeloopdriver) · [Boot 静态装配](../boot/README.md#core-启停装配)
+Boot 已接入普通根 Turn 的 SQLite 派发归属和 `maxToolCalls` 核验。NativeLoopDriver 已串接普通模型步骤和工具批次。DeepSeek 适配器经同一 `ModelService` 接入，静态和 Cordis 均通过本地 HTTP/SQLite 回归及官方 `deepseek-flash` 冒烟。产品工具和生产传输随产品装配接线。 [NativeLoopDriver](#nativeloopdriver) · [DeepSeek 接入与验收](../models/README.md)
 
 Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟/调度后端、完整 Host 关闭接口和后续注册句柄继续随消费者落实；不为早期 FakeDriver 强制构造 Model/Context/Executor 或默认放行 Policy。取消信号、DriverResult 与提交确认各有独立含义，恢复只核对/中断，不复活旧 owner 或重做副作用。详见 [core-api 组合审查](../core-api/AUDIT_2026-11-06.md)。
 
@@ -1172,6 +1172,10 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 复现命令为 `bun test packages/harness/storage/tests/integration/local-delegation-sqlite.test.ts`。 [真实 SQLite 双装配测试](../storage/tests/integration/local-delegation-sqlite.test.ts)
 
 ## 变更记录
+
+### 2026-11-29 DeepSeek 单次模型调用
+
+- 新适配器使用原模型监督、固定配置和 attempt 账本。双装配覆盖先提交再请求、工具参数分片、反馈回传以及撤权和取消。 [双装配回归](../storage/tests/integration/deepseek-provider-sqlite.test.ts)
 
 ### 2026-11-29 Turn 提交后通知
 

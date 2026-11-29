@@ -472,6 +472,15 @@
         "@browseros/harness-protocol": "workspace:*",
       },
     },
+    "packages/harness/models": {
+      "name": "@browseros/harness-models",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
+        "eventsource-parser": "3.1.1",
+      },
+    },
     "packages/harness/observability": {
       "name": "@browseros/harness-observability",
       "version": "0.1.0",
@@ -495,6 +504,9 @@
         "@browseros/harness-context": "workspace:*",
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
+      },
+      "devDependencies": {
+        "@browseros/harness-models": "workspace:*",
       },
     },
     "packages/onboarding-video": {
@@ -825,6 +837,8 @@
     "@browseros/harness-core-api": ["@browseros/harness-core-api@workspace:packages/harness/core-api"],
 
     "@browseros/harness-integrations-rust": ["@browseros/harness-integrations-rust@workspace:crates/harness-integrations"],
+
+    "@browseros/harness-models": ["@browseros/harness-models@workspace:packages/harness/models"],
 
     "@browseros/harness-observability": ["@browseros/harness-observability@workspace:packages/harness/observability"],
 

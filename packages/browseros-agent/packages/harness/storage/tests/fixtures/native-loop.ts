@@ -2,6 +2,7 @@
 import type { DriverExecutionRequest } from '@browseros/harness-core-api/execution-driver'
 import type {
   ModelEvent,
+  ModelGenerationSettings,
   ModelPrepareRequest,
   ModelRequestSnapshot,
   ModelResult,
@@ -177,6 +178,8 @@ export function loopFixture(
   host = 'native-loop-sqlite',
   toolRegistration: 'static' | 'plugin' = 'static',
   tool?: ToolImplementation & Pick<ToolRegistrationDefinition, 'inputSchema'>,
+  /** 真实 Provider 冒烟使用明确的生成设置和低输出预算。 */
+  modelSettings?: ModelGenerationSettings,
 ) {
   // 模型提议与实际注册使用相同输入 Schema，允许联调注入特定工具行为。
   const definition = {
@@ -367,7 +370,7 @@ export function loopFixture(
             accepted.resolve(request)
             const reference = toolReference()
             return {
-              settings: {
+              settings: modelSettings ?? {
                 maxOutputTokens: 64,
                 temperature: null,
                 reasoningEffort: null,

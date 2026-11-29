@@ -1,0 +1,19 @@
+{
+  "name": "@browseros/harness-models",
+  "version": "0.1.0",
+  "description": "GensideAI Harness 单次模型调用适配",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "dependencies": {
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-protocol": "workspace:*",
+    "eventsource-parser": "3.1.1"
+  },
+  "exports": {
+    "./service": "./src/service.ts"
+  }
+}

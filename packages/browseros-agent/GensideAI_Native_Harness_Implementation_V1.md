@@ -1975,7 +1975,11 @@ Windows x64 / Bun 1.4.2 的 `bun run test:harness` 通过 11 个包类型检查�
 
 Windows x64 / Bun 1.4.2 的 `bun run test:harness` 通过 11 个包类型检查、92 个测试文件、3,499 项测试。`bun run test:harness:composition:windows` 验证静态和 Cordis 独立 Host 均通过 health/ping、以退出码 0 结束，端口可重新绑定，SQLite 写入资格已释放。
 
-产品 `delegate_agent`、Browser Agent 定义、结构化委派结果和相关资源计量随产品阶段实施。真实 Provider 冒烟及 P6 的 Chromium 扩展 Profile 绑定、原生授权与 OS 隔离另行验收。CoreReady 总门禁保持待核验，P4 以总门禁通过为起点。
+**2026-11-29 DeepSeek 单次模型适配与官方 Provider 冒烟通过。** 适配器 10 项回归通过。静态与 Cordis 各 4 项 SQLite 集成通过，使用本地真实 HTTP/SSE 对端核对已提交的 attempt、工具参数增量和反馈，以及事务回滚、撤权、截断和原流退出。两种装配的源码冒烟入口均连接官方 HTTPS 端点运行 `deepseek-flash`，各完成两次模型请求和一次只读工具执行，第二次请求带回原工具反馈，读取到 SQLite 持久化的文本增量和已完成 Turn，进程均退出 0。Windows x64 独立冒烟入口编译通过。 [Models 复现与源码复用](packages/harness/models/README.md) · [SQLite 双装配](packages/harness/storage/tests/integration/deepseek-provider-sqlite.test.ts) · [官方冒烟入口](packages/harness/storage/tests/acceptance/deepseek-provider-smoke.ts)
+
+本批在 Windows x64 / Bun 1.4.2 的 `bun run test:harness` 通过 12 个包类型检查、94 个测试文件、3,517 项测试。`bun run test:harness:composition:windows` 通过静态和 Cordis 独立 Host 握手、退出、端口重绑定与 SQLite 写入资格释放。
+
+产品 `delegate_agent`、Browser Agent 定义、结构化委派结果和相关资源计量随产品阶段实施。P6 的 Chromium 扩展 Profile 绑定、原生授权与 OS 隔离另行验收。CoreReady 总门禁保持待核验，P4 以总门禁通过为起点。
 
 ### 16.3 第二阶段：在稳定核心外接 Cordis
 

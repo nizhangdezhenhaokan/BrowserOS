@@ -1,0 +1,175 @@
+{
+  "verificationScope": "Local HTTP/SSE and SQLite regressions. Official deepseek-flash smoke passed in both static and Cordis source compositions.",
+  "entries": [
+    {
+      "id": "deepseek-wire-types",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/llm/llm-deepseek/src/types.ts"
+      ],
+      "sourceSha256": {
+        "packages/llm/llm-deepseek/src/types.ts": "3faf3c1c85d92677aa71fc39dab969cf939f472e3bc6767aa4b37f1317e6a7e0"
+      },
+      "symbols": [
+        "WireRequest",
+        "WireMessage",
+        "WireChunk",
+        "WireUsage"
+      ],
+      "targetFiles": [
+        "packages/harness/models/src/adapters/deepseek/types.ts"
+      ],
+      "localChanges": "Keep consumed wire shapes, add choice index and low effort, omit provider error wire body.",
+      "runtimeDependencies": [],
+      "testMapping": [
+        "packages/harness/models/tests/deepseek-adapter.test.ts",
+        "packages/harness/storage/tests/integration/deepseek-provider-sqlite.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "deepseek-sse",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/llm/llm-deepseek/src/sse.ts"
+      ],
+      "sourceSha256": {
+        "packages/llm/llm-deepseek/src/sse.ts": "621f53b6641a9fb5c652a755f477045f0616f42d5a559b9bea4754836552d705"
+      },
+      "symbols": [
+        "DONE",
+        "parseSse"
+      ],
+      "targetFiles": [
+        "packages/harness/models/src/adapters/deepseek/sse.ts"
+      ],
+      "localChanges": "Retain eventsource-parser framing and DONE. Add raw byte bound, explicit cancellation and pipe completion, local failure.",
+      "runtimeDependencies": [
+        "eventsource-parser@3.1.1",
+        "Web Streams"
+      ],
+      "testMapping": [
+        "packages/harness/models/tests/deepseek-adapter.test.ts",
+        "packages/harness/storage/tests/integration/deepseek-provider-sqlite.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "deepseek-serialize",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/llm/llm-deepseek/src/serialize.ts"
+      ],
+      "sourceSha256": {
+        "packages/llm/llm-deepseek/src/serialize.ts": "3a81f80bafb739192b81cabfca98ac3335a2664c05a0e5cf5a3327be1d702600"
+      },
+      "symbols": [
+        "flattenText",
+        "serializeMessages",
+        "serializeRequest"
+      ],
+      "targetFiles": [
+        "packages/harness/models/src/adapters/deepseek/serialize.ts"
+      ],
+      "localChanges": "Map ModelRequestSnapshot directly. Preserve the original model call ID and raw arguments, handle toolChoice and thinking passback for requests with tools.",
+      "runtimeDependencies": [
+        "@browseros/harness-core-api"
+      ],
+      "testMapping": [
+        "packages/harness/models/tests/deepseek-adapter.test.ts",
+        "packages/harness/storage/tests/integration/deepseek-provider-sqlite.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "deepseek-translate",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/llm/llm-deepseek/src/translate.ts"
+      ],
+      "sourceSha256": {
+        "packages/llm/llm-deepseek/src/translate.ts": "69d9b348778fc657fef33262727b64f11c9afde81119302ad80b2a3d1dec5602"
+      },
+      "symbols": [
+        "mapFinishReason",
+        "mapUsage",
+        "translate"
+      ],
+      "targetFiles": [
+        "packages/harness/models/src/adapters/deepseek/translate.ts"
+      ],
+      "localChanges": "Project ModelEvent directly, wait for stable tool ID/name, preserve total token accounting and require explicit finish reason and DONE.",
+      "runtimeDependencies": [
+        "@browseros/harness-core-api"
+      ],
+      "testMapping": [
+        "packages/harness/models/tests/deepseek-adapter.test.ts",
+        "packages/harness/storage/tests/integration/deepseek-provider-sqlite.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "deepseek-http",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/llm/llm-deepseek/src/adapter.ts"
+      ],
+      "sourceSha256": {
+        "packages/llm/llm-deepseek/src/adapter.ts": "a51cadf34acab317a422c56bc12da107fb62b383919d698e7b15256651a4505d"
+      },
+      "symbols": [
+        "requestId",
+        "providerRetryAfterMs",
+        "DeepSeekAdapter.stream",
+        "DeepSeekAdapter.request"
+      ],
+      "targetFiles": [
+        "packages/harness/models/src/adapters/deepseek/adapter.ts"
+      ],
+      "localChanges": "Extract one fetch and stream supervision. Bind the credential at prepare and dispatch, suppress provider error body, track actual local exit, and leave attempts with Core.",
+      "runtimeDependencies": [
+        "node/Bun fetch",
+        "@browseros/harness-core-api"
+      ],
+      "testMapping": [
+        "packages/harness/models/tests/deepseek-adapter.test.ts",
+        "packages/harness/storage/tests/integration/deepseek-provider-sqlite.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "deepseek-idle-watchdog",
+      "decision": "E",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/util/timeout/src/index.ts"
+      ],
+      "sourceSha256": {
+        "packages/util/timeout/src/index.ts": "fdfd67e7d9c0a09668a4101880439f28446a8bf038f060a0bc4d27d941be562c"
+      },
+      "symbols": [
+        "MAX_TIMER_DELAY_MS",
+        "TimeoutReason",
+        "idleWatchdog",
+        "timeoutOf"
+      ],
+      "targetFiles": [
+        "packages/harness/models/src/adapters/deepseek/idle-watchdog.ts"
+      ],
+      "localChanges": "Extract only per-demand timing and reason classification; omit unrelated deadline/clamping helpers.",
+      "runtimeDependencies": [
+        "AbortSignal",
+        "timers"
+      ],
+      "testMapping": [
+        "packages/harness/models/tests/deepseek-adapter.test.ts"
+      ],
+      "status": "verified"
+    }
+  ]
+}

@@ -13,6 +13,9 @@
     "@browseros/harness-core-api": "workspace:*",
     "@browseros/harness-protocol": "workspace:*"
   },
+  "devDependencies": {
+    "@browseros/harness-models": "workspace:*"
+  },
   "exports": {
     "./api": "./src/api.ts",
     "./create-sqlite-storage": "./src/create-sqlite-storage.ts"
