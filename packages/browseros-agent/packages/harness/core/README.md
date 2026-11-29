@@ -497,11 +497,11 @@ const selection = registry.resolve(fixedDriver.kind, fixedDriver.capabilities)
 
 ## 最小工具 HookRegistry
 
-`@browseros/harness-core/hooks/hook-registry` 导出 `createHookRegistry()`，类型位于 `hooks/hook-types`。当前实际消费 `tool/before-execute` 与 `tool/after-execute`，分别用于参数变换和已提交结果观察。Core 保持普通 TypeScript 实现，Cordis 通过注册桥接接入同一实例。
+`@browseros/harness-core/hooks/hook-registry` 导出 `createHookRegistry()`，类型位于 `hooks/hook-types`。当前消费 `context/assemble`、`tool/before-execute` 与 `tool/after-execute`，分别用于步骤上下文贡献、工具参数变换和已提交结果观察。Core 保持普通 TypeScript 实现，Cordis 通过注册桥接接入同一实例。
 
-工厂配置包含 `hostEpoch`、`maxRegistrations`、`maxPendingObservers` 与可选 `onDiagnostic`。每项注册显式提供 `hookName`、`handlerId`、`ownerId`、`profileId`、`scopeId`、`capabilities`、`priority` 和 `timeoutMs`。`scopeId` 是工具描述的目录范围；Profile 必须精确匹配，`capabilities` 是工具所需能力的匹配条件，实际能力授权仍由 Policy 决定。执行顺序为 priority 升序、handlerId 字符顺序，同 Hook/Profile/scope 内 handlerId 唯一。
+工厂配置包含 `hostEpoch`、`maxRegistrations`、`maxPendingObservers` 与可选 `onDiagnostic`。每项注册显式提供 `hookName`、`handlerId`、`ownerId`、`profileId`、`scopeId`、`capabilities`、`priority` 和 `timeoutMs`。`scopeId` 由消费点解释。工具按描述目录和适用能力匹配，实际能力授权仍由 Policy 决定。上下文用已接纳的 Agent 定义 ID，`capabilities` 填空列表。所有消费点都精确匹配 Profile。执行顺序为 priority 升序、handlerId 字符顺序，同 Hook/Profile/scope 内 handlerId 唯一。
 
-TurnController 在异步接纳开始前 `captureTurn(signal)` 固定 Registry revision 和注册集合。接纳成功后 `bind(context)` 固定原 Host、主体、执行身份及范围，Executor 的 `beginTool(context)` 必须匹配该绑定。新增注册和撤销仅影响新快照；旧 Turn 使用原处理器直到原执行、结算和短操作退出。快照属于进程内扩展状态，重启恢复不重新执行 Hook，也不增加持久事件或数据库版本。
+TurnController 在异步接纳开始前 `captureTurn(signal)` 固定 Registry revision 和注册集合。接纳成功后 `bind(context, agentDefinitionId)` 固定原 Host、主体、执行身份和 Agent 范围。上下文和工具调用都核对原执行绑定。新增注册和撤销仅影响新快照；旧 Turn 使用原处理器直到原执行、结算和短操作退出。快照属于进程内扩展状态，重启恢复不重新执行 Hook，也不增加持久事件或数据库版本。
 
 变换 Hook 按顺序等待，输入参数与 ToolDescriptor 保持冻结；只返回候选参数，抛错可拒绝本次执行。每个返回值复用 `captureToolJson()` 校验 JSON 与原参数字节上限，最终仍经过 Executor 的 Schema、资源动作、Policy、审批和派发前撤权检查。既有 `transformArguments` 回调先执行，其结果再进入 Registry 管线。
 
@@ -511,7 +511,24 @@ TurnController 在异步接纳开始前 `captureTurn(signal)` 固定 Registry re
 
 复用本仓库的工具 JSON 捕获、身份校验、Executor 的最终 intent/策略/审批链，以及 TurnController 原 owner 和退出屏障。查阅 DeepSeek `packages/core/scope/src/store.ts` 的 NamedEntries 精确撤销、`vendor/cordis/src/events.ts` 的 serial/waterfall 与 `packages/core/tools/src/index.ts` 的工具扩展；其 Context、scope 对象及可替代执行的 continuation 与本项目的冻结接纳和强制策略不同。Codex `codex-rs/hooks/src/registry.rs` 的 Rust/Tokio、命令/MCP Hook 与配置运行时也不能直接接入。新增部分是有界 Registry、快照租约、超时报告与原任务排空；没有移植第二套 Hook 总线。
 
-验证见 [Registry 回归](tests/hooks/hook-registry.test.ts)、[真实 SQLite 双装配](../boot/tests/hooks-composition.test.ts) 和 [Cordis 卸载](../cordis/tests/hook-registration.test.ts)。当前覆盖参数与结果两个扩展点；上下文、模型准备和 Turn 通知 Hook 按真实消费者另行接入。
+工具扩展验证见 [Registry 回归](tests/hooks/hook-registry.test.ts)、[真实 SQLite 双装配](../boot/tests/hooks-composition.test.ts) 和 [Cordis 卸载](../cordis/tests/hook-registration.test.ts)。
+
+### 上下文组装 Hook
+
+`context/assemble` 处理器接收普通模型步骤编号和本次取消信号，按已接纳集合的顺序返回文本贡献。每个贡献含 `content`、`revision` 与原内容的 `digest`。Core 为贡献写入注册的 `handlerId`，以 `runtime-fact` 进入既有 `ContextAssemblyRequest.data`。原 ContextService 校验摘要和请求容量，按数据来源标注入模。 [Hook 类型](src/hooks/hook-types.ts) · [上下文组装](../context/README.md#组装入口)
+
+普通步骤读到有效历史和剩余额度后，模型准备前固定一次贡献。当前步骤的压缩试算、检查点提交后重组及主请求重新准备使用同一批数据。模型监督先持久化已校验的请求，再将同一快照交给实际模型执行。处理器抛错、超时、非法结构或超限会阻断本步骤，摘要不符由 ContextService 拒绝。取消或超时会停止后续处理器，当前步骤和插件仍等原异步任务退出。 [普通模型步骤](src/loop/run-model-step.ts) · [SQLite 双装配](../storage/tests/integration/context-hooks-sqlite.test.ts) · [压缩重组](../storage/tests/integration/context-compaction-sqlite.test.ts)
+
+上游源码核对了 Codex `67f0994b53` 的 `UserPromptSubmit` 附加上下文和原用户 Item 回归，以及 DeepSeek Harness `47f943859b` 的作用域组装 waterfall 和请求冻结、重建回归。采用其来源分离、顺序和请求相等的验收思路。Codex 使用 Rust 命令 Hook、Session 与 developer 角色。DeepSeek 使用 Cordis、dsh-scope 和 PromptAssembly。实际运行直接复用本仓库 Registry、已适配的 `captureToolJson`、ContextService 和模型账本。新增逻辑只负责 Agent 绑定、顺序收集文本贡献及接线。[Codex 来源聚合](../../../../../../codex/codex-rs/hooks/src/events/user_prompt_submit.rs#L115) · [Codex 用户 Item 回归](../../../../../../codex/codex-rs/core/tests/suite/additional_context.rs#L35) · [DeepSeek 组装](../../../../../../deepseek-harness/packages/core/system-prompt/src/index.ts#L467) · [DeepSeek 请求重建](../../../../../../deepseek-harness/packages/core/agent-loop/tests/request-reconstruction.spec.ts#L566)
+
+### 模型准备 Hook
+
+Native Loop 读取活跃执行和预算后，先等待 `context/assemble`，再在 `ModelService.prepare` 前运行 `model/prepare-request`。处理器接收冻结的 `step`、`model`、`settings` 和本次 `signal`，按接纳时固定的 Profile、Agent 定义和注册顺序逐个返回完整的生成设置。Core 使用有界 JSON 捕获和 `parseModelSettings` 检查返回值，每个处理器只能维持或降低上一个设置的 `maxOutputTokens`。其余生成参数继续接受适配器校验。异常、超时、注入额外字段或超限会阻断准备。取消和超时沿用原异步任务的退出屏障。 [Hook 类型](src/hooks/hook-types.ts) · [步骤接线](src/loop/run-model-step.ts)
+
+普通步骤固定一次变换结果。压缩摘要使用自己的生成设置，摘要结算后的主请求按最新余额再次限制输出。模型监督复用模型选择与设置的相等校验，先把最终组装的请求写入 SQLite，再交给适配器实际执行。历史读取或回放没有 Hook 消费点。 [模型监督](src/loop/model-run-supervisor.ts) · [SQLite 双装配](../storage/tests/integration/model-prepare-hooks-sqlite.test.ts) · [真实压缩回归](../storage/tests/integration/context-compaction-sqlite.test.ts)
+
+- DeepSeek Harness `47f943859b` 的 `buildRequest` 在 `llm.prepareCall` 前等待 `agent/request` waterfall，固定解析后的配置和实际适配器，再用请求头重建输入。上游 waterfall 支持重选模型和重试。本项目保留接纳固定的模型选择，每个逻辑步骤只运行一次生成设置变换。直接复用本仓库已从 DeepSeek 适配的 `captureToolJson`、`sameToolData` 及既有 `parseModelSettings`，新增代码负责消费点、顺序校验与预算收紧。 [请求构造](../../../../../../deepseek-harness/packages/core/agent-loop/src/agent.ts#L404) · [适配器准备](../../../../../../deepseek-harness/packages/llm/llm/src/index.ts#L734) · [冻结与重建测试](../../../../../../deepseek-harness/packages/core/agent-loop/tests/request-reconstruction.spec.ts#L537)
+- Codex `67f0994b53` 固定 `StepContext` 和实际推理设置。其 Rust/Tokio `model_request` 命令 Hook 是观察通知，stdout 用于诊断。这里沿用按步固定设置的边界，通过本仓库同一个 TypeScript Registry 执行可阻断的请求变换，并借用原 owner 和账本。 [步骤配置](../../../../../../codex/codex-rs/core/src/session/step_context.rs#L24) · [推理设置](../../../../../../codex/codex-rs/core/src/session/reasoning_effort.rs#L94) · [通知实现](../../../../../../codex/codex-rs/hooks/src/events/model_request.rs#L133) · [通知回归](../../../../../../codex/codex-rs/core/tests/suite/hooks.rs#L6110)
 
 ## 统一工具执行
 
@@ -1147,6 +1164,15 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 复现命令为 `bun test packages/harness/storage/tests/integration/local-delegation-sqlite.test.ts`。 [真实 SQLite 双装配测试](../storage/tests/integration/local-delegation-sqlite.test.ts)
 
 ## 变更记录
+
+### 2026-11-29 模型准备 Hook
+
+- 普通模型步骤等待固定的生成设置变换，逐个校验输出上限，并在压缩结算后按新余额再次收紧。静态和 Cordis 的真实 SQLite 用例核对准备、账本和派发，验证失败阻断与实际退出。 [接线与源码复用](#模型准备-hook)
+
+### 2026-11-29 上下文组装 Hook
+
+- 将已冻结的上下文 Hook 接入普通模型步骤，复用原容量、压缩重组、模型账本和取消排空。静态与 Cordis 使用同一组 SQLite 事务用例。 [组装实现与验收](#上下文组装-hook)
+
 
 ### 2026-11-29 本地委派原子接纳
 

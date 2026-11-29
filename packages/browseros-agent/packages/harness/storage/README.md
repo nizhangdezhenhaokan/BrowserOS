@@ -229,6 +229,10 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 
 `history(threadId, maxRecords)` 在同一事务中读取已授权主体的原接纳输入、普通模型步骤与原执行工具反馈，并返回公共事件水位。辅助压缩 attempt 及已知 usage 保存在同一模型账本，按原身份点查。Core 使用第三个参数 `'effective'`。仓储按提交顺序解析检查点的覆盖关系，通过原始位置放置仍生效的摘要，并在输入、模型尝试和工具查询中排除已覆盖的记录。每个有效摘要计一条，未覆盖的原始记录逐条计数，总数超限时失败。 [仓储](src/sqlite/repositories/model-attempt-repository.ts) · [持久化端口](../core-api/src/ports/persistence.ts) · [Core 压缩](../core/README.md#core-上下文压缩)
 
+上下文 Hook 的双装配测试在 FakeModel 实际进入时用独立 SQLite 连接读取 `harness_model_attempts.request_json`，逐字节对照请求。失败和取消用例核对模型与工具账本均为空。压缩测试核对普通步骤在检查点提交前后沿用同一批贡献。 [双装配](tests/integration/context-hooks-sqlite.test.ts) · [压缩重组](tests/integration/context-compaction-sqlite.test.ts)
+
+模型准备 Hook 复用双装配夹具，通过独立连接核对进入模型执行时已提交的最终请求。失败、取消和适配器改写用例核对派发和账本写入为零。真实压缩回归验证摘要沿用自己的设置，普通步骤在摘要扣减后按新余额重新限制输出。 [模型准备双装配](tests/integration/model-prepare-hooks-sqlite.test.ts) · [真实压缩回归](tests/integration/context-compaction-sqlite.test.ts)
+
 ### 私有上下文压缩检查点
 
 统一读写视图的 `contextCompactions` 复用 `ContextCompactionCheckpoint`，权限由当前 Profile、主体和 Thread 范围约束。`insert(checkpoint)` 在写事务中核对当前历史投影版本和实际事件水位，并以外键关联原边界事实。身份重复、来源版本已使用或事件水位过期时返回 `false`，成功时返回 `true` 表示已暂存。原历史 revision 及覆盖单元仍须由 Core 在同一写事务中复核。 [仓储](src/sqlite/repositories/context-compaction-repository.ts) · [持久化端口](../core-api/src/ports/persistence.ts)
@@ -473,6 +477,10 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 双装配诊断验收使用同一 NativeLoop、可控模型与真实 SQLite。每个场景对照完整事件与历史、Turn 终态、三笔模型用量、两笔工具结算及工具实际执行次数。单独在 `harness_events` 插入时中止事务，核对原错误传播、零接纳与零派发。[验收脚本](tests/integration/observability-composition.test.ts)
 
 ## 变更记录
+
+- 2026-11-29 增加模型准备 Hook 的真实 SQLite 双装配测试，核对逐步收紧、派发前快照和压缩后预算。 [验收](tests/integration/model-prepare-hooks-sqlite.test.ts)
+- 2026-11-29 增加上下文 Hook 双装配验收和真实压缩重组回归，使用现有模型尝试与检查点仓储。
+
 
 - 2026-11-29 迁移 11 支持本地委派父子外键、固定占用版本、同事务预留和双流核对。Windows 上的静态与 Cordis 复用同一套真实 SQLite 验收。 [事务与测试](#本地委派事务与预算)
 

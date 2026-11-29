@@ -12,6 +12,7 @@ import {
   modelString,
 } from '@browseros/harness-core-api/ports/model-data'
 import type { RemainingModelBudget } from '@browseros/harness-core-api/ports/persistence'
+import type { HookRegistry } from '../hooks/hook-types'
 import {
   createModelExecutionLedger,
   isActiveModelExecution,
@@ -41,6 +42,11 @@ export interface RunModelStepDependencies
   extends Omit<RunCompactionDependencies, 'compaction' | 'estimateTokens'> {
   /** 由 Core 分配新的持久身份，跨普通请求和辅助请求均不复用。 */
   readonly nextId: (kind: 'model-request' | 'compaction') => string
+  /** 由装配传入相同的 Turn Hook 注册表窄能力。 */
+  readonly stepHooks?: Pick<
+    HookRegistry,
+    'assembleContext' | 'prepareModelRequest'
+  >
   readonly compaction?: Pick<RunCompactionDependencies, 'estimateTokens'> & {
     readonly service: RunCompactionDependencies['compaction']
     readonly summary: Pick<
@@ -70,6 +76,8 @@ export type RunModelStepResult =
       readonly snapshot: ContextSnapshot | null
     }
   | { readonly status: 'blocked'; readonly assembly: BlockedAssembly }
+  | { readonly status: 'context-hook-failed' }
+  | { readonly status: 'model-prepare-hook-failed' }
   | { readonly status: 'stale' }
   | { readonly status: 'budget-exhausted' }
   | {
@@ -137,12 +145,13 @@ export async function runModelStep(
   dependencies: RunModelStepDependencies,
   request: RunModelStepRequest,
 ): Promise<RunModelStepResult> {
-  const { persistence, clock, model, compaction } = dependencies
+  const { persistence, clock, model, compaction, stepHooks } = dependencies
   const { onText } = request
   const fixed = captureStep(request, compaction)
   const { context, signal, scope, modelLimits } = fixed
   const { threadId, turnId } = context.execution
   const { profileId } = context.principal
+  const selection = fixed.assembly.turnConfiguration.driver.model
   const step = modelCount(fixed.step, 1)
   const maxHistoryRecords = modelCount(fixed.maxHistoryRecords, 1)
   const maxCompactions = modelCount(fixed.compaction?.maxCompactions ?? 0)
@@ -181,10 +190,55 @@ export async function runModelStep(
     )
   }
 
+  /** 只在步骤首次满足派发前置条件后固定贡献，失败时保留原取消语义。 */
+  async function prepareContextData() {
+    try {
+      const contributions = await stepHooks?.assembleContext(
+        context,
+        step,
+        signal,
+        Math.min(
+          fixed.assembly.limits.maxInputBytes,
+          modelLimits.maxRequestBytes,
+        ),
+      )
+      check()
+      return contributions?.length
+        ? Object.freeze([...fixed.assembly.data, ...contributions])
+        : fixed.assembly.data
+    } catch {
+      check()
+      return undefined
+    }
+  }
+
+  async function prepareModelSettings(remaining: RemainingModelBudget) {
+    if (!stepHooks) return fixed.settings
+    try {
+      const settings = await stepHooks.prepareModelRequest(
+        context,
+        {
+          step,
+          model: selection,
+          settings: limitOutput(fixed.settings, remaining.maxOutputTokens),
+        },
+        signal,
+        modelLimits.maxRequestBytes,
+      )
+      check()
+      return settings
+    } catch {
+      check()
+      return undefined
+    }
+  }
+
   async function attempt(
     modelRequestId: string,
     history: ContextHistorySnapshot,
     remaining: RemainingModelBudget,
+    data: ContextAssemblyRequest['data'],
+    settings: ModelGenerationSettings,
   ) {
     const maxInputTokens = Math.min(
       fixed.assembly.limits.maxInputTokens,
@@ -200,8 +254,8 @@ export async function runModelStep(
         context,
         signal,
         call: { modelRequestId, attempt: 1, purpose: { type: 'step', step } },
-        model: fixed.assembly.turnConfiguration.driver.model,
-        settings: limitOutput(fixed.settings, remaining.maxOutputTokens),
+        model: selection,
+        settings: limitOutput(settings, remaining.maxOutputTokens),
       },
       {
         ...modelLimits,
@@ -212,6 +266,7 @@ export async function runModelStep(
             throw new Error('上下文组装需要普通步骤')
           const assembly: ContextAssemblyRequest = {
             ...fixed.assembly,
+            data,
             context,
             signal: attemptSignal,
             history,
@@ -267,6 +322,8 @@ export async function runModelStep(
   }
 
   check()
+  let data = stepHooks ? undefined : fixed.assembly.data
+  let settings: ModelGenerationSettings | undefined
   let modelRequestId = modelString(dependencies.nextId('model-request'))
   for (let completedCompactions = 0; ; completedCompactions++) {
     check()
@@ -280,7 +337,18 @@ export async function runModelStep(
       remaining.maxInputTokens === 0
     )
       return { status: 'budget-exhausted' }
-    const { run, frame } = await attempt(modelRequestId, history, remaining)
+    // 每个逻辑步骤只运行一次 Hook，压缩后沿用贡献和设置，按新余额重限输出。
+    data ??= await prepareContextData()
+    if (data === undefined) return { status: 'context-hook-failed' }
+    settings ??= await prepareModelSettings(remaining)
+    if (settings === undefined) return { status: 'model-prepare-hook-failed' }
+    const { run, frame } = await attempt(
+      modelRequestId,
+      history,
+      remaining,
+      data,
+      settings,
+    )
     if (
       run.report.status !== 'skipped' ||
       frame === undefined ||

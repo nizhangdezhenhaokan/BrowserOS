@@ -1,6 +1,16 @@
 import { addAbortListener } from 'node:events'
 import type { ExecutionContext } from '@browseros/harness-core-api/execution-context'
+import type { ContextDataContribution } from '@browseros/harness-core-api/ports/context'
+import {
+  modelCount,
+  modelFields,
+  modelString,
+  parseModelPart,
+  parseModelSelection,
+  parseModelSettings,
+} from '@browseros/harness-core-api/ports/model-data'
 import type { ToolDescriptor } from '@browseros/harness-core-api/ports/tool-executor'
+import type { JsonValue } from '@browseros/harness-protocol/rpc/types'
 import {
   captureExecution,
   capturePrincipal,
@@ -28,6 +38,20 @@ type Snapshot = {
   readonly entries: readonly Entry[]
   active: boolean
   identity?: string
+  agentDefinitionId?: string
+}
+
+const hookNames = [
+  'context/assemble',
+  'model/prepare-request',
+  'tool/before-execute',
+  'tool/after-execute',
+] as const satisfies readonly HookName[]
+
+type StepHookName = 'context/assemble' | 'model/prepare-request'
+
+function isStepHook(name: HookName): name is StepHookName {
+  return name === 'context/assemble' || name === 'model/prepare-request'
 }
 
 /** 信号只定位快照；主体和执行身份也必须与接纳时绑定一致。 */
@@ -45,6 +69,39 @@ function executionKey(context: ExecutionContext) {
     execution?.turnId ?? null,
     execution?.agentInstanceId ?? null,
   ])
+}
+
+/** 为数据追加可信注册身份，原 ContextService 校验文本摘要并计量最终请求。 */
+function captureContextContribution(
+  value: JsonValue,
+  contributorId: string,
+): ContextDataContribution {
+  const { content, revision, digest } = modelFields(value, [
+    'content',
+    'revision',
+    'digest',
+  ])
+  if (
+    !Array.isArray(content) ||
+    content.length === 0 ||
+    typeof digest !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(digest)
+  )
+    throw new Error('上下文 Hook 贡献字段无效')
+  for (const value of content) {
+    const part = parseModelPart(value)
+    if (part.type !== 'text' || part.text.length === 0)
+      throw new Error('上下文 Hook 贡献需要非空文本')
+  }
+  return Object.freeze({
+    source: Object.freeze({
+      type: 'runtime-fact' as const,
+      contributorId,
+      revision: modelString(revision),
+      digest,
+    }),
+    content: content as unknown as ContextDataContribution['content'],
+  })
 }
 
 /** 使用原 JSON 捕获和冻结边界；错误诊断只含注册身份，不带参数或原异常。 */
@@ -122,6 +179,32 @@ export function createHookRegistry(options: {
     )
   }
 
+  function boundSnapshot(context: ExecutionContext) {
+    const snapshot = snapshots.get(context.signal)
+    if (
+      context.hostEpoch !== hostEpoch ||
+      !snapshot ||
+      snapshot.identity === undefined ||
+      snapshot.identity !== executionKey(context)
+    )
+      throw new Error('执行缺少本 Turn 固定的 Hook 快照')
+    return snapshot
+  }
+
+  function stepEntries(
+    snapshot: Snapshot,
+    context: ExecutionContext,
+    name: StepHookName,
+  ) {
+    const agentDefinitionId = identity(snapshot.agentDefinitionId)
+    return snapshot.entries.filter(
+      ({ definition }) =>
+        definition.hookName === name &&
+        definition.profileId === context.principal.profileId &&
+        definition.scopeId === agentDefinitionId,
+    )
+  }
+
   // 超时只终止报告等待；原 Promise 始终计入 running、owner 释放与 Host 排空。
   function invoke(
     entry: Entry,
@@ -166,6 +249,24 @@ export function createHookRegistry(options: {
     return { result, finished }
   }
 
+  async function runStepHook(
+    snapshot: Snapshot,
+    entry: Entry,
+    signal: AbortSignal,
+    call: (signal: AbortSignal) => unknown,
+  ) {
+    if (!snapshot.active) throw new Error('Turn Hook 快照已释放')
+    signal.throwIfAborted()
+    const run = invoke(entry, signal, call)
+    // 即使处理器忽略取消，原步骤仍持有它，直到处理器实际退出。
+    try {
+      return await run.result
+    } finally {
+      await run.finished
+      signal.throwIfAborted()
+    }
+  }
+
   const registry: HookRegistry = {
     hostEpoch,
     register(input, handler) {
@@ -178,9 +279,7 @@ export function createHookRegistry(options: {
       ])
         identity(value)
       if (
-        !['tool/before-execute', 'tool/after-execute'].includes(
-          definition.hookName,
-        ) ||
+        !hookNames.includes(definition.hookName) ||
         !Number.isSafeInteger(definition.priority) ||
         !Number.isSafeInteger(definition.timeoutMs) ||
         definition.timeoutMs <= 0 ||
@@ -189,6 +288,8 @@ export function createHookRegistry(options: {
         !definition.capabilities.every(
           (value) => typeof value === 'string' && value.length > 0,
         ) ||
+        (isStepHook(definition.hookName) &&
+          definition.capabilities.length !== 0) ||
         typeof handler !== 'function'
       )
         throw new Error('Hook 注册元数据无效')
@@ -240,7 +341,7 @@ export function createHookRegistry(options: {
       let active = true
       return Object.freeze({
         revision,
-        bind(context) {
+        bind(context, agentDefinitionId) {
           if (
             !active ||
             context.signal !== signal ||
@@ -248,7 +349,10 @@ export function createHookRegistry(options: {
             snapshot.identity !== undefined
           )
             throw new Error('Hook 快照绑定无效')
-          snapshot.identity = executionKey(context)
+          const target = executionKey(context)
+          if (agentDefinitionId !== undefined)
+            snapshot.agentDefinitionId = identity(agentDefinitionId)
+          snapshot.identity = target
         },
         dispose() {
           if (!active) return
@@ -263,14 +367,7 @@ export function createHookRegistry(options: {
       })
     },
     beginTool(context) {
-      const snapshot = snapshots.get(context.signal)
-      if (
-        context.hostEpoch !== hostEpoch ||
-        !snapshot ||
-        snapshot.identity === undefined ||
-        snapshot.identity !== executionKey(context)
-      )
-        throw new Error('工具缺少本 Turn 固定的 Hook 快照')
+      const snapshot = boundSnapshot(context)
       const profileId = context.principal.profileId
       const pending: Promise<void>[] = []
       return Object.freeze<HookToolRun>({
@@ -352,6 +449,85 @@ export function createHookRegistry(options: {
           await Promise.all(pending)
         },
       })
+    },
+    async assembleContext(context, step, operationSignal, maxBytes) {
+      const snapshot = boundSnapshot(context)
+      const signal = AbortSignal.any([context.signal, operationSignal])
+      modelCount(step, 1)
+      let remaining = modelCount(maxBytes)
+      const data: ContextDataContribution[] = []
+      for (const entry of stepEntries(snapshot, context, 'context/assemble')) {
+        const raw = await runStepHook(snapshot, entry, signal, (hookSignal) =>
+          (entry.handler as HookMap['context/assemble'])(
+            Object.freeze({ step, signal: hookSignal }),
+          ),
+        )
+        signal.throwIfAborted()
+        const captured = captureToolJson(raw, Math.max(2, remaining))
+        if (captured.status === 'too-large') {
+          report(entry, 'capacity')
+          throw new Error('上下文 Hook 贡献超过容量')
+        }
+        try {
+          if (captured.status !== 'captured' || !Array.isArray(captured.value))
+            throw new Error('上下文 Hook 需要有序贡献列表')
+          if (captured.value.length) {
+            for (const value of captured.value)
+              data.push(
+                captureContextContribution(value, entry.definition.handlerId),
+              )
+            remaining -= captured.bytes ?? 0
+          }
+        } catch (cause) {
+          report(entry, 'invalid-output')
+          throw cause
+        }
+      }
+      signal.throwIfAborted()
+      return Object.freeze(data)
+    },
+    async prepareModelRequest(context, input, operationSignal, maxBytes) {
+      const snapshot = boundSnapshot(context)
+      const signal = AbortSignal.any([context.signal, operationSignal])
+      signal.throwIfAborted()
+      const entries = stepEntries(snapshot, context, 'model/prepare-request')
+      if (!entries.length) return input.settings
+
+      const step = modelCount(input.step, 1)
+      const seed = captureToolJson(
+        { model: input.model, settings: input.settings },
+        modelCount(maxBytes),
+      )
+      if (seed.status !== 'captured')
+        throw new Error('模型 Hook 输入无效或超过容量')
+      const initial = modelFields(seed.value, ['model', 'settings'])
+      const model = parseModelSelection(initial.model)
+      let settings = parseModelSettings(initial.settings)
+      for (const entry of entries) {
+        const raw = await runStepHook(snapshot, entry, signal, (hookSignal) =>
+          (entry.handler as HookMap['model/prepare-request'])(
+            Object.freeze({ step, model, settings, signal: hookSignal }),
+          ),
+        )
+        signal.throwIfAborted()
+        const captured = captureToolJson(raw, maxBytes)
+        if (captured.status === 'too-large') {
+          report(entry, 'capacity')
+          throw new Error('模型 Hook 设置超过容量')
+        }
+        try {
+          if (captured.status !== 'captured')
+            throw new Error('模型 Hook 设置无效')
+          const next = parseModelSettings(captured.value)
+          if (next.maxOutputTokens > settings.maxOutputTokens)
+            throw new Error('模型 Hook 不得提高输出上限')
+          settings = next
+        } catch (cause) {
+          report(entry, 'invalid-output')
+          throw cause
+        }
+      }
+      return settings
     },
     async drain() {
       while (tasks.size) await Promise.all([...tasks])

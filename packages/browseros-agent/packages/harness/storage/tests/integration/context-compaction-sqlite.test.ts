@@ -1,7 +1,10 @@
 /** 真实文件库检验压缩检查点的持久性、范围和原身份核对。 */
 import { Database } from 'bun:sqlite'
 import { expect, mock, test } from 'bun:test'
-import { contextCheckpointRevision } from '@browseros/harness-context/data'
+import {
+  contextCheckpointRevision,
+  contextDigest,
+} from '@browseros/harness-context/data'
 import type { DriverExecutionRequest } from '@browseros/harness-core-api/execution-driver'
 import type {
   ContextAssemblyRequest,
@@ -22,6 +25,8 @@ import {
   CONTEXT_ASSEMBLY_REVISION,
   createContextService,
 } from '../../../context/src/service'
+import { createHookRegistry } from '../../../core/src/hooks/hook-registry'
+import type { HookMap } from '../../../core/src/hooks/hook-types'
 import {
   type RunCompactionDependencies,
   type RunCompactionRequest,
@@ -497,6 +502,126 @@ test.each([
         type: 'text',
         text: reply.response.content[0].text,
       })
+    }
+  })
+})
+
+test('普通步骤跨真实压缩只运行一次步骤 Hook，主请求按摘要扣减后的余额收紧', async () => {
+  await withHistory(async (fixture) => {
+    const h = await prepareCompaction(fixture, undefined, undefined, {
+      maxOutputTokens: 100,
+    })
+    const { context, turnConfiguration } = h.request.assembly
+    const hooks = createHookRegistry({
+      hostEpoch: host,
+      maxRegistrations: 4,
+      maxPendingObservers: 2,
+    })
+    const content = [{ type: 'text', text: '当前步骤事实' }] as const
+    const contribute = mock(() => [
+      { content, revision: 'step-fact-v1', digest: contextDigest(content) },
+    ])
+    hooks.register(
+      {
+        hookName: 'context/assemble',
+        handlerId: 'step-source',
+        ownerId: 'test',
+        scopeId: turnConfiguration.agent.agentDefinitionId,
+        profileId: context.principal.profileId,
+        capabilities: [],
+        priority: 0,
+        timeoutMs: 1000,
+      },
+      contribute,
+    )
+    const prepare = mock<HookMap['model/prepare-request']>(({ settings }) => ({
+      ...settings,
+      maxOutputTokens: 75,
+      stop: ['步骤结束'],
+    }))
+    hooks.register(
+      {
+        hookName: 'model/prepare-request',
+        handlerId: 'step-settings',
+        ownerId: 'test',
+        scopeId: turnConfiguration.agent.agentDefinitionId,
+        profileId: context.principal.profileId,
+        capabilities: [],
+        priority: 0,
+        timeoutMs: 1000,
+      },
+      prepare,
+    )
+    const lease = hooks.captureTurn(context.signal)
+    lease.bind(context, turnConfiguration.agent.agentDefinitionId)
+    const ids = ['prechecked', 'reassembled', 'summary']
+    const step = ordinaryStep(h.request)
+    try {
+      const result = await runModelStep(
+        {
+          ...h.dependencies,
+          stepHooks: hooks,
+          nextId: (kind) =>
+            kind === 'compaction'
+              ? 'context-hook-checkpoint'
+              : (ids.shift() ?? ''),
+          compaction: {
+            service: h.dependencies.compaction,
+            estimateTokens: h.dependencies.estimateTokens,
+            maxCompactions: 1,
+            summary: h.request.summary,
+          },
+        },
+        {
+          ...step,
+          settings: { ...step.settings, maxOutputTokens: 120 },
+          assembly: {
+            ...step.assembly,
+            limits: { ...step.assembly.limits, maxInputTokens: 560 },
+          },
+        },
+      )
+      if (result.status !== 'attempted') throw new Error(JSON.stringify(result))
+      expect(result.run.canContinue).toBe(true)
+      expect(contribute).toHaveBeenCalledTimes(1)
+      expect(prepare).toHaveBeenCalledTimes(1)
+      expect(prepare.mock.calls[0]?.[0].settings.maxOutputTokens).toBe(100)
+      expect(
+        h.model.prepare.mock.calls.map(([request]) => [
+          request.call.purpose.type,
+          request.settings.maxOutputTokens,
+          request.settings.stop,
+        ]),
+      ).toEqual([
+        ['step', 75, ['步骤结束']],
+        ['compaction', 80, []],
+        ['step', 70, ['步骤结束']],
+      ])
+      expect(h.assemble.mock.calls.length).toBeGreaterThanOrEqual(3)
+      const first = h.assemble.mock.calls[0]?.[0].data ?? []
+      expect(first).toHaveLength(1)
+      for (const [assembly] of h.assemble.mock.calls)
+        expect(assembly.data).toEqual(first)
+      const dispatched = h.model.execute.mock.calls.map(([request]) => request)
+      expect(dispatched.map(({ call }) => call.purpose.type)).toEqual([
+        'compaction',
+        'step',
+      ])
+      expect(JSON.stringify(dispatched[0]?.input)).not.toContain(
+        content[0].text,
+      )
+      expect(dispatched[1]?.input.messages[0]?.content).toContainEqual(
+        content[0],
+      )
+      expect(dispatched[1]?.configuration.settings.maxOutputTokens).toBe(70)
+      expect(result.snapshot?.request).toEqual(dispatched[1])
+      const checkpoint = await fixture.persistence.read(readScope, (view) =>
+        view.contextCompactions.list(context.execution.threadId, 4),
+      )
+      expect(checkpoint).toHaveLength(1)
+    } finally {
+      lease.dispose()
+      await hooks.drain()
     }
   })
 })

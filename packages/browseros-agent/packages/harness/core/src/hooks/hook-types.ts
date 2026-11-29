@@ -1,12 +1,37 @@
-import type { ExecutionContext } from '@browseros/harness-core-api/execution-context'
+import type {
+  ExecutionContext,
+  TurnExecutionContext,
+} from '@browseros/harness-core-api/execution-context'
+import type { ContextDataContribution } from '@browseros/harness-core-api/ports/context'
+import type {
+  ModelGenerationSettings,
+  ModelPrepareRequest,
+} from '@browseros/harness-core-api/ports/model'
 import type {
   ToolDescriptor,
   ToolExecutionResult,
 } from '@browseros/harness-core-api/ports/tool-executor'
 import type { JsonValue } from '@browseros/harness-protocol/rpc/types'
 
-/** 仅提供当前两个消费点；Hook 无权替换执行身份或直接派发工具。 */
+/** 处理器提供物化文本；贡献者身份来自实际注册。 */
+export type HookContextContribution = Pick<ContextDataContribution, 'content'> &
+  Pick<ContextDataContribution['source'], 'revision' | 'digest'>
+
+type ModelPrepareHookInput = Pick<ModelPrepareRequest, 'model' | 'settings'> & {
+  readonly step: number
+}
+
+/** Hook 仅使用当前消费点的窄视图。 */
 export interface HookMap {
+  'context/assemble': (input: {
+    readonly step: number
+    readonly signal: AbortSignal
+  }) =>
+    | readonly HookContextContribution[]
+    | Promise<readonly HookContextContribution[]>
+  'model/prepare-request': (
+    input: ModelPrepareHookInput & { readonly signal: AbortSignal },
+  ) => ModelGenerationSettings | Promise<ModelGenerationSettings>
   'tool/before-execute': (input: {
     readonly descriptor: ToolDescriptor
     readonly arguments: JsonValue
@@ -23,9 +48,10 @@ export type HookDefinition<K extends HookName = HookName> = {
   readonly hookName: K
   readonly handlerId: string
   readonly ownerId: string
-  /** 精确 Profile 与工具目录 scope；空数组表示该 scope 内所有能力。 */
+  /** 精确 Profile 与 scope。步骤 Hook 使用已接纳的 Agent 定义 ID，工具使用目录 scope。 */
   readonly profileId: string
   readonly scopeId: string
+  /** 工具按描述中的能力匹配。步骤 Hook 注册使用空列表。 */
   readonly capabilities: readonly string[]
   readonly priority: number
   readonly timeoutMs: number
@@ -62,10 +88,27 @@ export interface HookRegistry {
   readonly captureTurn: (signal: AbortSignal) => {
     readonly revision: number
     /** 接纳成功后只绑定一次原主体及执行范围；不能挪作其他执行。 */
-    readonly bind: (context: ExecutionContext) => void
+    readonly bind: (
+      context: ExecutionContext,
+      agentDefinitionId?: string,
+    ) => void
     readonly dispose: () => void
   }
   readonly beginTool: (context: ExecutionContext) => HookToolRun
+  /** 使用本 Turn 的固定集合，等待实际处理器退出后交付有序贡献。 */
+  readonly assembleContext: (
+    context: TurnExecutionContext,
+    step: number,
+    signal: AbortSignal,
+    maxBytes: number,
+  ) => Promise<readonly ContextDataContribution[]>
+  /** 普通模型步骤在适配器准备前固定生成设置，逐个处理器收紧输出上限。 */
+  readonly prepareModelRequest: (
+    context: TurnExecutionContext,
+    input: ModelPrepareHookInput,
+    signal: AbortSignal,
+    maxBytes: number,
+  ) => Promise<ModelGenerationSettings>
   readonly drain: () => Promise<void>
   /** 销毁 Fiber 前封闭新快照并排空当前集合，覆盖依赖连带卸载。返回恢复接纳句柄。 */
   readonly retireOwner: (ownerId: string) => Promise<() => void>

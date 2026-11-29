@@ -48,11 +48,13 @@ Host 创建一个 `createHookRegistry({ hostEpoch, maxRegistrations, maxPendingO
 
 Core 在接纳开始前固定集合，工具消费同一原执行的快照。关闭时先排空 Core，再等待 Registry 的独立观察任务，随后释放插件和 SQLite。观察超时仍在运行时 `shutdown()` 可以返回 `incomplete`；再次关闭继续等待原任务。静态 Host 自己持有注册返回的 disposer，Cordis 注册由所属 Fiber 持有。[Hook 契约与复用](../core/README.md#最小工具-hookregistry)
 
+Native Loop 经 `createDrivers(executor, persistence, observability, stepHooks?)` 借用同一个 Registry 的 `assembleContext` 和 `prepareModelRequest`，按已接纳 Agent 取固定集合。原 Driver 等待处理器退出后才释放插件和 SQLite。静态注册和 Cordis Fiber 注册使用同一消费入口。 [上下文组装 Hook](../core/README.md#上下文组装-hook) · [模型准备与上游复用](../core/README.md#模型准备-hook) · [模型准备双装配](../storage/tests/integration/model-prepare-hooks-sqlite.test.ts)
+
 ## Core 启停装配
 
 从 `@browseros/harness-boot/core-bootstrap` 导入 `createCoreBootstrap()`。工厂取得 SQLite 写入资格并使用 Core 的公共投影版本。Core、PolicyService 和工具账本借用同一个持久化实例，准备、派发和事件时间共用 Host 时钟。
 
-基础装配直接提供实际 Driver 列表。Core 注册表校验并捕获描述，Boot 将描述随就绪服务提供给 WebSocket。启用工具时，Host 提供 Registry、`readCurrent`、工具资源及动作解析、`notifyApproval`、账本访问范围和占用事务内的 owner 与预算校验。Boot 向 `createDrivers(executor, persistence, observability)` 提供统一 ToolExecutor、同一 SQLite 持久化端口及本 Host 的观察面。NativeLoopDriver 将观察面传给模型账本，Host 注入 Model、Context、可选的 Compaction 及每轮固定设置。Driver 在 `DriverRun.finished` 确认本轮模型和工具活动退出。SQLite 的关闭权由 Boot 持有。Host 可使用既有的 `waitForApproval` 注入服务。 [NativeLoopDriver](../core/README.md#nativeloopdriver)
+基础装配直接提供实际 Driver 列表。Core 注册表校验并捕获描述，Boot 将描述随就绪服务提供给 WebSocket。启用工具时，Host 提供 Registry、`readCurrent`、工具资源及动作解析、`notifyApproval`、账本访问范围和占用事务内的 owner 与预算校验。Boot 向 Driver 工厂提供统一 ToolExecutor、同一 SQLite 持久化端口、本 Host 的观察面和可选的步骤 Hook。NativeLoopDriver 将观察面传给模型账本，Host 注入 Model、Context、可选的 Compaction 及每轮固定设置。Driver 在 `DriverRun.finished` 确认本轮模型和工具活动退出。SQLite 的关闭权由 Boot 持有。Host 可使用既有的 `waitForApproval` 注入服务。 [NativeLoopDriver](../core/README.md#nativeloopdriver)
 
 静态和 Cordis 装配共用 `CoreBootstrapOptions.observability`。Boot 的 `readStats()` 可读取独立丢弃计数。Core、插件与 SQLite 正常关闭后，Boot 在 `stopped.diagnostics` 报告诊断排空结果，支持到期后再次等待同一后端关闭。[本地诊断选项与生命周期](../observability/README.md)
 
@@ -176,6 +178,10 @@ Windows 使用 `bun run test:harness:composition:windows`，同一 `dist/harness
 同日工具 Hook 接线后，根 Harness 增至 3,391 项通过，10 个包类型检查通过。新增 19 项覆盖固定集合、作用域、顺序、取消/超时、变换后授权及审批、只读观察失败隔离、观察容量、历史读取和卸载/启动回滚；Windows 双装配独立 Host 验收再次通过。
 
 ## 变更记录
+
+- 2026-11-29 向 Native Loop 工厂传递原 Registry 的模型准备能力，复用上下文 Hook 的双装配夹具并核对超时取消期间的资源持有。 [验收](../storage/tests/integration/model-prepare-hooks-sqlite.test.ts)
+- 2026-11-29 向 Native Loop 工厂传递原 Registry 的上下文调用能力，复用双装配注册与释放。 [验收](../storage/tests/integration/context-hooks-sqlite.test.ts)
+
 
 - 2026-11-29 发布可信委派命令并接入子工具占用核验及遗留父子恢复。 [本地委派](#可信本地委派)
 

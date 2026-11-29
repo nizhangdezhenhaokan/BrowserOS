@@ -1206,7 +1206,11 @@ export function createTurnController(
     hooks: ReturnType<HookRegistry['captureTurn']> | undefined,
   ) {
     try {
-      hooks?.bind(entry.context)
+      // 固定上下文 Hook 的 Agent 范围，以原接纳配置为准。
+      hooks?.bind(
+        entry.context,
+        entry.admission.configuration.agent.agentDefinitionId,
+      )
     } catch {
       halt(entry, false)
     }

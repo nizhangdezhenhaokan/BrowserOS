@@ -85,6 +85,11 @@ export type CoreBootstrapTools = {
     executor: ToolExecutor,
     persistence: HarnessPersistence,
     observability: Observability,
+    /** Native Loop 借用本 Turn 已固定的步骤 Hook 集合。 */
+    stepHooks?: Pick<
+      NonNullable<HarnessCoreDependencies['hooks']>,
+      'assembleContext' | 'prepareModelRequest'
+    >,
   ) => Drivers
 } & (
   | {
@@ -238,7 +243,15 @@ function composeTools(
           ledger.readAudit,
         )
       : null,
-    drivers: tools.createDrivers(toolExecutor, persistence, observability),
+    drivers: tools.createDrivers(
+      toolExecutor,
+      persistence,
+      observability,
+      hooks && {
+        assembleContext: hooks.assembleContext.bind(hooks),
+        prepareModelRequest: hooks.prepareModelRequest.bind(hooks),
+      },
+    ),
     approvals,
   }
 }

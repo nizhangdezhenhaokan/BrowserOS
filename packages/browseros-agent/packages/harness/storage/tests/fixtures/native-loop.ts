@@ -337,7 +337,7 @@ export function loopFixture(
         resolveAction: () => ({ effects: ['read'], resources: [] }),
       },
       notifyApproval: () => {},
-      createDrivers(executor, persistence, observability) {
+      createDrivers(executor, persistence, observability, stepHooks) {
         registered = registry.find(
           toolDefinition.scopeId,
           toolDefinition.toolName,
@@ -346,6 +346,7 @@ export function loopFixture(
         const driver = createNativeLoopDriver({
           // 使用 Boot 给出的同一观察面连接模型账本。
           observability,
+          ...(stepHooks ? { stepHooks } : {}),
           executor,
           persistence,
           model,

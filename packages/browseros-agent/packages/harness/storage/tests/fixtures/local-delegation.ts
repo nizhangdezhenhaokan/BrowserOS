@@ -258,12 +258,13 @@ export async function openDelegationFixture(
           ],
         }
       },
-      createDrivers(executor, persistence, observability) {
+      createDrivers(executor, persistence, observability, stepHooks) {
         storage = persistence
         const [parent] = tools.createDrivers(
           executor,
           persistence,
           observability,
+          stepHooks,
         )
         if (parent?.kind !== 'native-loop') throw new Error('缺少 Native Loop')
         return [

@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test'
-import type { ExecutionContext } from '@browseros/harness-core-api/execution-context'
+import type {
+  ExecutionContext,
+  TurnExecutionContext,
+} from '@browseros/harness-core-api/execution-context'
 import { createHookRegistry } from '../../src/hooks/hook-registry'
 import type { HookDefinition, HookDiagnostic } from '../../src/hooks/hook-types'
 import { createToolRegistry } from '../../src/tools/tool-registry'
@@ -151,6 +154,81 @@ test('旧 Turn 持有原集合，撤销与同名重注册仅影响新 Turn', asy
   }
   expect(disposed).toBe(true)
   await old.dispose()
+})
+
+test('上下文 Hook 绑定已接纳 Agent，捕获冻结的文本贡献并累计容量', async () => {
+  const { registry, context, diagnostics } = fixture()
+  const live: TurnExecutionContext = {
+    ...context,
+    execution: {
+      threadId: 'thread',
+      turnId: 'turn',
+      agentInstanceId: 'instance',
+    },
+    lineage: { type: 'root' },
+  }
+  const base: HookDefinition<'context/assemble'> = {
+    ...definition,
+    hookName: 'context/assemble',
+    scopeId: 'agent',
+  }
+  const contribution = {
+    revision: 'source-v1',
+    digest: 'a'.repeat(64),
+    content: [{ type: 'text', text: '事实' }],
+  } as const
+  registry.register({ ...base, handlerId: 'b' }, () => [contribution])
+  registry.register({ ...base, handlerId: 'a' }, () => [contribution])
+  registry.register({ ...base, scopeId: 'other' }, () => {
+    throw new Error('不得跨 Agent 取值')
+  })
+  expect(() =>
+    registry.register({ ...base, capabilities: ['tools'] }, () => []),
+  ).toThrow('元数据')
+  const snapshot = registry.captureTurn(live.signal)
+  snapshot.bind(live, 'agent')
+  try {
+    await expect(
+      registry.assembleContext(
+        {
+          ...live,
+          execution: {
+            ...live.execution,
+            agentInstanceId: 'other',
+          },
+        },
+        1,
+        live.signal,
+        1024,
+      ),
+    ).rejects.toThrow('快照')
+    const result = await registry.assembleContext(live, 1, live.signal, 1024)
+    expect(result.map((item) => item.source)).toEqual(
+      ['a', 'b'].map((contributorId) => ({
+        type: 'runtime-fact',
+        contributorId,
+        revision: 'source-v1',
+        digest: contribution.digest,
+      })),
+    )
+    expect(Object.isFrozen(result)).toBe(true)
+    expect(Object.isFrozen(result[0]?.content[0])).toBe(true)
+    const one = Buffer.byteLength(JSON.stringify([contribution]), 'utf8')
+    await expect(
+      registry.assembleContext(live, 2, live.signal, one),
+    ).rejects.toThrow('容量')
+    expect(diagnostics).toEqual([
+      {
+        hookName: 'context/assemble',
+        handlerId: 'b',
+        ownerId: base.ownerId,
+        code: 'capacity',
+      },
+    ])
+  } finally {
+    snapshot.dispose()
+    await registry.drain()
+  }
 })
 
 test.each(['timeout', 'cancelled'] as const)(

@@ -95,6 +95,13 @@ function modelFailure(step: RunModelStepResult): NativeResult {
       return failed('native-loop-budget-exhausted', '本轮模型预算已耗尽')
     case 'blocked':
       return { status: 'failed', error: step.assembly.error }
+    case 'context-hook-failed':
+      return failed('native-loop-context-hook-failed', '上下文 Hook 未能完成')
+    case 'model-prepare-hook-failed':
+      return failed(
+        'native-loop-model-prepare-hook-failed',
+        '模型准备 Hook 未能完成',
+      )
     case 'compaction-required':
       return failed(
         'native-loop-compaction-required',
