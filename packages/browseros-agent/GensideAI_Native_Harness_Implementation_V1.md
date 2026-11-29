@@ -1951,7 +1951,7 @@ CoreReady 表示契约和执行行为已形成稳定基线，不要求冻结未�
 | 5 断线与续接 | 源码联调验证断线期间执行继续、已应用游标回补、重复请求和有界容量。旧 SSE 恢复通过原路由独立测试。[订阅](packages/harness/client/tests/thread-subscriptions.test.ts) · [端到端续接](packages/harness/storage/tests/integration/native-loop-sqlite.test.ts) · [旧 SSE](apps/server/tests/api/routes/chat-hub.test.ts) |
 | 6 硬退出 | 已覆盖接纳提交前后、工具占用后和结果提交前，以及模型请求中和取消中的独立进程恢复。后两种窗口覆盖静态/Cordis 四种重启组合，核对旧 Turn 中断、原模型请求待结算、重复启动幂等和缺少隔离证据时拒绝就绪。[接纳恢复](packages/harness/storage/tests/integration/crash-recovery.test.ts) · [工具恢复](packages/harness/storage/tests/integration/tool-ledger-sqlite.test.ts) · [模型与取消恢复](packages/harness/storage/tests/integration/native-loop-crash-recovery.test.ts) |
 | 7 独立 Host | 新入口静态导入 Harness 装配，验收从临时目录直接执行 exe。生产切换与旧数据导入留在对应阶段。[入口](packages/harness/storage/tests/acceptance/host.ts) |
-| 8 释放与 Hook | 挂载失败回滚、shutdown 排空、端口和写入资格释放均有证据。2026-11-28 补齐工具 before/after Hook 的稳定顺序、冻结接纳、范围隔离、超时与原活动排空、只读观察和依赖连带卸载；2026-11-29 补齐 `context/assemble` 固定贡献、真实模型账本先于派发和压缩重组。同日补齐 `model/prepare-request` 有序变换、逐级收紧与压缩后重新校验预算。Turn 通知 Hook 仍待验收。[模型准备双装配](packages/harness/storage/tests/integration/model-prepare-hooks-sqlite.test.ts) · [Registry](packages/harness/core/tests/hooks/hook-registry.test.ts) · [双装配](packages/harness/boot/tests/hooks-composition.test.ts) · [卸载](packages/harness/cordis/tests/hook-registration.test.ts) |
+| 8 释放与 Hook | 挂载失败回滚、shutdown 排空、端口和写入资格释放均有证据。2026-11-28 补齐工具 before/after Hook 的稳定顺序、冻结接纳、范围隔离、超时与原活动排空、只读观察和依赖连带卸载；2026-11-29 补齐 `context/assemble` 固定贡献、真实模型账本先于派发和压缩重组。同日补齐 `model/prepare-request` 有序变换、逐级收紧与压缩后重新校验预算。`turn/started` 和 `turn/settled` 提交后通知已通过静态和 Cordis 验收。[Turn 通知双装配](packages/harness/storage/tests/integration/turn-hooks-sqlite.test.ts) · [模型准备双装配](packages/harness/storage/tests/integration/model-prepare-hooks-sqlite.test.ts) · [Registry](packages/harness/core/tests/hooks/hook-registry.test.ts) · [双装配](packages/harness/boot/tests/hooks-composition.test.ts) · [卸载](packages/harness/cordis/tests/hook-registration.test.ts) |
 | 9 持久事实与回放 | 已覆盖事务、按检查点及保留日志回放、授权分页和内部 Thread 过滤。静态及 Cordis 维护启动已验证删除 Item 物化行后，从完整日志或检查点加后缀原子恢复。覆盖实际持久行、重开历史、搜索、固定水位分页、Profile/Thread 过滤、回放零派发及缺失事实回滚。[投影恢复](packages/harness/storage/tests/integration/projection-rebuild.test.ts) · [事务](packages/harness/storage/tests/unit-of-work.test.ts) · [回放](packages/harness/storage/tests/history-query.test.ts) · [过滤](packages/harness/storage/tests/repositories.test.ts) |
 | 10 诊断隔离 | 2026-11-28 通过静态与 Cordis 双装配验收。健康 sink 的 Turn 事实引用、模型 attempt 和工具 invocation 与 SQLite 逐条配对。关闭 exporter、sink 抛错、缓冲满时，Turn、事件、历史、三笔模型用量及两次工具执行均与健康基线一致，已知丢弃可查。prompt、工具参数、结果与异常中的假凭据均未出现在实际输出。单独中止 EventStore 写入会回滚接纳并向调用方传播原错误。另覆盖取消、限时排空、迟到拒绝与幂等关闭。外部 OTel Collector 后续接入，stdio 隔离由 P6 验收。[双装配回归](packages/harness/storage/tests/integration/observability-composition.test.ts) · [控制器回归](packages/harness/observability/tests/controller.test.ts) · [上游复用记录](packages/harness/observability/README.md) |
 
@@ -1971,7 +1971,11 @@ Windows x64 / Bun 1.4.2 的 `bun run test:harness` 通过 11 个包类型检查�
 
 Windows x64 / Bun 1.4.2 的 `bun run test:harness` 通过 11 个包类型检查、91 个测试文件和 3,489 项测试。`bun run test:harness:composition:windows` 验证静态和 Cordis 独立 Host 正常退出、端口重新绑定和 SQLite 写入资格释放。
 
-第 8 项的 Turn 通知 Hook 仍待验收。产品 `delegate_agent`、Browser Agent 定义、结构化委派结果和相关资源计量随产品阶段实施。真实 Provider 冒烟及 P6 的 Chromium 扩展 Profile 绑定、原生授权与 OS 隔离另行验收。CoreReady 总门禁保持待核验，P4 以总门禁通过为起点。
+**2026-11-29 Turn 提交后通知 Hook 验收通过。** 静态与 Cordis 各通过 4 个真实 SQLite 场景。回调从独立连接读到同一 eventId、seq、完整事件及 Turn 投影。等待恢复和历史读取均无额外通知，启动事务回滚后仅通知随后提交的中断终态。工具和 Turn 共享观察容量，慢处理器允许 Turn 结算，超时后原任务继续持有租约。限时 shutdown 保留插件与 SQLite 写入资格直至实际退出。Controller 单测另外注入丢失提交确认，验证原批次任一事实不符时保留未决，精确核对后只通知一次，重复核对零新增、Driver 零重派。 [SQLite 双装配](packages/harness/storage/tests/integration/turn-hooks-sqlite.test.ts) · [原批次故障注入](packages/harness/core/tests/runtime/turn-controller.test.ts) · [接线与源码复用](packages/harness/core/README.md#turn-提交后通知)
+
+Windows x64 / Bun 1.4.2 的 `bun run test:harness` 通过 11 个包类型检查、92 个测试文件、3,499 项测试。`bun run test:harness:composition:windows` 验证静态和 Cordis 独立 Host 均通过 health/ping、以退出码 0 结束，端口可重新绑定，SQLite 写入资格已释放。
+
+产品 `delegate_agent`、Browser Agent 定义、结构化委派结果和相关资源计量随产品阶段实施。真实 Provider 冒烟及 P6 的 Chromium 扩展 Profile 绑定、原生授权与 OS 隔离另行验收。CoreReady 总门禁保持待核验，P4 以总门禁通过为起点。
 
 ### 16.3 第二阶段：在稳定核心外接 Cordis
 

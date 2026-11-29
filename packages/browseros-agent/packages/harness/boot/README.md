@@ -50,6 +50,8 @@ Core 在接纳开始前固定集合，工具消费同一原执行的快照。关
 
 Native Loop 经 `createDrivers(executor, persistence, observability, stepHooks?)` 借用同一个 Registry 的 `assembleContext` 和 `prepareModelRequest`，按已接纳 Agent 取固定集合。原 Driver 等待处理器退出后才释放插件和 SQLite。静态注册和 Cordis Fiber 注册使用同一消费入口。 [上下文组装 Hook](../core/README.md#上下文组装-hook) · [模型准备与上游复用](../core/README.md#模型准备-hook) · [模型准备双装配](../storage/tests/integration/model-prepare-hooks-sqlite.test.ts)
 
+Turn 开始与终态由 Controller 在提交确认后投递到接纳时固定的 Registry。取消终态的观察信号由 Registry 单独管理。静态与 Cordis 的关闭验收均验证观察超时后 SQLite 仍保留原 Host 写入资格，原 Promise 退出后才完成释放。Cordis 用例同时核对插件 Fiber 的释放时机。 [双装配验收](../storage/tests/integration/turn-hooks-sqlite.test.ts) · [Controller 消费点](../core/README.md#turn-提交后通知)
+
 ## Core 启停装配
 
 从 `@browseros/harness-boot/core-bootstrap` 导入 `createCoreBootstrap()`。工厂取得 SQLite 写入资格并使用 Core 的公共投影版本。Core、PolicyService 和工具账本借用同一个持久化实例，准备、派发和事件时间共用 Host 时钟。
@@ -179,6 +181,7 @@ Windows 使用 `bun run test:harness:composition:windows`，同一 `dist/harness
 
 ## 变更记录
 
+- 2026-11-29 用两种装配验证 Turn 提交后通知和限时 shutdown，复用 Boot 的 `hooks.drain()`、插件和 SQLite 释放顺序。Windows x64 的两种独立 Host 均以退出码 0 结束，端口可重新绑定，SQLite 写入资格已释放。 [Hook 验收](../storage/tests/integration/turn-hooks-sqlite.test.ts) · [独立 Host 验收](../storage/tests/acceptance/verify-host.ts)
 - 2026-11-29 向 Native Loop 工厂传递原 Registry 的模型准备能力，复用上下文 Hook 的双装配夹具并核对超时取消期间的资源持有。 [验收](../storage/tests/integration/model-prepare-hooks-sqlite.test.ts)
 - 2026-11-29 向 Native Loop 工厂传递原 Registry 的上下文调用能力，复用双装配注册与释放。 [验收](../storage/tests/integration/context-hooks-sqlite.test.ts)
 

@@ -30,6 +30,8 @@ import { createCallerAccess } from '../../src/access/caller-access'
 import { createCoreOwner } from '../../src/core-owner'
 import { createDriverRegistry } from '../../src/drivers/driver-registry'
 import { projectEvent } from '../../src/events/project-event'
+import { createHookRegistry } from '../../src/hooks/hook-registry'
+import type { HookMap } from '../../src/hooks/hook-types'
 import { createCommitReconciliation } from '../../src/persistence/commit-reconciliation'
 import {
   createTurnAdmission,
@@ -653,6 +655,38 @@ function harness(
     timers,
     dependencies: controllerDependencies,
     create: () => createTurnController(controllerDependencies),
+  }
+}
+
+/** 通过真实接纳快照收集回调，便于与故障注入前后的原批次逐条比较。 */
+function observeTurns(h: ReturnType<typeof harness>) {
+  const registry = createHookRegistry({
+    hostEpoch: 'host-1',
+    maxRegistrations: 2,
+    maxPendingObservers: 2,
+  })
+  h.dependencies.hooks = registry
+  type Input = Parameters<HookMap['turn/started' | 'turn/settled']>[0]
+  const events: Input['event'][] = []
+  for (const hookName of ['turn/started', 'turn/settled'] as const)
+    registry.register(
+      {
+        hookName,
+        scopeId: 'agent-1',
+        profileId: 'profile-1',
+        handlerId: 'test',
+        ownerId: 'observer',
+        priority: 0,
+        capabilities: [],
+        timeoutMs: 1000,
+      },
+      ({ event }: Input) => {
+        events.push(event)
+      },
+    )
+  return async () => {
+    await registry.drain()
+    return events.slice()
   }
 }
 
@@ -1589,6 +1623,7 @@ describe('TurnController 取消、退出与可信收尾', () => {
 
   test.each([1, 2])('第 %s 次派发授权拒绝后不 execute', async (attempt) => {
     const h = harness()
+    const observed = observeTurns(h)
     let checks = 0
     h.authorizeDispatch.mockImplementation(async () =>
       ++checks === attempt
@@ -1606,10 +1641,14 @@ describe('TurnController 取消、退出与可信收尾', () => {
     await c.owner.wait()
     expect(h.execute).not.toHaveBeenCalled()
     expect(h.state.turns[0]?.status).toBe('interrupted')
+    expect((await observed()).map((e) => e.type)).toEqual(
+      attempt === 1 ? ['turn/settled'] : ['turn/started', 'turn/settled'],
+    )
   })
 
   test('取消先于晚到授权结果时不启动 Driver', async () => {
     const h = harness()
+    const observed = observeTurns(h)
     const gate = deferred()
     h.authorizeDispatch.mockImplementation(async () => {
       await gate.promise
@@ -1626,6 +1665,9 @@ describe('TurnController 取消、退出与可信收尾', () => {
     await c.owner.wait()
     expect(h.execute).not.toHaveBeenCalled()
     expect(h.state.turns[0]?.status).toBe('cancelled')
+    expect(
+      (await observed()).map((e) => [e.type, e.payload.turn.status]),
+    ).toEqual([['turn/settled', 'cancelled']])
   })
 
   test('stop 期间晚到的接纳提交仍保存并收尾，不能执行', async () => {
@@ -1673,6 +1715,7 @@ describe('TurnController 原批次核对与进展边界', () => {
     '启动事实 %s 时不 execute，只核对原批次',
     async (mode) => {
       const h = harness()
+      const observed = observeTurns(h)
       h.authorizeDispatch.mockImplementationOnce(async () => {
         h.control.mode = mode
         h.control.commitUnknown = true
@@ -1685,13 +1728,24 @@ describe('TurnController 原批次核对与进展边界', () => {
       const pending = c.owner.inspect()[0]
       if (!pending) throw new Error('缺少未决批次')
       expect(pending.commitPending).toBe(true)
+      expect(await observed()).toEqual([])
       const before = h.calls.work
       h.control.mode = 'committed'
-      const matched = await c.owner.reconcileCommit(pending.target)
+      const [matched, repeated] = await Promise.all([
+        c.owner.reconcileCommit(pending.target),
+        c.owner.reconcileCommit(pending.target),
+      ])
+      expect(repeated).toBe(false)
       expect(matched).toBe(mode !== 'wrong-confirmation')
       expect(h.execute).not.toHaveBeenCalled()
       expect(h.calls.work - before).toBeLessThanOrEqual(2)
       if (matched) expect(h.state.turns[0]?.status).toBe('interrupted')
+      expect(await observed()).toEqual(
+        h.state.events.filter(
+          (event) =>
+            event.type === 'turn/started' || event.type === 'turn/settled',
+        ),
+      )
     },
   )
 
@@ -1746,27 +1800,66 @@ describe('TurnController 原批次核对与进展边界', () => {
     expect(h.state.turns[0]?.status).toBe('interrupted')
   })
 
-  test('终态提交未知时核对原终态，不再追加第二次结算', async () => {
-    const h = harness()
-    h.verifySettlement.mockImplementationOnce(async () => {
-      h.control.mode = 'indeterminate'
-      h.control.commitUnknown = true
-      return { ok: true, value: null }
-    })
-    const c = h.create()
-    await c.facade.startTurn(caller(), params())
-    await c.owner.wait()
-    const pending = c.owner.inspect()[0]
-    if (!pending) throw new Error('缺少未决终态')
-    expect(pending.commitPending).toBe(true)
-    h.control.mode = 'committed'
-    expect(await c.owner.reconcileCommit(pending.target)).toBe(true)
-    expect(c.owner.inspect()).toEqual([])
-    expect(
-      h.state.events.filter((event) => event.type === 'turn/settled'),
-    ).toHaveLength(1)
-    expect(h.state.turns[0]?.status).toBe('completed')
-  })
+  test.each([false, true])(
+    '终态提交未知且有未完助手项 %s，精确匹配整批后仅通知一次',
+    async (openItem) => {
+      const h = harness()
+      const observed = observeTurns(h)
+      if (openItem)
+        h.execute.mockReturnValue({
+          events: (async function* (): AsyncGenerator<DriverEvent> {
+            yield { type: 'assistant/started', itemId: 'unfinished' }
+            yield settled()
+          })(),
+          finished: Promise.resolve(),
+        })
+      h.verifySettlement.mockImplementationOnce(async () => {
+        h.control.mode = 'indeterminate'
+        h.control.commitUnknown = true
+        return { ok: true, value: null }
+      })
+      const c = h.create()
+      await c.facade.startTurn(caller(), params())
+      await c.owner.wait()
+      const pending = c.owner.inspect()[0]
+      if (!pending) throw new Error('缺少未决终态')
+      expect(pending.commitPending).toBe(true)
+      h.control.mode = 'committed'
+      const started = h.state.events.filter((e) => e.type === 'turn/started')
+      expect(await observed()).toEqual(started)
+      // 多事实批次保留正确终态，只改其前一条助手事实；只匹配终态会误报已确认。
+      h.control.mutatePage = (page) => {
+        page.events = (page.events as HarnessLifecycleEvent[]).map((e) =>
+          e.type === (openItem ? 'item/completed' : 'turn/settled')
+            ? { ...e, eventId: 'different' }
+            : e,
+        )
+      }
+      expect(await c.owner.reconcileCommit(pending.target)).toBe(false)
+      expect(c.owner.inspect()[0]?.commitPending).toBe(true)
+      expect(await observed()).toEqual(started)
+      h.control.mutatePage = undefined
+      expect(
+        await Promise.all([
+          c.owner.reconcileCommit(pending.target),
+          c.owner.reconcileCommit(pending.target),
+        ]),
+      ).toEqual([true, false])
+      expect(await observed()).toEqual(
+        h.state.events.filter(
+          (e) => e.type === 'turn/started' || e.type === 'turn/settled',
+        ),
+      )
+      expect(h.execute).toHaveBeenCalledTimes(1)
+      expect(c.owner.inspect()).toEqual([])
+      expect(
+        h.state.events.filter((event) => event.type === 'turn/settled'),
+      ).toHaveLength(1)
+      expect(h.state.turns[0]?.status).toBe(
+        openItem ? 'interrupted' : 'completed',
+      )
+    },
+  )
 
   const badProgress: readonly [string, DriverEvent[]][] = [
     [
@@ -2122,6 +2215,7 @@ describe('TurnController 期限和故障注入', () => {
 
   test('明确写失败与提交未知分开；新的收尾事务不重跑旧回调', async () => {
     const h = harness()
+    const observed = observeTurns(h)
     h.authorizeDispatch.mockImplementationOnce(async () => {
       h.control.mode = 'failed'
       return { ok: true, value: null }
@@ -2136,9 +2230,13 @@ describe('TurnController 期限和故障注入', () => {
       settlementBlocked: true,
     })
     expect(h.execute).not.toHaveBeenCalled()
+    expect(await observed()).toEqual([])
     h.control.mode = 'committed'
     await c.owner.retrySettlement(pending.target)
     expect(h.state.turns[0]?.status).toBe('interrupted')
+    expect(await observed()).toEqual(
+      h.state.events.filter((e) => e.type === 'turn/settled'),
+    )
     expect(
       h.state.events.filter((event) => event.type === 'turn/started'),
     ).toHaveLength(0)

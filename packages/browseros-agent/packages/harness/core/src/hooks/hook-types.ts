@@ -11,6 +11,10 @@ import type {
   ToolDescriptor,
   ToolExecutionResult,
 } from '@browseros/harness-core-api/ports/tool-executor'
+import type {
+  TurnSettledEvent,
+  TurnStartedEvent,
+} from '@browseros/harness-protocol/events/lifecycle'
 import type { JsonValue } from '@browseros/harness-protocol/rpc/types'
 
 /** 处理器提供物化文本；贡献者身份来自实际注册。 */
@@ -21,8 +25,17 @@ type ModelPrepareHookInput = Pick<ModelPrepareRequest, 'model' | 'settings'> & {
   readonly step: number
 }
 
+/** 与运行时深冻结对应，回调不能改写协议事实的嵌套字段。 */
+type ReadonlyFact<T> = { readonly [K in keyof T]: ReadonlyFact<T[K]> }
+type TurnObserver<T extends TurnStartedEvent | TurnSettledEvent> = (input: {
+  readonly event: ReadonlyFact<T>
+  readonly signal: AbortSignal
+}) => void | Promise<void>
+
 /** Hook 仅使用当前消费点的窄视图。 */
 export interface HookMap {
+  'turn/started': TurnObserver<TurnStartedEvent>
+  'turn/settled': TurnObserver<TurnSettledEvent>
   'context/assemble': (input: {
     readonly step: number
     readonly signal: AbortSignal
@@ -48,10 +61,10 @@ export type HookDefinition<K extends HookName = HookName> = {
   readonly hookName: K
   readonly handlerId: string
   readonly ownerId: string
-  /** 精确 Profile 与 scope。步骤 Hook 使用已接纳的 Agent 定义 ID，工具使用目录 scope。 */
+  /** 精确 Profile 与 scope。步骤和 Turn 使用已接纳的 Agent 定义 ID，工具使用目录 scope。 */
   readonly profileId: string
   readonly scopeId: string
-  /** 工具按描述中的能力匹配。步骤 Hook 注册使用空列表。 */
+  /** 工具按描述中的能力匹配。步骤和 Turn 注册使用空列表。 */
   readonly capabilities: readonly string[]
   readonly priority: number
   readonly timeoutMs: number
@@ -95,6 +108,11 @@ export interface HookRegistry {
     readonly dispose: () => void
   }
   readonly beginTool: (context: ExecutionContext) => HookToolRun
+  /** Controller 确认原批次后投递，观察任务独立于 Turn 的取消和结算。 */
+  readonly observeTurn: (
+    context: TurnExecutionContext,
+    event: TurnStartedEvent | TurnSettledEvent,
+  ) => void
   /** 使用本 Turn 的固定集合，等待实际处理器退出后交付有序贡献。 */
   readonly assembleContext: (
     context: TurnExecutionContext,

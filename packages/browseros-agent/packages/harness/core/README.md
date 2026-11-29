@@ -497,9 +497,9 @@ const selection = registry.resolve(fixedDriver.kind, fixedDriver.capabilities)
 
 ## 最小工具 HookRegistry
 
-`@browseros/harness-core/hooks/hook-registry` 导出 `createHookRegistry()`，类型位于 `hooks/hook-types`。当前消费 `context/assemble`、`tool/before-execute` 与 `tool/after-execute`，分别用于步骤上下文贡献、工具参数变换和已提交结果观察。Core 保持普通 TypeScript 实现，Cordis 通过注册桥接接入同一实例。
+`@browseros/harness-core/hooks/hook-registry` 导出 `createHookRegistry()`，类型位于 `hooks/hook-types`。六个扩展点覆盖上下文与模型准备、工具执行前后，以及 Turn 开始与终态提交后的通知。静态装配和 Cordis 注册桥接使用同一个 TypeScript Registry。
 
-工厂配置包含 `hostEpoch`、`maxRegistrations`、`maxPendingObservers` 与可选 `onDiagnostic`。每项注册显式提供 `hookName`、`handlerId`、`ownerId`、`profileId`、`scopeId`、`capabilities`、`priority` 和 `timeoutMs`。`scopeId` 由消费点解释。工具按描述目录和适用能力匹配，实际能力授权仍由 Policy 决定。上下文用已接纳的 Agent 定义 ID，`capabilities` 填空列表。所有消费点都精确匹配 Profile。执行顺序为 priority 升序、handlerId 字符顺序，同 Hook/Profile/scope 内 handlerId 唯一。
+工厂配置包含 `hostEpoch`、`maxRegistrations`、`maxPendingObservers` 与可选 `onDiagnostic`。每项注册显式提供 `hookName`、`handlerId`、`ownerId`、`profileId`、`scopeId`、`capabilities`、`priority` 和 `timeoutMs`。`scopeId` 由消费点解释。工具按描述目录和适用能力匹配，实际能力授权仍由 Policy 决定。步骤与 Turn 通知使用已接纳的 Agent 定义 ID，`capabilities` 填空列表。所有消费点都精确匹配 Profile。执行顺序为 priority 升序、handlerId 字符顺序，同 Hook/Profile/scope 内 handlerId 唯一。
 
 TurnController 在异步接纳开始前 `captureTurn(signal)` 固定 Registry revision 和注册集合。接纳成功后 `bind(context, agentDefinitionId)` 固定原 Host、主体、执行身份和 Agent 范围。上下文和工具调用都核对原执行绑定。新增注册和撤销仅影响新快照；旧 Turn 使用原处理器直到原执行、结算和短操作退出。快照属于进程内扩展状态，重启恢复不重新执行 Hook，也不增加持久事件或数据库版本。
 
@@ -529,6 +529,14 @@ Native Loop 读取活跃执行和预算后，先等待 `context/assemble`，再�
 
 - DeepSeek Harness `47f943859b` 的 `buildRequest` 在 `llm.prepareCall` 前等待 `agent/request` waterfall，固定解析后的配置和实际适配器，再用请求头重建输入。上游 waterfall 支持重选模型和重试。本项目保留接纳固定的模型选择，每个逻辑步骤只运行一次生成设置变换。直接复用本仓库已从 DeepSeek 适配的 `captureToolJson`、`sameToolData` 及既有 `parseModelSettings`，新增代码负责消费点、顺序校验与预算收紧。 [请求构造](../../../../../../deepseek-harness/packages/core/agent-loop/src/agent.ts#L404) · [适配器准备](../../../../../../deepseek-harness/packages/llm/llm/src/index.ts#L734) · [冻结与重建测试](../../../../../../deepseek-harness/packages/core/agent-loop/tests/request-reconstruction.spec.ts#L537)
 - Codex `67f0994b53` 固定 `StepContext` 和实际推理设置。其 Rust/Tokio `model_request` 命令 Hook 是观察通知，stdout 用于诊断。这里沿用按步固定设置的边界，通过本仓库同一个 TypeScript Registry 执行可阻断的请求变换，并借用原 owner 和账本。 [步骤配置](../../../../../../codex/codex-rs/core/src/session/step_context.rs#L24) · [推理设置](../../../../../../codex/codex-rs/core/src/session/reasoning_effort.rs#L94) · [通知实现](../../../../../../codex/codex-rs/hooks/src/events/model_request.rs#L133) · [通知回归](../../../../../../codex/codex-rs/core/tests/suite/hooks.rs#L6110)
+
+### Turn 提交后通知
+
+`turn/started` 和 `turn/settled` 的回调接收 `{ event, signal }`。Registry 深冻结原协议事件的副本，并为每个处理器创建独立观察信号。Controller 在写事务确认后投递。若提交确认丢失，当前 owner 必须先在读事务中逐条匹配完整原批次，读事务返回后清除未决并投递一次。终态收尾释放 Turn 租约时，已入队的观察者继续持有自己的租约。 [协议事件](../protocol/src/events/lifecycle.ts) · [Controller](src/runtime/turn-controller.ts) · [Registry](src/hooks/hook-registry.ts)
+
+首次 `created → running` 已提交时，即使派发前的复核随后拒绝，仍有开始通知。等待恢复只记录 `turn/status_changed`。启动前取消只通知已提交的取消终态。工具结果和 Turn 通知共享 `maxPendingObservers`，每笔通知占一个槽，直到本组原处理器全部退出。同步抛错、异步拒绝、超时和满槽只报告注册标识与错误类别。历史读取、投影回放和跨 Host 恢复沿各自路径读取持久事实。 [原批次与派发回归](tests/runtime/turn-controller.test.ts) · [SQLite 双装配](../storage/tests/integration/turn-hooks-sqlite.test.ts)
+
+上游核对了 Codex `67f0994b53` 的开始、停止及中断 contributor。它依赖 Rust/Tokio 和分层 ExtensionData，任务收尾等待 contributor 后再发布完成事件。DeepSeek Harness `47f943859b` 固定监听集合并隔离逐个回调的异常，持久层另行缓冲写入。本实现借鉴两者的生命周期与故障用例，运行代码直接复用本仓库工具观察队列、冻结捕获和 Controller 的提交确认。 [Codex 生命周期](../../../../../../codex/codex-rs/core/src/tasks/lifecycle.rs#L17) · [收尾顺序](../../../../../../codex/codex-rs/core/src/tasks/mod.rs#L873) · [DeepSeek 监听快照](../../../../../../deepseek-harness/packages/core/session/src/index.ts#L377) · [写入缓冲](../../../../../../deepseek-harness/packages/session/session-persistence/src/coordinator.ts#L1123)
 
 ## 统一工具执行
 
@@ -1164,6 +1172,10 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 复现命令为 `bun test packages/harness/storage/tests/integration/local-delegation-sqlite.test.ts`。 [真实 SQLite 双装配测试](../storage/tests/integration/local-delegation-sqlite.test.ts)
 
 ## 变更记录
+
+### 2026-11-29 Turn 提交后通知
+
+- 接入开始与终态事实，复用工具结果观察者的容量和排空逻辑。Registry 10 项、TurnController 82 项回归通过，覆盖回滚零通知、原批次精确匹配、重复核对和派发次数。 [接线与验收](#turn-提交后通知)
 
 ### 2026-11-29 模型准备 Hook
 

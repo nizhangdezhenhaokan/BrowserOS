@@ -42,16 +42,28 @@ type Snapshot = {
 }
 
 const hookNames = [
+  'turn/started',
+  'turn/settled',
   'context/assemble',
   'model/prepare-request',
   'tool/before-execute',
   'tool/after-execute',
 ] as const satisfies readonly HookName[]
 
-type StepHookName = 'context/assemble' | 'model/prepare-request'
+type AgentHookName = Exclude<
+  HookName,
+  'tool/before-execute' | 'tool/after-execute'
+>
+type Observation =
+  | Pick<Parameters<HookMap['tool/after-execute']>[0], 'result'>
+  | {
+      readonly event: Parameters<
+        HookMap['turn/started' | 'turn/settled']
+      >[0]['event']
+    }
 
-function isStepHook(name: HookName): name is StepHookName {
-  return name === 'context/assemble' || name === 'model/prepare-request'
+function isAgentHook(name: HookName): name is AgentHookName {
+  return name !== 'tool/before-execute' && name !== 'tool/after-execute'
 }
 
 /** 信号只定位快照；主体和执行身份也必须与接纳时绑定一致。 */
@@ -191,10 +203,10 @@ export function createHookRegistry(options: {
     return snapshot
   }
 
-  function stepEntries(
+  function agentEntries(
     snapshot: Snapshot,
     context: ExecutionContext,
-    name: StepHookName,
+    name: AgentHookName,
   ) {
     const agentDefinitionId = identity(snapshot.agentDefinitionId)
     return snapshot.entries.filter(
@@ -249,6 +261,43 @@ export function createHookRegistry(options: {
     return { result, finished }
   }
 
+  /** 每条已提交事实占一个共享槽，入队即持有整组租约，超时只推进下一位观察者。 */
+  function enqueueObservation(hooks: readonly Entry[], input: Observation) {
+    if (!hooks.length) return
+    if (observers >= maxPendingObservers) {
+      for (const entry of hooks) report(entry, 'capacity')
+      return
+    }
+    observers++
+    for (const entry of hooks) entry.leases++
+    const observation = (async () => {
+      const runs: Promise<void>[] = []
+      try {
+        const captured = snapshotToolJson(input) as unknown as Observation
+        for (const entry of hooks) {
+          const handler = entry.handler as (
+            input: Observation & {
+              readonly signal: AbortSignal
+            },
+          ) => unknown
+          const run = invoke(entry, undefined, (signal) =>
+            handler(Object.freeze({ ...captured, signal })),
+          )
+          runs.push(run.finished)
+          await run.result.catch(() => {})
+        }
+      } finally {
+        await Promise.all(runs)
+        observers--
+        for (const entry of hooks) {
+          entry.leases--
+          idle(entry)
+        }
+      }
+    })()
+    track(observation)
+  }
+
   async function runStepHook(
     snapshot: Snapshot,
     entry: Entry,
@@ -288,7 +337,7 @@ export function createHookRegistry(options: {
         !definition.capabilities.every(
           (value) => typeof value === 'string' && value.length > 0,
         ) ||
-        (isStepHook(definition.hookName) &&
+        (isAgentHook(definition.hookName) &&
           definition.capabilities.length !== 0) ||
         typeof handler !== 'function'
       )
@@ -411,44 +460,22 @@ export function createHookRegistry(options: {
             result.snapshot.intent.descriptor,
             'tool/after-execute',
           )
-          if (!hooks.length) return
-          if (observers >= maxPendingObservers) {
-            for (const entry of hooks) report(entry, 'capacity')
-            return
-          }
-          observers++
-          // 观察集合排队时就持有租约；原 Turn 可以继续提交终态。
-          for (const entry of hooks) entry.leases++
-          const observation = (async () => {
-            const runs: Promise<void>[] = []
-            try {
-              const readonlyResult = snapshotToolJson(
-                result,
-              ) as unknown as typeof result
-              for (const entry of hooks) {
-                const run = invoke(entry, undefined, (signal) =>
-                  (entry.handler as HookMap['tool/after-execute'])(
-                    Object.freeze({ result: readonlyResult, signal }),
-                  ),
-                )
-                runs.push(run.finished)
-                await run.result.catch(() => {})
-              }
-            } finally {
-              await Promise.all(runs)
-              observers--
-              for (const entry of hooks) {
-                entry.leases--
-                idle(entry)
-              }
-            }
-          })()
-          track(observation)
+          enqueueObservation(hooks, { result })
         },
         async finished() {
           await Promise.all(pending)
         },
       })
+    },
+    observeTurn(context, event) {
+      const snapshot = boundSnapshot(context)
+      if (
+        event.profileId !== context.principal.profileId ||
+        event.threadId !== context.execution.threadId ||
+        event.turnId !== context.execution.turnId
+      )
+        throw new Error('Turn 观察事实与已接纳执行不符')
+      enqueueObservation(agentEntries(snapshot, context, event.type), { event })
     },
     async assembleContext(context, step, operationSignal, maxBytes) {
       const snapshot = boundSnapshot(context)
@@ -456,7 +483,7 @@ export function createHookRegistry(options: {
       modelCount(step, 1)
       let remaining = modelCount(maxBytes)
       const data: ContextDataContribution[] = []
-      for (const entry of stepEntries(snapshot, context, 'context/assemble')) {
+      for (const entry of agentEntries(snapshot, context, 'context/assemble')) {
         const raw = await runStepHook(snapshot, entry, signal, (hookSignal) =>
           (entry.handler as HookMap['context/assemble'])(
             Object.freeze({ step, signal: hookSignal }),
@@ -490,7 +517,7 @@ export function createHookRegistry(options: {
       const snapshot = boundSnapshot(context)
       const signal = AbortSignal.any([context.signal, operationSignal])
       signal.throwIfAborted()
-      const entries = stepEntries(snapshot, context, 'model/prepare-request')
+      const entries = agentEntries(snapshot, context, 'model/prepare-request')
       if (!entries.length) return input.settings
 
       const step = modelCount(input.step, 1)

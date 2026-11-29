@@ -480,6 +480,12 @@ export function createTurnController(
     return entry.mailbox.submit(work)
   }
 
+  /** 写确认和原批次核对共用提交边界，此时仍持有接纳时固定的 Hook 租约。 */
+  function notifyTurnHook(entry: OwnedTurn, event: HarnessLifecycleEvent) {
+    if (event.type === 'turn/started' || event.type === 'turn/settled')
+      hookRegistry?.observeTurn(entry.context, event)
+  }
+
   /** 一个写回调最多运行一次；未知提交保留原批次，不能自动重跑。 */
   async function mutate(
     entry: OwnedTurn,
@@ -586,9 +592,12 @@ export function createTurnController(
       entry.pending = pending
       throw new Error('Controller 提交确认与原回调不一致')
     }
-    // 只在原事务确认后发布真实位置，回滚与未决批次都不生成提交诊断。
-    for (const event of pending.events)
-      observeTurnFact(dependencies.observability, entry.context, event)
+    if (confirmation.status === 'committed') {
+      for (const event of pending.events) {
+        observeTurnFact(dependencies.observability, entry.context, event)
+        notifyTurnHook(entry, event)
+      }
+    }
     return captured.snapshot
   }
 
@@ -1206,7 +1215,7 @@ export function createTurnController(
     hooks: ReturnType<HookRegistry['captureTurn']> | undefined,
   ) {
     try {
-      // 固定上下文 Hook 的 Agent 范围，以原接纳配置为准。
+      // 步骤与 Turn 通知共用原接纳配置中的 Agent 范围。
       hooks?.bind(
         entry.context,
         entry.admission.configuration.agent.agentDefinitionId,
@@ -1595,7 +1604,10 @@ export function createTurnController(
           )
           return same(events, pending.events)
         })
-        if (matched) entry.pending = null
+        if (matched) {
+          entry.pending = null
+          for (const event of pending.events) notifyTurnHook(entry, event)
+        }
         return matched
       })
       if (confirmed) {

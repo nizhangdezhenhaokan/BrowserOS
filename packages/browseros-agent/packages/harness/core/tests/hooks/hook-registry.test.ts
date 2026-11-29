@@ -3,6 +3,11 @@ import type {
   ExecutionContext,
   TurnExecutionContext,
 } from '@browseros/harness-core-api/execution-context'
+import {
+  TurnSettledEventSchema,
+  TurnStartedEventSchema,
+} from '@browseros/harness-protocol/events/lifecycle'
+import facts from '../../../protocol/tests/events/fixtures/lifecycle.json'
 import { createHookRegistry } from '../../src/hooks/hook-registry'
 import type { HookDefinition, HookDiagnostic } from '../../src/hooks/hook-types'
 import { createToolRegistry } from '../../src/tools/tool-registry'
@@ -41,12 +46,12 @@ const descriptor = createToolRegistry().register(
   },
 ).descriptor
 
-function fixture() {
+function fixture(maxPendingObservers = 2) {
   const diagnostics: HookDiagnostic[] = []
   const registry = createHookRegistry({
     hostEpoch: 'host',
     maxRegistrations: 8,
-    maxPendingObservers: 2,
+    maxPendingObservers,
     onDiagnostic: (event) => {
       diagnostics.push(event)
     },
@@ -75,6 +80,100 @@ function fixture() {
   }
   return { registry, context, diagnostics }
 }
+
+test('Turn 观察共享容量，原任务退出前保留排队的注册和冻结事实', async () => {
+  const { registry, context, diagnostics } = fixture(1)
+  const started = TurnStartedEventSchema.parse({
+    ...facts.turnStarted,
+    profileId: definition.profileId,
+  })
+  const settled = TurnSettledEventSchema.parse({
+    ...facts.turnSettled,
+    profileId: definition.profileId,
+  })
+  const live: TurnExecutionContext = {
+    ...context,
+    lineage: { type: 'root' },
+    execution: {
+      threadId: started.threadId,
+      turnId: started.turnId,
+      agentInstanceId: 'instance',
+    },
+  }
+  const base = {
+    ...definition,
+    hookName: 'turn/started',
+    scopeId: 'agent',
+  } as const
+  const release = Promise.withResolvers<void>()
+  const entered = Promise.withResolvers<AbortSignal>()
+  const tailCalled = Promise.withResolvers<void>()
+  const seen: string[] = []
+  registry.register({ ...base, timeoutMs: 20 }, ({ signal }) => {
+    entered.resolve(signal)
+    return release.promise
+  })
+  const tail = registry.register(
+    { ...base, handlerId: 'tail' },
+    ({ event }) => {
+      seen.push(event.eventId)
+      tailCalled.resolve()
+    },
+  )
+  registry.register({ ...base, hookName: 'turn/settled' }, async () => {
+    seen.push('settled')
+    throw new Error('测试拒绝正文')
+  })
+  expect(() =>
+    registry.register({ ...base, capabilities: ['tool'] }, () => {}),
+  ).toThrow('元数据')
+  const snapshot = registry.captureTurn(live.signal)
+  snapshot.bind(live, 'agent')
+  try {
+    expect(() =>
+      registry.observeTurn(live, { ...started, turnId: 'other' }),
+    ).toThrow('执行')
+    registry.observeTurn(live, started)
+    started.eventId = '调用方事后修改'
+    const signal = await entered.promise
+    let tailReleased = false
+    const disposing = tail.dispose().then(() => {
+      tailReleased = true
+    })
+    // 第一个观察者已超时，后继已执行；共享槽仍由原 Promise 占用。
+    await tailCalled.promise
+    expect(signal.aborted).toBe(true)
+    registry.observeTurn(live, settled)
+    expect(seen).toEqual([facts.turnStarted.eventId])
+    expect(diagnostics.map((d) => d.code)).toEqual(['timeout', 'capacity'])
+    snapshot.dispose()
+    await Bun.sleep(0)
+    expect(tailReleased).toBe(false)
+    release.resolve()
+    await Promise.all([disposing, registry.drain()])
+    expect(tailReleased).toBe(true)
+    const next = { ...live, signal: new AbortController().signal }
+    const nextSnapshot = registry.captureTurn(next.signal)
+    nextSnapshot.bind(next, 'agent')
+    try {
+      registry.observeTurn(next, settled)
+      await registry.drain()
+      expect(seen).toEqual([facts.turnStarted.eventId, 'settled'])
+      expect(diagnostics.at(-1)).toEqual({
+        hookName: 'turn/settled',
+        handlerId: 'first',
+        ownerId: 'owner',
+        code: 'failed',
+      })
+    } finally {
+      nextSnapshot.dispose()
+    }
+  } finally {
+    release.resolve()
+    snapshot.dispose()
+    await registry.drain()
+  }
+})
 
 test('Hook 固定 priority/handlerId 顺序并隔离 Profile、scope 和能力', async () => {
   const f = fixture()

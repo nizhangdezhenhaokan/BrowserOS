@@ -4,6 +4,7 @@ import { expect } from 'bun:test'
 import type { ModelService } from '@browseros/harness-core-api/ports/model'
 import {
   type CoreBootstrap,
+  type CoreBootstrapOptions,
   createCoreBootstrap,
 } from '../../../boot/src/core-bootstrap'
 import { createPluginBootstrap } from '../../../boot/src/plugin-bootstrap'
@@ -19,12 +20,13 @@ import type {
   HookDiagnostic,
   HookMap,
 } from '../../../core/src/hooks/hook-types'
-import { caller, requireSuccess } from './core-sqlite-harness'
+import { caller, requireSuccess, scope } from './core-sqlite-harness'
 import { loopFixture } from './native-loop'
 
 type StepHook = 'context/assemble' | 'model/prepare-request'
+type AgentHook = StepHook | 'turn/started' | 'turn/settled'
 export type Composition = 'static' | 'cordis'
-export type Registration<K extends StepHook> = Pick<
+export type Registration<K extends AgentHook> = Pick<
   HookDefinition<K>,
   'handlerId'
 > &
@@ -69,20 +71,37 @@ export async function openStepHooks<K extends StepHook>(
   registrations: readonly Registration<K>[],
 ) {
   const fixture = loopFixture(path, model, false, undefined, host)
+  const f = await openAgentHooks(composition, fixture.options, (register) => {
+    for (const registration of registrations) register(hookName, registration)
+  })
+  return { ...f, base: { ...f.base, hookName }, values: fixture.values }
+}
+
+/** 两种装配使用相同的注册清单，步骤和生命周期用例分别提供实际 Driver。 */
+export async function openAgentHooks(
+  composition: Composition,
+  options: CoreBootstrapOptions,
+  install: (
+    register: <K extends AgentHook>(
+      name: K,
+      registration: Registration<K>,
+    ) => void,
+  ) => void,
+  maxPendingObservers = 4,
+) {
   const diagnostics: HookDiagnostic[] = []
   const hooks = createHookRegistry({
     hostEpoch: host,
     maxRegistrations: 16,
-    maxPendingObservers: 4,
+    maxPendingObservers,
     onDiagnostic: (event) => {
       diagnostics.push(event)
     },
   })
-  const base: HookDefinition<K> = {
-    hookName,
+  const base = {
     scopeId: agent,
     ownerId: 'step-hook-provider',
-    profileId: fixture.own.profileId,
+    profileId: scope(host, 'read').principal.profileId,
     handlerId: 'default',
     capabilities: [],
     priority: 0,
@@ -95,27 +114,30 @@ export async function openStepHooks<K extends StepHook>(
     schema: { parse: () => null },
     apply(ctx, _config, owner) {
       expect(getHookRegistry(ctx)).toBe(hooks)
-      for (const { run, ...registration } of registrations)
-        registerPluginHook(ctx, owner, { ...base, ...registration }, run)
+      install((hookName, { run, ...registration }) =>
+        registerPluginHook(
+          ctx,
+          owner,
+          { ...base, ...registration, hookName },
+          run,
+        ),
+      )
       ctx.effect(() => () => {
         released = true
       })
     },
   })
-  const disposals =
-    composition === 'static'
-      ? registrations.map(
-          ({ run, ...registration }) =>
-            hooks.register({ ...base, ...registration }, run).dispose,
-        )
-      : []
-  const options = {
-    ...fixture.options,
-    core: { ...fixture.options.core, hooks },
-  }
+  const disposals: (() => Promise<void>)[] = []
+  if (composition === 'static')
+    install((hookName, { run, ...registration }) => {
+      disposals.push(
+        hooks.register({ ...base, ...registration, hookName }, run).dispose,
+      )
+    })
+  const configured = { ...options, core: { ...options.core, hooks } }
   const boot = await (composition === 'static'
-    ? createCoreBootstrap(options)
-    : createPluginBootstrap(options, {
+    ? createCoreBootstrap(configured)
+    : createPluginBootstrap(configured, {
         catalog: [plugin],
         beforeCore: [
           {
@@ -132,7 +154,6 @@ export async function openStepHooks<K extends StepHook>(
     base,
     hooks,
     diagnostics,
-    values: fixture.values,
     released: () => released,
     async close() {
       expect(await boot.shutdown(shutdown())).toMatchObject({
