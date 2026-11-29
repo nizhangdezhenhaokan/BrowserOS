@@ -106,6 +106,9 @@ type Pending = {
   readonly approval: Readonly<PendingApproval>
 }
 
+/** 供受信工具报告与原 intent 绑定的已确认失败或取消。 */
+export { toolBoundaryRejection } from './tool-dispatch'
+
 /** Core/Storage 组合提供的私有事务口。各次写入按原版本比较，连同相关事实与投影提交。 */
 export interface ToolExecutionLedger {
   /** 只有首次插入 invocationId 才返回 committed，已存在时回滚。 */

@@ -15,7 +15,10 @@
   },
   "devDependencies": {
     "@browseros/harness-credentials": "workspace:*",
-    "@browseros/harness-models": "workspace:*"
+    "@browseros/harness-fs": "workspace:*",
+    "@browseros/harness-models": "workspace:*",
+    "@browseros/harness-sandbox": "workspace:*",
+    "@browseros/harness-subprocess": "workspace:*"
   },
   "exports": {
     "./api": "./src/api.ts",

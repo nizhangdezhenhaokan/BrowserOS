@@ -1,16 +1,12 @@
 import { lstat, realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, win32 } from 'node:path'
+import { isPathInside } from '@browseros/harness-fs/scope/path-boundary'
 import { getBrowserosDir, getToolOutputDir } from '../../lib/browseros-dir'
+
+export { isPathInside }
 
 function isAbsoluteInput(inputPath: string): boolean {
   return isAbsolute(inputPath) || win32.isAbsolute(inputPath)
-}
-
-export function isPathInside(root: string, candidate: string): boolean {
-  const rel = relative(root, candidate)
-  const escapesRoot =
-    rel === '..' || rel.startsWith('../') || rel.startsWith('..\\')
-  return rel === '' || (!escapesRoot && !isAbsoluteInput(rel))
 }
 
 export async function isBrowserosStatePath(

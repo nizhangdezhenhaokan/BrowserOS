@@ -1597,3 +1597,5 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 - 2026-11-28 `createHarnessCore`、NativeLoop 模型账本和统一工具执行器接入既有观察面。已有直接构造可省略该参数。观察端口抛错与 EventStore 注入失败分别验证。[工厂测试](tests/create-harness-core.test.ts) · [双装配联调](../storage/tests/integration/observability-composition.test.ts)
 
 - 2026-11-29 无 Thread 的外部调用复用工具接纳、排他占用、派发和结算路径，只写私有工具账本。在同一事务核对授权及独立工具预算，回读时验证快照来源和原关联。 [账本](src/persistence/tool-execution-ledger.ts) · [双装配验收与来源](../storage/README.md#无-thread-的外部-mcp-私有审计)
+
+- 2026-11-29 从 Executor 现有入口公开 `toolBoundaryRejection`，供可信文件工具提交与原 intent 绑定的已确认失败或取消。工作区双装配用真实 SQLite 核对原调用的结算状态和空输出。 [Executor](src/tools/tool-executor.ts) · [验证](../storage/tests/integration/workspace-read-sqlite.test.ts)

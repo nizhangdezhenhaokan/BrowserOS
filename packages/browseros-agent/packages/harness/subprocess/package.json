@@ -1,0 +1,20 @@
+{
+  "name": "@browseros/harness-subprocess",
+  "version": "0.1.0",
+  "description": "Harness 的受管单次子进程",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "dependencies": {
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-sandbox": "workspace:*"
+  },
+  "exports": {
+    "./api": "./src/api.ts",
+    "./backends/local": "./src/backends/local.ts",
+    "./service": "./src/service.ts"
+  }
+}

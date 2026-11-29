@@ -2,6 +2,56 @@
   "verificationScope": "Local HTTP/SSE and SQLite regressions. Official deepseek-flash smoke passed in both static and Cordis source compositions.",
   "entries": [
     {
+      "id": "workspace-local-read-and-containment",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/fs/fs-local/src/fsio.ts",
+        "packages/fs/fs-sandbox/src/containment.ts"
+      ],
+      "sourceSha256": {
+        "packages/fs/fs-local/src/fsio.ts": "692aa5093ea6c75e572c776cdb9a559646d412a684419497412b17c9baf53f8d",
+        "packages/fs/fs-sandbox/src/containment.ts": "36dd20f6c63bb6a263bf9e424346d65ce34483944ab260259a37f829c54bb1ed"
+      },
+      "symbols": ["decodeUtf8", "readTextForDiff", "sameIdentity", "isPathUnder"],
+      "targetFiles": [
+        "packages/harness/fs/src/backends/local-read.ts",
+        "packages/harness/fs/src/scope/workspace-root.ts"
+      ],
+      "localChanges": "Keep bounded descriptor reads, strict UTF-8 and ancestor identity checks. Preserve original text, bind the root and descriptor to the workspace grant, recheck live scope and file version, and redact failures.",
+      "runtimeDependencies": ["node:fs", "node:path", "TextDecoder"],
+      "testMapping": [
+        "packages/harness/fs/tests/local-read.test.ts",
+        "packages/harness/storage/tests/integration/workspace-read-sqlite.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "managed-local-subprocess-close-and-output",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/subprocess/subprocess-local/src/spawn.ts",
+        "packages/util/output-retention/src/index.ts"
+      ],
+      "sourceSha256": {
+        "packages/subprocess/subprocess-local/src/spawn.ts": "3038096134defaf03f767b94fdcbb65c7103f60448f5973201732c93def72d71",
+        "packages/util/output-retention/src/index.ts": "3a11646c883fd7317c2e35526d17e570c5c6ec7b7362111668e34f83c4649403"
+      },
+      "symbols": ["spawnSubprocess", "TextRetainer", "trimTrailingPartialUtf8"],
+      "targetFiles": [
+        "packages/harness/subprocess/src/backends/local.ts",
+        "packages/harness/subprocess/src/output-retention.ts"
+      ],
+      "localChanges": "Keep separate pipe drains, exact child close and UTF-8 head retention. Use explicit environment, copy retained bytes, and scope cancellation to the direct child handle without PTY, inherited environment or spill.",
+      "runtimeDependencies": ["node:child_process", "node:events"],
+      "testMapping": [
+        "packages/harness/subprocess/tests/local.test.ts",
+        "packages/harness/storage/tests/integration/subprocess-sqlite.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
       "id": "credential-reference-and-launch-environment",
       "decision": "E+A",
       "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",

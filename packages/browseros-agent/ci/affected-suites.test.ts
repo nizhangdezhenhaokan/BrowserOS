@@ -64,6 +64,9 @@ describe('computeAffectedSuites', () => {
       'boot',
       'bundle',
       'credentials',
+      'fs',
+      'sandbox',
+      'subprocess',
     ]) {
       expect(
         suiteNames([

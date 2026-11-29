@@ -38,11 +38,13 @@ import {
 } from '@browseros/harness-observability/controller'
 import { ApprovalRespondParamsSchema } from '@browseros/harness-protocol/app/approval'
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
+import type { SandboxService } from '@browseros/harness-sandbox/api'
 import type {
   ScanStartupTurns,
   SqliteStorageOptions,
 } from '@browseros/harness-storage/api'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
+import type { SubprocessService } from '@browseros/harness-subprocess/api'
 import {
   createExternalMcpToolAccess,
   type ExternalMcpAuthority,
@@ -107,6 +109,10 @@ export type CoreBootstrapTools = {
 )
 
 export type CoreBootstrapOptions = {
+  /** 可选的 Host 租约 owner。静态和 Cordis 工具借用这一实例。 */
+  readonly sandbox?: Pick<SandboxService, 'stop' | 'drain'>
+  /** 可选的 Host 进程 owner。装配闭包中的工具借用这一实例。 */
+  readonly subprocess?: Pick<SubprocessService, 'stop' | 'drain'>
   /** Boot 为当前 Host 创建一个 controller，并负责其最终排空。 */
   readonly observability?: ObservabilityOptions
   readonly hostEpoch: HarnessCoreDependencies['hostEpoch']
@@ -262,7 +268,7 @@ export async function createCoreBootstrap(
   /** 插件装配在 Core 排空后撤销注册，SQLite 随后释放。 */
   beforeStorageClose?: () => Promise<void>,
 ): Promise<CoreBootstrap> {
-  const { hostEpoch, core, storage: settings } = options
+  const { hostEpoch, core, sandbox, subprocess, storage: settings } = options
   const clock = { now: core.clock.now.bind(core.clock) }
   const scheduleDeadline = core.scheduleDeadline.bind(core)
   const storage = await createSqliteStorage({
@@ -368,11 +374,13 @@ export async function createCoreBootstrap(
       },
     })
     const closePlugins =
-      beforeStorageClose || core.hooks || mcp
+      beforeStorageClose || core.hooks || mcp || sandbox || subprocess
         ? createShutdownTask(async () => {
             // 观察者独立于 Turn 结算，但必须在插件及 SQLite 释放前确认退出。
             await mcp?.drain()
             await core.hooks?.drain()
+            await sandbox?.drain()
+            await subprocess?.drain()
             await beforeStorageClose?.()
           }, clock.now)
         : null
@@ -396,10 +404,14 @@ export async function createCoreBootstrap(
       },
       stop() {
         mcp?.stop()
+        sandbox?.stop()
+        subprocess?.stop()
         runtime.owner.stop()
       },
       async shutdown(shutdownOptions) {
         mcp?.stop()
+        sandbox?.stop()
+        subprocess?.stop()
         const result = await runtime.owner.shutdown(shutdownOptions)
         if (result.status === 'stopped') {
           if (closePlugins) {

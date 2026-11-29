@@ -2076,6 +2076,32 @@ Windows x64 / Bun 1.4.2 下，凭据服务 4 项、Boot 作用域 1 项、DeepSe
 
 `bun run test:harness` 通过 14 个包类型检查、97 个测试文件共 3,535 项。`bun test ci/affected-suites.test.ts` 通过 17 项，凭据包变更纳入 Harness 回归选择。
 
+#### 2026-11-29 PR-09 受管本地子进程的单次执行与取消
+
+Host 按 Profile、主体、策略范围与版本登记固定命令。受信工具在 Executor 核销后转交原 intent；服务复核当前作用域、`process` 效果与命令授权，只使用已登记的绝对 executable、argv、cwd 和显式环境。Bun 本地后端声明 `trusted-local`，按原句柄观察直接子进程退出和双管道关闭。进程树回收、ACP/MCP stdio 与 OS 隔离按原阶段验收。[模块契约和上游提取](packages/harness/subprocess/README.md) · [Boot 关闭接线](packages/harness/boot/src/core-bootstrap.ts)
+
+Windows x64 / Bun 1.4.2，5 项本地真实进程测试和 12 项 SQLite/Executor 双装配测试通过。覆盖大输出的 UTF-8 字节边界、显式环境、非零退出、启动失败、超时、运行中撤销及取消后的实际退出。只读、派发前撤权、要求隔离的路径均为零启动。限时 shutdown 保留插件与 SQLite 写入资格，重试等待原关闭任务完成。Windows C6 双装配回归通过，静态 exe 的 Cordis 模块仍为零。[本地后端用例](packages/harness/subprocess/tests/local.test.ts) · [双装配用例](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+`bun run test:harness` 通过 15 个包类型检查，99 个测试文件共 3,552 项通过。`bun test ci/affected-suites.test.ts` 的 17 项通过，子进程包变更纳入 Harness 回归选择。
+
+#### 2026-11-29 PR-09 工作区只读文本文件访问与撤权
+
+Host 显式登记工作区引用和根目录，按 Profile、主体、授权范围与策略版本绑定。模型只提供相对路径，Executor 从原接纳上下文取得工作区目标，复用资源 Policy、SQLite 核销及派发前复核。文件服务以只读句柄核对实际根目录和目标身份，限制 UTF-8 正文大小。在途撤权或取消丢弃正文，原文件句柄关闭后结算，调用账本保留确定的失败或取消。协议及投影版本 1，SQLite 迁移 11。当前装配使用显式可信根，要求 OS 隔离时拒绝读取，原生目录遍历及产品工作区授权入口按 PR-15 验收。 [模块契约和上游来源](packages/harness/fs/README.md) · [工具适配](packages/harness/fs/src/tools/read-text.ts)
+
+Windows x64 / Bun 1.4.2，11 项真实文件测试和 12 项静态、Cordis 双装配 SQLite 测试通过。独立 SQLite 连接核对派发核销先于文件打开、拒绝和取消的原账本结果；真实文件句柄验证路径逃逸、在途撤权、取消和关闭。Windows C6 双产物回归通过，静态产物的 Cordis 模块为 0。 [本地文件用例](packages/harness/fs/tests/local-read.test.ts) · [双装配用例](packages/harness/storage/tests/integration/workspace-read-sqlite.test.ts)
+
+`bun run test:harness` 通过 16 个包类型检查，101 个测试文件共 3,575 项通过。CI 选择和原 Server 路径、读取、写入的定向回归合计 91 项通过。原 Server 文件工具全套的 9 项 Windows 失败集中在 Bash、find 和 grep，使用 Git 基线的原路径模块重跑时复现相同失败。
+
+#### 2026-11-29 PR-09 Sandbox 执行租约、隔离能力判定与双装配
+
+Host 在静态与 Cordis Boot 直接注入共享 Sandbox。进程和文件服务在原资源授予通过后取得执行租约，复用活跃 Turn 的 `ScopeRegistry`。能力声明分别报告文件读、文件写、网络和进程约束，现有后端仅支持 `trusted-local`，`required` 在实际 I/O 前拒绝。原授予撤销、取消或 Host 停止中断原租约，真实任务退出后释放。协议及投影版本 1，SQLite 迁移 11。原生隔离及进程树回收按 PR-15 验收。 [模块契约和上游依据](packages/harness/sandbox/README.md)
+
+Windows x64 / Bun 1.4.2，Sandbox 模块 4 项通过，文件和子进程的真实 SQLite 双装配共 26 项通过。验证 `required` 零实际打开或启动、在途读取同值重授后仍丢弃正文，以及原进程结束后尚未释放的租约继续保持插件和 SQLite 写入资格。Windows C6 双编译产物回归通过，静态 exe 的 Cordis 模块为 0。 [文件联调](packages/harness/storage/tests/integration/workspace-read-sqlite.test.ts) · [进程联调](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+`bun run test:harness` 通过 17 个包类型检查、102 个测试文件中的 3,581 项测试。CI 选择用例 17 项通过，Sandbox 包变更纳入 Harness 回归选择。
+
+Windows 子进程验收夹具为 Bun 冷启动预留时间，生产调用期限与限时停机断言沿用原规则。
+
 <a id="chapter-17"></a>
 
 ## 17. 数据切换、功能开关与旧实现退出

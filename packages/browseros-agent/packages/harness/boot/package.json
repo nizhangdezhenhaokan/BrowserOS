@@ -29,6 +29,8 @@
     "@browseros/harness-credentials": "workspace:*",
     "@browseros/harness-observability": "workspace:*",
     "@browseros/harness-protocol": "workspace:*",
-    "@browseros/harness-storage": "workspace:*"
+    "@browseros/harness-sandbox": "workspace:*",
+    "@browseros/harness-storage": "workspace:*",
+    "@browseros/harness-subprocess": "workspace:*"
   }
 }

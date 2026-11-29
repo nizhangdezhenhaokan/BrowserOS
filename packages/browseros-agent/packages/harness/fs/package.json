@@ -1,0 +1,21 @@
+{
+  "name": "@browseros/harness-fs",
+  "version": "0.1.0",
+  "description": "Harness 的受管工作区文件读取",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "dependencies": {
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-sandbox": "workspace:*"
+  },
+  "exports": {
+    "./api": "./src/api.ts",
+    "./scope/path-boundary": "./src/scope/path-boundary.ts",
+    "./service": "./src/service.ts",
+    "./tools/read-text": "./src/tools/read-text.ts"
+  }
+}

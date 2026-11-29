@@ -187,6 +187,9 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 
 ## 变更记录
 
+- 2026-11-29 接入可选的受管子进程 owner。关闭先封闭进程接纳并请求取消，等待原任务排空后释放插件和 SQLite。[受管子进程](../subprocess/README.md)
+- 2026-11-29 通过静态注册和 Cordis Fiber 注册验收工作区只读工具。两种装配共用 ScopeRegistry、资源策略和 ToolExecutor，Host 显式登记测试根。文件句柄随原工具生命周期关闭。 [文件契约](../fs/README.md) · [SQLite 双装配](../storage/tests/integration/workspace-read-sqlite.test.ts)
+- 2026-11-29 支持 Host 注入共享 Sandbox。关闭先停止新租约并发出取消信号，Core 停止后继续排空原租约，再释放插件和 SQLite。限时等待可重试同一关闭任务。 [Sandbox](../sandbox/README.md)
 - 2026-11-29 新增 Provider 凭据接线工厂，固定模型用途并复用 Turn 作用域登记判定当前执行。静态和 Cordis Provider 装配共用同一工厂。[凭据契约](../credentials/README.md) · [作用域回归](tests/resolve-model-credential.test.ts)
 - 2026-11-29 接入可信 Base 声明与 Windows Cordis 实际贡献验收。沿用原 Core 工厂、工具注册、Hook 排空和 SQLite 关闭顺序。 [装配与复用记录](../bundle/README.md)
 - 2026-11-29 分离 C6 静态与 Cordis 编译入口，共用原 Host 启停与回滚逻辑。新增实际产物依赖图核对和从临时目录独立运行的验证。 [C6 验证](../storage/tests/acceptance/verify-host.ts)

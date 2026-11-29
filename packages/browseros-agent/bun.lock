@@ -273,6 +273,7 @@
         "@browseros/harness-app-server": "workspace:*",
         "@browseros/harness-boot": "workspace:*",
         "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-fs": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
         "@browseros/shared": "workspace:*",
         "@hono/zod-validator": "^0.9.0",
@@ -424,7 +425,9 @@
         "@browseros/harness-credentials": "workspace:*",
         "@browseros/harness-observability": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
+        "@browseros/harness-sandbox": "workspace:*",
         "@browseros/harness-storage": "workspace:*",
+        "@browseros/harness-subprocess": "workspace:*",
         "@deepseek-ai/cordis": "workspace:*",
       },
     },
@@ -485,6 +488,14 @@
         "@browseros/harness-core-api": "workspace:*",
       },
     },
+    "packages/harness/fs": {
+      "name": "@browseros/harness-fs",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-sandbox": "workspace:*",
+      },
+    },
     "packages/harness/models": {
       "name": "@browseros/harness-models",
       "version": "0.1.0",
@@ -510,6 +521,13 @@
         "zod": "4.5.2",
       },
     },
+    "packages/harness/sandbox": {
+      "name": "@browseros/harness-sandbox",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+      },
+    },
     "packages/harness/storage": {
       "name": "@browseros/harness-storage",
       "version": "0.1.0",
@@ -520,7 +538,18 @@
       },
       "devDependencies": {
         "@browseros/harness-credentials": "workspace:*",
+        "@browseros/harness-fs": "workspace:*",
         "@browseros/harness-models": "workspace:*",
+        "@browseros/harness-sandbox": "workspace:*",
+        "@browseros/harness-subprocess": "workspace:*",
+      },
+    },
+    "packages/harness/subprocess": {
+      "name": "@browseros/harness-subprocess",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-sandbox": "workspace:*",
       },
     },
     "packages/onboarding-video": {
@@ -854,6 +883,8 @@
 
     "@browseros/harness-credentials": ["@browseros/harness-credentials@workspace:packages/harness/credentials"],
 
+    "@browseros/harness-fs": ["@browseros/harness-fs@workspace:packages/harness/fs"],
+
     "@browseros/harness-integrations-rust": ["@browseros/harness-integrations-rust@workspace:crates/harness-integrations"],
 
     "@browseros/harness-models": ["@browseros/harness-models@workspace:packages/harness/models"],
@@ -862,7 +893,11 @@
 
     "@browseros/harness-protocol": ["@browseros/harness-protocol@workspace:packages/harness/protocol"],
 
+    "@browseros/harness-sandbox": ["@browseros/harness-sandbox@workspace:packages/harness/sandbox"],
+
     "@browseros/harness-storage": ["@browseros/harness-storage@workspace:packages/harness/storage"],
+
+    "@browseros/harness-subprocess": ["@browseros/harness-subprocess@workspace:packages/harness/subprocess"],
 
     "@browseros/onboarding-video": ["@browseros/onboarding-video@workspace:packages/onboarding-video"],
 

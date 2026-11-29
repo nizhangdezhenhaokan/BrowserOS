@@ -486,6 +486,9 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 
 ## 变更记录
 
+- 2026-11-29 受管固定子进程双装配通过真实 Executor。独立 SQLite 读连接验证先核销再启动、拒绝不启动和限时停机期间的写入资格；用原 PID 核对取消后的实际退出。[SQLite 用例](tests/integration/subprocess-sqlite.test.ts)
+- 2026-11-29 工作区只读工具在静态与 Cordis 各通过 6 项真实 SQLite 验收。独立连接核对文件打开前的核销和原调用结果，撤权、取消与路径拒绝不向模型、公共事件或账本交付文件正文，SQLite 沿用迁移 11。 [SQLite 用例](tests/integration/workspace-read-sqlite.test.ts)
+- 2026-11-29 文件和进程双装配接入共享 Sandbox。要求 OS 隔离时零打开和零启动。原进程实际退出后仍保留在途租约时，独立连接确认 Host 继续持有 SQLite 写入资格，直到同一关闭任务完成。 [文件用例](tests/integration/workspace-read-sqlite.test.ts) · [进程用例](tests/integration/subprocess-sqlite.test.ts)
 - 2026-11-29 DeepSeek 双装配在私有 attempt 已提交后注入撤权、同值重授和读取取消，均验证零 HTTP 请求、零工具派发且原 attempt 如实结算；合成密钥只到达测试对端的授权头。[Provider SQLite 验收](tests/integration/deepseek-provider-sqlite.test.ts)
 - 2026-11-29 Windows Cordis exe 通过实际 Fiber 注册的工具与观察者跑完同一 Turn。两种 exe 的审批、持久事件、历史投影和关闭证据一致。 [CordisReady 门禁](../../../GensideAI_Native_Harness_Implementation_V1.md#cordis-ready-gate)
 - 2026-11-29 C6 验收将两种独立 exe 分别复制到临时目录执行。正式 Client 创建 Thread 后读到同一投影和首条持久事件，SQLite 迁移版本和关闭后的写入资格通过独立连接核对。 [Windows 验收](tests/acceptance/verify-host.ts)

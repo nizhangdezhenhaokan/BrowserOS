@@ -47,6 +47,7 @@ const usage = {
 export function reply(
   step: number,
   argumentsText = String(step),
+  toolName: string = defaultDefinition.name,
 ): Extract<ModelResult, { status: 'completed' }> {
   const text = { type: 'text', text: `第 ${step} 步` } as const
   return {
@@ -62,7 +63,7 @@ export function reply(
               {
                 type: 'tool-call',
                 modelCallId: `proposal-${step}`,
-                toolName: defaultDefinition.name,
+                toolName,
                 argumentsText,
               },
             ]
@@ -85,6 +86,7 @@ export function modelFixture(
     readonly firstTextGate?: Promise<void>
     readonly lastText?: string
     readonly argumentsText?: (step: number) => string
+    readonly toolName?: string
     readonly beforeStep?: (step: number) => Promise<void> | undefined
   } = {},
 ) {
@@ -95,7 +97,11 @@ export function modelFixture(
       options.onExecute?.(snapshot, request)
       const { purpose } = snapshot.call
       if (purpose.type !== 'step') throw new Error('测试期待普通模型步骤')
-      const base = reply(purpose.step, options.argumentsText?.(purpose.step))
+      const base = reply(
+        purpose.step,
+        options.argumentsText?.(purpose.step),
+        options.toolName,
+      )
       const result =
         options.lastText && purpose.step === 3
           ? ({
@@ -177,7 +183,14 @@ export function loopFixture(
   beforeHistory?: () => Promise<void>,
   host = 'native-loop-sqlite',
   toolRegistration: 'static' | 'plugin' = 'static',
-  tool?: ToolImplementation & Pick<ToolRegistrationDefinition, 'inputSchema'>,
+  tool?: ToolImplementation &
+    Pick<ToolRegistrationDefinition, 'inputSchema'> &
+    Partial<
+      Pick<
+        ToolRegistrationDefinition,
+        'effects' | 'toolName' | 'description' | 'outputSchema' | 'timeoutMs'
+      >
+    >,
   /** 真实 Provider 冒烟使用明确的生成设置和低输出预算。 */
   modelSettings?: ModelGenerationSettings,
   /** Provider 装配可传入与凭据解析共用的执行作用域。 */
@@ -185,7 +198,8 @@ export function loopFixture(
 ) {
   // 模型提议与实际注册使用相同输入 Schema，允许联调注入特定工具行为。
   const definition = {
-    ...defaultDefinition,
+    name: tool?.toolName ?? defaultDefinition.name,
+    description: tool?.description ?? defaultDefinition.description,
     inputSchema: tool?.inputSchema ?? defaultDefinition.inputSchema,
   }
   const core = coreOptions(host)
@@ -216,6 +230,7 @@ export function loopFixture(
     ...storage
   } = sqliteOptions(path, host)
   const registry = createToolRegistry()
+  const effects = tool?.effects ?? (['read'] as const)
   const values: number[] = []
   const toolDefinition: ToolRegistrationDefinition = {
     toolName: definition.name,
@@ -226,10 +241,10 @@ export function loopFixture(
     schemaVersion: 1,
     description: definition.description,
     inputSchema: definition.inputSchema,
-    outputSchema: { type: 'integer' },
-    effects: ['read'],
+    outputSchema: tool?.outputSchema ?? { type: 'integer' },
+    effects,
     requiredCapabilities: [],
-    timeoutMs: 10_000,
+    timeoutMs: tool?.timeoutMs ?? 10_000,
     concurrencyKey: null,
     idempotency: 'none',
   }
@@ -294,7 +309,7 @@ export function loopFixture(
         scopes,
         now: core.clock.now,
         async readOwnerPolicy(_live, request) {
-          // Fixture 只授权当前执行的只读计数工具，Boot 仍核对活跃作用域和最终 intent。
+          // Fixture 只授权当前工具的显式效果，Boot 仍核对活跃作用域和最终 intent。
           if (
             request.intent.descriptor.reference.registrationId !==
             toolReference().registrationId
@@ -305,7 +320,11 @@ export function loopFixture(
             policyRevision: request.intent.context.authorization.policyRevision,
             active: true,
             expiresAt: null,
-            limits: { readOnly: true, effects: ['read'], capabilities: [] },
+            limits: {
+              readOnly: effects.every((effect) => effect === 'read'),
+              effects,
+              capabilities: [],
+            },
             resourceGrants: [],
             approval:
               webSocket && request.intent.arguments === 1
@@ -338,7 +357,7 @@ export function loopFixture(
       executor: {
         registry,
         resolveScope: () => 'native-tools',
-        resolveAction: () => ({ effects: ['read'], resources: [] }),
+        resolveAction: () => ({ effects, resources: [] }),
       },
       notifyApproval: () => {},
       createDrivers(executor, persistence, observability, stepHooks) {
