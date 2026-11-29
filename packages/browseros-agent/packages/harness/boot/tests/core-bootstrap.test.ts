@@ -20,6 +20,7 @@ import {
   type HostLifecycleOptions,
 } from '@browseros/harness-boot/lifecycle/host-lifecycle'
 import { createBootStartupRecovery } from '@browseros/harness-boot/lifecycle/startup-recovery'
+import { createStaticHostLifecycle } from '@browseros/harness-boot/lifecycle/static-host-lifecycle'
 import type { StartupRecoveryVerifier } from '@browseros/harness-core/recovery/startup-recovery'
 import {
   createScopeRegistry,
@@ -56,9 +57,13 @@ describe.each(['static', 'cordis'] as const)(
   (composition) => {
     const createCoreBootstrap =
       composition === 'cordis' ? createPluginBootstrap : createStaticBootstrap
+    // 直接覆盖 C6 使用的静态入口，Cordis 仍走原组合入口。
     const createHostLifecycle = (
       options: Omit<HostLifecycleOptions, 'composition' | 'plugins'>,
-    ) => createHost({ ...options, composition })
+    ) =>
+      composition === 'static'
+        ? createStaticHostLifecycle(options)
+        : createHost({ ...options, composition })
     const hostEpoch = 'boot-test-host'
     const replacement = 'boot-test-replacement'
     const invocationId = 'boot-tool-invocation'

@@ -16,11 +16,11 @@
 
 ### C6 Windows 编译验收
 
-在 `packages/browseros-agent` 运行 `bun run test:harness:c6` 即可构建并验证。仅构建用 `bun run build:harness:c6`。目标为 `bun-windows-x64`，输出为 `dist/harness-c6/harness-host.exe`。验收进程从临时目录启动该 exe，为本次运行生成独立凭据和 SQLite 库。入口复用源码联调的 FakeModel、只读计数工具和测试主体。产品 Server 有单独的构建入口。[Host 源码](../../packages/harness/storage/tests/acceptance/host.ts) · [共享装配](../../packages/harness/storage/tests/fixtures/native-loop.ts)
+在 `packages/browseros-agent` 运行 `bun run test:harness:c6`，验收目标为 `bun-windows-x64` 的独立静态产物。仅构建使用 `bun run build:harness:c6`，生成 `dist/harness-c6/harness-host.exe` 和同名的 `.meta.json` 附件。验证器检查实际进入 exe 的源码与外部运行依赖，将 exe 复制到临时目录，为本次运行生成独立凭据和 SQLite 库。入口复用 FakeModel、只读计数工具和测试主体。 [静态入口](../../packages/harness/storage/tests/acceptance/host.ts) · [共享装配](../../packages/harness/storage/tests/acceptance/host-fixture.ts)
 
-2026-11-27 在 Windows x64、Bun 1.4.2 上验证了 Host 版本 1、协议版本 1、事件版本 1 和 SQLite 迁移 0001–0009。正式 Client 完成两阶段握手、`health/ping` 和 `capabilities/read`。握手能力与实际注册的 native-loop Driver 一致。保持 WebSocket 连接并关闭子进程标准输入后，Host 有序退出，退出码为 0。父进程重新绑定原端口，并确认 SQLite 写入资格从运行中的 Host 转为空，再由后继 owner 取得。[验收断言](../../packages/harness/storage/tests/acceptance/verify-host.ts)
+正式 Client 完成两阶段握手和健康、能力查询，创建 Thread 并读回投影与事件。验证器同时核对实际 Driver、协议版本、事件版本与 SQLite 迁移版本。保持 WebSocket 连接并关闭子进程标准输入后，Host 有序退出。验证器要求退出码 0，并核对端口重新绑定及 SQLite 写入资格由后继 owner 取得。 [验收断言](../../packages/harness/storage/tests/acceptance/verify-host.ts)
 
-2026-11-28 增加 `bun run test:harness:composition:windows`。该命令编译同一产物，再分别指定 `static` 与 `cordis` 装配验收；两次均通过上述断言。单独复验可运行 `bun packages/harness/storage/tests/acceptance/verify-host.ts dist/harness-c6/harness-host.exe cordis`。Host 根据 `HARNESS_COMPOSITION` 在启动时选择装配，默认静态；正式 Host API 的选择参数为 `composition`。[双装配实现与行为对比](../../packages/harness/boot/README.md#验证)
+2026-11-29 起，`bun run test:harness:composition:windows` 分别验证静态产物与 `dist/harness-c6/harness-host-cordis.exe`。两种 C6 装配在编译时固定，验证器从同名的 `.meta.json` 确认入口。只复验已编译的 Cordis 产物可运行 `bun packages/harness/storage/tests/acceptance/verify-host.ts dist/harness-c6/harness-host-cordis.exe cordis`。 [双装配实现与行为对比](../../packages/harness/boot/README.md#验证)
 
 ## 架构
 

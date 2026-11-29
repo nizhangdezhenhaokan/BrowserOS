@@ -8,7 +8,7 @@ GensideAI Native Harness 的持久化模块，包名为 `@browseros/harness-stor
 
 `src/api.ts` 已声明构造与生命周期契约。SQLite 层已实现连接管理、迁移、有界租用、访问范围绑定、Host 写入资格、事务上下文、统一读写协调、事件存储、Thread/Turn/Item 等仓储、提交一致性检查和固定边界历史查询。工厂已装配私有工具调用和审批仓储，覆盖首次接纳、审批决定和一次消费、排他占用、派发、结算和授权点查。上述边界已连接真实 SQLite 验证。生产 boot 的授权和外部资源隔离仍待接线。
 
-迁移清单已登记版本 1 至 10。版本 10 在同一私有工具账本保存独立 MCP 调用。版本 6 保存私有模型请求、结算和 usage，并提供一致的内部历史事实。版本 7 接入私有上下文压缩检查点的保存、顺序读取和原身份核对。版本 8 增加模型输入 token 预留和预算账户查询索引。公共工厂从 `@browseros/harness-storage/create-sqlite-storage` 导入，配置和句柄类型从 `@browseros/harness-storage/api` 导入。
+迁移清单已登记版本 1 至 11。版本 10 在同一私有工具账本保存独立 MCP 调用，版本 11 增加本地委派关联与预算预留。版本 6 保存私有模型请求、结算和 usage，并提供一致的内部历史事实。版本 7 接入私有上下文压缩检查点的保存、顺序读取和原身份核对。版本 8 增加模型输入 token 预留和预算账户查询索引。公共工厂从 `@browseros/harness-storage/create-sqlite-storage` 导入，配置和句柄类型从 `@browseros/harness-storage/api` 导入。
 
 集成测试已将真实 Core 工厂、SQLite 工厂和启动恢复接入同一个文件库，覆盖正常关闭重开及旧 Host 在独立进程中异常退出后的恢复。
 
@@ -484,6 +484,7 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 
 ## 变更记录
 
+- 2026-11-29 C6 验收将两种独立 exe 分别复制到临时目录执行。正式 Client 创建 Thread 后读到同一投影和首条持久事件，SQLite 迁移版本和关闭后的写入资格通过独立连接核对。 [Windows 验收](tests/acceptance/verify-host.ts)
 - 2026-11-29 DeepSeek 单次调用的 8 项 SQLite 双装配回归通过，沿用现有模型与工具账本。 [Models 文档](../models/README.md) · [验收](tests/integration/deepseek-provider-sqlite.test.ts)
 - 2026-11-29 Turn 通知双装配的 8 项 SQLite 回归通过，独立连接核对事件、投影、回滚和观察者退出前后的写入资格。 [验收](#turn-提交后通知的-sqlite-验收)
 - 2026-11-29 增加模型准备 Hook 的真实 SQLite 双装配测试，核对逐步收紧、派发前快照和压缩后预算。 [验收](tests/integration/model-prepare-hooks-sqlite.test.ts)

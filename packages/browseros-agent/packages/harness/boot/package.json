@@ -16,6 +16,7 @@
     "./factories/thread-tool-policy-owner": "./src/factories/thread-tool-policy-owner.ts",
     "./factories/verify-dispatch-claim": "./src/factories/verify-dispatch-claim.ts",
     "./lifecycle/host-lifecycle": "./src/lifecycle/host-lifecycle.ts",
+    "./lifecycle/static-host-lifecycle": "./src/lifecycle/static-host-lifecycle.ts",
     "./lifecycle/startup-recovery": "./src/lifecycle/startup-recovery.ts"
   },
   "dependencies": {

@@ -72,6 +72,8 @@ Host 可按本次 hostEpoch 创建 ScopeRegistry，将它传给 `core.scopeRegis
 
 从 `@browseros/harness-boot/lifecycle/host-lifecycle` 导入 `createHostLifecycle({ bootstrap, controlPlane, startupRollbackTimeoutMs, composition, plugins })`。`composition` 默认 `static`，设为 `cordis` 时调用插件装配，`plugins` 提供上述可选扩展。选择在构造时固定，每次 Host 只取得一套 Core 与 SQLite 句柄。`start()` 先等待 Core 启动检查和恢复，再调用 `controlPlane.start({ signal, getServices })`。传输完成绑定后，`phase()` 才返回 `ready`。这个状态可用于控制面就绪探测，进程存活与浏览器连接各有独立探测。
 
+只需要静态装配的编译入口从 `@browseros/harness-boot/lifecycle/static-host-lifecycle` 导入 `createStaticHostLifecycle()`。静态入口和组合入口通过同一个 `createHostRuntime()` 接管 Boot 的启停、回滚及传输排空。现有 WebSocket 对控制面类型的引用是类型导入。 [静态入口](src/lifecycle/static-host-lifecycle.ts) · [共享生命周期](src/lifecycle/host-runtime.ts)
+
 传输负责鉴权、挂载与跟踪在途请求。每次接纳 RPC、订阅或审批答复时调用 `getServices()`。返回 `null` 时拒绝接纳，返回句柄时可向当前 Core 门面或审批服务转发。挂载完成即可返回，接纳随后由就绪状态开放。
 
 `shutdown({ signal, deadlineAt })` 同步撤销就绪并请求 Core 停止，然后通知挂载取消。它等待原挂载退出，再关闭传输并等在途请求退出。传输的 `close()` 支持回收部分挂载和重试失败的关闭。Host 调用原 Boot 的 `shutdown()` 核对 Core 排空，Cordis 装配随后释放插件，再由 Storage 排空事务并释放 SQLite 写入资格。传输、Core 和插件等待接受每次调用的独立取消与期限。等待未完成时保留原资源，再次调用 `shutdown()` 可以继续核对。
@@ -175,7 +177,9 @@ Host 生命周期用例使用测试传输与真实 Core、SQLite，覆盖启动�
 
 上述 Core Bootstrap 用例全部在 `static`、`cordis` 下运行。同样参数化 [Native Loop SQLite/WS 联调](../storage/tests/integration/native-loop-sqlite.test.ts) 和新进程启动恢复。`composition-equivalence.test.ts` 对比同 fixtures 的 RPC、事件顺序和 seq、历史投影、审批与取消、模型次数及工具结果；只按一致映射规范化时间、随机 UUID 及由模型请求 UUID 派生的 invocationId，保留引用关系、参数摘要和业务内容。Cordis 路径的 Fake Tool 通过真实插件登记并交给同一 Executor，关闭后核对注册撤销。
 
-Windows 使用 `bun run test:harness:composition:windows`，同一 `dist/harness-c6/harness-host.exe` 分别以两种装配从临时目录运行。2026-11-28，Windows x64 / Bun 1.4.2 上两种装配均通过正式 Client 握手、能力公告核对、查询、退出码 0、端口重绑与 SQLite 后继 owner 接管。[编译验收命令](../../../apps/server/README.md#c6-windows-编译验收)
+Windows 使用 `bun run test:harness:c6` 验收独立静态产物。`bun run test:harness:composition:windows` 分别编译并核对静态和 Cordis 两个 exe。验证器检查实际写入产物的模块和外部依赖，把 exe 复制到临时目录运行，再核对正式 Client 握手、Thread 事实、端口重绑和 SQLite 后继 owner 接管。 [编译验收命令](../../../apps/server/README.md#c6-windows-编译验收)
+
+Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启动独立产物并等待就绪地址。DeepSeek Harness `47f943859b` 的客户端打包门禁区分运行时依赖，其进程关闭器在期限到达时强制退出。这里分别采用独立产物和依赖图证据，继续由原 Host 保留尚未确认退出的资源。运行代码提取自本仓库，Bun 元数据检查沿用仓库已有构建脚本的做法。 [Codex 进程夹具](../../../../../../codex/codex-rs/app-server/tests/common/local_websocket_exec_server.rs#L27) · [DeepSeek 依赖门禁](../../../../../../deepseek-harness/packages/client/tsdown.client.ts#L215) · [DeepSeek 进程关闭](../../../../../../deepseek-harness/apps/cli/src/process-shutdown.ts#L22) · [Bun 构建实践](../../../scripts/a2a/build-client.ts#L16)
 
 2026-11-28，`bun run test:harness` 通过 10 个包的类型检查与 3,372 项测试。新增/扩展证据包括 52 项双装配 Core Bootstrap 测试、14 项双装配 Native Loop 联调、两种新进程恢复，以及 5 项插件生命周期与行为对比测试。
 
@@ -183,6 +187,7 @@ Windows 使用 `bun run test:harness:composition:windows`，同一 `dist/harness
 
 ## 变更记录
 
+- 2026-11-29 分离 C6 静态与 Cordis 编译入口，共用原 Host 启停与回滚逻辑。新增实际产物依赖图核对和从临时目录独立运行的验证。 [C6 验证](../storage/tests/acceptance/verify-host.ts)
 - 2026-11-29 复用现有 Boot 边界验证 DeepSeek 真实 HTTP/SSE 适配器。静态与 Cordis 各四项本地 SQLite 回归通过。 [验收](../storage/tests/integration/deepseek-provider-sqlite.test.ts)
 - 2026-11-29 用两种装配验证 Turn 提交后通知和限时 shutdown，复用 Boot 的 `hooks.drain()`、插件和 SQLite 释放顺序。Windows x64 的两种独立 Host 均以退出码 0 结束，端口可重新绑定，SQLite 写入资格已释放。 [Hook 验收](../storage/tests/integration/turn-hooks-sqlite.test.ts) · [独立 Host 验收](../storage/tests/acceptance/verify-host.ts)
 - 2026-11-29 向 Native Loop 工厂传递原 Registry 的模型准备能力，复用上下文 Hook 的双装配夹具并核对超时取消期间的资源持有。 [验收](../storage/tests/integration/model-prepare-hooks-sqlite.test.ts)

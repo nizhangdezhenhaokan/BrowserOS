@@ -1,0 +1,79 @@
+import { expect, test } from 'bun:test'
+import { verifyC6Graph } from './verify-host-graph'
+
+const plugin = 'packages/harness/boot/src/plugin-bootstrap.ts'
+const fiber = 'vendor/deepseek-harness/vendor/cordis/src/fiber.ts'
+const exe = 'harness-host.exe'
+
+/** 用实际编译元数据的形状记录产出字节和 external 边。 */
+function fixture(composition: 'static' | 'cordis' = 'static') {
+  const inputs = {
+    'packages/harness/boot/src/core-bootstrap.ts': { bytesInOutput: 20 },
+    'packages/harness/boot/src/lifecycle/static-host-lifecycle.ts': {
+      bytesInOutput: 8,
+    },
+    'packages/harness/core/src/create-harness-core.ts': { bytesInOutput: 18 },
+    'apps/server/src/harness/websocket.ts': { bytesInOutput: 30 },
+    [plugin]: { bytesInOutput: composition === 'cordis' ? 8 : 0 },
+    [fiber]: { bytesInOutput: composition === 'cordis' ? 18 : 0 },
+  }
+  const entryPoint = `packages/harness/storage/tests/acceptance/${
+    composition === 'static' ? 'host.ts' : 'host-cordis.ts'
+  }`
+  const source: Parameters<typeof verifyC6Graph>[0]['inputs'] =
+    Object.fromEntries(
+      Object.keys(inputs).map((path) => [
+        path,
+        { imports: [{ path: 'bun:sqlite', external: true }] },
+      ]),
+    )
+  return {
+    inputs: source,
+    outputs: { [exe]: { entryPoint, inputs, imports: [] } },
+  }
+}
+
+test('静态产物按实际写入的字节判断依赖，允许被裁剪的模块和 Bun 内置模块', () => {
+  expect(verifyC6Graph(fixture(), exe, 'static')).toEqual({
+    modules: 4,
+    cordisModules: 0,
+  })
+})
+
+test('静态产物拒绝链接进 exe 的 Cordis，即使仍声明为静态入口', () => {
+  const graph = fixture()
+  graph.outputs[exe].inputs[fiber] = { bytesInOutput: 18 }
+  expect(() => verifyC6Graph(graph, exe, 'static')).toThrow('包含 Cordis')
+})
+
+test('两种 exe 需匹配编译入口，Cordis 路径要求框架实际进入产物', () => {
+  expect(() => verifyC6Graph(fixture(), exe, 'cordis')).toThrow('入口不符')
+  const graph = fixture('cordis')
+  expect(verifyC6Graph(graph, exe, 'cordis')).toMatchObject({
+    cordisModules: 1,
+  })
+  graph.outputs[exe].inputs[fiber] = { bytesInOutput: 0 }
+  expect(() => verifyC6Graph(graph, exe, 'cordis')).toThrow(
+    '缺少 vendored Cordis',
+  )
+})
+
+test('编译输出 imports 为空时，也拒绝输入图中的未打包运行依赖', () => {
+  const graph = fixture()
+  graph.inputs['apps/server/src/harness/websocket.ts'] = {
+    imports: [{ path: 'unbundled-package', external: true }],
+  }
+  expect(() => verifyC6Graph(graph, exe, 'static')).toThrow('未打包的运行依赖')
+})
+
+test('输入图的相对 external 目标须已进入同一产物', () => {
+  const graph = fixture('cordis')
+  graph.inputs[plugin] = {
+    imports: [{ path: './core-bootstrap.ts', external: true }],
+  }
+  expect(verifyC6Graph(graph, exe, 'cordis').cordisModules).toBe(1)
+  graph.inputs[plugin] = {
+    imports: [{ path: './missing.ts', external: true }],
+  }
+  expect(() => verifyC6Graph(graph, exe, 'cordis')).toThrow('未打包的运行依赖')
+})
