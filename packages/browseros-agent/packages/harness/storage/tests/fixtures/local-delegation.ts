@@ -10,7 +10,6 @@ import {
   createCoreBootstrap,
 } from '../../../boot/src/core-bootstrap'
 import { createPluginBootstrap } from '../../../boot/src/plugin-bootstrap'
-import { toolPlugin } from '../../../boot/tests/fixtures/tool-plugin'
 import {
   caller,
   nativeDriver,
@@ -18,6 +17,7 @@ import {
   scope,
 } from './core-sqlite-harness'
 import { loopFixture, modelFixture } from './native-loop'
+import { toolPlugin } from './tool-plugin'
 
 export type Composition = 'static' | 'cordis'
 export const childTask = {

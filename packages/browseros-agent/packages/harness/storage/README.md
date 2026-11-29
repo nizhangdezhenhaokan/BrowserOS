@@ -239,6 +239,8 @@ DeepSeek 联调的本地 HTTP/SSE 对端收到请求时，用独立连接读取 
 
 静态和 Cordis 各运行四个场景。回调从独立只读连接按 Profile、Thread、Turn 和 seq 联查 `harness_events`、`harness_turns`，核对 eventId、完整事件和 Turn 投影。故障用例在更新 running 投影时用 SQLite 触发器中止事务，开始事件和通知均为零，随后提交的中断终态可见。另覆盖等待恢复、历史读取、观察满槽、取消，以及限时关闭前后的 `harness_host_ownership.host_epoch`。本批沿用迁移 11。 [双装配用例](tests/integration/turn-hooks-sqlite.test.ts) · [提交确认故障注入](../core/tests/runtime/turn-controller.test.ts)
 
+Windows 两种 exe 共用上述独立连接断言。父进程另核对批准前派发占用为零、完成后为两条，子进程在关闭时报告一次观察回执。验证器将回执和正式 Client 读回的终态 eventId、seq、状态逐项匹配，再核对 SQLite 写入资格经过释放并由后继 owner 取得。 [提交可见性夹具](tests/fixtures/committed-turn.ts) · [独立进程验收](tests/acceptance/verify-host.ts)
+
 ### 私有上下文压缩检查点
 
 统一读写视图的 `contextCompactions` 复用 `ContextCompactionCheckpoint`，权限由当前 Profile、主体和 Thread 范围约束。`insert(checkpoint)` 在写事务中核对当前历史投影版本和实际事件水位，并以外键关联原边界事实。身份重复、来源版本已使用或事件水位过期时返回 `false`，成功时返回 `true` 表示已暂存。原历史 revision 及覆盖单元仍须由 Core 在同一写事务中复核。 [仓储](src/sqlite/repositories/context-compaction-repository.ts) · [持久化端口](../core-api/src/ports/persistence.ts)
@@ -484,6 +486,7 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 
 ## 变更记录
 
+- 2026-11-29 Windows Cordis exe 通过实际 Fiber 注册的工具与观察者跑完同一 Turn。两种 exe 的审批、持久事件、历史投影和关闭证据一致。 [CordisReady 门禁](../../../GensideAI_Native_Harness_Implementation_V1.md#cordis-ready-gate)
 - 2026-11-29 C6 验收将两种独立 exe 分别复制到临时目录执行。正式 Client 创建 Thread 后读到同一投影和首条持久事件，SQLite 迁移版本和关闭后的写入资格通过独立连接核对。 [Windows 验收](tests/acceptance/verify-host.ts)
 - 2026-11-29 DeepSeek 单次调用的 8 项 SQLite 双装配回归通过，沿用现有模型与工具账本。 [Models 文档](../models/README.md) · [验收](tests/integration/deepseek-provider-sqlite.test.ts)
 - 2026-11-29 Turn 通知双装配的 8 项 SQLite 回归通过，独立连接核对事件、投影、回滚和观察者退出前后的写入资格。 [验收](#turn-提交后通知的-sqlite-验收)

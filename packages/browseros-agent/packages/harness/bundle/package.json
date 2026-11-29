@@ -1,0 +1,13 @@
+{
+  "name": "@browseros/harness-bundle",
+  "version": "0.1.0",
+  "description": "GensideAI Harness 的可信静态插件清单",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "exports": {
+    "./base": "./src/base.ts"
+  }
+}

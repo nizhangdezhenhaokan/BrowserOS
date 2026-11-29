@@ -1,4 +1,4 @@
-/** 只规范化时间、随机 UUID 及其派生调用 ID，保留引用对应、seq 与业务字段。 */
+/** 源码与编译产物共用规范化规则，保留引用对应、seq 与业务字段。 */
 export function normalizeTranscript(value: unknown) {
   const ids = new Map<string, string>()
   const times = new Set([

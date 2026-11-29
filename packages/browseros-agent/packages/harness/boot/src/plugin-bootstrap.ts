@@ -1,3 +1,4 @@
+import { baseBundle } from '@browseros/harness-bundle/base'
 import type {
   PluginInstance,
   StaticPlugin,
@@ -8,11 +9,7 @@ import {
 } from '@browseros/harness-cordis/plugin-manager/plugin-runtime'
 import type { ToolRegistry } from '@browseros/harness-core/tools/tool-registry'
 import type { CoreBootstrap, CoreBootstrapOptions } from './core-bootstrap'
-import {
-  CORE_PLUGIN_ID,
-  CORE_SERVICE,
-  createCorePlugin,
-} from './plugins/core-plugin'
+import { CORE_SERVICE, createCorePlugin } from './plugins/core-plugin'
 
 export interface PluginBootstrapExtensions {
   readonly catalog: readonly StaticPlugin[]
@@ -58,10 +55,10 @@ export async function createPluginBootstrap(
     plugins: [
       ...(extensions?.beforeCore ?? []),
       {
-        id: CORE_PLUGIN_ID,
-        ownerId: CORE_PLUGIN_ID,
+        // Base 只声明可信入口；每个 Host 给同一个必装插件绑定自己的作用域。
+        ...baseBundle.core,
+        ownerId: baseBundle.core.id,
         scopeId: options.hostEpoch,
-        config: null,
       },
       ...(extensions?.afterCore ?? []),
     ],

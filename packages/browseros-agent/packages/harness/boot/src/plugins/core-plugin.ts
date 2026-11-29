@@ -1,3 +1,4 @@
+import { baseBundle } from '@browseros/harness-bundle/base'
 import { defineStaticPlugin } from '@browseros/harness-cordis/loader/static-plugins'
 import type { Context } from '@deepseek-ai/cordis'
 import {
@@ -6,7 +7,7 @@ import {
   createCoreBootstrap,
 } from '../core-bootstrap'
 
-export const CORE_PLUGIN_ID = 'harness-core'
+export const CORE_PLUGIN_ID = baseBundle.core.id
 export const CORE_SERVICE = 'harnessCore'
 export type CorePluginServices = Readonly<
   Pick<
@@ -35,8 +36,9 @@ export function createCorePlugin(
     id: CORE_PLUGIN_ID,
     schema: {
       parse(value: unknown) {
-        if (value !== null) throw new Error('Core 插件配置由 Boot 提供')
-        return null
+        if (value !== baseBundle.core.config)
+          throw new Error('Core 插件配置由 Base 声明')
+        return baseBundle.core.config
       },
     },
     async apply(ctx) {

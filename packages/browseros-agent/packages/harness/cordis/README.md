@@ -113,6 +113,7 @@ Windows 命令先以 bun-windows-x64 编译，再运行 dist/harness-cordis/cord
 
 ## 变更记录
 
+- 2026-11-29 独立 Cordis Host 使用可信 Base，并通过现有 Tool/Hook 绑定注册验收贡献。进程关闭时核对工具从原 Registry 消失、同一 Hook 注册键可重新登记。 [编译产物行为](../storage/tests/acceptance/host-cordis.ts) · [Base 声明](../bundle/README.md)
 - 2026-11-28 新增 Hook 服务和注册桥接，沿用 Core Registry 的类型、顺序与错误语义。新增 3 项实际 Fiber 验证，覆盖原 Turn 持有时的单独卸载、服务依赖连带卸载及启动失败后同范围重新注册。
 
 - 2026-11-28 `toolRegistry` 改为按实际工具消费者提供，支持 Boot 的 Core 服务插件。新增真实 Core/SQLite/WS 的双装配回归与 Windows 编译 Host 验收，详见 Boot 验证记录。

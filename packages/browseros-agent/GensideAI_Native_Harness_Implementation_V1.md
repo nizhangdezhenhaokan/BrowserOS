@@ -2028,6 +2028,21 @@ Windows x64 / Bun 1.4.2 的 `bun run test:harness` 通过 11 个包类型检查�
 
 CordisReady 的证据是“同一套核心实现由插件装配且原契约继续通过”，再加依赖故障回滚、scope 隔离和注册撤销测试；不能以建立若干 Plugin 类取代这些验收。
 
+<a id="cordis-ready-gate"></a>
+
+#### 2026-11-29 CordisReady 门禁记录
+
+P4 基础插件装配通过。可信 Base 声明固定必装 Core 插件入口与配置，Boot 绑定 Host scope，沿用同一 Core、SQLite、Driver、Executor 与 HookRegistry。验收工具和观察者从独立 Cordis exe 的固定测试入口注册，Host 停止时经原 Fiber 撤销。Windows x64 / Bun 1.4.2，协议、事件与投影版本 1，SQLite 迁移 11。 [Base 与上游复用](packages/harness/bundle/README.md) · [Boot 装配](packages/harness/boot/src/plugin-bootstrap.ts)
+
+| 命令 | 本次证据 |
+| --- | --- |
+| `bun run test:harness` | 13 个包类型检查通过，95 个测试文件共 3,523 项通过。新增产物图回归要求 Base、Core 薄插件和实际贡献代码写入 Cordis exe。 |
+| `bun run test:harness:composition:windows` | 独立静态 exe 实际写入 151 个模块，其中 Cordis 为 0。Cordis exe 写入 174 个模块，其中 vendored Cordis 为 8，实际包含 Base、Core 薄插件和 Tool/Hook 贡献。两个 exe 各在临时目录启动，经正式 Client 完成同一个 Turn。批准前 SQLite 派发占用为零，批准后两次工具调用成功、三次模型请求。回调经独立 SQLite 连接核对终态持久事件与 Turn 投影，两种装配各收到一次终态通知。规范化后的审批、持久事件、投影和回执相同。两种进程退出码均为 0，端口可重绑，SQLite 写入资格可由后继 owner 取得。 [进程验收](packages/harness/storage/tests/acceptance/verify-host.ts) |
+| `bun run test:harness:cordis:windows` | 独立框架 POC 验证真实 Fiber 的依赖注入、scope 隔离、异步释放、依赖故障回滚及重试。 [POC 入口](packages/harness/cordis/tests/acceptance/compiled-poc.ts) |
+| `bun test ci/affected-suites.test.ts` | 17 项通过。Base Bundle 变更纳入 Harness 回归选择。 |
+
+现有启动时装配选择继续沿用 §16.3。产品环境及凭据服务进入 PR-09，原生隔离和 Chromium 接入继续按 P6 验收，正式发行与升级回退按 P8 验收。
+
 ### 16.4 按新顺序拆分的可评审工作包
 
 | 工作包 | 可评审产物 | 明确验收 |
@@ -2146,7 +2161,7 @@ Server OTA 轮询在当前 Chromium 配置中暂时关闭，但版本管理和�
 | --- | --- | --- |
 | 真实 Profile 身份如何送到扩展/Host | 现有原生扩展 API 可取得 BrowserContext；当前 Server 单例 | 指定可信 API/IPC 契约、允许扩展及撤权机制，真实多 Profile 测试 |
 | 无 Cordis 的稳定核心 | 2026-11-29 CoreReady 通过，静态 Windows exe 的依赖图确认 Cordis 模块为零 | 已关闭，版本、命令、场景及风险记录见 §16.2 |
-| Cordis 选型和打包 | 已固定 DeepSeek Cordis 4.0.1 源码与许可证。独立 POC、Core 薄插件、Hook 桥接及 Cordis Windows 产物通过验收 | 以 §16.2 通过为前提，按 §16.3 核对插件装配与生命周期证据 |
+| Cordis 选型和打包 | 2026-11-29 CordisReady 通过，独立 Windows exe 验证可信 Base、实际插件贡献及关闭回收 | 已关闭，编译依赖图、双装配及故障证据见 §16.3 |
 | Win32 双向管道和子进程树 | 当前隐藏 CreateProcessW + ProcessController | 真实安装二进制的句柄、退出、背压、崩溃和 ACP/Python 回收测试 |
 | 观察/输入在浏览器内的复用方式 | AX/ref、CDP 与 C++ handler 已存在 | 明确每个工具底层调用及授权点；验证文档/导航/frame 竞态 |
 | run/evaluate/Python 的权限收口 | 当前 run 注入完整 BrowserSession，存在原始 CDP | 不可绕过的 SDK/网关、真正超时终止、明确进程权限模型 |

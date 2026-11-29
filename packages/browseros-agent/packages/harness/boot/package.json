@@ -20,6 +20,7 @@
     "./lifecycle/startup-recovery": "./src/lifecycle/startup-recovery.ts"
   },
   "dependencies": {
+    "@browseros/harness-bundle": "workspace:*",
     "@browseros/harness-cordis": "workspace:*",
     "@deepseek-ai/cordis": "workspace:*",
     "@browseros/harness-core": "workspace:*",

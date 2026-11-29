@@ -165,6 +165,7 @@ const PACKAGE_SUITES: Record<string, string[]> = {
   // CoreReady 验收共用整套 Harness 类型与运行时测试。
   '@browseros/harness-app-server': ['harness-storage'],
   '@browseros/harness-boot': ['harness-storage'],
+  '@browseros/harness-bundle': ['harness-storage'],
   '@browseros/harness-compaction': ['harness-storage'],
   '@browseros/harness-context': ['harness-storage'],
   '@browseros/harness-cordis': ['harness-storage'],

@@ -17,7 +17,7 @@ import {
   type CorePluginServices,
   getCoreServices,
 } from '../src/plugins/core-plugin'
-import { toolPlugin } from './fixtures/tool-plugin'
+import { toolPlugin } from '../../storage/tests/fixtures/tool-plugin'
 
 const closing = (timeout = 5000) => ({
   signal: new AbortController().signal,

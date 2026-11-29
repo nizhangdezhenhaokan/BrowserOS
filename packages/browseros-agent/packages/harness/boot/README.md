@@ -36,7 +36,7 @@
 | `toolRegistry` | 插件使用的完整注册表，启用工具时必须与 `options.tools.executor.registry` 为同一实例 |
 | `scopedServices` | 按 `scopeId` 隔离的业务服务；Core 服务必须在 Host 内共享 |
 
-未提供工具注册表时不发布对应 Cordis 服务，缺失必需依赖会拒绝装配。Core 服务发布时尚未启动，门面仍受原启动与恢复检查约束。配置、插件应用或依赖就绪检查失败会按逆序回收原注册；Core 构造成功后立即登记 effect，后续服务发布失败也会关闭原实例。
+Cordis Boot 从 Base Bundle 获取必装 Core 的标识与配置，绑定本次 Host 的 scope，并将同一 Core 工厂交给薄插件。未提供工具注册表时不发布对应 Cordis 服务，缺失必需依赖会拒绝装配。Core 服务发布时尚未启动，门面仍受原启动与恢复检查约束。配置、插件应用或依赖就绪检查失败会按逆序回收原注册；Core 构造成功后立即登记 effect，后续服务发布失败也会关闭原实例。 [Base Bundle](../bundle/README.md)
 
 正常关闭依次停止接纳、排空控制面、排空 Core 执行、逆序释放插件，最后关闭 SQLite。Core 插件的 disposer 在正常排空后只撤销服务，避免递归关闭。插件构造失败时则通过原 Core 的关闭句柄回收未启动实例。Model、Driver 与工具资源仍遵循原 owner 契约，插件贡献的注册由所属 Fiber 精确撤销。
 
@@ -177,7 +177,7 @@ Host 生命周期用例使用测试传输与真实 Core、SQLite，覆盖启动�
 
 上述 Core Bootstrap 用例全部在 `static`、`cordis` 下运行。同样参数化 [Native Loop SQLite/WS 联调](../storage/tests/integration/native-loop-sqlite.test.ts) 和新进程启动恢复。`composition-equivalence.test.ts` 对比同 fixtures 的 RPC、事件顺序和 seq、历史投影、审批与取消、模型次数及工具结果；只按一致映射规范化时间、随机 UUID 及由模型请求 UUID 派生的 invocationId，保留引用关系、参数摘要和业务内容。Cordis 路径的 Fake Tool 通过真实插件登记并交给同一 Executor，关闭后核对注册撤销。
 
-Windows 使用 `bun run test:harness:c6` 验收独立静态产物。`bun run test:harness:composition:windows` 分别编译并核对静态和 Cordis 两个 exe。验证器检查实际写入产物的模块和外部依赖，把 exe 复制到临时目录运行，再核对正式 Client 握手、Thread 事实、端口重绑和 SQLite 后继 owner 接管。 [编译验收命令](../../../apps/server/README.md#c6-windows-编译验收)
+Windows 使用 `bun run test:harness:c6` 验收独立静态产物。`bun run test:harness:composition:windows` 分别编译并核对静态和 Cordis 两个 exe。验证器检查依赖图并在各自临时目录启动产物。两个正式 Client 执行相同的审批及工具调用脚本，比较持久事件、投影、模型/工具次数与观察回执。Cordis 路径由 Fiber 注册并在关闭时撤销工具及 Turn 观察者，两种路径均核对端口重绑和 SQLite 写入资格交接。 [编译验收命令](../../../apps/server/README.md#c6-windows-编译验收)
 
 Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启动独立产物并等待就绪地址。DeepSeek Harness `47f943859b` 的客户端打包门禁区分运行时依赖，其进程关闭器在期限到达时强制退出。这里分别采用独立产物和依赖图证据，继续由原 Host 保留尚未确认退出的资源。运行代码提取自本仓库，Bun 元数据检查沿用仓库已有构建脚本的做法。 [Codex 进程夹具](../../../../../../codex/codex-rs/app-server/tests/common/local_websocket_exec_server.rs#L27) · [DeepSeek 依赖门禁](../../../../../../deepseek-harness/packages/client/tsdown.client.ts#L215) · [DeepSeek 进程关闭](../../../../../../deepseek-harness/apps/cli/src/process-shutdown.ts#L22) · [Bun 构建实践](../../../scripts/a2a/build-client.ts#L16)
 
@@ -187,6 +187,7 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 
 ## 变更记录
 
+- 2026-11-29 接入可信 Base 声明与 Windows Cordis 实际贡献验收。沿用原 Core 工厂、工具注册、Hook 排空和 SQLite 关闭顺序。 [装配与复用记录](../bundle/README.md)
 - 2026-11-29 分离 C6 静态与 Cordis 编译入口，共用原 Host 启停与回滚逻辑。新增实际产物依赖图核对和从临时目录独立运行的验证。 [C6 验证](../storage/tests/acceptance/verify-host.ts)
 - 2026-11-29 复用现有 Boot 边界验证 DeepSeek 真实 HTTP/SSE 适配器。静态与 Cordis 各四项本地 SQLite 回归通过。 [验收](../storage/tests/integration/deepseek-provider-sqlite.test.ts)
 - 2026-11-29 用两种装配验证 Turn 提交后通知和限时 shutdown，复用 Boot 的 `hooks.drain()`、插件和 SQLite 释放顺序。Windows x64 的两种独立 Host 均以退出码 0 结束，端口可重新绑定，SQLite 写入资格已释放。 [Hook 验收](../storage/tests/integration/turn-hooks-sqlite.test.ts) · [独立 Host 验收](../storage/tests/acceptance/verify-host.ts)

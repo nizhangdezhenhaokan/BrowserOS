@@ -68,7 +68,7 @@
     "build:harness:cordis": "bun build --compile --target=bun-windows-x64 ./packages/harness/cordis/tests/acceptance/compiled-poc.ts --outfile ./dist/harness-cordis/cordis-poc.exe",
     "test:harness:cordis:windows": "bun run build:harness:cordis && ./dist/harness-cordis/cordis-poc.exe",
     "test:harness:c6": "bun run build:harness:c6 && bun ./packages/harness/storage/tests/acceptance/verify-host.ts ./dist/harness-c6/harness-host.exe",
-    "test:harness:composition:windows": "bun run test:harness:c6 && bun run build:harness:c6:cordis && bun ./packages/harness/storage/tests/acceptance/verify-host.ts ./dist/harness-c6/harness-host-cordis.exe cordis",
+    "test:harness:composition:windows": "bun run build:harness:c6 && bun run build:harness:c6:cordis && bun ./packages/harness/storage/tests/acceptance/verify-host.ts ./dist/harness-c6/harness-host.exe static ./dist/harness-c6/harness-host-cordis.exe",
     "test:harness": "bun run --filter \"@browseros/harness-*\" typecheck && bun run ./scripts/run-bun-test.ts ./packages/harness",
     "test:fixtures": "bun apps/server/tests/__fixtures__/browser-fixtures/serve.ts",
     "test:main": "bun run ./scripts/run-test-suite.ts main",

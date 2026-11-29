@@ -23,7 +23,14 @@ const required = [
 ]
 const staticLifecycle =
   'packages/harness/boot/src/lifecycle/static-host-lifecycle.ts'
-const pluginBootstrap = 'packages/harness/boot/src/plugin-bootstrap.ts'
+// Cordis 产物需要同时包含可信 Base 与验收实际消费的插件桥接代码。
+const requiredCordis = [
+  'packages/harness/boot/src/plugin-bootstrap.ts',
+  'packages/harness/boot/src/plugins/core-plugin.ts',
+  'packages/harness/bundle/src/base.ts',
+  'packages/harness/cordis/src/bindings/hook-registration.ts',
+  'packages/harness/storage/tests/fixtures/tool-plugin.ts',
+]
 const cordisRuntime = 'vendor/deepseek-harness/vendor/cordis/src/'
 const cordisPaths = [
   cordisRuntime,
@@ -31,7 +38,7 @@ const cordisPaths = [
   'packages/harness/cordis/',
   'packages/harness/boot/src/plugins/',
   'packages/harness/boot/src/lifecycle/host-lifecycle.ts',
-  pluginBootstrap,
+  ...requiredCordis,
 ]
 
 const normalize = (path: string) =>
@@ -60,7 +67,7 @@ export function verifyC6Graph(
   const paths = new Set(emitted.map(([path]) => normalize(path)))
   for (const path of [
     ...required,
-    composition === 'static' ? staticLifecycle : pluginBootstrap,
+    ...(composition === 'static' ? [staticLifecycle] : requiredCordis),
   ]) {
     assert(paths.has(path), `C6 产物缺少模块 ${path}`)
   }

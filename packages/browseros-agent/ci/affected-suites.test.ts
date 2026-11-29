@@ -62,6 +62,7 @@ describe('computeAffectedSuites', () => {
       'observability',
       'app-server',
       'boot',
+      'bundle',
     ]) {
       expect(
         suiteNames([

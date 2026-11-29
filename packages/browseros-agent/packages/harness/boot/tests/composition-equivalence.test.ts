@@ -7,9 +7,9 @@ import {
   loopFixture,
   modelFixture,
 } from '../../storage/tests/fixtures/native-loop'
+import { normalizeTranscript } from '../../storage/tests/fixtures/normalize-transcript'
+import { toolPlugin } from '../../storage/tests/fixtures/tool-plugin'
 import { createHostLifecycle } from '../src/lifecycle/host-lifecycle'
-import { normalizeTranscript } from './fixtures/normalize-transcript'
-import { toolPlugin } from './fixtures/tool-plugin'
 
 async function waitFor<T>(read: () => T | undefined): Promise<T> {
   const signal = AbortSignal.timeout(5000)

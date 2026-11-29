@@ -417,6 +417,7 @@
       "name": "@browseros/harness-boot",
       "version": "0.1.0",
       "dependencies": {
+        "@browseros/harness-bundle": "workspace:*",
         "@browseros/harness-cordis": "workspace:*",
         "@browseros/harness-core": "workspace:*",
         "@browseros/harness-core-api": "workspace:*",
@@ -425,6 +426,10 @@
         "@browseros/harness-storage": "workspace:*",
         "@deepseek-ai/cordis": "workspace:*",
       },
+    },
+    "packages/harness/bundle": {
+      "name": "@browseros/harness-bundle",
+      "version": "0.1.0",
     },
     "packages/harness/client": {
       "name": "@browseros/harness-client",
@@ -823,6 +828,8 @@
     "@browseros/harness-app-server": ["@browseros/harness-app-server@workspace:packages/harness/app-server"],
 
     "@browseros/harness-boot": ["@browseros/harness-boot@workspace:packages/harness/boot"],
+
+    "@browseros/harness-bundle": ["@browseros/harness-bundle@workspace:packages/harness/bundle"],
 
     "@browseros/harness-client": ["@browseros/harness-client@workspace:packages/harness/client"],
 

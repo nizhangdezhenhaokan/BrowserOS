@@ -2,7 +2,7 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
 import type { DriverEvent } from '@browseros/harness-core-api/execution-driver'
-import type { HookMap } from '../../../core/src/hooks/hook-types'
+import { checkCommittedTurn } from '../fixtures/committed-turn'
 import {
   checkSqliteStartup,
   coreOptions,
@@ -23,36 +23,7 @@ import {
   who,
 } from '../fixtures/step-hooks'
 
-type Input = Parameters<HookMap['turn/started' | 'turn/settled']>[0]
-
-function checkCommitted(path: string, input: Input) {
-  const { event, signal } = input
-  expect(signal.aborted).toBe(false)
-  expect(
-    [input, event, event.payload, event.payload.turn].every(Object.isFrozen),
-  ).toBe(true)
-  expect(Reflect.set(event.payload.turn, 'status', 'invalid')).toBe(false)
-  const row = query(path, (db) =>
-    db
-      .query<
-        {
-          event_id: string
-          seq: number
-          event_json: string
-          turn_json: string
-        },
-        [string, string, number, string]
-      >(`SELECT e.event_id, e.seq, e.event_json, u.turn_json
-     FROM harness_events e JOIN harness_turns u USING (profile_id, thread_id)
-     WHERE e.profile_id = ? AND e.thread_id = ? AND e.seq = ? AND u.turn_id = ?`)
-      .get(event.profileId, event.threadId, event.seq, event.turnId),
-  )
-  if (!row) throw new Error('独立连接未读到已提交的事实和投影')
-  expect(row.event_id).toBe(event.eventId)
-  expect(row.seq).toBe(event.seq)
-  expect(JSON.parse(row.event_json)).toEqual(event)
-  expect(JSON.parse(row.turn_json)).toEqual(event.payload.turn)
-}
+type Input = Parameters<typeof checkCommittedTurn>[1]
 
 for (const composition of ['static', 'cordis'] as const) {
   describe(`${composition} Turn 提交后通知`, () => {
@@ -94,7 +65,7 @@ for (const composition of ['static', 'cordis'] as const) {
         }
         const trace: string[] = []
         const handler = (id: string) => (input: Input) => {
-          checkCommitted(path, input)
+          checkCommittedTurn(path, input)
           trace.push(`${input.event.type} ${id}`)
         }
         const f = await openAgentHooks(composition, options, (register) => {
@@ -203,7 +174,7 @@ for (const composition of ['static', 'cordis'] as const) {
             register(name, {
               handlerId: 'inspect',
               run(input: Input) {
-                checkCommitted(path, input)
+                checkCommittedTurn(path, input)
                 seen.push(input.event.type)
               },
             })
@@ -339,7 +310,7 @@ for (const composition of ['static', 'cordis'] as const) {
             handlerId: 'slow',
             timeoutMs: 30,
             run(input) {
-              checkCommitted(path, input)
+              checkCommittedTurn(path, input)
               expect(input.event.payload.turn.status).toBe('cancelled')
               entered.resolve(input.signal)
               return release.promise

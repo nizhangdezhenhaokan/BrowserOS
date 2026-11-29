@@ -3,6 +3,10 @@ import { verifyC6Graph } from './verify-host-graph'
 
 const plugin = 'packages/harness/boot/src/plugin-bootstrap.ts'
 const fiber = 'vendor/deepseek-harness/vendor/cordis/src/fiber.ts'
+const corePlugin = 'packages/harness/boot/src/plugins/core-plugin.ts'
+const base = 'packages/harness/bundle/src/base.ts'
+const hook = 'packages/harness/cordis/src/bindings/hook-registration.ts'
+const tool = 'packages/harness/storage/tests/fixtures/tool-plugin.ts'
 const exe = 'harness-host.exe'
 
 /** 用实际编译元数据的形状记录产出字节和 external 边。 */
@@ -16,6 +20,10 @@ function fixture(composition: 'static' | 'cordis' = 'static') {
     'apps/server/src/harness/websocket.ts': { bytesInOutput: 30 },
     [plugin]: { bytesInOutput: composition === 'cordis' ? 8 : 0 },
     [fiber]: { bytesInOutput: composition === 'cordis' ? 18 : 0 },
+    [corePlugin]: { bytesInOutput: composition === 'cordis' ? 11 : 0 },
+    [base]: { bytesInOutput: composition === 'cordis' ? 6 : 0 },
+    [hook]: { bytesInOutput: composition === 'cordis' ? 7 : 0 },
+    [tool]: { bytesInOutput: composition === 'cordis' ? 9 : 0 },
   }
   const entryPoint = `packages/harness/storage/tests/acceptance/${
     composition === 'static' ? 'host.ts' : 'host-cordis.ts'
@@ -64,6 +72,14 @@ test('编译输出 imports 为空时，也拒绝输入图中的未打包运行�
     imports: [{ path: 'unbundled-package', external: true }],
   }
   expect(() => verifyC6Graph(graph, exe, 'static')).toThrow('未打包的运行依赖')
+})
+
+test('Cordis 产物要求 Base、Core 薄插件和真实贡献桥均写入 exe', () => {
+  for (const path of [base, corePlugin, tool, hook] as const) {
+    const graph = fixture('cordis')
+    graph.outputs[exe].inputs[path] = { bytesInOutput: 0 }
+    expect(() => verifyC6Graph(graph, exe, 'cordis')).toThrow(path)
+  }
 })
 
 test('输入图的相对 external 目标须已进入同一产物', () => {

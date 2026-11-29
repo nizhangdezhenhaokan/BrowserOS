@@ -86,12 +86,15 @@ export function sqliteOptions(
   }
 }
 
+/** 接纳夹具和编译验收的 Hook 使用同一 Agent 定义 ID。 */
+export const fixtureAgentDefinitionId = 'agent-1'
+
 /** 复用真实接纳契约，只提供单个 native-loop Driver 所需的固定配置。 */
 const admissionPlan: AdmissionPlan = {
   configuration: {
     revision: 'config-1',
     profileId: principal.profileId,
-    agent: { agentDefinitionId: 'agent-1', revision: 'agent-v1' },
+    agent: { agentDefinitionId: fixtureAgentDefinitionId, revision: 'agent-v1' },
     driver: {
       kind: 'native-loop',
       capabilities,
@@ -246,10 +249,11 @@ export async function shutdownCore(
   }
 }
 
-export async function withSqliteFile(run: (path: string) => Promise<void>) {
+/** 让验收者返回读回结果，同时始终清理独立数据库。 */
+export async function withSqliteFile<T>(run: (path: string) => Promise<T>) {
   const dir = await mkdtemp(join(tmpdir(), 'harness-integration-'))
   try {
-    await run(join(dir, 'harness.sqlite'))
+    return await run(join(dir, 'harness.sqlite'))
   } finally {
     await rm(dir, { force: true, recursive: true })
   }

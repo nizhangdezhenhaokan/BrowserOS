@@ -20,7 +20,7 @@
 
 正式 Client 完成两阶段握手和健康、能力查询，创建 Thread 并读回投影与事件。验证器同时核对实际 Driver、协议版本、事件版本与 SQLite 迁移版本。保持 WebSocket 连接并关闭子进程标准输入后，Host 有序退出。验证器要求退出码 0，并核对端口重新绑定及 SQLite 写入资格由后继 owner 取得。 [验收断言](../../packages/harness/storage/tests/acceptance/verify-host.ts)
 
-2026-11-29 起，`bun run test:harness:composition:windows` 分别验证静态产物与 `dist/harness-c6/harness-host-cordis.exe`。两种 C6 装配在编译时固定，验证器从同名的 `.meta.json` 确认入口。只复验已编译的 Cordis 产物可运行 `bun packages/harness/storage/tests/acceptance/verify-host.ts dist/harness-c6/harness-host-cordis.exe cordis`。 [双装配实现与行为对比](../../packages/harness/boot/README.md#验证)
+2026-11-29 起，`bun run test:harness:composition:windows` 分别编译并运行静态产物与 `dist/harness-c6/harness-host-cordis.exe`，再比较两个进程的审批、工具派发、持久事件、投影和观察回执。Cordis exe 从可信 Base 装配 Core，使用实际 Fiber 注册只读验收工具与终态观察者。验证器从同名的 `.meta.json` 确认入口与插件代码。只复验已编译的 Cordis 产物可运行 `bun packages/harness/storage/tests/acceptance/verify-host.ts dist/harness-c6/harness-host-cordis.exe cordis`。 [双装配实现与行为对比](../../packages/harness/boot/README.md#验证)
 
 ## 架构
 

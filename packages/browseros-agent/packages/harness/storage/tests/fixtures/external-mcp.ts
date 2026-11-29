@@ -9,8 +9,8 @@ import {
   type ExternalMcpAuthority,
 } from '../../../boot/src/core-bootstrap'
 import { createPluginBootstrap } from '../../../boot/src/plugin-bootstrap'
-import { toolPlugin } from '../../../boot/tests/fixtures/tool-plugin'
 import { loopFixture, modelFixture } from './native-loop'
+import { toolPlugin } from './tool-plugin'
 
 export type Composition = 'static' | 'cordis'
 type Connection = Extract<CallerContext, { type: 'connection' }>

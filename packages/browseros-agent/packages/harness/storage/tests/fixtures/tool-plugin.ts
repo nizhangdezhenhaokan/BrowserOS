@@ -1,7 +1,7 @@
-import { registerPluginTool } from '@browseros/harness-cordis/bindings/tool-registration'
-import { defineStaticPlugin } from '@browseros/harness-cordis/loader/static-plugins'
-import { TOOL_REGISTRY_SERVICE } from '@browseros/harness-cordis/services/tool-registry-service'
-import type { loopFixture } from '../../../storage/tests/fixtures/native-loop'
+import { registerPluginTool } from '../../../cordis/src/bindings/tool-registration'
+import { defineStaticPlugin } from '../../../cordis/src/loader/static-plugins'
+import { TOOL_REGISTRY_SERVICE } from '../../../cordis/src/services/tool-registry-service'
+import type { loopFixture } from './native-loop'
 
 /** 同一 Fake Tool 在 Cordis 路径由真实 Fiber 登记并撤销。 */
 export function toolPlugin(fixture: ReturnType<typeof loopFixture>) {

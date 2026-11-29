@@ -11,8 +11,6 @@ import {
   createCoreBootstrap,
 } from '../../../boot/src/core-bootstrap'
 import { createPluginBootstrap } from '../../../boot/src/plugin-bootstrap'
-import { normalizeTranscript } from '../../../boot/tests/fixtures/normalize-transcript'
-import { toolPlugin } from '../../../boot/tests/fixtures/tool-plugin'
 import { toolBoundaryRejection } from '../../../core/src/tools/tool-dispatch'
 import type { ObservabilityOptions } from '../../../observability/src/controller'
 import {
@@ -21,6 +19,8 @@ import {
   withSqliteFile,
 } from '../fixtures/core-sqlite-harness'
 import { loopFixture, modelFixture } from '../fixtures/native-loop'
+import { normalizeTranscript } from '../fixtures/normalize-transcript'
+import { toolPlugin } from '../fixtures/tool-plugin'
 
 type Composition = 'static' | 'cordis'
 type Mode = 'healthy' | 'disabled' | 'throws' | 'full'
