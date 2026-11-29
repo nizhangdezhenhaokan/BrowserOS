@@ -70,7 +70,7 @@ Observability 是注入 Core/领域服务的窄观察面；boot/Host 单独持�
 
 `CallerContext` 的 connection 分支复用完整只读 `InitializeSession`；internal 分支携带实际主体。它们均由可信入口构造，公共请求不能选择 Profile、subject 或连接身份。internal 只表示调用来源，不自动赋予权限。
 
-通用 `ExecutionContext` 不要求 Thread/Turn，因此未来外部 MCP 单次调用无需伪造用户 Turn。`TurnExecutionContext` 才要求 `execution` 与 `lineage`，由 TurnController 在持久接纳后构造。配置与 Driver 选择由 configuration 单独声明，已接纳输入由 execution-driver 组合传递，不在上下文中混入配置覆盖参数。
+通用 `ExecutionContext` 不要求 Thread/Turn，因此外部 MCP 单次调用无需伪造用户 Turn。`TurnExecutionContext` 才要求 `execution` 与 `lineage`，由 TurnController 在持久接纳后构造。配置与 Driver 选择由 configuration 单独声明，已接纳输入由 execution-driver 组合传递，不在上下文中混入配置覆盖参数。
 
 连接身份不进入执行上下文的显式字段。执行级 signal 的控制器由运行 owner 持有；已接纳 Turn 不能直接绑定 HTTP 请求取消、WebSocket 关闭或订阅释放。取消后是否停止派发、如何等待在途调用、如何记录未知结果，须由 Core/Driver/Executor 实现。signal 的触发本身不证明副作用已回滚。
 
@@ -267,7 +267,7 @@ Core 须保证队列有界、等待期间可取消、当前权限变更会停止
 | `PersistenceOperationOptions` | 单次数据库操作的取消和控制调度选项 |
 | `PersistenceEventPosition` | 存储在事务内分配的事件格式、身份、范围、序号和时间 |
 | `PersistedTurnAdmission` | 公共 turn/start 的完整原请求、原凭据、配置及无运行句柄的执行快照 |
-| `InitialToolInvocation` | 已有 Turn 内可首次接纳的 `prepared` 工具快照 |
+| `InitialToolInvocation` | 可首次接纳的 `prepared` 工具快照，含独立 MCP 来源 |
 | `PersistedToolApproval` | 原请求、事件位置、第一份决定及一次性消费 |
 | `PersistedToolObservation` | 规范输出缺失时保留的原派发状态、错误和效果 |
 | `ModelAttemptTarget` | 原执行实例与逻辑模型请求、attempt 和用途的点查关联 |
@@ -331,7 +331,9 @@ PersistedTurnAdmission 保存完整已解析 TurnStartParams，包括原请求�
 
 `contextCompactions` 与模型账本共用事务视图，直接使用 `ContextCompactionCheckpoint`。`read` 按原检查点身份、revision 及完整来源边界确认一条记录。`list` 按持久写入顺序提供完整且有界的结果。写事务的 `insert` 只接受首次暂存，Core 在同一事务中复核完整有效历史及覆盖范围后决定提交。 [SQLite 压缩检查点仓储](../storage/README.md#私有上下文压缩检查点)
 
-`InitialToolInvocation` 从统一工具快照收窄到已有 Turn 下的首次准备记录，`intent` 和 `authorization` 为 `null`。`admit` 返回 `true` 表示在写事务中已暂存，重复 ID 返回 `false` 并由调用方决定回滚。点查按当前授权读取，可返回原 Host 的历史快照及占用证据。`advance` 比较当前快照，授权推进与必要的审批消费在同一事务提交。
+`InitialToolInvocation` 从统一工具快照收窄到首次准备记录，保留 model、tool-task 或 external-mcp 的实际来源，`intent` 和 `authorization` 为 `null`。`admit` 返回 `true` 表示在写事务中已暂存，重复 ID 返回 `false` 并由调用方决定回滚。点查按当前授权读取，可返回原 Host 的历史快照及占用证据。`advance` 比较当前快照，授权推进与必要的审批消费在同一事务提交。
+
+支持独立调用的后端提供可选 `toolInvocations.readAudit({ clientId, auditId }, revision?)`。身份和授权取自当前持久化范围，仓储在其中核对原客户端及审计引用。返回原 `hostEpoch`、最新 `snapshot` 和 `evidenceRevision` 对应的占用与效果信息。显式版本选择效果证据，最新快照与证据各自保留真实版本。 [端口](src/ports/persistence.ts) · [真实后端回归](../storage/tests/integration/external-mcp-audit-sqlite.test.ts)
 
 持久记录不包含 AbortSignal、活动资源句柄、Provider 凭据或原生 grants。历史 scope、policyRevision 和预算关联不恢复当前授权；重启核对/中断与重新授权由 Core/Storage 启动恢复负责，不由普通 read、thread/resume 或检查点读取触发。首期接纳记录只针对公共 turn/start，内部确定性工具任务和子委派的专用接纳记录尚未定义。
 
@@ -893,3 +895,5 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 - 2026-11-25 持久化端口增加可选的控制调度和提交提示，保持授权事件窗口与事务确认规则。 [契约](src/ports/persistence.ts)
 
 - 2026-11-28 补充原观察契约在本地 sink、Core 与双装配中的运行时验证范围。端口签名沿用原版。[双装配验收](../storage/tests/integration/observability-composition.test.ts)
+
+- 2026-11-29 放宽首次接纳类型以保留独立 MCP 来源，增加按原审计引用点查的可选读能力。已有仅支持 Turn 的后端可以继续实现原读面。 [编译期契约](tests/persistence.types.ts) · [运行时与来源记录](../storage/README.md#无-thread-的外部-mcp-私有审计)

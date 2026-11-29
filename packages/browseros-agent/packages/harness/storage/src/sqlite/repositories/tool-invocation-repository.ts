@@ -53,7 +53,10 @@ function timestamp(value: JsonValue): number {
 /** 保留实际执行实例及委派关联，公共 Thread 来源继续用协议 Schema 校验。 */
 function captureLineage(
   input: JsonValue,
-): InitialToolInvocation['origin']['lineage'] {
+): Exclude<
+  InitialToolInvocation['origin'],
+  { source: 'external-mcp' }
+>['lineage'] {
   if (input === null || typeof input !== 'object' || Array.isArray(input))
     throw new Error('SQLite 工具调用缺少 Turn 来源')
   const { parentTurnId, parentItemId, parentInvocationId, ...threadOrigin } =
@@ -83,6 +86,14 @@ function captureOrigin(input: JsonValue): InitialToolInvocation['origin'] {
   if (input === null || typeof input !== 'object' || Array.isArray(input))
     throw new Error('SQLite 工具调用缺少来源')
   const { source } = input
+  if (source === 'external-mcp') {
+    const data = fields(input, ['source', 'clientId', 'auditId'])
+    return {
+      source,
+      clientId: sqliteIdentity(data.clientId),
+      auditId: sqliteIdentity(data.auditId),
+    }
+  }
   if (source !== 'model' && source !== 'tool-task')
     throw new Error('SQLite 工具调用接纳需要已有 Thread 和 Turn')
   const common = ['source', 'turn', 'lineage', 'itemId'] as const
@@ -158,9 +169,12 @@ function captureInitial(input: unknown): InitialToolInvocation {
 }
 
 interface InvocationRow {
-  thread_id: string
-  turn_id: string
+  profile_id: string
+  subject_id: string
+  thread_id: string | null
+  turn_id: string | null
   host_epoch: string
+  recovered_revision: string | null
   snapshot_json: string
   dispatch_claimed: bigint
 }
@@ -168,20 +182,33 @@ interface InvocationRow {
 function readRow(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
-  invocationId: string,
-): InvocationRow | null {
-  const filter = scope.whereThreads('i')
+  target: string | { readonly auditId: string; readonly clientId: string },
+): (InvocationRow & { invocation_id: string }) | null {
+  const grant = scope.threadAccess
+  const byAudit = typeof target !== 'string'
+  if (
+    byAudit &&
+    (grant.type !== 'mcp-audit' || grant.clientId !== target.clientId)
+  )
+    return null
+  const filter =
+    grant.type === 'mcp-audit'
+      ? {
+          sql: "i.source = 'external-mcp' AND i.profile_id = ? AND i.client_id = ?",
+          bindings: [scope.scope.principal.profileId, grant.clientId],
+        }
+      : scope.whereThreads('i')
+  const column = byAudit ? 'i.audit_id' : 'i.invocation_id'
+  // 普通 Profile 授权也必须排除独立行；审计访问始终另外核对客户端和主体。
   return db
-    .query<InvocationRow, string[]>(
-      `SELECT i.thread_id, i.turn_id, i.host_epoch, i.snapshot_json, i.dispatch_claimed
-       FROM harness_tool_invocations AS i
-       WHERE ${filter.sql} AND i.subject_id COLLATE BINARY = ?
-         AND i.invocation_id COLLATE BINARY = ?`,
+    .query<InvocationRow & { invocation_id: string }, string[]>(
+      `SELECT i.* FROM harness_tool_invocations AS i WHERE ${filter.sql}
+     AND i.subject_id = ? AND ${column} = ? ${grant.type === 'mcp-audit' ? '' : 'AND i.thread_id IS NOT NULL'}`,
     )
     .get(
       ...filter.bindings,
       sqliteIdentity(scope.scope.principal.subjectId),
-      sqliteIdentity(invocationId),
+      sqliteIdentity(byAudit ? target.auditId : target),
     )
 }
 
@@ -243,12 +270,15 @@ function decodeRow(
 ): ToolInvocationSnapshot {
   const snapshot = captureSnapshot(JSON.parse(row.snapshot_json))
   if (
-    snapshot.origin.source === 'external-mcp' ||
     snapshot.invocationId !== invocationId ||
-    snapshot.origin.turn.threadId !== row.thread_id ||
-    snapshot.origin.turn.turnId !== row.turn_id ||
+    (snapshot.origin.source === 'external-mcp'
+      ? row.thread_id !== null || row.turn_id !== null
+      : snapshot.origin.turn.threadId !== row.thread_id ||
+        snapshot.origin.turn.turnId !== row.turn_id) ||
     (snapshot.intent !== null &&
-      snapshot.intent.context.hostEpoch !== row.host_epoch)
+      (snapshot.intent.context.hostEpoch !== row.host_epoch ||
+        snapshot.intent.context.principal.profileId !== row.profile_id ||
+        snapshot.intent.context.principal.subjectId !== row.subject_id))
   )
     throw new Error('SQLite 工具快照与调用或 Turn 索引不一致')
   return snapshot
@@ -258,10 +288,10 @@ function decodeRow(
 export function readSqliteToolInvocation(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
-  invocationId: string,
+  target: string,
 ) {
-  const row = readRow(db, scope, invocationId)
-  return row === null ? null : decodeRow(row, invocationId)
+  const row = readRow(db, scope, target)
+  return row === null ? null : decodeRow(row, row.invocation_id)
 }
 
 /** 在内部历史读取的同一事务中借用原工具快照解码和主体隔离。 */
@@ -279,7 +309,7 @@ export function readSqliteModelInvocations(
       (string | bigint)[]
     >(
       `WITH model_tools AS (
-         SELECT i.invocation_id, i.thread_id, i.turn_id, i.host_epoch, i.snapshot_json, i.dispatch_claimed,
+         SELECT i.invocation_id, i.profile_id, i.subject_id, i.thread_id, i.turn_id, i.host_epoch, i.recovered_revision, i.snapshot_json, i.dispatch_claimed,
                 json_array(i.turn_id, json_extract(i.snapshot_json, '$.origin.call.modelRequestId'),
                            json_extract(i.snapshot_json, '$.origin.call.attempt'))
                     IN (SELECT value FROM json_each(?)) AS covered
@@ -401,26 +431,52 @@ export function createSqliteToolInvocationReader(
   scope: SqliteAccessScope,
   context: SqliteTransactionContext,
 ): PersistenceReadView['toolInvocations'] {
+  function evidence(
+    row: InvocationRow,
+    invocationId: string,
+    revision: string,
+  ) {
+    const observation = db
+      .query<{ observation_json: string }, [string, string]>(
+        'SELECT observation_json FROM harness_tool_observations WHERE invocation_id = ? AND revision = ?',
+      )
+      .get(invocationId, sqliteIdentity(revision))
+    return {
+      claimed: row.dispatch_claimed === 1n,
+      observation:
+        observation === null
+          ? null
+          : captureObservation(JSON.parse(observation.observation_json)),
+    }
+  }
   return Object.freeze<PersistenceReadView['toolInvocations']>({
     read: (input) =>
       context.run(() => readSqliteToolInvocation(db, scope, input)),
+    readAudit: (target, revision) =>
+      context.run(() => {
+        if (
+          scope.threadAccess.type !== 'mcp-audit' ||
+          !target ||
+          typeof target !== 'object'
+        )
+          return null
+        const row = readRow(db, scope, target)
+        if (!row) return null
+        const snapshot = decodeRow(row, row.invocation_id)
+        // 原证据属于原快照版本。恢复后显式返回该版本，不重新标记证据。
+        const evidenceRevision =
+          revision ?? row.recovered_revision ?? snapshot.revision
+        return {
+          hostEpoch: row.host_epoch,
+          snapshot,
+          evidenceRevision,
+          evidence: evidence(row, row.invocation_id, evidenceRevision),
+        }
+      }),
     evidence: (invocationId, revision) =>
       context.run(() => {
         const row = readRow(db, scope, invocationId)
-        if (row === null) return null
-        const observation = db
-          .query<{ observation_json: string }, [string, string]>(
-            `SELECT observation_json FROM harness_tool_observations
-         WHERE invocation_id = ? AND revision = ?`,
-          )
-          .get(invocationId, sqliteIdentity(revision))
-        return {
-          claimed: row.dispatch_claimed === 1n,
-          observation:
-            observation === null
-              ? null
-              : captureObservation(JSON.parse(observation.observation_json)),
-        }
+        return row === null ? null : evidence(row, invocationId, revision)
       }),
   })
 }
@@ -440,7 +496,8 @@ export function createSqliteToolInvocationRepository(
       !isDeepStrictEqual(snapshot, decodeRow(row, snapshot.invocationId))
     )
       return null
-    scope.assertThreadWrite(principal.profileId, row.thread_id)
+    if (row.thread_id !== null)
+      scope.assertThreadWrite(principal.profileId, row.thread_id)
     return { snapshot, row }
   }
   return Object.freeze<PersistenceTransaction['toolInvocations']>({
@@ -448,8 +505,17 @@ export function createSqliteToolInvocationRepository(
     admit: (input) =>
       context.run(() => {
         const snapshot = captureInitial(input)
-        const { threadId, turnId } = snapshot.origin.turn
-        scope.assertThreadWrite(principal.profileId, threadId)
+        const { origin } = snapshot
+        const turn = origin.source === 'external-mcp' ? null : origin.turn
+        if (origin.source === 'external-mcp') {
+          if (
+            scope.scope.access !== 'write' ||
+            scope.threadAccess.type !== 'mcp-audit' ||
+            scope.threadAccess.clientId !== origin.clientId
+          )
+            throw new Error('独立工具调用超出审计授权')
+        } else
+          scope.assertThreadWrite(principal.profileId, origin.turn.threadId)
         // 复用 Codex 的定向冲突处理。复合外键仍会拒绝无效的 Turn 归属。
         const { changes } = db
           .query(
@@ -461,8 +527,8 @@ export function createSqliteToolInvocationRepository(
           .run(
             snapshot.invocationId,
             principal.profileId,
-            threadId,
-            turnId,
+            turn?.threadId ?? null,
+            turn?.turnId ?? null,
             sqliteIdentity(principal.subjectId),
             hostEpoch,
             JSON.stringify(snapshot),
@@ -480,7 +546,7 @@ export function createSqliteToolInvocationRepository(
           current.row.dispatch_claimed === 1n,
           scope,
         )
-        if (snapshot.intent !== null)
+        if (snapshot.intent !== null && current.row.thread_id !== null)
           context.recordToolInvocation(
             current.row.thread_id,
             snapshot.invocationId,
@@ -514,12 +580,12 @@ export function createSqliteToolInvocationRepository(
           .query(
             `UPDATE harness_tool_invocations SET dispatch_claimed = 1
          WHERE invocation_id = ? AND host_epoch = ? AND dispatch_claimed = 0
-           AND snapshot_json = ? AND EXISTS (
+           AND snapshot_json = ? AND (source = 'external-mcp' OR EXISTS (
              SELECT 1 FROM harness_turns AS t
              WHERE t.profile_id = harness_tool_invocations.profile_id
                AND t.thread_id = harness_tool_invocations.thread_id
                AND t.turn_id = harness_tool_invocations.turn_id AND t.status = 'running'
-           )`,
+           ))`,
           )
           .run(input.invocationId, hostEpoch, current.row.snapshot_json)
         return changes === 1

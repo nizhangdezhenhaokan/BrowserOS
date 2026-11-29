@@ -8,7 +8,7 @@ GensideAI Native Harness 的持久化模块，包名为 `@browseros/harness-stor
 
 `src/api.ts` 已声明构造与生命周期契约。SQLite 层已实现连接管理、迁移、有界租用、访问范围绑定、Host 写入资格、事务上下文、统一读写协调、事件存储、Thread/Turn/Item 等仓储、提交一致性检查和固定边界历史查询。工厂已装配私有工具调用和审批仓储，覆盖首次接纳、审批决定和一次消费、排他占用、派发、结算和授权点查。上述边界已连接真实 SQLite 验证。生产 boot 的授权和外部资源隔离仍待接线。
 
-迁移清单已登记版本 1 至 9。版本 6 保存私有模型请求、结算和 usage，并提供一致的内部历史事实。版本 7 接入私有上下文压缩检查点的保存、顺序读取和原身份核对。版本 8 增加模型输入 token 预留和预算账户查询索引。公共工厂从 `@browseros/harness-storage/create-sqlite-storage` 导入，配置和句柄类型从 `@browseros/harness-storage/api` 导入。
+迁移清单已登记版本 1 至 10。版本 10 在同一私有工具账本保存独立 MCP 调用。版本 6 保存私有模型请求、结算和 usage，并提供一致的内部历史事实。版本 7 接入私有上下文压缩检查点的保存、顺序读取和原身份核对。版本 8 增加模型输入 token 预留和预算账户查询索引。公共工厂从 `@browseros/harness-storage/create-sqlite-storage` 导入，配置和句柄类型从 `@browseros/harness-storage/api` 导入。
 
 集成测试已将真实 Core 工厂、SQLite 工厂和启动恢复接入同一个文件库，覆盖正常关闭重开及旧 Host 在独立进程中异常退出后的恢复。
 
@@ -80,7 +80,8 @@ storage/
 │       ├── 0006-model-attempts.sql     # 私有模型尝试和历史索引
 │       ├── 0007-context-compactions.sql # 私有压缩检查点和写入顺序索引
 │       ├── 0008-model-attempt-budget.sql # 私有模型输入预留和账户索引
-│       └── 0009-projection-indexes.sql   # 单轮 Item 读取、领域身份唯一索引和旧检查点轮转
+│       ├── 0009-projection-indexes.sql   # 单轮 Item 读取、领域身份唯一索引和旧检查点轮转
+│       └── 0010-external-mcp-audit.sql  # 无 Thread 调用、审计唯一键和原版本证据
 └── tests/
     ├── unit-of-work.test.ts           # 上下文有效期、SQLite 快照和提交结果
     ├── scope-and-host.test.ts         # 访问范围与双连接 Host 写入隔离
@@ -114,7 +115,7 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 
 `SqliteStorageOptions` 要求 boot 显式提供 `path`、`journalMode`、`busyTimeoutMs`、`hostEpoch`、`resolveAccess`、`projector`、`limits`、`now` 和 `nextEventId`。工厂在创建文件前校验配置，捕获投影版本、容量和注入的方法。文件已有 owner 时，boot 可注入 `verifyPreviousHost`，核验实际观察到的旧 Host 及授予代次。省略或拒绝核验时无法接管。
 
-`StorageAccessResolver` 接收现有 `PersistenceScope` 和操作选项。boot 注入的实现负责从可信权威核对主体、Profile、授权引用、策略版本及当前权限，拒绝时抛错。`StorageThreadAccess` 表示整个 scope Profile 或显式 Thread 列表。下文的范围绑定已实现，生产授权器由 boot 接线。
+`StorageAccessResolver` 接收现有 `PersistenceScope` 和操作选项。boot 注入的实现负责从可信权威核对主体、Profile、授权引用、策略版本及当前权限，拒绝时抛错。`StorageThreadAccess` 可授予当前 Profile 的 Thread、显式 Thread 列表，或指定客户端的 `mcp-audit` 范围。后者只授权该主体和客户端的独立调用。每笔操作都向 Host 提供的解析器重新取权。
 
 `StorageProjector` 要求 boot 注入同一 `version` 的 `projectEvent` 与 `projectItemEvent`。二者的事件入参源自现有 append 返回类型，保留嵌套只读约束，分别返回 `ThreadProjectionCheckpoint` 与 `ThreadItem`。两者须纯同步并保留输入。Item 仓储使用单 Item 投影函数核对写入，提交检查和历史查询共用完整 Thread 投影函数。仅编译的测试使用两个真实 Core 导出检查签名兼容。
 
@@ -235,17 +236,34 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 
 ### 私有工具调用仓储
 
-`toolInvocations.admit(initial)` 由当前 Host 写事务执行。已授权的写范围提供 Profile 和主体，复合外键锁定真实 Thread/Turn。仓储保存原 Host、调用来源、执行实例、Item 引用、固定工具注册、快照版本及时间。首批接纳 `model` 和 `tool-task` 的 `prepared` 快照，`intent` 与 `authorization` 均为 `null`。首次插入返回 `true`，写入以外层事务确认提交为准。重复 `invocationId` 返回 `false` 并保留原记录，由调用方选择回滚接纳事务。
+`toolInvocations.admit(initial)` 由当前 Host 写事务执行。已授权的写范围提供 Profile 和主体。Turn 来源由复合外键锁定真实 Thread/Turn。仓储保存原 Host、调用来源、执行实例、Item 引用、固定工具注册、快照版本及时间。三种来源都接纳 `prepared` 快照，`intent` 与 `authorization` 均为 `null`。首次插入返回 `true`，写入以外层事务确认提交为准。重复 `invocationId` 返回 `false` 并保留原记录，由调用方选择回滚接纳事务。
 
 `toolInvocations.read(invocationId)` 在 SQL 内限定当前 Profile、主体和授权 Thread。范围内无匹配行时返回 `null`，命中的记录会核对 JSON 与调用及 Turn 索引。当前授权可读取旧 Host 保留的记录。`advance` 比较原快照与版本，核对固定 intent 和实际授权，再推进派发或终态。`claim` 对运行中的原 Turn 一次性记录排他占用，随后才进入执行边界。输出无法规范化时，按原 `invocationId` 和快照版本另存效果证据，后续阶段推进保留该证据。
 
-`withinDispatchBudget(snapshot)` 在同一写事务内核对本次暂存占用与完整快照，再按 Profile 和原预算账户检查 `maxToolCalls`。查询只返回是否超额，计入已提交的历史占用和本次暂存占用。失败随原事务回滚。预算账户与限额由 Boot 从持久接纳记录核对。 [Boot 派发占用](../boot/README.md#派发占用核验)
+`withinDispatchBudget(snapshot)` 在同一写事务内核对本次暂存占用与完整快照，再按 Profile 和原预算账户检查 `maxToolCalls`。查询只返回是否超额，计入已提交的历史占用和本次暂存占用。失败随原事务回滚。Turn 预算账户由 Boot 按原持久接纳记录核对。独立 MCP 的预算账户与限额由自己的授权来源核对。 [Boot 派发占用](../boot/README.md#派发占用核验)
 
 ### 私有审批仓储
 
 `toolApprovals` 通过调用行绑定真实 Profile、主体、Thread、Turn 和原 Host。每次调用最多一条审批，保存完整原请求、公开事实的位置、固定 intent 版本和第一份决定。答复、撤回与对应事实同事务保存。授权推进时查询原决定、策略版本、intent 及有效期，消费记录与授权快照在同一事务提交。公共 Item 用于展示和历史读取。
 
-启动恢复可在当前授权下核对旧 Host 的快照和占用。`authorized` 且已占用，或者已处于 `dispatched`，都保留原派发窗口的证据；已退出旧 Host 的记录可供核对，接管后的新 Host 无法取得原调用的派发占用。产品的 Policy、审批等待及独立 MCP 接入在 boot 继续落实。
+启动恢复可在当前授权下核对旧 Host 的快照和占用。`authorized` 且已占用，或者已处于 `dispatched`，都保留原派发窗口的证据；已退出旧 Host 的记录可供核对，接管后的新 Host 无法取得原调用的派发占用。独立 MCP 的接管见下节。
+
+### 无 Thread 的外部 MCP 私有审计
+
+迁移 10 在原库重建工具调用及其两个引用表。来源、客户端、审计 ID 都从原快照生成，约束校验每一行。独立来源要求空 Thread/Turn、非空客户端和 Profile 内唯一的审计 ID。原 `invocationId`、占用、审批消费和按原版本保存的效果证据随事务迁移。v9 升级回归实际产生这些记录，注入非法来源后验证整笔回滚，修复后重开并核对原数据及外键。 [迁移 SQL](src/migrations/0010-external-mcp-audit.sql) · [迁移回归](tests/migrations.test.ts)
+
+`readAudit({ clientId, auditId }, revision?)` 在已授权的 SQLite 读事务中核对 Profile、主体、客户端和审计引用。结果含原 Host、当前快照、证据版本及占用和效果。Host 取得下一代写入资格时，同事务将遗留的未占用调用标记为取消，已占用且结果未明的调用标记为 `indeterminate`。已记录进入工具的调用保留 `dispatched`，只有占用证据的调用标为 `unknown`。恢复后的默认查询沿用原效果版本，也可显式指定版本。 [授权点查](src/sqlite/repositories/tool-invocation-repository.ts) · [Host 接管](src/sqlite/host-ownership.ts)
+
+本地上游核对与采用情况如下。
+
+| 上游版本及源码 | 实际采用与差异 | 验证 |
+| --- | --- | --- |
+| Codex `67f0994b53` [apply_projection](../../../../../../codex/codex-rs/thread-store/src/local/thread_history.rs#L104)、[read_thread_state_audit_rows](../../../../../../codex/codex-rs/state/src/audit.rs#L22) | 直接沿用 Harness 账本已适配的定向冲突 SQL，重复 invocation 保留原行。上游只读审计枚举 Thread 元数据，本仓库在授权 SQL 内按原主体、客户端及审计 ID 点查。 | 重复 ID、跨客户端和普通 Thread 授权隔离 |
+| Codex `67f0994b53` [streamable_http_401_challenge_is_a_tool_error_without_replay](../../../../../../codex/codex-rs/rmcp-client/tests/streamable_http_recovery.rs#L312) | 采用直接计数来验证工具没有重派的断言。这里的故障是本地 Host 硬退出，副作用计数保存在独立进程可见的文件中。 | 已占用和已进入工具两个中断窗口 |
+| DeepSeek Harness `47f943859b` [SqliteKvUnit](../../../../../../deepseek-harness/packages/storage/storage-sqlite/src/unit.ts)、[appendBatch](../../../../../../deepseek-harness/packages/session/session-persistence-sqlite/src/index.ts#L284) | 参考整批失败回滚。上游依赖 node:sqlite KV 或 Session 事件，本仓库直接复用已有 Bun SQLite 迁移事务、Host 代次和外键检查。 | v9 正常升级与损坏来源回滚 |
+| DeepSeek Harness `47f943859b` [callToolUncached / syncTools](../../../../../../deepseek-harness/packages/mcp/mcp-client/src/tools.ts#L65) | 上游负责通过 SDK 向远端派发并把工具登记到 Cordis。本次入站调用直接复用统一 ToolExecutor、Policy、注册表及排他占用，新增 Host 连接授权和私有审计查询。 | 同一用例跑静态与 Cordis，实际检查派发次数 |
+
+在 browseros-agent 目录运行 `bun test packages/harness/storage/tests/integration/external-mcp-audit-sqlite.test.ts packages/harness/storage/tests/migrations.test.ts` 可复现双装配及迁移验收。 [双装配测试](tests/integration/external-mcp-audit-sqlite.test.ts)
 
 ### 检查点仓储
 
@@ -296,7 +314,7 @@ Native Loop 通过 Controller 将正文分段提交。真实文件库与 WebSock
 
 ## 版本与迁移
 
-数据库迁移版本、事件 schemaVersion、Core projectorVersion 和分页游标版本分别管理。`manifest.ts` 将版本 1 至 7 的 SQL 作为文本内联到 Bun 构建产物。清单从 1 起按顺序对应 `user_version`，新版本追加在末尾。SQL 用 `--> statement-breakpoint` 分隔语句，每段包含一条 SQL。事务控制和文件标记由迁移器统一执行。
+数据库迁移版本、事件 schemaVersion、Core projectorVersion 和分页游标版本分别管理。`manifest.ts` 将版本 1 至 10 的 SQL 作为文本内联到 Bun 构建产物。清单从 1 起按顺序对应 `user_version`，新版本追加在末尾。SQL 用 `--> statement-breakpoint` 分隔语句，每段包含一条 SQL。事务控制和文件标记由迁移器统一执行。
 
 `migrateSqliteStorage` 要求连接已启用外键且没有活动事务。它先以 `BEGIN IMMEDIATE` 取得写锁，再检查文件头。版本 0 只接受应用标记为 0 且没有 Schema 对象的数据库。已建库要求 `application_id` 等于 `0x47485354`，当前版本直接通过，超出支持范围的版本明确失败。待应用的 SQL、首次应用标记和目标版本在同一事务提交。执行或提交失败时回滚仍活动的迁移事务，若回滚也失败，则一并抛出两种异常。连接由调用方持有，迁移失败的连接不能发布到 Core。
 
@@ -497,3 +515,5 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 - 2026-11-28 增加显式授权的 SQLite Item 投影恢复。静态及 Cordis Boot 覆盖完整日志与检查点后缀，另有跨 Thread 回滚、范围限制和冲突拒绝。Windows x64 / Bun 1.4.2 专项 6 项通过，`bun run test:harness` 通过 10 个包类型检查、85 个测试文件、3,409 项测试。复现命令为 `bun test packages/harness/storage/tests/integration/projection-rebuild.test.ts`。
 
 - 2026-11-28 补齐 CoreReady §16.2 第 10 项。静态及 Cordis 各覆盖健康、无 exporter、sink 抛错、队列满、取消、诊断关闭超时和 EventStore 写入失败。测试同时检查实际导出内容与故障时的累计缺口。全量回归通过 11 个包类型检查、87 个文件和 3,426 项测试。SQLite 协议与迁移版本沿用原版。[本地诊断](../observability/README.md)
+
+- 2026-11-29 迁移 10 接纳独立 MCP 来源，增加按授权查询、预算排他占用和 Host 接管后的原证据核对。两种装配各通过 6 个真实 SQLite 用例，覆盖进程硬退出及工具实际执行计数。 全量通过 11 个包类型检查、88 个文件和 3,439 项测试。 [验收及上游依据](#无-thread-的外部-mcp-私有审计)

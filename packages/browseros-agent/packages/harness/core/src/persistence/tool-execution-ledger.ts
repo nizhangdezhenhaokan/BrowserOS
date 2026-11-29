@@ -265,12 +265,13 @@ export function createToolExecutionLedger({
   const ledger: ToolExecutionLedger = {
     admit(input, context, signal) {
       const snapshot = checked(input)
-      const origin = turnOrigin(snapshot)
+      const { origin } = snapshot
       if (
         snapshot.intent !== null ||
-        !context.execution ||
-        !sameToolData(context.execution, origin.turn) ||
-        !sameToolData(context.lineage, origin.lineage)
+        (origin.source === 'external-mcp'
+          ? context.execution !== undefined || context.lineage !== undefined
+          : !sameToolData(context.execution, origin.turn) ||
+            !sameToolData(context.lineage, origin.lineage))
       )
         throw new Error('工具接纳与原 Turn 执行上下文不一致')
       return write(
@@ -361,9 +362,11 @@ export function createToolExecutionLedger({
           }
           if (!(await tx.toolInvocations.advance(previous, snapshot)))
             return false
-          const projection = await bindThread(tx, turnOrigin(snapshot))
-          await projection.toolCard(snapshot)
-          await projection.save()
+          if (snapshot.origin.source !== 'external-mcp') {
+            const projection = await bindThread(tx, snapshot.origin)
+            await projection.toolCard(snapshot)
+            await projection.save()
+          }
           return (
             timestamp(now()) <
             Math.min(intent.deadlineAt, pending?.expiresAt ?? Infinity)
@@ -374,13 +377,18 @@ export function createToolExecutionLedger({
     },
     claimDispatch(input, signal) {
       const snapshot = checked(input)
-      const { turn } = turnOrigin(snapshot)
+      const { origin } = snapshot
       return write(
         snapshot.intent.context,
         snapshot,
         async (tx) => {
-          const current = await tx.turns.read(turn.threadId, turn.turnId)
-          if (current?.turn.status !== 'running') return false
+          if (origin.source !== 'external-mcp') {
+            const current = await tx.turns.read(
+              origin.turn.threadId,
+              origin.turn.turnId,
+            )
+            if (current?.turn.status !== 'running') return false
+          }
           const approval = await tx.toolApprovals.read(snapshot.invocationId)
           const deadline = Math.min(
             snapshot.intent.deadlineAt,
@@ -391,6 +399,8 @@ export function createToolExecutionLedger({
           return (
             (await tx.toolInvocations.claim(snapshot)) &&
             (await verifyDispatchClaim(tx, snapshot)) &&
+            (origin.source !== 'external-mcp' ||
+              (await tx.toolInvocations.withinDispatchBudget(snapshot))) &&
             timestamp(now()) < deadline
           )
         },
@@ -403,9 +413,11 @@ export function createToolExecutionLedger({
       return write(snapshot.intent.context, snapshot, async (tx) => {
         if (!(await tx.toolInvocations.advance(previous, snapshot)))
           return false
-        const projection = await bindThread(tx, turnOrigin(snapshot))
-        await projection.toolCard(snapshot)
-        await projection.save()
+        if (snapshot.origin.source !== 'external-mcp') {
+          const projection = await bindThread(tx, snapshot.origin)
+          await projection.toolCard(snapshot)
+          await projection.save()
+        }
         return true
       })
     },
@@ -415,6 +427,7 @@ export function createToolExecutionLedger({
       return write(context, snapshot, async (tx) => {
         if (!(await tx.toolInvocations.advance(previous, snapshot)))
           return false
+        if (snapshot.origin.source === 'external-mcp') return true
         const approval = await tx.toolApprovals.read(snapshot.invocationId)
         if (snapshot.intent === null && !approval) return true
         const origin = turnOrigin(snapshot)
@@ -473,6 +486,43 @@ export function createToolExecutionLedger({
 
   return Object.freeze({
     ...ledger,
+    /** 私有审计复用 Executor 的历史快照校验，不赋予旧 Host 继续写入的能力。 */
+    async readAudit(
+      scope: Extract<PersistenceScope, { access: 'read' }>,
+      clientId: string,
+      auditId: string,
+      signal: AbortSignal,
+      revision?: string,
+    ) {
+      const target = {
+        clientId: identity(clientId),
+        auditId: identity(auditId),
+      }
+      const principal = capturePrincipal(scope.principal)
+      return persistence.read(
+        scope,
+        async (view) => {
+          if (!view.toolInvocations.readAudit)
+            throw new Error('持久化后端缺少独立工具审计读取')
+          const result = await view.toolInvocations.readAudit(target, revision)
+          if (!result) return null
+          const snapshot = captureToolInvocationSnapshot(result.snapshot)
+          if (
+            snapshot.origin.source !== 'external-mcp' ||
+            !sameToolData(snapshot.origin, {
+              source: 'external-mcp',
+              ...target,
+            }) ||
+            (snapshot.intent &&
+              (!sameToolData(snapshot.intent.context.principal, principal) ||
+                snapshot.intent.context.hostEpoch !== result.hostEpoch))
+          )
+            throw new Error('私有工具审计的来源不一致')
+          return { ...result, snapshot }
+        },
+        { signal },
+      )
+    },
     /** 审批服务只读已提交的原决定，等待与通知由调用方监督。 */
     async readApproval({
       caller,

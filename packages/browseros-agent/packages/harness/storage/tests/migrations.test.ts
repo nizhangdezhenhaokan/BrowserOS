@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, rm, rmdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createSqliteStorage } from '../src/create-sqlite-storage'
 import initialSchema from '../src/migrations/0001-harness.sql' with {
   type: 'text',
 }
@@ -24,13 +25,25 @@ import {
   type SqliteConnection,
 } from '../src/sqlite/connection'
 import { migrateSqliteStorage } from '../src/sqlite/migrate'
+import {
+  caller,
+  scope,
+  sqliteOptions,
+  withSqliteFile,
+} from './fixtures/core-sqlite-harness'
+import {
+  fakeOutput,
+  invocationId,
+  openToolHarness,
+  toolHost,
+} from './fixtures/sqlite-tool-ledger-harness'
 
 const memory = {
   path: ':memory:',
   journalMode: 'wal',
   busyTimeoutMs: 0,
 } as const
-const latestVersion = 9n
+const latestVersion = 10n
 
 function readHeader({ db }: SqliteConnection) {
   return {
@@ -192,7 +205,7 @@ test('版本 3 已接纳的调用升级后仍保留准备快照和未占用状�
       INSERT INTO harness_threads VALUES ('p','t',0,'root',0,2,NULL,'{}');
       INSERT INTO harness_events VALUES ('p','t',2,'event',1,'{}');
       INSERT INTO harness_turns VALUES ('p','t','turn','request',2,'created','{}');
-      INSERT INTO harness_tool_invocations VALUES ('call','p','t','turn','s','host','{"status":"prepared"}');
+      INSERT INTO harness_tool_invocations VALUES ('call','p','t','turn','s','host','{"origin":{"source":"tool-task","turn":{"threadId":"t","turnId":"turn","agentInstanceId":"agent"},"lineage":{"type":"root"},"itemId":"card"},"status":"prepared"}');
     `)
     migrateSqliteStorage(connection)
     expect(readHeader(connection).user_version).toBe(latestVersion)
@@ -204,7 +217,8 @@ test('版本 3 已接纳的调用升级后仍保留准备快照和未占用状�
         .get(),
     ).toEqual({
       invocation_id: 'call',
-      snapshot_json: '{"status":"prepared"}',
+      snapshot_json:
+        '{"origin":{"source":"tool-task","turn":{"threadId":"t","turnId":"turn","agentInstanceId":"agent"},"lineage":{"type":"root"},"itemId":"card"},"status":"prepared"}',
       dispatch_claimed: 0n,
     })
     expect(db.query('SELECT * FROM harness_tool_approvals').all()).toEqual([])
@@ -234,9 +248,9 @@ test('版本 4 的已占用调用纳入预算索引，原证据保留', async ()
       INSERT INTO harness_events VALUES ('p','t',2,'event',1,'{}');
       INSERT INTO harness_turns VALUES ('p','t','turn','request',2,'running','{}');
       INSERT INTO harness_tool_invocations VALUES (
-        'claimed','p','t','turn','s','old-host','{"intent":{"context":{"budget":{"accountId":"root"}}}}',1
+        'claimed','p','t','turn','s','old-host','{"origin":{"source":"tool-task","turn":{"threadId":"t","turnId":"turn","agentInstanceId":"agent"},"lineage":{"type":"root"},"itemId":"card"},"intent":{"context":{"budget":{"accountId":"root"}}}}',1
       ), (
-        'unclaimed','p','t','turn','s','old-host','{"intent":{"context":{"budget":{"accountId":"root"}}}}',0
+        'unclaimed','p','t','turn','s','old-host','{"origin":{"source":"tool-task","turn":{"threadId":"t","turnId":"turn","agentInstanceId":"agent"},"lineage":{"type":"root"},"itemId":"card"},"intent":{"context":{"budget":{"accountId":"root"}}}}',0
       );
     `)
     migrateSqliteStorage(connection)
@@ -275,7 +289,7 @@ test('版本 5 升级保留原工具记录，模型历史不会从旧摘要补�
       INSERT INTO harness_threads VALUES ('p','t',0,'root',0,2,NULL,'{}');
       INSERT INTO harness_events VALUES ('p','t',2,'event',1,'{}');
       INSERT INTO harness_turns VALUES ('p','t','turn','request',2,'completed','{}');
-      INSERT INTO harness_tool_invocations VALUES ('tool','p','t','turn','s','host','{}',1);
+      INSERT INTO harness_tool_invocations VALUES ('tool','p','t','turn','s','host','{"origin":{"source":"tool-task","turn":{"threadId":"t","turnId":"turn","agentInstanceId":"agent"},"itemId":"card","lineage":{"type":"root"}}}',1);
     `)
     migrateSqliteStorage(connection)
     expect(readHeader(connection).user_version).toBe(latestVersion)
@@ -371,6 +385,122 @@ test('版本 8 升级逐 Thread 和投影版本轮转旧检查点，所有原事
   } finally {
     connection.close()
   }
+})
+
+test('v9 工具、原审批、占用与逐版本效果外键随来源迁移，非法来源整批回滚', async () => {
+  await withSqliteFile(async (path) => {
+    // 用真实执行产生审批消费、占用及单独保留的效果证据，再装入固定的 v9 表结构。
+    const sourcePath = `${path}.source`
+    const harness = await openToolHarness(sourcePath, {
+      approvalRequired: true,
+      execute: async () => ({ ...fakeOutput, value: 'invalid' }),
+      async wait(ledger, request, signal) {
+        const { approvalId, threadId, turnId, invocationId } = request
+        const receipt = await ledger.respondApproval(
+          caller(toolHost),
+          {
+            approvalId,
+            threadId,
+            turnId,
+            invocationId,
+            decision: 'approve_once',
+          },
+          signal,
+        )
+        if (receipt.status !== 'committed') throw new Error('缺少旧审批决定')
+        return receipt.value
+      },
+    })
+    const source = async () => {
+      try {
+        const run = harness.executor.execute(harness.request)
+        await run.finished
+        const snapshot = await harness.executor.read(harness.query)
+        if (snapshot?.status !== 'dispatched') throw new Error('缺少原工具效果')
+        const approval = await harness.ledger.readApproval(harness.query)
+        const evidence = await harness.storage.persistence.read(
+          scope(toolHost, 'read'),
+          (v) => v.toolInvocations.evidence(invocationId, snapshot.revision),
+        )
+        if (!approval?.consumption) throw new Error('缺少旧审批消费')
+        const consumptionId = approval.consumption.consumptionId
+        expect(evidence).toMatchObject({
+          claimed: true,
+          observation: { effects: fakeOutput.effects },
+        })
+        return { snapshot, approval, evidence, consumptionId }
+      } finally {
+        await harness.close()
+      }
+    }
+    const expected = await source()
+    const original = await openSqliteConnection({ ...memory, path })
+    const db = original.db
+    try {
+      for (const migration of harnessMigrations.slice(0, 9))
+        for (const stmt of migration.split('--> statement-breakpoint'))
+          db.query(stmt).run()
+      db.exec('PRAGMA application_id = 0x47485354; PRAGMA user_version = 9')
+      db.query('ATTACH DATABASE ? AS fixture').run(sourcePath)
+      for (const table of [
+        'harness_threads',
+        'harness_events',
+        'harness_turns',
+      ])
+        db.exec(`INSERT INTO main.${table} SELECT * FROM fixture.${table}`)
+      db.exec(
+        'INSERT INTO main.harness_tool_invocations SELECT invocation_id,profile_id,thread_id,turn_id,subject_id,host_epoch,snapshot_json,dispatch_claimed FROM fixture.harness_tool_invocations',
+      )
+      for (const table of [
+        'harness_tool_approvals',
+        'harness_tool_observations',
+      ])
+        db.exec(`INSERT INTO main.${table} SELECT * FROM fixture.${table}`)
+      db.exec('DETACH fixture')
+      db.exec(
+        "INSERT INTO harness_tool_invocations SELECT 'bad',profile_id,thread_id,turn_id,subject_id,host_epoch,'{}',0 FROM harness_tool_invocations",
+      )
+      expect(() => migrateSqliteStorage(original)).toThrow()
+      expect(readHeader(original).user_version).toBe(9n)
+      expect(
+        db.query('SELECT consumption_id FROM harness_tool_approvals').values(),
+      ).toEqual([[expected.consumptionId]])
+      db.exec("DELETE FROM harness_tool_invocations WHERE invocation_id='bad'")
+      migrateSqliteStorage(original)
+      expect(readHeader(original).user_version).toBe(10n)
+      expect(
+        db
+          .query(
+            'SELECT source, client_id,audit_id FROM harness_tool_invocations',
+          )
+          .get(),
+      ).toEqual({ source: 'model', client_id: null, audit_id: null })
+      expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+    } finally {
+      original.close()
+    }
+    const storage = await createSqliteStorage(sqliteOptions(path, 'current'))
+    try {
+      const recovered = await storage.persistence.read(
+        scope('current', 'read'),
+        async (view) => ({
+          snapshot: await view.toolInvocations.read(invocationId),
+          approval: await view.toolApprovals.read(invocationId),
+          evidence: await view.toolInvocations.evidence(
+            invocationId,
+            expected.snapshot.revision,
+          ),
+        }),
+      )
+      expect(recovered).toEqual({
+        snapshot: expected.snapshot,
+        approval: expected.approval,
+        evidence: expected.evidence,
+      })
+    } finally {
+      await storage.owner.close()
+    }
+  })
 })
 
 test('拒绝未来版本并保留其 Schema 和版本', async () => {

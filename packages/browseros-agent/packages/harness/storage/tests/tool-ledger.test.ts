@@ -178,7 +178,9 @@ describe('SQLite 私有工具账本', () => {
     ).rejects.toThrow('授权已撤销')
 
     storage.db
-      .query("UPDATE harness_tool_invocations SET snapshot_json = '{}'")
+      .query(
+        "UPDATE harness_tool_invocations SET snapshot_json = json_remove(snapshot_json, '$.status')",
+      )
       .run()
     for (const scope of [
       withThread('other-thread'),

@@ -323,7 +323,7 @@ UI 通过公开 `startTurn` 接纳根文本 Turn。内部定时任务和本地�
 - **数据模型。** 共用 `harness_tool_invocations` 与按 `(invocationId, revision)` 定位的效果证据。工具行增加持久来源分支，`model` 和 `tool-task` 要求非空 `thread_id/turn_id` 及真实复合外键。只有 `external-mcp` 允许两列均为 NULL，且必须有 `client_id/audit_id`。SQL 约束与仓储同时核对来源索引和原快照。外部调用只进入私有审计查询，以当前主体、客户端及明确的审计授权解析引用。普通 Thread 读范围仅覆盖关联 Turn 的记录，独立审计不生成 Thread 事件，按调用主体和私有保留策略管理。迁移后保留既有 invocationId、占用标记、审批和效果证据的外键，按原快照回填来源并校验完整性。
 - **派发与恢复。** 扩展 `InitialToolInvocation` 接纳独立来源，复用原准备、授权、排他占用、派发和结算约束。原始记录与写入资格确认后才可派发。在同一占用事务中按可信账户核验调用预算，外部账户按独立授权解析。首期需要人工审批的独立调用在派发前拒绝，待审计身份绑定的审批契约落地后再开放。重复原调用身份只核对已存记录，对已占用或提交未知的调用只回读原 `invocationId/auditId`。旧 Host 已退出后，无法证实结果的派发保留其证据和 `indeterminate` 状态。
 
-当前来源类型已声明，`InitialToolInvocation`、工具账本和 SQLite 仍要求真实 Turn。上述来源约束、独立审计授权与占用预算要先实现，再接入外部 MCP 适配器。 [来源类型](packages/harness/core-api/src/ports/tool-executor.ts#L86) · [工具账本](packages/harness/core/src/persistence/tool-execution-ledger.ts#L76) · [现行迁移](packages/harness/storage/src/migrations/0003-tool-invocations.sql)
+SQLite v10 和两种 Boot 装配已实现独立调用。Host 通过 `externalMcp.execute` 接纳，使用 `externalMcp.read` 按原审计引用和当前权限核对结果。HTTP/stdio 适配器及其生产连接认证在 §12.4 接入。 [可信入口](packages/harness/boot/src/factories/external-mcp-tool-access.ts) · [工具账本](packages/harness/core/src/persistence/tool-execution-ledger.ts) · [迁移 10](packages/harness/storage/src/migrations/0010-external-mcp-audit.sql)
 
 <a id="chapter-6"></a>
 
@@ -601,7 +601,7 @@ interface HarnessEvent {
 | `harness_turns` | id、thread_id、client_request_id、status、driver、config_revision、预算及时间；Thread/clientRequestId 唯一 |
 | `harness_events` | event_id、thread_id、seq、schema_version、type、payload；Thread/seq 唯一 |
 | `harness_items` | Item 当前投影、最后应用 seq；可由事件重建 |
-| `harness_tool_invocations` | invocation_id、Profile/主体、来源、参数摘要、授权版本、占用和结果。Turn 来源使用复合外键，规划中的独立 MCP 来源使用审计键，见 §5.2.1 |
+| `harness_tool_invocations` | invocation_id、Profile/主体、来源、参数摘要、授权版本、占用和结果。Turn 来源使用复合外键，独立 MCP 来源使用 Profile 内唯一审计键，见 §5.2.1 |
 | `harness_tool_approvals` | approval_id、invocation_id、审批范围、有效期、决定及消费状态。现有审批依赖真实 Thread 和 Turn |
 | `harness_checkpoints` | thread_id、through_seq、projector_version、投影快照 |
 | `harness_schedule_occurrences` | schedule_id、计划时间/人工触发键、状态、job_run_id/turn_id；时间槽去重 |
@@ -1957,7 +1957,9 @@ CoreReady 表示契约和执行行为已形成稳定基线，不要求冻结未�
 
 第 10 项验收使用 Windows x64 / Bun 1.4.2。`bun run test:harness` 通过 11 个包类型检查、87 个测试文件和 3,426 项测试。`bun run test:harness:composition:windows` 验证两个独立 Host 均正常退出、端口可重新绑定且 SQLite owner 已释放。
 
-Core API 冻结前的独立 MCP 审计与本地委派事务用例仍待核对。真实 Provider 冒烟及 P6 的 Chromium 扩展 Profile 绑定、原生授权与 OS 隔离另行验收。CoreReady 总门禁保持待核验，P4 以总门禁通过为起点。
+**2026-11-29 独立 MCP 私有审计验收通过。** 静态与 Cordis 各执行 6 个真实 SQLite 场景。独立调用的 Thread、Turn、Item 和公共事件均为零。按原审计引用重连可读，跨客户端、主体及 Profile 查询均隔离。占用后硬退出的工具实际执行 0 次，工具进入后、结果提交前硬退出的实际执行 1 次，接管后两者均未再次派发。SQLite v9 升级保留旧 Turn 调用、原审批消费和版本化效果证据。 Windows x64 / Bun 1.4.2 的 `bun run test:harness` 通过 11 个包的类型检查、88 个文件、3,439 项测试。`bun run test:harness:composition:windows` 验证两种装配的独立产物均可正常退出并释放端口和 SQLite 写入资格。 [双装配回归](packages/harness/storage/tests/integration/external-mcp-audit-sqlite.test.ts) · [迁移回归](packages/harness/storage/tests/migrations.test.ts) · [上游复用与复现命令](packages/harness/storage/README.md#无-thread-的外部-mcp-私有审计)
+
+Core API 冻结前的本地委派事务及第 8 项其余 Hook 仍待验收。真实 Provider 冒烟及 P6 的 Chromium 扩展 Profile 绑定、原生授权与 OS 隔离另行验收。CoreReady 总门禁保持待核验，P4 以总门禁通过为起点。
 
 ### 16.3 第二阶段：在稳定核心外接 Cordis
 

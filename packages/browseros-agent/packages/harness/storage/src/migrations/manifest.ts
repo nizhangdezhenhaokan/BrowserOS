@@ -19,6 +19,8 @@ import projectionIndexes from './0009-projection-indexes.sql' with {
   type: 'text',
 }
 
+import externalAudit from './0010-external-mcp-audit.sql' with { type: 'text' }
+
 /** Bun 将 SQL 内联到构建产物。数组位置从 1 起对应 user_version，只在末尾增加迁移。 */
 export const harnessMigrations = Object.freeze([
   initialSchema,
@@ -30,4 +32,5 @@ export const harnessMigrations = Object.freeze([
   contextCompactions,
   modelAttemptBudget,
   projectionIndexes,
+  externalAudit,
 ])

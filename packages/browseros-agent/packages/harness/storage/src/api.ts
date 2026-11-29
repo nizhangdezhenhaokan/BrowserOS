@@ -22,6 +22,7 @@ export type SqliteJournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
 
 /** 可信解析结果只缩小 scope 所属 Profile 的可访问 Thread 范围，不替换主体或访问种类。 */
 export type StorageThreadAccess =
+  | { readonly type: 'mcp-audit'; readonly clientId: string }
   | { readonly type: 'profile' }
   | {
       readonly type: 'threads'

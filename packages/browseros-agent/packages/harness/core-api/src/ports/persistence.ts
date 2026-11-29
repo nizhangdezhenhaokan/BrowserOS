@@ -134,12 +134,11 @@ export interface PersistedTurnAdmission {
   >
 }
 
-/** 首次接纳只保存已有 Turn 内的准备快照，后续才写入完整 intent 和授权。 */
+/** 首次接纳保存真实来源的准备快照，后续才写入完整 intent 和授权。 */
 export type InitialToolInvocation = Extract<
   ToolInvocationSnapshot,
   { status: 'prepared' }
 > & {
-  readonly origin: Exclude<ToolInvocationOrigin, { source: 'external-mcp' }>
   readonly intent: null
 }
 
@@ -319,8 +318,21 @@ export interface PersistenceReadView {
   readonly toolInvocations: {
     /** 原 Host 的历史记录可读，未找到当前范围内的记录时返回 null。 */
     readonly read: (
-      invocationId: ToolInvocationSnapshot['invocationId'],
+      invocationId: string,
     ) => Promise<ToolInvocationSnapshot | null>
+    /** 私有审计能力由支持独立调用的后端提供。客户端来自已认证连接，Storage 另核对当前授权。 */
+    readonly readAudit?: (
+      target: { readonly clientId: string; readonly auditId: string },
+      revision?: string,
+    ) => Promise<{
+      readonly hostEpoch: string
+      readonly snapshot: ToolInvocationSnapshot
+      readonly evidenceRevision: string
+      readonly evidence: {
+        readonly claimed: boolean
+        readonly observation: PersistedToolObservation | null
+      }
+    } | null>
     /** 恢复查询保留排他占用和指定快照版本上的作用证据。 */
     readonly evidence: (
       invocationId: ToolInvocationSnapshot['invocationId'],

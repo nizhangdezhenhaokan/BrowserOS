@@ -537,7 +537,7 @@ TurnController 在异步接纳开始前 `captureTurn(signal)` 固定 Registry re
 
 `createPolicyService()` 实现 core-api 的 `evaluate()` 和 `revalidateDispatch()`。它复用 Executor 已规范化的最终 intent 并核对活上下文、执行实例、委派、固定注册及期限。Host 的 `resolvePolicy` 对每次调用提供绑定真实主体、原授权和资源范围、实际 intent 及有效版本的权威规则。当前 scope 和已核实的祖先逐层约束效果、能力及精确资源。任一只读约束只允许 `read` 效果。硬性拒绝优先于审批，缺失或无效规则返回脱敏拒绝。 [实现](src/policy/policy-service.ts) · [契约](../core-api/src/ports/policy.ts)
 
-需要人工批准时，准备评估返回权威提供的脱敏文案和收紧后的期限。派发复核在同一只读事务内核对原 `authorized` 快照、已确认占用、无既有操作观察及必要的原消费，再重新读取当前策略。策略换版、撤权、能力或资源约束收紧及新的审批要求均可阻止实际调用。Executor 紧邻调用复核注册和取消，域适配器在实际资源点继续授权。产品 Host 仍需接入权威策略来源和审批等待。独立 MCP 的派发复核依赖后续无 Thread 的持久化范围。 [策略单测](tests/policy/policy-service.test.ts) · [真实 SQLite 组合](../storage/tests/integration/tool-ledger-sqlite.test.ts)
+需要人工批准时，准备评估返回权威提供的脱敏文案和收紧后的期限。派发复核在同一只读事务内核对原 `authorized` 快照、已确认占用、无既有操作观察及必要的原消费，再重新读取当前策略。策略换版、撤权、能力或资源约束收紧及新的审批要求均可阻止实际调用。Executor 紧邻调用复核注册和取消，域适配器在实际资源点继续授权。产品 Host 仍需接入权威策略来源和审批等待。独立 MCP 复用同一复核流程，Host 在独立授权范围内核对客户端、资源和预算。 [策略单测](tests/policy/policy-service.test.ts) · [真实 SQLite 组合](../storage/tests/integration/tool-ledger-sqlite.test.ts)
 
 本轮直接复用固定注册查找、工具上下文和 JSON 快照校验、原生信号合成及 `HarnessPersistence.read`。从 `tool-result.ts` 开放原 intent 校验供 Policy 使用，并让 `tool-dispatch.ts` 的准备评估与审批绑定校验兼供两处调用。 [intent 及快照校验](src/tools/tool-result.ts) · [原准备绑定校验](src/tools/tool-dispatch.ts) · [信号合成](src/tools/tool-signals.ts)
 
@@ -1119,7 +1119,7 @@ TurnController 在最终授权通过后、调用 Driver 前同步登记作用域
 
 ## 后续顺序与边界
 
-PR-04 已将统一 Executor 接到 SQLite 私有调用和审批账本，并通过 Boot 接入由 Host 注入的准备与派发权威读面。Boot 提供 SQLite 审批等待、根 Turn 派发预算核验和启动恢复编排。产品 Host 提供经过鉴权的通知路由及完整可信恢复工作集。独立 MCP 的无 Thread 授权范围、Thread 创建未知的可信交接及完整 Host 退出顺序随对应入口接线。 [Boot 审批等待](../boot/README.md#审批通知与等待) · [Boot 启动恢复](../boot/README.md#启动恢复)
+PR-04 已将统一 Executor 接到 SQLite 私有调用和审批账本，并通过 Boot 接入由 Host 注入的准备与派发权威读面。Boot 提供 SQLite 审批等待、根 Turn 派发预算核验和启动恢复编排。产品 Host 提供经过鉴权的通知路由及完整可信恢复工作集。独立 MCP 的执行和审计使用 Host 连接的独立授权范围。Thread 创建结果未知时的可信交接仍待接线。 [Boot 审批等待](../boot/README.md#审批通知与等待) · [Boot 启动恢复](../boot/README.md#启动恢复)
 
 Boot 已接入普通根 Turn 的 SQLite 派发归属和 `maxToolCalls` 核验。NativeLoopDriver 已串接普通模型步骤和工具批次，真实 SQLite 闭环通过 FakeModel 与测试工具验证。真实 Provider、产品工具与 App Server 传输随产品装配接线。 [NativeLoopDriver](#nativeloopdriver) · [Boot 静态装配](../boot/README.md#core-启停装配)
 
@@ -1534,3 +1534,5 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 - 2026-11-26 Core 从实际 Driver 注册表暴露冻结描述，Boot 与 WebSocket 握手消费同一来源。真实 Native Loop 集成核对 `approvalBridge=false` 及独立平台审批答复。 [Core 工厂](src/create-harness-core.ts) · [WebSocket 验证](../storage/tests/integration/native-loop-sqlite.test.ts)
 
 - 2026-11-28 `createHarnessCore`、NativeLoop 模型账本和统一工具执行器接入既有观察面。已有直接构造可省略该参数。观察端口抛错与 EventStore 注入失败分别验证。[工厂测试](tests/create-harness-core.test.ts) · [双装配联调](../storage/tests/integration/observability-composition.test.ts)
+
+- 2026-11-29 无 Thread 的外部调用复用工具接纳、排他占用、派发和结算路径，只写私有工具账本。在同一事务核对授权及独立工具预算，回读时验证快照来源和原关联。 [账本](src/persistence/tool-execution-ledger.ts) · [双装配验收与来源](../storage/README.md#无-thread-的外部-mcp-私有审计)

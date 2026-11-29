@@ -2,6 +2,7 @@
 
 import type {
   HarnessPersistence,
+  InitialToolInvocation,
   PersistedTurnAdmission,
   PersistenceDecision,
   PersistenceEventPosition,
@@ -51,6 +52,12 @@ type DistinctWriteResults = {
 /** 公共协议记录继续复用；只读数组中的元素也保持只读。 */
 export type ProtocolCoverage = [
   Assert<DistinctWriteResults>,
+  Assert<
+    Same<
+      InitialToolInvocation['origin']['source'],
+      'model' | 'tool-task' | 'external-mcp'
+    >
+  >,
   Assert<
     Same<
       Extract<PersistenceWriteResult<string>, { status: 'failed' }>['cause'],
@@ -122,6 +129,10 @@ export async function consumeRead(
       await view.turns.read('thread-1', 'turn-1')
       await view.items.read('thread-1', 'item-1')
       await view.admissions.find('thread-1', 'request-1')
+      await view.toolInvocations.readAudit?.(
+        { auditId: 'audit-1', clientId: 'client-1' },
+        'revision-1',
+      )
       await view.events.read({
         threadId: 'thread-1',
         afterSeq: 0,
@@ -309,6 +320,12 @@ export function rejectInvalidReads(view: PersistenceReadView): void {
   view.threads.list({ profileId: 'other-profile' })
   // @ts-expect-error 工具点查只接收 invocationId，归属来自 scope。
   view.toolInvocations.read('invocation-1', 'other-profile')
+  view.toolInvocations.readAudit?.({
+    auditId: 'audit-1',
+    clientId: 'client-1',
+    // @ts-expect-error 审计主体只能由可信的持久化范围指定。
+    subjectId: 'other',
+  })
   // @ts-expect-error 事件页不使用不透明列表 cursor。
   view.events.read({ threadId: 'thread-1', afterSeq: 0, cursor: 'opaque' })
   // @ts-expect-error 历史 cursor 不能使用数字事件序号。

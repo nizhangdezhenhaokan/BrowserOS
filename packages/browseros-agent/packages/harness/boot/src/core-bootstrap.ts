@@ -44,6 +44,10 @@ import type {
 } from '@browseros/harness-storage/api'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import {
+  createExternalMcpToolAccess,
+  type ExternalMcpAuthority,
+} from './factories/external-mcp-tool-access'
+import {
   createResolveToolPolicy,
   type ResolveToolPolicyDependencies,
 } from './factories/resolve-tool-policy'
@@ -57,9 +61,12 @@ import { createShutdownTask } from './lifecycle/shutdown-task'
 type Drivers = HarnessCoreDependencies['drivers']
 type WaitForApproval = ToolExecutorDependencies['waitForApproval']
 
+export type { ExternalMcpAuthority } from './factories/external-mcp-tool-access'
+
 export type CoreBootstrapApprovals = ToolApprovalLedger
 
 export type CoreBootstrapTools = {
+  readonly externalMcp?: ExternalMcpAuthority
   /** 必须由当前 Host 提供权威查询，准备与最终派发共用这一个来源。 */
   readonly readCurrent: ResolveToolPolicyDependencies['readCurrent']
   readonly ledger: Omit<ToolExecutionLedgerDependencies, 'persistence' | 'now'>
@@ -125,6 +132,10 @@ export type BootstrapShutdownResult =
     })
 
 export interface CoreBootstrap {
+  /** 仅可信连接适配器可取得此独立工具入口。 */
+  readonly externalMcp:
+    | ReturnType<typeof createExternalMcpToolAccess>['access']
+    | null
   readonly readStats: ObservabilityController['readStats']
   /** Core 实际装配的静态 Driver 描述。 */
   readonly driverDescriptors: HarnessCore['driverDescriptors']
@@ -153,11 +164,16 @@ function composeTools(
   observability: Observability,
 ) {
   const access = tools.ledger
+  const external = tools.externalMcp
   const ledger = createToolExecutionLedger({
     persistence,
     now: clock.now,
     resolveAccess: access.resolveAccess.bind(access),
-    verifyDispatchClaim: access.verifyDispatchClaim.bind(access),
+    verifyDispatchClaim: (tx, snapshot) =>
+      snapshot.origin.source === 'external-mcp'
+        ? (external?.verifyDispatchClaim(tx, snapshot) ??
+          Promise.resolve(false))
+        : access.verifyDispatchClaim(tx, snapshot),
   })
   const executor = tools.executor
   const registry = {
@@ -170,7 +186,10 @@ function composeTools(
     resolvePolicy: createResolveToolPolicy({
       hostEpoch,
       now: clock.now,
-      readCurrent: tools.readCurrent.bind(tools),
+      readCurrent: (request) =>
+        request.binding.origin.source === 'external-mcp'
+          ? (external?.readCurrent(request) ?? Promise.resolve(null))
+          : tools.readCurrent(request),
     }),
   })
   const { waitForApproval, approvals } = tools.notifyApproval
@@ -208,6 +227,14 @@ function composeTools(
       : { onSettled: executor.onSettled.bind(executor) }),
   })
   return {
+    mcp: external
+      ? createExternalMcpToolAccess(
+          hostEpoch,
+          external,
+          toolExecutor,
+          ledger.readAudit,
+        )
+      : null,
     drivers: tools.createDrivers(toolExecutor, persistence, observability),
     approvals,
   }
@@ -245,7 +272,7 @@ export async function createCoreBootstrap(
       clock.now,
     )
     controller = diagnostics
-    const { drivers, approvals } = options.tools
+    const { drivers, approvals, mcp } = options.tools
       ? composeTools(
           options.tools,
           hostEpoch,
@@ -255,7 +282,7 @@ export async function createCoreBootstrap(
           core.hooks,
           diagnostics.observability,
         )
-      : { drivers: options.drivers, approvals: null }
+      : { drivers: options.drivers, approvals: null, mcp: null }
     const checkStartup = core.checkStartup.bind(core)
     const approvalSignal = new AbortController().signal
     const respondApproval: CoreBootstrap['respondApproval'] = approvals
@@ -325,22 +352,36 @@ export async function createCoreBootstrap(
       },
     })
     const closePlugins =
-      beforeStorageClose || core.hooks
+      beforeStorageClose || core.hooks || mcp
         ? createShutdownTask(async () => {
             // 观察者独立于 Turn 结算，但必须在插件及 SQLite 释放前确认退出。
+            await mcp?.drain()
             await core.hooks?.drain()
             await beforeStorageClose?.()
           }, clock.now)
         : null
     return Object.freeze<CoreBootstrap>({
+      externalMcp: mcp?.access ?? null,
       readStats: diagnostics.readStats,
       facade: runtime.facade,
       driverDescriptors: runtime.driverDescriptors,
       approvals,
       respondApproval,
-      start: runtime.start,
-      stop: runtime.owner.stop,
+      start() {
+        const task = runtime.start()
+        if (mcp)
+          void task.then(
+            () => mcp.start(),
+            () => {},
+          )
+        return task
+      },
+      stop() {
+        mcp?.stop()
+        runtime.owner.stop()
+      },
       async shutdown(shutdownOptions) {
+        mcp?.stop()
         const result = await runtime.owner.shutdown(shutdownOptions)
         if (result.status === 'stopped') {
           if (closePlugins) {

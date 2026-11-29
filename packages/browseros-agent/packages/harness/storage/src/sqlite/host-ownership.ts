@@ -102,6 +102,19 @@ export async function acquireSqliteHostOwnership(
       `)
       .run(hostEpoch, previous.generation, previous.host_epoch)
     if (result.changes !== 1) throw new Error('SQLite Host 写入资格已变化')
+    // 成功交接的同一事务关闭旧独立调用，原占用及其版本上的效果证据保持可查。
+    db.query(`UPDATE harness_tool_invocations SET
+      recovered_revision = json_extract(snapshot_json,'$.revision'),
+      snapshot_json = json_set(snapshot_json,
+        '$.revision', lower(hex(randomblob(16))),
+        '$.updatedAt', max(json_extract(snapshot_json,'$.updatedAt'), CAST(unixepoch('subsec') * 1000 AS INTEGER)),
+        '$.status', CASE dispatch_claimed WHEN 1 THEN 'indeterminate' ELSE 'cancelled' END,
+        '$.dispatch', CASE WHEN dispatch_claimed = 0 THEN 'not-dispatched'
+          WHEN json_extract(snapshot_json,'$.status') = 'dispatched' THEN 'dispatched' ELSE 'unknown' END,
+        '$.output', NULL,
+        '$.error', json_object('code','host-interrupted','message','原 Host 已退出'))
+      WHERE source = 'external-mcp'
+        AND json_extract(snapshot_json,'$.status') IN ('prepared','authorized','dispatched')`).run()
     return previous.generation + 1n
   })
 

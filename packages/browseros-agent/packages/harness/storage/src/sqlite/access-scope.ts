@@ -83,6 +83,13 @@ export function captureSqliteScope(input: PersistenceScope): PersistenceScope {
 
 function captureThreadAccess(input: unknown): StorageThreadAccess {
   const value = record(JsonValueSchema.parse(input))
+  if (value.type === 'mcp-audit') {
+    assertFields(value, ['type', 'clientId'])
+    return Object.freeze({
+      type: 'mcp-audit',
+      clientId: sqliteIdentity(value.clientId),
+    })
+  }
   if (value.type === 'profile') {
     assertFields(value, ['type'])
     return Object.freeze({ type: 'profile' })
@@ -135,7 +142,10 @@ export async function resolveSqliteAccessScope(
 
   function requireThread(threadId: string): string {
     const id = sqliteIdentity(threadId)
-    if (allowedIds !== undefined && !allowedIds.has(id))
+    if (
+      threadAccess.type === 'mcp-audit' ||
+      (allowedIds !== undefined && !allowedIds.has(id))
+    )
       throw new Error('SQLite Thread 超出授权范围')
     return id
   }
@@ -145,6 +155,7 @@ export async function resolveSqliteAccessScope(
     threadAccess,
     whereThreads(alias?: string): ScopePredicate {
       const prefix = columnPrefix(alias)
+      if (threadAccess.type === 'mcp-audit') return { sql: '0', bindings: [] }
       const profile = `${prefix}profile_id COLLATE BINARY = ?`
       return Object.freeze({
         sql:

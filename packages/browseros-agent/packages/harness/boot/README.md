@@ -110,6 +110,12 @@ Host 将 `scopes` 传给 `core.scopeRegistry`，将 `readCurrent` 传给 `tools.
 
 普通根 Turn 使用 `createReadCurrentToolPolicy()`。Host 把同一 ScopeRegistry 同时传给 Core 和查询工厂。准备和派发各调用一次 `readOwnerPolicy(live, request)`，由资源 owner 按当前登记及最终动作核验授权范围，一次返回匹配调用的绑定、当前策略版本、能力与效果限制、具体资源授予和脱敏审批要求。相关规则变化由资源 owner 更新版本。查询捕获回执，然后按对象身份复核原始登记。读操作在途发生撤销、同名重注册、取消或超期时返回 `null`。委派和独立 MCP 由各自的权威来源核对。
 
+### 无 Thread 的外部 MCP
+
+Host 配置 `tools.externalMcp` 后，在 `boot.start()` 成功后向可信连接适配器提供 `boot.externalMcp`。两种装配使用同一工厂。Host 的 `authorize(caller, operation)` 从已认证连接解析 Profile、主体、客户端、独立预算、期限、资源范围和容量。执行和审计分别授权。Host 的 `readCurrent` 为准备与最终派发提供当前策略，`verifyDispatchClaim` 在写事务中确认账户及授权。Storage 的 `resolveAccess` 从同一权威范围返回匹配客户端的 `mcp-audit` 授予。 [入口及契约](src/factories/external-mcp-tool-access.ts) · [装配](src/core-bootstrap.ts)
+
+`execute(caller, { tool, arguments, signal })` 分配 `auditId` 和 `invocationId`，并返回既有 ToolExecutor 的 `run`。句柄在持久接纳前即可取得，接纳结果由运行事件报告。重连后用 `read(caller, auditId, signal, revision?)` 核对原调用。需要人工审批时在派发前拒绝。Host 停止接纳时中断独立调用，等待原 `run.finished` 后再释放插件及 SQLite。限时等待可返回 `incomplete`，后续关闭继续等待同一任务。生产 HTTP/stdio 适配器属于传输接入阶段。 [双装配与硬退出测试](../storage/tests/integration/external-mcp-audit-sqlite.test.ts)
+
 ```ts
 import { createReadCurrentToolPolicy } from '@browseros/harness-boot/factories/read-current-tool-policy'
 
@@ -191,3 +197,5 @@ Windows 使用 `bun run test:harness:composition:windows`，同一 `dist/harness
 - 2026-11-26 Host 控制面读取 Boot 装配的 Driver 描述，WebSocket 配置从实际注册派生能力。 [Host 服务](src/lifecycle/host-lifecycle.ts)
 
 - 2026-11-28 向两种装配接入同一观察控制器，每个 Host 独立拥有队列和关闭任务。`stopped` 增加 `diagnostics`，已有 Driver 工厂可以继续忽略第三个参数。验收覆盖后端关闭逾期、迟到拒绝和重复关闭。[双装配验收](../storage/tests/integration/observability-composition.test.ts)
+
+- 2026-11-29 静态与 Cordis Boot 接入独立 MCP 的连接授权、工具执行、审计读取和限时关闭。两个真实硬退出窗口验证恢复以原审计为准。 [验收及上游依据](../storage/README.md#无-thread-的外部-mcp-私有审计)
