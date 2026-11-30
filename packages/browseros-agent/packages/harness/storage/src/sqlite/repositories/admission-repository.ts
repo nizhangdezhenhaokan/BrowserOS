@@ -2,6 +2,7 @@ import type {
   DriverConfigurationSnapshot,
   TurnConfigurationSnapshot,
 } from '@browseros/harness-core-api/configuration'
+import { parseNativeDriverData } from '@browseros/harness-core-api/configuration-data'
 import type { ExecutionBudget } from '@browseros/harness-core-api/execution-context'
 import type {
   PersistedTurnAdmission,
@@ -64,7 +65,7 @@ function captureDriver(input: JsonValue): DriverConfigurationSnapshot {
     capabilities: input.capabilities,
   })
   if (kind === 'native-loop') {
-    const { model } = fields(input, ['kind', 'capabilities', 'model'])
+    const { model, skills } = parseNativeDriverData(input)
     const { providerId, providerRevision, modelId } = fields(model, [
       'providerId',
       'providerRevision',
@@ -73,6 +74,7 @@ function captureDriver(input: JsonValue): DriverConfigurationSnapshot {
     return {
       kind,
       capabilities,
+      ...(skills ? { skills } : {}),
       model: {
         providerId: reference(providerId),
         providerRevision: reference(providerRevision),

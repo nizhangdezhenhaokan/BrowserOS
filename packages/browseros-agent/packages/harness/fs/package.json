@@ -14,6 +14,8 @@
   },
   "exports": {
     "./api": "./src/api.ts",
+    "./backends/local-read": "./src/backends/local-read.ts",
+    "./scope/workspace-root": "./src/scope/workspace-root.ts",
     "./scope/path-boundary": "./src/scope/path-boundary.ts",
     "./service": "./src/service.ts",
     "./tools/read-text": "./src/tools/read-text.ts"

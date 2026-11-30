@@ -1,0 +1,21 @@
+{
+  "name": "@browseros/harness-skill",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "dependencies": {
+    "@browseros/harness-context": "workspace:*",
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-fs": "workspace:*",
+    "yaml": "2.9.0"
+  },
+  "exports": {
+    "./registry": "./src/registry.ts",
+    "./prompts/catalog": "./src/prompts/catalog.ts",
+    "./tools/load-skill": "./src/tools/load-skill.ts"
+  }
+}

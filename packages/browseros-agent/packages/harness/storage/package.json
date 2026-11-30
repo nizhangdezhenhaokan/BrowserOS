@@ -16,6 +16,7 @@
   "devDependencies": {
     "@browseros/harness-credentials": "workspace:*",
     "@browseros/harness-fs": "workspace:*",
+    "@browseros/harness-skill": "workspace:*",
     "@browseros/harness-models": "workspace:*",
     "@browseros/harness-sandbox": "workspace:*",
     "@browseros/harness-subprocess": "workspace:*"

@@ -6,6 +6,7 @@ import type {
   DriverConfigurationSnapshot,
   ModelSelectionReference,
   TurnConfigurationSnapshot,
+  TurnSkillBinding,
 } from '@browseros/harness-core-api/configuration'
 import type { TurnExecutionContext } from '@browseros/harness-core-api/execution-context'
 import type {
@@ -69,6 +70,23 @@ export const nativeConfiguration: TurnConfigurationSnapshot = {
   agent,
   driver: { kind: 'native-loop', capabilities, model },
 }
+
+/** Native Loop 可追加版本化技能引用，旧构造继续兼容。 */
+const skills: TurnSkillBinding = {
+  catalogRevision: 1,
+  entries: [
+    { skillId: 'example', revision: 'a'.repeat(64), digest: 'b'.repeat(64) },
+  ],
+}
+export const nativeWithSkills: DriverConfigurationSnapshot = {
+  kind: 'native-loop',
+  capabilities,
+  model,
+  skills,
+}
+const acpWithSkills = { kind: 'acp' as const, capabilities, acp, skills }
+// @ts-expect-error ACP 不能带本地 Skill 绑定。
+export const mixedAcpSkills: DriverConfigurationSnapshot = acpWithSkills
 
 /** ACP 使用自己的配置与真实能力，不要求平台读取其内部模型。 */
 export const acpConfiguration: TurnConfigurationSnapshot = {

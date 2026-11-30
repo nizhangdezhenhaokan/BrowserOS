@@ -58,6 +58,12 @@ Turn 开始与终态由 Controller 在提交确认后投递到接纳时固定的
 
 静态与 Cordis 的就绪控制面发布同一 `listModels` 入口。它把认证 Caller 和本次查询信号交给 `callerAccess.resolve`，再按授权结果中的主体读取模型。未装配目录的 Host 对 `model/list` 返回 `CAPABILITY_UNSUPPORTED`。 [真实 WS 与 SQLite 验收](../storage/tests/integration/model-catalog-sqlite.test.ts)
 
+## 技能目录与接纳
+
+Host 先创建并刷新 `createSkillCatalog()`。调用 `bindSkillCatalog(catalog, scopes, now)`，将返回对象用作 `bootstrap.skills`。其中 `scopes` 与 Core 使用同一 `ScopeRegistry`。Boot 在已有模型/配置解析完成后把可读技能引用和 `harness-skill` 资源定位交给原接纳事务。 [装配工厂](src/factories/skill-catalog.ts)
+
+Host 将 `binding.tool` 的 Schema、效果和执行函数交给正常静态注册或 Cordis Fiber 注册。Executor 在已核对的注册引用上调用 `binding.tool.resolveAction(args, context)`，权威策略为实际主体和资源范围提供对应的逐项读授予。Native Loop 在原 `resolveTurnSetup` 上应用 `binding.bindTurnSetup(resolve, descriptor)`，借用同一工具注册，按已接纳目录产生摘要和工具描述。没有可读技能时模型只得到既有准备结果中的其余贡献。 [真实双装配](../storage/tests/integration/skill-catalog-sqlite.test.ts)
+
 ## Core 启停装配
 
 DeepSeek 冒烟通过现有 Driver 工厂注入显式配置的 `ModelService`。静态和 Cordis 共用可信 Profile、单路 Adapter、真实 Native Loop 和只读计数工具。原 Boot 负责关闭，模型监督等本次 HTTP 流退出后归还准备句柄。 [Models 装配](../models/README.md) · [双装配验证](../storage/tests/integration/deepseek-provider-sqlite.test.ts)
@@ -192,6 +198,8 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 同日工具 Hook 接线后，根 Harness 增至 3,391 项通过，10 个包类型检查通过。新增 19 项覆盖固定集合、作用域、顺序、取消/超时、变换后授权及审批、只读观察失败隔离、观察容量、历史读取和卸载/启动回滚；Windows 双装配独立 Host 验收再次通过。
 
 ## 变更记录
+
+- 2026-11-30 新增可选的 Skill 接纳与 Native Loop 接线。静态注册和 Cordis Fiber 使用同一工具适配及 SQLite 核销链路。
 
 - 2026-11-30 接通可选模型目录、原 Caller 读权与可信接纳解析。静态和 Cordis 通过同一 WebSocket 查询和 Provider 换版验收。
 

@@ -61,6 +61,7 @@ import {
   createResolveToolPolicy,
   type ResolveToolPolicyDependencies,
 } from './factories/resolve-tool-policy'
+import type { bindSkillCatalog } from './factories/skill-catalog'
 import {
   createToolApprovalWaiter,
   type NotifyToolApproval,
@@ -121,6 +122,11 @@ export type CoreBootstrapOptions = {
   readonly sandbox?: Pick<SandboxService, 'stop' | 'drain'>
   /** 可选的 Host 进程 owner。装配闭包中的工具借用这一实例。 */
   readonly subprocess?: Pick<SubprocessService, 'stop' | 'drain'>
+  /** 可选技能绑定，Native Loop 与 ToolExecutor 借用同一工具装配。 */
+  readonly skills?: Pick<
+    ReturnType<typeof bindSkillCatalog>,
+    'hostEpoch' | 'bindAdmission'
+  >
   /** Boot 为当前 Host 创建一个 controller，并负责其最终排空。 */
   readonly observability?: ObservabilityOptions
   readonly hostEpoch: HarnessCoreDependencies['hostEpoch']
@@ -293,6 +299,9 @@ export async function createCoreBootstrap(
   beforeStorageClose?: () => Promise<void>,
 ): Promise<CoreBootstrap> {
   const { hostEpoch, core, sandbox, subprocess, storage: settings } = options
+  const { skills } = options
+  if (skills && (skills.hostEpoch !== hostEpoch || !options.tools))
+    throw new Error('技能目录需要同一 Host 的工具装配')
   const clock = { now: core.clock.now.bind(core.clock) }
   const scheduleDeadline = core.scheduleDeadline.bind(core)
   const storage = await createSqliteStorage({
@@ -389,7 +398,9 @@ export async function createCoreBootstrap(
       drivers,
       scheduleDeadline,
       resolveBinding: core.resolveBinding.bind(core),
-      resolveAdmissionPlan: resolve.resolveAdmissionPlan,
+      resolveAdmissionPlan: skills
+        ? skills.bindAdmission(resolve.resolveAdmissionPlan)
+        : resolve.resolveAdmissionPlan,
       resolveOwnerScope: core.resolveOwnerScope.bind(core),
       authorizeDispatch: core.authorizeDispatch.bind(core),
       verifySettlement: core.verifySettlement.bind(core),

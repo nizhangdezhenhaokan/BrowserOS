@@ -1,4 +1,5 @@
 /** 源码联调和编译验收共用真实装配与可控模型、工具。 */
+
 import type { DriverExecutionRequest } from '@browseros/harness-core-api/execution-driver'
 import type {
   ModelEvent,
@@ -9,6 +10,7 @@ import type {
   ModelService,
   PreparedModelCall,
 } from '@browseros/harness-core-api/ports/model'
+import type { ToolDescriptor } from '@browseros/harness-core-api/ports/tool-executor'
 import type { CoreBootstrapOptions } from '../../../boot/src/core-bootstrap'
 import { createReadCurrentToolPolicy } from '../../../boot/src/factories/read-current-tool-policy'
 import { createVerifyDispatchClaim } from '../../../boot/src/factories/verify-dispatch-claim'
@@ -18,7 +20,10 @@ import {
   createContextService,
 } from '../../../context/src/service'
 import { createCallerAccess } from '../../../core/src/access/caller-access'
-import { createNativeLoopDriver } from '../../../core/src/drivers/native-loop-driver'
+import {
+  createNativeLoopDriver,
+  type NativeLoopDriverDependencies,
+} from '../../../core/src/drivers/native-loop-driver'
 import { createScopeRegistry } from '../../../core/src/scopes/scope-registry'
 import {
   createToolRegistry,
@@ -48,15 +53,16 @@ export function reply(
   step: number,
   argumentsText = String(step),
   toolName: string = defaultDefinition.name,
+  finalStep = 3,
 ): Extract<ModelResult, { status: 'completed' }> {
   const text = { type: 'text', text: `第 ${step} 步` } as const
   return {
     status: 'completed',
-    finishReason: step < 3 ? 'tool-calls' : 'stop',
+    finishReason: step < finalStep ? 'tool-calls' : 'stop',
     response: {
       role: 'assistant',
       content:
-        step < 3
+        step < finalStep
           ? [
               { type: 'reasoning', text: '内部推理' },
               text,
@@ -87,6 +93,7 @@ export function modelFixture(
     readonly lastText?: string
     readonly argumentsText?: (step: number) => string
     readonly toolName?: string
+    readonly finalStep?: number
     readonly beforeStep?: (step: number) => Promise<void> | undefined
   } = {},
 ) {
@@ -101,6 +108,7 @@ export function modelFixture(
         purpose.step,
         options.argumentsText?.(purpose.step),
         options.toolName,
+        options.finalStep,
       )
       const result =
         options.lastText && purpose.step === 3
@@ -195,6 +203,11 @@ export function loopFixture(
   modelSettings?: ModelGenerationSettings,
   /** Provider 装配可传入与凭据解析共用的执行作用域。 */
   scopes = createScopeRegistry(host),
+  /** 注入领域自己的 Turn 装配，复用夹具 Driver、工具和上下文限制。 */
+  bindTurnSetup?: (
+    base: NativeLoopDriverDependencies['resolveTurnSetup'],
+    descriptor: ToolDescriptor,
+  ) => NativeLoopDriverDependencies['resolveTurnSetup'],
 ) {
   // 模型提议与实际注册使用相同输入 Schema，允许联调注入特定工具行为。
   const definition = {
@@ -367,6 +380,12 @@ export function loopFixture(
           toolDefinition.toolName,
         )
         toolReference()
+        const descriptor = registered
+        if (!descriptor) throw new Error('缺少工具描述')
+        // 保留原默认准备，领域只在显式装配时补充贡献。
+        const configureSetup = (
+          base: NativeLoopDriverDependencies['resolveTurnSetup'],
+        ) => (bindTurnSetup ? bindTurnSetup(base, descriptor) : base)
         const driver = createNativeLoopDriver({
           // 使用 Boot 给出的同一观察面连接模型账本。
           observability,
@@ -387,7 +406,7 @@ export function loopFixture(
               upperBoundTokens: 96,
             }),
           }),
-          resolveTurnSetup(request) {
+          resolveTurnSetup: configureSetup((request) => {
             accepted.resolve(request)
             const reference = toolReference()
             return {
@@ -437,7 +456,7 @@ export function loopFixture(
                 maxResourceEffects: 0,
               },
             }
-          },
+          }),
         })
         readyDriver.resolve(driver)
         return [driver]

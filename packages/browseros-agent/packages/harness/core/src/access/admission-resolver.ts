@@ -1,5 +1,6 @@
 /** 接纳前固定执行元数据；不提交 Turn、不取得资源，也不启动 Driver。 */
 import type { TurnConfigurationSnapshot } from '@browseros/harness-core-api/configuration'
+import { parseNativeDriverData } from '@browseros/harness-core-api/configuration-data'
 import type {
   CallerContext,
   ExecutionAuthorization,
@@ -177,14 +178,15 @@ function captureConfiguration(input: unknown): TurnConfigurationSnapshot {
     },
   }
   if (descriptor.kind === 'native-loop') {
-    keys(rawDriver, ['kind', 'capabilities', 'model'])
-    const model = record(rawDriver.model)
+    const native = parseNativeDriverData(rawDriver)
+    const model = record(native.model)
     keys(model, ['providerId', 'providerRevision', 'modelId'])
     return {
       ...base,
       driver: {
         kind: descriptor.kind,
         capabilities: descriptor.capabilities,
+        ...(native.skills ? { skills: native.skills } : {}),
         model: {
           providerId: identity(model.providerId),
           providerRevision: identity(model.providerRevision),

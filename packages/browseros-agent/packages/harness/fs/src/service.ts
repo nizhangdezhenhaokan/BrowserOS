@@ -138,7 +138,7 @@ export function createWorkspaceReadService({
           if (rejected) throw new WorkspaceReadError(rejected)
         }
         assertCurrent()
-        const result = await readLocalWorkspaceText(
+        const { text, bytes } = await readLocalWorkspaceText(
           grant.root,
           relativePath,
           grant.maxBytes,
@@ -147,7 +147,8 @@ export function createWorkspaceReadService({
         )
         // 关闭句柄期间发生撤权时，仍禁止交付原读取结果。
         assertCurrent()
-        return { status: 'read', ...result }
+        // 文件身份只留在本地读取边界。
+        return { status: 'read', text, bytes }
       } catch (cause) {
         return {
           status: 'rejected',

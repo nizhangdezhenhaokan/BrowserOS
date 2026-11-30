@@ -233,6 +233,8 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 
 模型准备 Hook 复用双装配夹具，通过独立连接核对进入模型执行时已提交的最终请求。失败、取消和适配器改写用例核对派发和账本写入为零。真实压缩回归验证摘要沿用自己的设置，普通步骤在摘要扣减后按新余额重新限制输出。 [模型准备双装配](tests/integration/model-prepare-hooks-sqlite.test.ts) · [真实压缩回归](tests/integration/context-compaction-sqlite.test.ts)
 
+Skill 目录的版本与精确引用随原 `admission_json` 在接纳事务写入。独立连接读回原引用和工具核销状态，并核对工具结算与模型反馈。历史记录允许省略技能绑定。 [双装配 Skill 验收](tests/integration/skill-catalog-sqlite.test.ts)
+
 目录换版联调在本地 HTTP 对端用独立连接关联 `harness_admissions`、`harness_turns` 和未结算的 `harness_model_attempts`。测试逐笔比对接纳模型、attempt 模型、HTTP 端点路径和请求体模型。 [换版与撤权测试](tests/integration/model-catalog-sqlite.test.ts)
 
 DeepSeek 联调的本地 HTTP/SSE 对端收到请求时，用独立连接读取 `harness_model_attempts`，确认该步请求已提交且结算仍为空。回归验证分片工具参数进入原 Executor，原调用 ID 对应的反馈进入下一请求，已知用量与 Provider 请求 ID 随结算保存。SQLite 回滚零 HTTP，截断或派发前撤权零工具，取消后等待原连接退出。 [双装配验收](tests/integration/deepseek-provider-sqlite.test.ts)
@@ -487,6 +489,8 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 双装配诊断验收使用同一 NativeLoop、可控模型与真实 SQLite。每个场景对照完整事件与历史、Turn 终态、三笔模型用量、两笔工具结算及工具实际执行次数。单独在 `harness_events` 插入时中止事务，核对原错误传播、零接纳与零派发。[验收脚本](tests/integration/observability-composition.test.ts)
 
 ## 变更记录
+
+- 2026-11-30 将可选 Skill 引用接入迁移 11 的既有 SQLite 接纳与原工具账本。
 
 - 2026-11-30 使用迁移 11 的既有接纳及 attempt 记录核对目录换版，双装配撤销版本和主体授权均验证零 HTTP 派发。
 

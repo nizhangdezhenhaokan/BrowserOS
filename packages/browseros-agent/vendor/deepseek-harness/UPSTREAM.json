@@ -2,6 +2,59 @@
   "verificationScope": "Local HTTP/SSE and SQLite regressions. Official deepseek-flash smoke passed in both static and Cordis source compositions.",
   "entries": [
     {
+      "id": "profile-local-skill-catalog-and-load",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/skill/skill-filesystem/src/index.ts",
+        "packages/skill/skill/src/index.ts",
+        "packages/skill/tool-skill/src/index.ts",
+        "packages/skill/skill-filesystem/tests/skill-filesystem.spec.ts",
+        "packages/skill/skill/tests/skill.spec.ts",
+        "packages/skill/tool-skill/tests/tool-skill.spec.ts"
+      ],
+      "sourceSha256": {
+        "packages/skill/skill-filesystem/src/index.ts": "c4efa1969d630e5e4755f9866c5d49e4e071d923cf445156bd3eeb2a7072cc52",
+        "packages/skill/skill/src/index.ts": "54132bb38543cb3be0d6d011fa723d8e62bd574fb39884822ce276432cd93973",
+        "packages/skill/tool-skill/src/index.ts": "ce77832b79d257f3b8e50f768261b1f6e017d44f0bd5e5822298bb9d031c7df4",
+        "packages/skill/skill-filesystem/tests/skill-filesystem.spec.ts": "607878061730d762f6608ff63c98d91e649281928582292e0d7115e3afd6b84d",
+        "packages/skill/skill/tests/skill.spec.ts": "0f4876fae67fc4f1f2bafa64c68c330563d678950abe6fb569095fcdab1bc17a",
+        "packages/skill/tool-skill/tests/tool-skill.spec.ts": "f4a7378e004341ce88e864e7e8e1c33ee534db4b8a99f1b1f51c01cc83d551f5"
+      },
+      "symbols": [
+        "parseFrontmatter",
+        "findClosingFrontmatter",
+        "parseInvocationPolicy",
+        "frontmatterBoolean",
+        "discoverRoot",
+        "isSkillName",
+        "SkillRegistry.collectLayer",
+        "catalogDescription",
+        "tool-skill load permission checks"
+      ],
+      "targetFiles": [
+        "packages/harness/core-api/src/configuration-data.ts",
+        "packages/harness/skill/src/loaders/frontmatter.ts",
+        "packages/harness/skill/src/loaders/local.ts",
+        "packages/harness/skill/src/registry.ts",
+        "packages/harness/skill/src/prompts/catalog.ts",
+        "packages/harness/skill/src/tools/load-skill.ts"
+      ],
+      "localChanges": "Extract the YAML frontmatter boundary and invocation flags, candidate ordering and deduplication, and bounded summary normalization. Use explicit Profile roots and the existing versioned file handle reads. Replace dynamic Session lookup and Cordis pre-step injection with narrow admission references, Context data contributions and existing ToolExecutor dispatch. Keep live policy and exact file/revision checks at load and delivery.",
+      "runtimeDependencies": [
+        "yaml@2.9.0",
+        "node:crypto",
+        "node:fs/promises",
+        "node:path",
+        "local Harness fs, context and core-api"
+      ],
+      "testMapping": [
+        "packages/harness/skill/tests/skill-catalog.test.ts",
+        "packages/harness/storage/tests/integration/skill-catalog-sqlite.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
       "id": "profile-model-catalog-publication",
       "decision": "E+A",
       "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",

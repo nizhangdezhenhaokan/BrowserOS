@@ -8,6 +8,8 @@
 
 工作区授予通过后，文件服务从 Host 注入的 Sandbox 取得原调用租约。读取边界的授权复核使用同一租约，关闭句柄后释放。原授予撤销发出信号，同值重授使用新授予。 [Sandbox 租约](../sandbox/README.md)
 
+可信 Skill 加载器通过窄入口借用根捕获和有界只读后端。后端可在打开前按原真实路径、文件身份和版本核对，向调用方返回私有版本标记。Workspace 服务继续交付正文和字节数。 [只读后端](src/backends/local-read.ts) · [调用方](../skill/src/loaders/local.ts)
+
 ## 上游来源与适配
 
 - DeepSeek Harness `47f943859b` 的 `readTextForDiff` 和 `decodeUtf8` 提供同一描述符上的有界读取、额外一字节增长探测、NUL 检查和严格解码。本模块保留这些步骤及 `finally` 关句柄，加入同一工作区授权与文件版本复核，保留文件的 BOM 与换行。 [fsio.ts](../../../../../../deepseek-harness/packages/fs/fs-local/src/fsio.ts#L695)
@@ -15,6 +17,8 @@
 - Codex `67f0994b53` 的普通文件后端和 Windows junction 回归用于核对读前验证及实际路径逃逸。它的原生 Rust 后端在 Unix 使用按目录句柄的 `openat`，在 Windows 使用 `NtCreateFile` 与 `OBJ_DONT_REPARSE`。当前 Node/Bun 只读句柄后端采用独立的 `trusted-local` 契约。 [普通文件](../../../../../../codex/codex-rs/exec-server/src/regular_file.rs#L18) · [Unix](../../../../../../codex/codex-rs/exec-server/src/no_follow/unix.rs#L72) · [Windows](../../../../../../codex/codex-rs/exec-server/src/no_follow/windows.rs#L126) · [junction 回归](../../../../../../codex/codex-rs/exec-server/tests/file_system_windows.rs#L93)
 
 ## 验证与变更记录
+
+- 2026-11-30 为 Skill 加载开放窄后端入口，双装配验证同一文件的版本复核、拒绝零打开及在途取消后原句柄关闭。
 
 - 2026-11-29 接入共享 Sandbox 租约。静态与 Cordis 均验证 `required` 零打开、读取期间同值重授仍丢弃原正文。 [双装配用例](../storage/tests/integration/workspace-read-sqlite.test.ts)
 

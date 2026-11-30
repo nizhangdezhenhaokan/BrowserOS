@@ -1,6 +1,7 @@
 /** 组装固定的模型输入与来源；外部容量估算只借用冻结的请求。 */
 import { Buffer } from 'node:buffer'
 import { isDeepStrictEqual } from 'node:util'
+import { parseNativeDriverData } from '@browseros/harness-core-api/configuration-data'
 import type {
   ContextAssemblyRequest,
   ContextAssemblyResult,
@@ -191,7 +192,8 @@ function captureAssembly(request: ContextAssemblyRequest, profileId: string) {
     'agent',
     'driver',
   ])
-  const driver = modelFields(turn.driver, ['kind', 'capabilities', 'model'])
+  // 核对接纳配置的同一可选技能绑定，正文只经工具反馈进入历史。
+  const driver = parseNativeDriverData(turn.driver)
   DriverDescriptorSchema.parse({
     kind: driver.kind,
     capabilities: driver.capabilities,

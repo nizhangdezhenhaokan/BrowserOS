@@ -100,6 +100,8 @@ Observability 是注入 Core/领域服务的窄观察面；boot/Host 单独持�
 
 ## configuration.ts
 
+Native Loop 可保存 `TurnSkillBinding`，包含 `catalogRevision` 和最多 32 条 `SkillVersionReference`。每条记录固定技能 ID、文件版本和原文摘要。Core、Context 和 Storage 通过 `./configuration-data` 共用捕获与校验。旧记录可省略该字段。 [配置数据](src/configuration-data.ts)
+
 | 导出 | 用途 |
 | --- | --- |
 | `AgentDefinitionReference` | 本轮绑定的 Agent 定义身份与不可变版本 |
@@ -733,6 +735,8 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 观察适配器、工具注册、领域实现、内部任务/子委派与 Job/Workflow 来源按对应 owner 的真实消费点扩展。本包没有剩余空占位，也不按目录完整度推导运行时已完成；后续接口变更继续补正文、消费者、窄导出和记录。
 
 ## 变更记录
+
+- 2026-11-30 增加 Native Loop 的可选技能版本绑定与共享校验，ACP 和确定性工具任务继续使用各自配置。
 
 - 2026-11-30 增加 `ModelListQuery` 供 Boot 和 App Server 共用查询契约，既有 Core 门面调用保持兼容。 [正式 Client 验收](../storage/tests/integration/model-catalog-sqlite.test.ts)
 

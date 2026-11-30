@@ -28,6 +28,19 @@ export interface ModelSelectionReference {
   readonly modelId: string
 }
 
+/** 保存技能的版本和原文件摘要，正文与本地定位留在技能服务。 */
+export interface SkillVersionReference {
+  readonly skillId: string
+  readonly revision: string
+  readonly digest: string
+}
+
+/** 同一已接纳 Turn 的有界技能目录。 */
+export interface TurnSkillBinding {
+  readonly catalogRevision: number
+  readonly entries: readonly SkillVersionReference[]
+}
+
 /** ACP Agent 的独立配置选择，不把外部 Agent 当成本地单步模型 Provider。 */
 export interface AcpAgentSelectionReference {
   /** 平台 ACP 配置目录中的身份，不是 AgentDefinition、进程或 ACP session ID。 */
@@ -52,6 +65,8 @@ export type DriverConfigurationSnapshot =
   | (DriverSnapshot<'native-loop'> & {
       /** 已解析的本地单步模型选择，不允许 Driver 自行读取另一个默认模型。 */
       readonly model: ModelSelectionReference
+      /** 可选的本地只读技能绑定，历史记录可省略。 */
+      readonly skills?: TurnSkillBinding
       /** 内置 Loop 不同时驱动外部 ACP Agent。 */
       readonly acp?: never
     })
@@ -60,12 +75,14 @@ export type DriverConfigurationSnapshot =
       readonly acp: AcpAgentSelectionReference
       /** ACP 的内部模型由外部 Agent 管理，不再嵌套本地 Loop。 */
       readonly model?: never
+      readonly skills?: never
     })
   | (DriverSnapshot<'tool-task'> & {
       /** 确定性工具任务不启动本地模型循环。 */
       readonly model?: never
       /** 确定性工具任务不启动外部 ACP 循环。 */
       readonly acp?: never
+      readonly skills?: never
     })
 
 /**

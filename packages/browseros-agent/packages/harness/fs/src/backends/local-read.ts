@@ -66,9 +66,22 @@ export async function readLocalWorkspaceText(
   maxBytes: number,
   assertCurrent: () => void,
   openFile: OpenWorkspaceFile = open,
+  expectedVersion?: string,
 ) {
   const target = await resolveWorkspaceFile(root, path)
   assertCurrent()
+  // 技能加载可在实际打开文件前限定接纳时的原路径和版本。
+  const { dev, ino, size, mtimeNs, ctimeNs } = target.info
+  const version = JSON.stringify([
+    target.canonical,
+    String(dev),
+    String(ino),
+    String(size),
+    String(mtimeNs),
+    String(ctimeNs),
+  ])
+  if (expectedVersion !== undefined && version !== expectedVersion)
+    throw new WorkspaceReadError('changed')
   const handle = await openFile(target.canonical, READ_FLAGS)
   let value: { text: string; bytes: number }
 
@@ -125,5 +138,6 @@ export async function readLocalWorkspaceText(
   assertCurrent()
   if (!sameVersion(target.info, pathAfter.info))
     throw new WorkspaceReadError('changed')
-  return value
+  // 仅可信的域加载器使用原文件身份。工作区工具只交付正文与字节数。
+  return { ...value, version }
 }

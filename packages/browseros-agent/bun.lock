@@ -419,6 +419,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@browseros/harness-bundle": "workspace:*",
+        "@browseros/harness-context": "workspace:*",
         "@browseros/harness-cordis": "workspace:*",
         "@browseros/harness-core": "workspace:*",
         "@browseros/harness-core-api": "workspace:*",
@@ -427,6 +428,7 @@
         "@browseros/harness-observability": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
         "@browseros/harness-sandbox": "workspace:*",
+        "@browseros/harness-skill": "workspace:*",
         "@browseros/harness-storage": "workspace:*",
         "@browseros/harness-subprocess": "workspace:*",
         "@deepseek-ai/cordis": "workspace:*",
@@ -529,6 +531,16 @@
         "@browseros/harness-core-api": "workspace:*",
       },
     },
+    "packages/harness/skill": {
+      "name": "@browseros/harness-skill",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-context": "workspace:*",
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-fs": "workspace:*",
+        "yaml": "2.9.0",
+      },
+    },
     "packages/harness/storage": {
       "name": "@browseros/harness-storage",
       "version": "0.1.0",
@@ -542,6 +554,7 @@
         "@browseros/harness-fs": "workspace:*",
         "@browseros/harness-models": "workspace:*",
         "@browseros/harness-sandbox": "workspace:*",
+        "@browseros/harness-skill": "workspace:*",
         "@browseros/harness-subprocess": "workspace:*",
       },
     },
@@ -895,6 +908,8 @@
     "@browseros/harness-protocol": ["@browseros/harness-protocol@workspace:packages/harness/protocol"],
 
     "@browseros/harness-sandbox": ["@browseros/harness-sandbox@workspace:packages/harness/sandbox"],
+
+    "@browseros/harness-skill": ["@browseros/harness-skill@workspace:packages/harness/skill"],
 
     "@browseros/harness-storage": ["@browseros/harness-storage@workspace:packages/harness/storage"],
 

@@ -2110,6 +2110,14 @@ Host 显式发布整批 DeepSeek Provider 版本和新 Turn 的选定引用。�
 
 Windows x64 / Bun 1.4.2 下，`bun run test:harness` 通过 17 个包的类型检查和 105 个文件中的 3,605 项测试，CI 套件选择另通过 17 项。`bun run test:harness:composition:windows` 通过两个独立 exe 的审批、两次工具派发、终态观察、端口重绑和 SQLite 写入资格交接。静态产物含 153 个模块，其中 Cordis 模块为 0。Cordis 产物含 176 个模块，其中 Cordis 模块为 8。 [Windows 验收脚本](packages/harness/storage/tests/acceptance/verify-host.ts)
 
+#### 2026-11-30 PR-10 本地 Skill 目录、Turn 版本绑定与只读加载
+
+Host 按 Profile 显式登记技能根并原子刷新。有界目录按用户根、随包根和声明顺序消解同名技能。Native Loop 接纳把 `catalogRevision`、`skillId`、`revision` 和原文 `digest` 写入迁移 11 的现有接纳事务。上下文接收已授权的限长目录摘要。技能正文通过原 `load_skill` 工具反馈进入后续模型请求。实际读取复用文件身份、有界 UTF-8 读取、Executor 授权、SQLite 核销和活跃 owner，交付前复核当前目录及权限。公开 wire 与投影版本为 1。 [Skill 文档](packages/harness/skill/README.md) · [Boot 工厂](packages/harness/boot/src/factories/skill-catalog.ts)
+
+本地 5 项目录与文件回归、静态及 Cordis 各 7 项正式 Client 联调通过。独立 SQLite 连接核对原接纳与实际工具版本、已核销派发及最终结算。旧版本换版或在原目录内被换文件时拒绝正文，新 Turn 刷新后取得新版。撤权和取消等待原文件句柄关闭并丢弃内容。根外链接、Profile 隔离、读取权和输出限额分别验证。 [目录及文件单测](packages/harness/skill/tests/skill-catalog.test.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/skill-catalog-sqlite.test.ts) · [DeepSeek 上游登记](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows x64 / Bun 1.4.2 下，`bun run test:harness` 通过 18 个包的类型检查和 107 个测试文件中的 3,624 项测试。CI 套件选择通过 17 项。`bun run test:harness:composition:windows` 通过独立静态和 Cordis Host 的审批、工具派发、退出和 SQLite 资格交接。静态产物含 154 个模块，其中 Cordis 模块为 0。Cordis 产物含 177 个模块，其中 Cordis 模块为 8。 [独立 Host 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
 <a id="chapter-17"></a>
 
 ## 17. 数据切换、功能开关与旧实现退出

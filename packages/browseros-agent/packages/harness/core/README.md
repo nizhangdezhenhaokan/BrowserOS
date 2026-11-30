@@ -383,6 +383,8 @@ options 复用 RuntimeReadOptions，只捕获原生 AbortSignal，不把句柄�
 
 根 Thread 不能附带父关联；委派 Thread 必须提供同 Host/Profile 的真实父上下文，父子 Thread/Turn/AgentInstance 独立，并核对父 Item 的 Profile/Thread/Turn、工具类型、delegationId、childThreadId/childTurnId。lineage 的 parentTurnId、parentItemId、parentInvocationId 从实际关联推导，不用 RPC ID 或模型 call ID 替代；父子 seq 不比较，主体不强制相同。子执行的 readOnly 不能解除父只读约束。范围 ID 是不透明引用，无法从字符串计算授权交集，可信计划 owner 必须保证子范围受父最大授权约束，并在实际接纳/派发点核对私有委派记录、父执行存活、层级/串行限制及撤权；公共导航摘要不能证明这些权限。
 
+Native Loop 接纳可附带宿主固定的 Skill 目录版本及技能引用。其读取授权由工具策略和当前技能 owner 复核。 [Skill 接线](../boot/README.md#技能目录与接纳)
+
 存储写授权来自 CallerAccess，执行授权来自计划，两者的 scopeId/policyRevision 独立，执行 readOnly=true 仍可保存 Harness 事实。资源只有 scopeId、workspace 和 references 的非秘密定位引用，资源 owner 必须预先绑定实际作用域并负责租约/清理；字段本身不授予权限，解析器不取得句柄或创建 owner。停止/撤权后禁止新派发，以及可信 owner 在授权范围保存取消/失败/未知事实，仍须各消费点落实；不能把执行取消信号套用于必要结算写入。
 
 元数据委托完成后读取注入时钟，检查非负安全整数和 timeout 加法安全性；期限取 owner 绝对期限、父期限和拟接纳时间加有效 timeout 的最小值，已过期返回 STALE_RESOURCE。没有默认时钟或计时器。Controller 必须将此拟接纳时间与快照原样提交，实际提交/移交前重查期限和权限，不能延长旧解析结果；Controller 已消费显式计时器处理本轮取消；真实调度后端与资源退出仍待验证。
@@ -1172,6 +1174,8 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 复现命令为 `bun test packages/harness/storage/tests/integration/local-delegation-sqlite.test.ts`。 [真实 SQLite 双装配测试](../storage/tests/integration/local-delegation-sqlite.test.ts)
 
 ## 变更记录
+
+- 2026-11-30 接纳解析捕获 Native Loop 的可选技能目录版本和引用。Core 复用原事务、工具预算、作用域和 Executor 将固定版本交给领域服务。 [接纳校验](src/access/admission-resolver.ts) · [双装配验收](../storage/tests/integration/skill-catalog-sqlite.test.ts)
 
 - 2026-11-30 `model/list` 复用 CallerAccess 的当次只读授权，目标为空，范围来自认证 Caller。 [双装配验证](../storage/tests/integration/model-catalog-sqlite.test.ts)
 

@@ -177,6 +177,7 @@ const PACKAGE_SUITES: Record<string, string[]> = {
   '@browseros/harness-observability': ['harness-storage'],
   '@browseros/harness-protocol': ['harness-storage'],
   '@browseros/harness-sandbox': ['harness-storage'],
+  '@browseros/harness-skill': ['harness-storage'],
   '@browseros/harness-storage': ['harness-storage'],
   '@browseros/harness-subprocess': ['harness-storage'],
   // The build suite exercises scripts/build, which uses build-server-tools, so

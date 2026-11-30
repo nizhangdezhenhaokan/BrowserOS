@@ -27,6 +27,8 @@ Compaction 从 `@browseros/harness-context/history` 直接复用 `captureHistory
 
 普通 Native Loop 步骤将 `context/assemble` 的文本作为现有 `runtime-fact` 数据贡献传入。Core 绑定注册来源，组装器复用同一个内容摘要、数据标签和容量计算。压缩试算及提交后的重组读取该步骤已固定的贡献。上游核对覆盖 Codex 附加上下文的原用户输入分离，以及 DeepSeek 的顺序组装和最终请求冻结。 [Core Hook 接线与差异](../core/README.md#上下文组装-hook)
 
+启用 Skill 的 Native Loop 从已接纳的目录引用组装有界 `runtime-fact` 摘要。组装器沿用现有来源、摘要和计量规则，并校验 Driver 中可选的 `skills` 绑定。通过 `load_skill` 得到的正文沿真实工具反馈进入后续模型请求。 [技能摘要](../skill/src/prompts/catalog.ts) · [SQLite 联调](../storage/tests/integration/skill-catalog-sqlite.test.ts)
+
 ## 结果与退出
 
 - `ready` 提供冻结的 `ContextSnapshot` 和可验证 token 上界，交给 Core 记录并派发。
@@ -40,6 +42,8 @@ Compaction 从 `@browseros/harness-context/history` 直接复用 `captureHistory
 直接复用 `core-api/ports/model-data` 的模型引用、配置、消息和内容块校验，以及 protocol 的 JSON 和 Driver 描述 Schema。Core 与本包共用内部历史投影版本。Codex `turn.rs` 在采样前捕获上下文，`history.rs` 汇总基础指令及历史 token 并保持工具配对。其实现使用 Rust Session 和专用 ResponseItem。DeepSeek Harness 的 `Agent.buildRequest()` 固定请求，`tool-pairing.ts` 检查 Session 表面切点，`estimate.ts` 提供字符密度估计。这里沿用固定请求与安全切点的做法，按实际调用身份校验已物化单元，并让适配器注入可保证的 token 上界。v1 摘要沿用对原文做内容寻址的做法，使用 SHA-256 及完整规范 JSON。 [Codex 请求上下文](../../../../../../codex/codex-rs/core/src/session/turn.rs#L529) · [Codex 历史计量](../../../../../../codex/codex-rs/core/src/context_manager/history.rs#L702) · [DeepSeek 请求固定](../../../../../../deepseek-harness/packages/core/agent-loop/src/agent.ts#L486) · [DeepSeek 配对](../../../../../../deepseek-harness/packages/compaction/compaction/src/tool-pairing.ts) · [估算](../../../../../../deepseek-harness/packages/llm/token-meter/src/estimate.ts) · [摘要](../../../../../../deepseek-harness/packages/context/agent-instructions/src/digest.ts)
 
 ## 验证与变更
+
+- 2026-11-30 接受已接纳的可选 Skill 绑定，双装配核对首步目录摘要和后续工具正文反馈。
 
 - 2026-11-29 验证固定 Hook 贡献参与普通请求计量，实际派发请求与 SQLite 原快照逐字节一致，压缩重组复用同批数据。 [双装配](../storage/tests/integration/context-hooks-sqlite.test.ts) · [压缩](../storage/tests/integration/context-compaction-sqlite.test.ts)
 
