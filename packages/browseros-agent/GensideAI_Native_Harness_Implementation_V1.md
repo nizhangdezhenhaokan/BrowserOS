@@ -2102,6 +2102,14 @@ Windows x64 / Bun 1.4.2，Sandbox 模块 4 项通过，文件和子进程的真�
 
 Windows 子进程验收夹具为 Bun 冷启动预留时间，生产调用期限与限时停机断言沿用原规则。
 
+#### 2026-11-30 PR-10 按 Profile 授权的模型目录与 Turn 接纳版本绑定
+
+Host 显式发布整批 DeepSeek Provider 版本和新 Turn 的选定引用。完成全部校验后才替换当前 Profile 的快照。`model/list` 按认证 Caller 的当次读权和当前模型权限返回身份、显示名、能力及目录版本。普通 `turn/start` 通过同一目录绑定 `providerId`、`providerRevision` 和 `modelId`，Core 在原接纳事务持久化引用。协议与投影版本为 1，SQLite 迁移为 11。远程发现、配置写入和 UI 选择留待后续切片。 [Models](packages/harness/models/README.md) · [Protocol](packages/harness/protocol/src/app/model.ts) · [Boot 接纳](packages/harness/boot/src/factories/model-catalog.ts)
+
+静态与 Cordis 各通过 4 项正式 Client、WebSocket 和本地 HTTP/SSE 联调。两个 Profile 读取各自的目录，非法更新后原版本可读。换版后的旧 Turn 第二步仍发往原端点，新 Turn 使用新端点和模型。HTTP 对端用独立只读 SQLite 连接逐笔核对请求体模型、端点、已提交的接纳引用及未结算 attempt。提交后撤下原版本或收回原主体的模型权限，即使另一版本仍有凭据，HTTP 和工具派发均为零，原 attempt 留有失败结算，重复接纳返回原收据。 [双装配用例](packages/harness/storage/tests/integration/model-catalog-sqlite.test.ts) · [DeepSeek 上游源码与哈希](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows x64 / Bun 1.4.2 下，`bun run test:harness` 通过 17 个包的类型检查和 105 个文件中的 3,605 项测试，CI 套件选择另通过 17 项。`bun run test:harness:composition:windows` 通过两个独立 exe 的审批、两次工具派发、终态观察、端口重绑和 SQLite 写入资格交接。静态产物含 153 个模块，其中 Cordis 模块为 0。Cordis 产物含 176 个模块，其中 Cordis 模块为 8。 [Windows 验收脚本](packages/harness/storage/tests/acceptance/verify-host.ts)
+
 <a id="chapter-17"></a>
 
 ## 17. 数据切换、功能开关与旧实现退出
