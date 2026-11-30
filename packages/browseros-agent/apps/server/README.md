@@ -14,6 +14,8 @@
 
 2026-11-25 下行分片共用每连接的有序写入和 drain 背压，覆盖长回答的完成事件、历史响应及中途断线回补。
 
+2026-11-30 接入 Boot 可选的 `model/list` 只读服务。静态与 Cordis 共用认证连接和请求取消信号。 [双装配目录验收](../../packages/harness/storage/tests/integration/model-catalog-sqlite.test.ts)
+
 ### C6 Windows 编译验收
 
 在 `packages/browseros-agent` 运行 `bun run test:harness:c6`，验收目标为 `bun-windows-x64` 的独立静态产物。仅构建使用 `bun run build:harness:c6`，生成 `dist/harness-c6/harness-host.exe` 和同名的 `.meta.json` 附件。验证器检查实际进入 exe 的源码与外部运行依赖，将 exe 复制到临时目录，为本次运行生成独立凭据和 SQLite 库。入口复用 FakeModel、只读计数工具和测试主体。 [静态入口](../../packages/harness/storage/tests/acceptance/host.ts) · [共享装配](../../packages/harness/storage/tests/acceptance/host-fixture.ts)

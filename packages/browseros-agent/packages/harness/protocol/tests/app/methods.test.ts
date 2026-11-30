@@ -47,6 +47,10 @@ import type {
   HarnessSuccessResponse,
 } from '../../src/app/methods'
 import {
+  ModelListRequestSchema,
+  ModelListSuccessResponseSchema,
+} from '../../src/app/model'
+import {
   ThreadCreateRequestSchema,
   ThreadCreateSuccessResponseSchema,
   ThreadListRequestSchema,
@@ -74,6 +78,7 @@ import eventFixture from './fixtures/event-stream.json'
 import healthFixture from './fixtures/health.json'
 import historyFixture from './fixtures/history.json'
 import initializeFixture from './fixtures/initialize.json'
+import modelFixture from './fixtures/model.json'
 import threadFixture from './fixtures/thread.json'
 import turnFixture from './fixtures/turn.json'
 
@@ -92,6 +97,10 @@ const samples = {
     response: CapabilitiesReadSuccessResponseSchema.parse(
       capabilitiesFixture.response,
     ),
+  },
+  'model/list': {
+    request: ModelListRequestSchema.parse(modelFixture.request),
+    response: ModelListSuccessResponseSchema.parse(modelFixture.response),
   },
   'thread/create': {
     request: ThreadCreateRequestSchema.parse(threadFixture.create.request),
@@ -298,7 +307,7 @@ describe('方法映射与已有消息组合', () => {
     expectTypeOf<HarnessRequest>().toExtend<KnownRequests>()
     expectTypeOf<KnownRequests>().toExtend<HarnessRequest>()
     expectTypeOf<HarnessRequestMethod>().toEqualTypeOf<keyof typeof samples>()
-    expect(Object.keys(samples)).toHaveLength(15)
+    expect(Object.keys(samples)).toHaveLength(16)
   })
 
   test('按方法名取得参数与结果，无参标记不构成 JSON 载荷', () => {

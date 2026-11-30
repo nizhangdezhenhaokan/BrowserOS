@@ -152,6 +152,8 @@ export function createHarnessWebSocket(
           drivers: services.driverDescriptors,
           runtime: {
             ...services.facade,
+            // 只向 RPC 借出已装配的授权读取入口。
+            ...(services.listModels && { listModels: services.listModels }),
             ...(services.respondApproval && {
               respondApproval: services.respondApproval,
             }),

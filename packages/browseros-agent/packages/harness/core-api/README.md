@@ -204,6 +204,7 @@ dispose 由注册 owner 调用，须幂等：先阻止新 execute，再取消/�
 
 | 导出 | 用途 |
 | --- | --- |
+| `ModelListQuery` | Boot 的可选目录查询，复用 Caller、协议参数/结果和操作级取消选项 |
 | `RuntimeFailure` | 复用已有业务错误详情的脱敏失败，不包含 RPC 数字码和请求 ID |
 | `RuntimeResult` | 明确区分成功值与业务失败的只读联合 |
 | `RuntimeReadOptions` | 五个查询及订阅准备的进程内取消选项，与执行级 signal 分开 |
@@ -732,6 +733,8 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 观察适配器、工具注册、领域实现、内部任务/子委派与 Job/Workflow 来源按对应 owner 的真实消费点扩展。本包没有剩余空占位，也不按目录完整度推导运行时已完成；后续接口变更继续补正文、消费者、窄导出和记录。
 
 ## 变更记录
+
+- 2026-11-30 增加 `ModelListQuery` 供 Boot 和 App Server 共用查询契约，既有 Core 门面调用保持兼容。 [正式 Client 验收](../storage/tests/integration/model-catalog-sqlite.test.ts)
 
 - 2026-11-29 增加本地委派的可选读写仓储契约，复用原 Turn 与委派类型。 [端口](src/ports/persistence.ts)
 

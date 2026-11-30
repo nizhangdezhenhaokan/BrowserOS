@@ -2,6 +2,45 @@
   "verificationScope": "Local HTTP/SSE and SQLite regressions. Official deepseek-flash smoke passed in both static and Cordis source compositions.",
   "entries": [
     {
+      "id": "profile-model-catalog-publication",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/llm/llm-deepseek/src/index.ts",
+        "packages/llm/llm/src/index.ts",
+        "packages/llm/llm/tests/topology.spec.ts"
+      ],
+      "sourceSha256": {
+        "packages/llm/llm-deepseek/src/index.ts": "05f74d10c9bea019743559006b9d3669949adf0e47d9ad8853ae68a77a73388b",
+        "packages/llm/llm/src/index.ts": "71c03b10d948a2dc2403db5c544ee9a2d6db7a45eb0b97d2b0bb2f733507526f",
+        "packages/llm/llm/tests/topology.spec.ts": "9331018b480aa167d404ebe42cfc7b95f193493ffa78dfcb79a8254ac2fbef09"
+      },
+      "symbols": [
+        "resolveModels",
+        "registerConfigurableProviders",
+        "rejects invalid entries all-or-nothing",
+        "replaces its entries atomically, keeping the old set when a candidate collides"
+      ],
+      "targetFiles": [
+        "packages/harness/models/src/catalog/registry.ts",
+        "packages/harness/protocol/src/app/model.ts",
+        "packages/harness/models/tests/model-catalog.test.ts"
+      ],
+      "localChanges": "Adapt duplicate ID checks, positive model capacities, detached metadata and validate-before-swap publication. Stage complete per-Profile snapshots with immutable Provider revisions, bounded history and an explicit Host selection. Bind only registered DeepSeek services and recheck current model permission on read, admission, preparation and dispatch.",
+      "runtimeDependencies": [
+        "node:util",
+        "@browseros/harness-protocol/app/model",
+        "@browseros/harness-core-api/ports/model-data",
+        "local DeepSeek ModelService"
+      ],
+      "testMapping": [
+        "packages/harness/models/tests/model-catalog.test.ts",
+        "packages/harness/protocol/tests/app/model.test.ts",
+        "packages/harness/storage/tests/integration/model-catalog-sqlite.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
       "id": "workspace-local-read-and-containment",
       "decision": "E+A",
       "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",

@@ -8,17 +8,10 @@ import type {
 } from '@browseros/harness-core-api/ports/model'
 import { ThreadEventNotificationSchema } from '@browseros/harness-protocol/app/event-stream'
 import type {
-  HarnessRequestMethod,
-  HarnessRequestParams,
-} from '@browseros/harness-protocol/app/methods'
-import type {
   TurnBudgetLimits,
   TurnStatus,
 } from '@browseros/harness-protocol/app/turn'
 import type { HarnessLifecycleEvent } from '@browseros/harness-protocol/events/lifecycle'
-import type { JsonRpcMessage } from '@browseros/harness-protocol/rpc/messages'
-import { parseJsonRpcMessage } from '@browseros/harness-protocol/rpc/schema'
-import { createWebSocketMessageDecoder } from '@browseros/harness-protocol/rpc/websocket-framing'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import { createHarnessWebSocket } from '../../../../../apps/server/src/harness/websocket'
 import {
@@ -30,10 +23,6 @@ import {
   type HostLifecycleOptions,
 } from '../../../boot/src/lifecycle/host-lifecycle'
 import { createPluginBootstrap } from '../../../boot/src/plugin-bootstrap'
-import {
-  createHarnessClient,
-  JsonRpcResponseError,
-} from '../../../client/src/client'
 import { createCompactionService } from '../../../compaction/src/service'
 import { createModelExecutionLedger } from '../../../core/src/persistence/model-execution-ledger'
 import {
@@ -44,6 +33,7 @@ import {
   withSqliteFile,
 } from '../fixtures/core-sqlite-harness'
 import { loopFixture, modelFixture, reply } from '../fixtures/native-loop'
+import { connectWire, origin } from '../fixtures/wire-client'
 
 describe.each(['static', 'cordis'] as const)(
   '%s composition',
@@ -332,99 +322,6 @@ describe.each(['static', 'cordis'] as const)(
       })
     })
 
-    const origin = 'http://127.0.0.1:8080'
-
-    /** 正式 Client 管理 RPC，测试工厂只注入身份、记录帧和模拟分片断线。 */
-    function connectWire(url: URL, credential: string) {
-      // DOM 类型没有 Bun 原生客户端的握手字头重载。
-      const BunWebSocket = WebSocket as unknown as new (
-        url: URL,
-        options: Bun.WebSocketOptions,
-      ) => WebSocket
-      const sizes: number[] = []
-      let cutNextBinary = false
-      const frames: JsonRpcMessage[] = []
-      let socket: WebSocket | undefined
-      let closed = Promise.resolve()
-      const client = createHarnessClient({
-        url,
-        maxReassembledBytes: 1024 * 1024,
-        clientInfo: { name: 'sqlite-wire-test', version: '1' },
-        createSocket(target) {
-          const current = new BunWebSocket(new URL(target), {
-            headers: { origin, authorization: credential },
-          })
-          socket = current
-          const decode = createWebSocketMessageDecoder(1024 * 1024)
-          current.addEventListener('message', ({ data }) => {
-            sizes.push(
-              typeof data === 'string'
-                ? new TextEncoder().encode(data).length
-                : data.byteLength,
-            )
-            if (current.readyState !== WebSocket.OPEN) return
-            if (cutNextBinary && typeof data !== 'string') {
-              cutNextBinary = false
-              current.close()
-              return
-            }
-            const text = decode(data)
-            if (text === null) return
-            const parsed = parseJsonRpcMessage(text)
-            if (!parsed.success) throw new Error('收到无效 JSON-RPC')
-            frames.push(parsed.data)
-          })
-          closed = new Promise<void>((resolve) =>
-            current.addEventListener('close', () => resolve(), { once: true }),
-          )
-          return current
-        },
-      })
-      async function waitFor<T>(read: () => T | undefined) {
-        const deadline = AbortSignal.timeout(3_000)
-        while (true) {
-          const value = read()
-          if (value !== undefined) return value
-          deadline.throwIfAborted()
-          await Bun.sleep(5)
-        }
-      }
-      async function call<
-        M extends Exclude<HarnessRequestMethod, 'initialize'>,
-      >(method: M, params: NoInfer<HarnessRequestParams<M>>) {
-        try {
-          await client.request(method, params)
-        } catch (error) {
-          if (error instanceof JsonRpcResponseError) return { error }
-          throw error
-        }
-        throw new Error(`预期 ${method} 返回 RPC 错误`)
-      }
-      return {
-        frames,
-        sizes,
-        cutNextFragment: () => {
-          cutNextBinary = true
-        },
-        client,
-        call,
-        result: client.request,
-        initialize: client.connect,
-        waitFor,
-        disconnect: () => {
-          socket?.close()
-          return closed
-        },
-        close: () => {
-          client.close()
-          return closed
-        },
-        get closed() {
-          return closed
-        },
-      }
-    }
-
     /** 持有普通 RPC 和 Core 调用名额，直到测试明确放行历史查询。 */
     function historyGate() {
       const entered = Promise.withResolvers<void>()
@@ -689,6 +586,10 @@ describe.each(['static', 'cordis'] as const)(
           const { threadId } = thread
           const snapshot = await owner.result('thread/read', { threadId })
           expect(snapshot.thread).toEqual(thread)
+          // 固定 FakeModel 的既有 Host 仍可执行 Turn，目录查询明确报告未装配。
+          expect((await owner.call('model/list', {})).error.data).toMatchObject(
+            { code: 'CAPABILITY_UNSUPPORTED' },
+          )
           // 该方法通过协议校验。当前装配提供历史回补，未接执行恢复服务。
           expect(
             (await owner.call('thread/resume', { threadId })).error,

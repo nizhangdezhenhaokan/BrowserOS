@@ -20,13 +20,14 @@ GensideAI Native Harness 的公共协议模块，负责定义 Client、Host、�
 - `src/app/item.ts` 已定义七类公共展示载荷、工具/审批状态、本地委派引用及 ThreadItem 投影校验。
 - `src/app/event-stream.ts` 已定义固定窗口事件读取、当前连接订阅/取消订阅和 `thread/event` 通知的类型与校验。
 - `src/app/history.ts` 已定义 `history/read` 的固定边界 Item 历史分页、完整请求/成功响应及校验。
-- `src/app/methods.ts` 已建立 15 个请求和 2 个通知的类型映射、完整消息联合及通知方向类型。
+- `src/app/model.ts` 定义 `model/list`。请求显式传 `{}`，结果只含 `catalogRevision` 与最多 128 个模型。每项包含 `providerId`、`providerRevision`、`modelId`、`displayName` 和 `capabilities`。能力包含上下文与输出 token 容量、工具调用和推理标记。版本 0 表示尚未发布，Profile 和主体由认证连接确定。 [公开 Schema](src/app/model.ts) · [wire 样例](tests/app/fixtures/model.json)
+- `src/app/methods.ts` 已建立 16 个请求和 2 个通知的类型映射、完整消息联合及通知方向类型。
 - `src/app/schema.ts` 已汇总完整请求/成功响应校验表、分方向通知校验、按方法选择的响应工厂和请求文本解析；首轮 app 文件均已补齐，真实分发/授权/传输后续实现。
 - 已复核 app 的 12 个文件，修复 6 处单条记录/列表页一致性缺口，并新增 25 项审计回归；具体修复与仍待实现的运行时安全约束见下文“app 目录完整性复核”。
 - `src/events/envelope.ts` 已定义事件格式版本、Thread 序号/读取边界、UTC 时间、公共元数据及具名事件 Schema 工厂。
 - `src/events/lifecycle.ts` 已定义 15 种核心持久事件、具体 DTO/关联/序号校验和封闭的已知事件联合；实际控制器、投影及广播后续实现。
 - 已复核 events 与 app 的 DTO、身份关联、序号和版本处理，修复创建序号占用、子结算边界和文本结束位置溢出，并新增 67 项跨入口审计回归；见下文“events 目录一致性复核”。
-- `package.json` 与 `tsconfig.json` 已配置，包使用 Zod `4.5.2`，提供五个 `./rpc/*`、十二个 `./app/*`、`./events/envelope` 和 `./events/lifecycle` 子入口，以及独立 test/typecheck 命令。
+- `package.json` 与 `tsconfig.json` 已配置，包使用 Zod `4.5.2`，提供五个 `./rpc/*`、十三个 `./app/*`、`./events/envelope` 和 `./events/lifecycle` 子入口，以及独立 test/typecheck 命令。
 - [根 package.json](../../../package.json)已将 `packages/harness/*` 纳入 workspace，并同步 [bun.lock](../../../bun.lock)；已通过 workspace 脚本和包名子入口验证实际发现与运行。
 - 本 README 中未标明已实现的协议结构、首轮范围和完成标准属于建设计划，不表示相关能力已经实现或验收。
 
@@ -1621,13 +1622,14 @@ const nextRequest = page.nextCursor !== null
 
 共 17 个公共类型导出，没有运行时值导出。映射采用没有任意字符串索引的封闭 type 别名，不通过声明合并自动注册插件方法；后续新增协议须显式同步类型表、运行时 Schema 和验证样例。
 
-**请求映射：15 个 Client → Host 方法**
+**请求映射：16 个 Client → Host 方法**
 
 | 方法 | params | result |
 | --- | --- | --- |
 | `initialize` | `InitializeParams` | `InitializeResult` |
 | `health/ping` | undefined 标记，省略参数 | `HealthPingResult` |
 | `capabilities/read` | undefined 标记，省略参数 | `CapabilitiesReadResult` |
+| `model/list` | `ModelListParams` | `ModelListResult` |
 | `thread/create` | `ThreadCreateParams` | `ThreadCreateResult` |
 | `thread/read` | `ThreadReadParams` | `ThreadReadResult` |
 | `thread/list` | `ThreadListParams` | `ThreadListResult` |
@@ -1711,8 +1713,8 @@ const label = readRequestLabel(request)
 
 | 导出 | 用途 |
 | --- | --- |
-| `HarnessRequestSchemas` | 15 个方法到完整请求 Schema 的只读对应表 |
-| `HarnessSuccessResponseSchemas` | 15 个原请求方法到完整成功响应 Schema 的只读对应表 |
+| `HarnessRequestSchemas` | 16 个方法到完整请求 Schema 的只读对应表 |
+| `HarnessSuccessResponseSchemas` | 16 个原请求方法到完整成功响应 Schema 的只读对应表 |
 | `HarnessClientNotificationSchemas` | Client → Host 通知表，当前仅 initialized |
 | `HarnessServerNotificationSchemas` | Host → Client 通知表，当前仅 thread/event |
 | `HarnessNotificationSchemas` | 两个方向合并的已知通知表 |
@@ -1732,7 +1734,7 @@ const label = readRequestLabel(request)
 
 请求入口先使用 `JsonRpcRequestSchema` 检查合法 JSON、RPC 版本、ID、外层字段和参数容器，再选择唯一对应的完整请求 Schema。通知入口同样先检查 `JsonRpcNotificationSchema`，再按名称与方向选择已有 Schema。内部 `createKnownMessageSchema` 统一完成这些步骤，并把具体参数/事实的错误位置原样保留，例如 params.throughSeq 或 params.event.seq。
 
-查表只使用自身键，不把 constructor、toString、__proto__ 等继承属性当作方法。15 个请求名均来自当前封闭协议，审批/Item 等持久事件名不能作为顶层 RPC 方法透传；已知通知名不能作为请求名，反之亦然。无参方法、必填参数、严格字段、JSON getter 防护、事件版本、订阅边界和历史投影约束继续使用各文件已有规则。
+查表只使用自身键，不把 constructor、toString、__proto__ 等继承属性当作方法。16 个请求名均来自当前封闭协议，审批/Item 等持久事件名不能作为顶层 RPC 方法透传；已知通知名不能作为请求名，反之亦然。无参方法、必填参数、严格字段、JSON getter 防护、事件版本、订阅边界和历史投影约束继续使用各文件已有规则。
 
 Host 接收通知时使用 HarnessClientNotificationSchema，Client 接收通知时使用 HarnessServerNotificationSchema；相反方向的合法通知仍被拒绝。HarnessNotificationSchema 只适用于确实需要处理两个方向的共用代码，不能作为跳过方向判断的入口。聚合请求输出是完整 HarnessRequest 联合，按解析结果的 method 收窄后再使用具体参数；如果调用方已经知道方法，也可直接选择 HarnessRequestSchemas 中的对应项。
 
@@ -1904,7 +1906,7 @@ node node_modules/@biomejs/biome/bin/biome check packages/harness/protocol
 | JSON 基础类型 | [core/session/src/json.ts](../../../../../../deepseek-harness/packages/core/session/src/json.ts) | 递归 `JsonValue` 定义；本模块拆出 `JsonPrimitive` 和 `JsonObject` 便于复用 |
 | JSON 运行时边界 | [core/session/src/json.ts](../../../../../../deepseek-harness/packages/core/session/src/json.ts) | 参考普通容器、数据属性和无环遍历思路；本模块在 Zod 中使用独立的迭代 JSON 检查 |
 | RPC 请求标识 | [sdk/protocol/src/transport.ts](../../../../../../deepseek-harness/packages/sdk/protocol/src/transport.ts) | `JsonRpcId = string \| number` |
-| 方法类型映射 | [sdk/protocol/src/types.ts](../../../../../../deepseek-harness/packages/sdk/protocol/src/types.ts) | 参考 HarnessSdkRequestMap 的 params/result 配对、无参 undefined 标记和 HarnessSdkNotificationMap 的载荷关联；本项目显式列出 15 个请求、拆分两个通知方向，使用封闭 type 别名与完整消息辅助类型，不开放声明合并或照搬 session/prompt/shutdown |
+| 方法类型映射 | [sdk/protocol/src/types.ts](../../../../../../deepseek-harness/packages/sdk/protocol/src/types.ts) | 参考 HarnessSdkRequestMap 的 params/result 配对、无参 undefined 标记和 HarnessSdkNotificationMap 的载荷关联；本项目显式列出 16 个请求、拆分两个通知方向，使用封闭 type 别名与完整消息辅助类型，不开放声明合并或照搬 session/prompt/shutdown |
 | 初始化结果 | [sdk/protocol/src/types.ts](../../../../../../deepseek-harness/packages/sdk/protocol/src/types.ts) | 参考具名 InitializeParams/InitializeResult 和 serverInfo；本项目字段按方案第 8 节定义，Driver 能力按第 5.1 节定义 |
 | 类型化持久事件 | [core/session/src/types.ts](../../../../../../deepseek-harness/packages/core/session/src/types.ts) | 参考 SessionEventMap/SessionEvent 的名称与载荷对应、type/seq/time/data 组织及 turn/start/end、assistant/chunk 与完整消息分离；本项目使用独立版本、封闭已知联合、UTC 时间、批量持久文本和原生 DTO，不照搬 Unix 毫秒、SDK chunk、可扩展映射或 ignorable 跳过规则 |
 | 持久事实的通知封装 | [sdk/protocol/src/types.ts](../../../../../../deepseek-harness/packages/sdk/protocol/src/types.ts) | 参考 SessionEventNotification 在 session.event 中携带完整日志事实；本项目 thread/event 绑定当前连接订阅、声明上一投递边界，并提供独立 events/read，不照搬上游对运行时所有 Session 的事件通知范围 |
@@ -1967,6 +1969,7 @@ protocol/
 │   │   └── schema.ts
 │   ├── app/       # 初始化、Thread/Turn、审批、查询与订阅 DTO
 │   │   ├── initialize.ts    # 已实现握手类型与校验
+│   │   ├── model.ts         # 按认证 Caller 读取有界模型目录
 │   │   ├── capabilities.ts  # 已实现共享能力描述和 capabilities/read
 │   │   ├── health.ts        # 已实现 health/ping 活性探测协议
 │   │   ├── common.ts        # 已实现公共分页参数和结果校验
@@ -2102,5 +2105,7 @@ RPC 运行时校验已采用 Zod `4.5.2`；后续应用与事件 Schema 随对�
 | 2026-11-02 | 完成 app/schema.ts：15 个请求/成功响应的只读校验表、两个通知方向入口、方法名校验、泛型响应工厂及请求文本解析，共 14 个导出；新增公开入口、125 项测试、20 类文本错误 fixtures 与 5 个编译期负向样例；附中文注释、源码参考及完整 README | 新增统一校验 API，复用既有 DTO/Schema，不改 wire 或依赖；按自身键选择方法，响应依原请求选择，文本解析区分语法/外层/未知方法/参数错误；实际分发、鉴权和等待表后续实现 | 1513 项测试、2586 次断言、包级 TypeScript、全模块 Biome、公开入口及消息组合冒烟通过；README 示例编译运行及消费者检查通过，300 个 app/events 导出、78 处本地链接与空白格式检查通过 |
 | 2026-11-02 | 完整复核 app 的 12 个文件，修复 Thread 零事件活跃引用、Turn 状态与快照进度、公共创建错误来源、列表重复 ID/混合 Profile、审批决定因果顺序共 6 类缺口；新增 25 项回归及审计 fixtures，补充中文注释、逐文件结论和运行时待办 | 收紧异常记录校验；字段、方法、导出与依赖保持现状；真实授权、资源限制、状态事务/幂等和订阅交接仍由后续服务实现 | 1538 项测试、2632 次断言、包级 TypeScript、全模块 Biome、公开入口/组合回归通过；12 个 app README 示例编译运行通过，300 个 app/events 导出、80 处本地链接与空白格式检查通过 |
 | 2026-11-03 | 复核 events 与 app DTO、关联、序号及版本；修复 Thread 创建序号被其他事实/引用占用、子结算边界不足和 UTF-16 文本结束位置溢出，新增 67 项跨入口审计回归、fixtures 与中文注释，同步正文及目录 | 收紧异常事件校验；未新增 wire 字段、方法、依赖、公共导出或版本；父子事件流仍独立，真实状态机、事务与重放去重后续验证 | 1605 项测试、2918 次断言、包级 TypeScript、全模块 Biome、公开入口/组合回归通过；14 个 app/events README 示例编译运行通过，300 个公共导出、82 处本地链接与空白格式检查通过 |
+
+- 2026-11-30 在协议版本 1 中新增 `model/list` 及 `./app/model` 子入口。正式 Client 使用泛型 `request('model/list', {})` 查询，既有 `turn/start` 沿用原参数。新增严格请求/响应、容量及双装配真实传输回归。 [目录协议测试](tests/app/model.test.ts)
 
 - 2026-11-25 增加下行 WebSocket 消息分片和有界重组，保留完整事件身份、RPC 内容和持久游标。真实传输测试覆盖超限完成事件中途断线后的重放。

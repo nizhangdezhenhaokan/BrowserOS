@@ -6,7 +6,15 @@
 
 每次调用有独立取消、请求/响应字节限制和空闲读取期限。流中途关闭、主动取消和 `[DONE]` 先于 HTTP EOF 均等待本地读取及管道退出。原任务真正退出后才确认 `finished`。 [适配器回归](tests/deepseek-adapter.test.ts)
 
+## 按 Profile 发布模型目录
+
+Host 以 `createModelCatalog({ hostEpoch, isAllowed, resolveCredential })` 创建目录。`publish(profileId, revision, providers, selected)` 同步发布整批 DeepSeek 配置。每个 Profile 的正整数目录版本递增，同内容重放幂等。重复 Provider 版本、重复模型、无效容量、悬空选择或同版本更换端点、能力、模型集都会拒绝整批。每个 Host 最多持有 128 个 Profile，每批最多 128 个模型，每个 Profile 最多留存 1,024 个历史模型版本用于校验重发。未发布的 Profile 读取版本为 0 的空目录。 [注册表](src/catalog/registry.ts) · [边界测试](tests/model-catalog.test.ts)
+
+`selected` 是宿主为新 Native Loop Turn 指定的精确引用，可设为 `null` 停止新接纳。多个 Provider 版本可同时列入同一批次。宿主保留旧版时，旧 Turn 的下一步继续使用原版本；撤下旧版会封闭该服务的准备和 HTTP 派发。恢复相同定义后，之前已准备的句柄仍然失效。Driver 使用 `createCatalogModelService(catalog)`。读取、接纳和派发都按原主体调用当前的 `isAllowed`。凭据仅在原 DeepSeek 调用链内解析。 [模型路由](src/catalog/model-service.ts) · [双装配 SQLite 验收](../storage/tests/integration/model-catalog-sqlite.test.ts)
+
 ## 源码复用
+
+- DeepSeek Harness `47f943859b` 的 `resolveModels()` 与 `registerConfigurableProviders()` 提供模型去重、正容量、元数据复制和整批替换逻辑。这里按 Profile 分区，并为可执行 Provider 增加版本身份和新的接纳选择。Codex `67f0994b53` 的 Rust 实现用于核对刷新与原执行独立、热目录读取复核政策的语义。本地执行沿用 TypeScript 模型、作用域与凭据端口。 [源码提取及测试映射](../../../vendor/deepseek-harness/UPSTREAM.json) · [Codex 目录生命周期](../../../../../../codex/codex-rs/app-server/src/model_catalog.rs)
 
 - DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a`。保留实际消费的 wire DTO，提取 SSE 分帧、消息编码、块跟踪、HTTP 传输和空闲 watchdog。接入本地 `ModelRequestSnapshot`、确定的工具身份、总量式 usage、严格结束条件及独立退出屏障。源码、SHA-256、运行依赖、差异和测试映射随仓库登记。 [来源记录](../../../vendor/deepseek-harness/UPSTREAM.json) · [MIT 许可](../../../vendor/deepseek-harness/LICENSE)
 - Codex `67f0994b53`。查阅 Rust 的 `prepare_provider_request` 与 Responses SSE，参考凭据/主体变化及提前 EOF 的边界。其认证运行时、Tokio 和 Responses wire 与本模块的 TypeScript 和 Chat Completions 契约不同。 [凭据准备](../../../../../../codex/codex-rs/model-provider/src/request_preparation.rs#L14) · [流终止检查](../../../../../../codex/codex-rs/codex-api/src/sse/responses.rs#L614)
@@ -27,6 +35,8 @@ bun --no-env-file ./packages/harness/storage/tests/acceptance/deepseek-provider-
 2026-11-29 在 Windows x64 / Bun 1.4.2 用官方端点的 `deepseek-flash` 通过上述两种源码装配。每种装配各收到两个模型响应，执行一次只读计数工具并回传反馈，SQLite 保存文本增量与完成终态。两次运行均退出 0。
 
 ## 变更记录
+
+- 2026-11-30 增加按 Profile 原子发布、精确路由和派发前目录撤权复核。正式 Client 双装配验证换版、撤权及 HTTP 与持久 attempt 的引用一致。
 
 - 2026-11-29 在现有静态/Cordis Provider 入口接入按主体和用途授权的解析器。新增 `fetch` 前同步校验，双装配验证撤权、同值重授和取消均产生零 HTTP 请求。 [凭据模块](../credentials/README.md)
 

@@ -5,8 +5,14 @@ import { createLaunchEnvCredentialSource } from '@browseros/harness-credentials/
 import { requireSuccess, withSqliteFile } from '../fixtures/core-sqlite-harness'
 import {
   deepSeekCredentialRef,
+  done,
+  frame,
   openDeepSeekLoop,
   readDeepSeekAttempts,
+  sseHeaders,
+  toolEnd,
+  toolStart,
+  usage,
 } from '../fixtures/deepseek-provider'
 
 const fakeKey = 'test-provider-key'
@@ -17,44 +23,6 @@ const options = {
     [deepSeekCredentialRef]: fakeKey,
   }),
 }
-const toolStart = {
-  choices: [
-    {
-      delta: {
-        tool_calls: [
-          { index: 0, id: 'call-7', function: { arguments: '{"val' } },
-        ],
-      },
-    },
-  ],
-}
-const toolEnd = {
-  choices: [
-    {
-      delta: {
-        tool_calls: [
-          { index: 0, function: { name: 'echo-count', arguments: 'ue":7}' } },
-        ],
-      },
-      finish_reason: 'tool_calls',
-    },
-  ],
-}
-const usage = {
-  choices: [],
-  usage: {
-    prompt_tokens: 30,
-    completion_tokens: 10,
-    prompt_cache_hit_tokens: 5,
-  },
-}
-const done = 'data: [DONE]\n\n'
-const sseHeaders = {
-  'content-type': 'text/event-stream',
-  'x-request-id': 'provider-test-1',
-}
-const frame = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`
-
 for (const composition of ['static', 'cordis'] as const) {
   test(`${composition} 模型请求先提交，工具参数分片及反馈通过真实 SSE 和 SQLite`, async () => {
     await withSqliteFile(async (path) => {

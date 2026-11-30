@@ -1,0 +1,29 @@
+{
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "model/list",
+    "params": {}
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+      "catalogRevision": 1,
+      "models": [
+        {
+          "providerId": "deepseek",
+          "providerRevision": "v1",
+          "modelId": "local",
+          "displayName": "本地模型",
+          "capabilities": {
+            "contextWindowTokens": 4096,
+            "maxOutputTokens": 128,
+            "toolCalls": true,
+            "reasoning": true
+          }
+        }
+      ]
+    }
+  }
+}

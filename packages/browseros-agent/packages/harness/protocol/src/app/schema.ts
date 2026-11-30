@@ -50,6 +50,7 @@ import type {
   HarnessServerNotificationMethod,
   HarnessSuccessResponse,
 } from './methods'
+import { ModelListRequestSchema, ModelListSuccessResponseSchema } from './model'
 import {
   ThreadCreateRequestSchema,
   ThreadCreateSuccessResponseSchema,
@@ -72,6 +73,7 @@ import {
 /** 完整请求校验表，编译时要求与全部已知方法一一对应。 */
 export const HarnessRequestSchemas = Object.freeze({
   initialize: InitializeRequestSchema,
+  'model/list': ModelListRequestSchema,
   'health/ping': HealthPingRequestSchema,
   'capabilities/read': CapabilitiesReadRequestSchema,
   'thread/create': ThreadCreateRequestSchema,
@@ -93,6 +95,7 @@ export const HarnessRequestSchemas = Object.freeze({
 /** 成功响应按原请求方法选择，不能根据无 method 的响应猜测类型。 */
 export const HarnessSuccessResponseSchemas = Object.freeze({
   initialize: InitializeSuccessResponseSchema,
+  'model/list': ModelListSuccessResponseSchema,
   'health/ping': HealthPingSuccessResponseSchema,
   'capabilities/read': CapabilitiesReadSuccessResponseSchema,
   'thread/create': ThreadCreateSuccessResponseSchema,

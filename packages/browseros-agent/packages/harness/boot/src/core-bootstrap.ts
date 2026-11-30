@@ -31,7 +31,11 @@ import type {
 } from '@browseros/harness-core-api/ports/observability'
 import type { HarnessPersistence } from '@browseros/harness-core-api/ports/persistence'
 import type { ToolExecutor } from '@browseros/harness-core-api/ports/tool-executor'
-import type { RuntimeFacade } from '@browseros/harness-core-api/runtime-facade'
+import type {
+  ModelListQuery,
+  RuntimeFacade,
+} from '@browseros/harness-core-api/runtime-facade'
+import type { ModelCatalog } from '@browseros/harness-models/catalog/registry'
 import {
   createObservabilityController,
   type ObservabilityOptions,
@@ -49,6 +53,10 @@ import {
   createExternalMcpToolAccess,
   type ExternalMcpAuthority,
 } from './factories/external-mcp-tool-access'
+import {
+  bindModelCatalog,
+  type CatalogPlanResolver,
+} from './factories/model-catalog'
 import {
   createResolveToolPolicy,
   type ResolveToolPolicyDependencies,
@@ -122,7 +130,12 @@ export type CoreBootstrapOptions = {
   >
   readonly core: Omit<
     HarnessCoreDependencies,
-    'hostEpoch' | 'persistence' | 'drivers' | 'checkStartup' | 'observability'
+    | 'hostEpoch'
+    | 'persistence'
+    | 'drivers'
+    | 'checkStartup'
+    | 'observability'
+    | 'resolveAdmissionPlan'
   > & {
     /** 借用同一持久化端口检查资格、恢复，退出后 Core 才开放门面。 */
     readonly checkStartup: (
@@ -130,7 +143,16 @@ export type CoreBootstrapOptions = {
       persistence: HarnessPersistence,
       scanStartupTurns: ScanStartupTurns,
     ) => Promise<void>
-  }
+  } & (
+      | {
+          readonly modelCatalog: ModelCatalog
+          readonly resolveAdmissionPlan: CatalogPlanResolver
+        }
+      | ({ readonly modelCatalog?: never } & Pick<
+          HarnessCoreDependencies,
+          'resolveAdmissionPlan'
+        >)
+    )
 } & (
   | { readonly drivers: Drivers; readonly tools?: never }
   | { readonly drivers?: never; readonly tools: CoreBootstrapTools }
@@ -150,6 +172,8 @@ export interface CoreBootstrap {
   readonly externalMcp:
     | ReturnType<typeof createExternalMcpToolAccess>['access']
     | null
+  /** 已授权的目录只读入口，由 Host 生命周期发布。 */
+  readonly listModels: ModelListQuery | null
   readonly readStats: ObservabilityController['readStats']
   /** Core 实际装配的静态 Driver 描述。 */
   readonly driverDescriptors: HarnessCore['driverDescriptors']
@@ -345,8 +369,19 @@ export async function createCoreBootstrap(
           }
         }
       : null
+    const { modelCatalog, ...runtimeCore } = core
+    const resolve = modelCatalog
+      ? bindModelCatalog(
+          modelCatalog,
+          core.callerAccess,
+          core.resolveAdmissionPlan.bind(core),
+        )
+      : {
+          listModels: null,
+          resolveAdmissionPlan: core.resolveAdmissionPlan.bind(core),
+        }
     const runtime = createHarnessCore({
-      ...core,
+      ...runtimeCore,
       observability: diagnostics.observability,
       hostEpoch,
       clock,
@@ -354,7 +389,7 @@ export async function createCoreBootstrap(
       drivers,
       scheduleDeadline,
       resolveBinding: core.resolveBinding.bind(core),
-      resolveAdmissionPlan: core.resolveAdmissionPlan.bind(core),
+      resolveAdmissionPlan: resolve.resolveAdmissionPlan,
       resolveOwnerScope: core.resolveOwnerScope.bind(core),
       authorizeDispatch: core.authorizeDispatch.bind(core),
       verifySettlement: core.verifySettlement.bind(core),
@@ -387,6 +422,7 @@ export async function createCoreBootstrap(
     return Object.freeze<CoreBootstrap>({
       admitLocalDelegation: runtime.owner.admitLocalDelegation,
       reconcileLocalDelegation: runtime.owner.reconcileLocalDelegation,
+      listModels: resolve.listModels,
       externalMcp: mcp?.access ?? null,
       readStats: diagnostics.readStats,
       facade: runtime.facade,

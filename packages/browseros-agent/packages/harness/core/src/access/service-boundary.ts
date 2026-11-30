@@ -1,4 +1,4 @@
-/** Thread 与公共历史服务共用的边界捕获；不认证、不读库或取得资源。 */
+/** Thread 与公开查询服务共用的边界捕获；不认证、不读库或取得资源。 */
 import type { CallerContext } from '@browseros/harness-core-api/execution-context'
 import type { PersistenceScope } from '@browseros/harness-core-api/ports/persistence'
 import type {
@@ -108,6 +108,7 @@ export function captureScope(
 ): PersistenceScope {
   if (
     ![
+      'model/list',
       'thread/create',
       'thread/read',
       'thread/list',

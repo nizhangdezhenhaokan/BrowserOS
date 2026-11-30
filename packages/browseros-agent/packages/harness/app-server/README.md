@@ -16,6 +16,8 @@ Driver 描述由 Boot 的实际注册结果提供，`initialize` 和 `capabiliti
 
 Host 认证后为每条连接分配 `connectionId`，绑定 `profileId` 和 `subjectId`。App Server 按 `initialize` → 成功响应 → `initialized` 开放业务方法。客户端信息作为自报元数据。重复握手和握手之前的请求返回 `INVALID_REQUEST`。未知方法、无效参数、Core 业务拒绝及内部异常使用现有协议错误。
 
+`model/list` 调用 Boot 的可选只读服务，传递原 Caller 和查询取消信号，按公共目录 Schema 校验结果。缺少服务时返回 `CAPABILITY_UNSUPPORTED`。
+
 已接通 `health/ping`、`capabilities/read`、Thread 创建、快照和列表、Turn 接纳、快照和中断、公共 Item 历史、固定事件页、连接订阅和审批答复。`thread/resume` 可接入独立的资源恢复实现，当前 Core 装配会返回 `CAPABILITY_UNSUPPORTED`。重连通过 `thread/read`、`history/read`、`events/read` 和 `thread/subscribe` 恢复读取。审批提示走持久 `approval/requested` 事件，决定由 Boot 交给真实账本提交。
 
 ## 事件与生命周期
@@ -32,6 +34,8 @@ Host 使用 `createHostLifecycle()` 启动并关闭同一份 Core 和 SQLite。�
 - 本地 DeepSeek Harness `47f943859b` 的 `packages/sdk/server/src/server.ts` 和 `packages/sdk/protocol/src/transport.ts` 用于核对分派、传输入口以及外部 owner 的边界。上游服务器持有 Cordis 会话与模型装配，逐行传输会归一化参数并忽略坏帧。当前入口直接复用 Harness 严格 RPC 和应用 Schema、SQLite 的事件窗口、Core 门面、Boot 审批等待器及 Host 生命周期。
 
 ## 变更记录
+
+- 2026-11-30 新增 `model/list` 真实连接分发，复用原握手、读权和业务错误。 [目录双装配验收](../storage/tests/integration/model-catalog-sqlite.test.ts)
 
 - 2026-11-25 完成 C5。覆盖可信身份、握手、分派、查询、审批、订阅与独立 Bun WebSocket。复用原 NativeLoop 夹具，在真实 WebSocket 和 SQLite 中验证三个模型步骤、两次工具、Item 事实、断线完成、重连回补和关闭。另覆盖未认证、Origin、跨 Profile、容量和迟到句柄回收。 [连接测试](tests/server.test.ts) · [SQLite 闭环](../storage/tests/integration/native-loop-sqlite.test.ts)
 

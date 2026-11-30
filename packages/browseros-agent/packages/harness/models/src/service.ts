@@ -64,6 +64,19 @@ function endpointFor(baseURL: string) {
   return url.href
 }
 
+/** 目录公布与准备句柄使用同一组适配器能力。 */
+export function deepSeekCapabilities({
+  contextWindowTokens,
+  maxOutputTokens,
+}: Pick<DeepSeekModelOptions, 'contextWindowTokens' | 'maxOutputTokens'>) {
+  return Object.freeze({
+    contextWindowTokens,
+    maxOutputTokens,
+    toolCalls: true,
+    reasoning: true,
+  })
+}
+
 function configurationFor(
   options: DeepSeekModelOptions,
   request: ModelPrepareRequest,
@@ -90,12 +103,7 @@ function configurationFor(
       reasoningEffort,
       stop: Object.freeze([...stop]),
     }),
-    capabilities: Object.freeze({
-      contextWindowTokens: options.contextWindowTokens,
-      maxOutputTokens: options.maxOutputTokens,
-      toolCalls: true,
-      reasoning: true,
-    }),
+    capabilities: deepSeekCapabilities(options),
   })
   parseModelConfiguration(JsonValueSchema.parse(configuration))
   return configuration

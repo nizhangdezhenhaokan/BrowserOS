@@ -275,7 +275,8 @@ export function loopFixture(
   const accepted =
     Promise.withResolvers<DriverExecutionRequest<'native-loop'>>()
   const expiresAt = Date.now() + 30_000
-  const options: CoreBootstrapOptions = {
+  // 基础夹具使用固定模型，目录联调在外层显式发布。
+  const options: CoreBootstrapOptions & { core: { modelCatalog?: never } } = {
     hostEpoch: host,
     storage: {
       ...storage,

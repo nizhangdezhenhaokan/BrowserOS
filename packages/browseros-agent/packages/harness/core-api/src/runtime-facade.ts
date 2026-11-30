@@ -123,15 +123,24 @@ type RuntimeCall<TMethod extends RuntimeMethod> = (
 
 /** 查询单独接收操作级取消选项，变更命令保留原来的接纳/提交语义。 */
 type RuntimeReadCall<
-  TMethod extends Extract<
-    RuntimeMethod,
-    'thread/read' | 'thread/list' | 'turn/read' | 'events/read' | 'history/read'
-  >,
+  TMethod extends
+    | 'model/list'
+    | Extract<
+        RuntimeMethod,
+        | 'thread/read'
+        | 'thread/list'
+        | 'turn/read'
+        | 'events/read'
+        | 'history/read'
+      >,
 > = (
   caller: CallerContext,
   params: ReadonlyData<HarnessRequestParams<TMethod>>,
   options?: RuntimeReadOptions,
 ) => Promise<RuntimeResult<ReadonlyData<HarnessRequestResult<TMethod>>>>
+
+/** Boot 的可选目录读取沿用同一个 Caller、取消和业务结果契约。 */
+export type ModelListQuery = RuntimeReadCall<'model/list'>
 
 /**
  * 注入 App Server/领域服务的 Core 门面；可信 caller 与业务参数分开传入。

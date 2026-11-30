@@ -20,6 +20,10 @@ import type {
   HarnessRequestParams,
 } from '@browseros/harness-protocol/app/methods'
 import {
+  type ModelListParams,
+  ModelListParamsSchema,
+} from '@browseros/harness-protocol/app/model'
+import {
   ThreadCreateParamsSchema,
   ThreadListParamsSchema,
   ThreadReadParamsSchema,
@@ -34,8 +38,11 @@ import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import { JsonValueSchema } from '@browseros/harness-protocol/rpc/schema'
 import type { JsonValue } from '@browseros/harness-protocol/rpc/types'
 
-/** 这里只覆盖 Core 方法；恢复资源按写命令处理，订阅准备只申请持久读取。 */
+import { captureResult, captureScope } from './service-boundary'
+
+/** 覆盖 Core 和目录访问方法；恢复资源按写命令处理，订阅准备只申请持久读取。 */
 const methodAccess = Object.freeze({
+  'model/list': 'read', // Profile 来自认证 Caller。
   'thread/create': 'write',
   'thread/read': 'read',
   'thread/list': 'read',
@@ -51,7 +58,7 @@ const methodAccess = Object.freeze({
   Record<HarnessRequestMethod, PersistenceScope['access']>
 >)
 
-/** 已明确接线的 Core 访问方法，不接管初始化、健康、能力或精确取消订阅。 */
+/** 已明确接线的访问方法，不接管初始化、健康、能力或精确取消订阅。 */
 export type CallerAccessMethod = keyof typeof methodAccess
 
 /** 仅转换有限协议 DTO，不对 signal、函数或服务句柄做 JSON 映射。 */
@@ -186,6 +193,11 @@ function captureRequest(request: CallerAccessRequest): CallerAccessRequest {
   const value = record(request)
   keys(value, ['method', 'params'])
   switch (value.method) {
+    case 'model/list':
+      return {
+        method: value.method,
+        params: ModelListParamsSchema.parse(value.params),
+      }
     case 'thread/create':
       return {
         method: value.method,
@@ -249,6 +261,7 @@ function captureRequest(request: CallerAccessRequest): CallerAccessRequest {
 /** 最小目标来自已解析参数；Profile/subject/connection 从不取自业务参数。 */
 function targetOf(request: CallerAccessRequest): CallerAccessTarget {
   switch (request.method) {
+    case 'model/list':
     case 'thread/create':
     case 'thread/list':
       return { method: request.method, target: {} }
@@ -332,6 +345,31 @@ function captureDecision(decision: CallerAccessDecision): CallerAccessDecision {
       policyRevision: identity(authorization.policyRevision),
     },
   }
+}
+
+/** 目录读取沿用原授权结果核对，解析器不能换读另一个主体或 Profile。 */
+export async function authorizeModelList(
+  access: CallerAccessResolver,
+  input: CallerContext,
+  params: Readonly<ModelListParams>,
+  options?: RuntimeReadOptions,
+): Promise<RuntimeResult<ExecutionPrincipal>> {
+  const caller = freeze(captureCaller(input))
+  const request = freeze({
+    method: 'model/list' as const,
+    params: ModelListParamsSchema.parse(params),
+  })
+  const reads = captureOptions(options)
+  reads?.signal?.throwIfAborted()
+  const result = await access.resolve(caller, request, reads)
+  reads?.signal?.throwIfAborted()
+  return captureResult(
+    result,
+    (value) =>
+      captureScope(value, caller, request, access.hostEpoch, (_, raw) =>
+        ModelListParamsSchema.parse(raw),
+      ).principal,
+  )
 }
 
 /**

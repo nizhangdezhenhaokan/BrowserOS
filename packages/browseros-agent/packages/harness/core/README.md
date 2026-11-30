@@ -330,11 +330,11 @@ Boot 必须停止外部接纳，并在执行面确认停止后按实际 ownershi
 
 ## Caller 方法访问解析
 
-源码：[caller-access.ts](src/access/caller-access.ts)。窄入口为 `@browseros/harness-core/access/caller-access`，唯一运行时导出是 createCallerAccess。
+源码：[caller-access.ts](src/access/caller-access.ts)。窄入口为 `@browseros/harness-core/access/caller-access`，`createCallerAccess()` 构造访问解析器。`authorizeModelList()` 先捕获原 Caller，再复用共享边界校验已解析的主体、方法、Host、参数及读权限。
 
 | 类型/函数 | 职责 |
 | --- | --- |
-| `CallerAccessMethod`、`CallerAccessRequest` | 当前十一类 Core 方法与其 protocol 参数配对，参数采用嵌套只读视图 |
+| `CallerAccessMethod`、`CallerAccessRequest` | 当前十二类方法与其 protocol 参数配对，参数采用嵌套只读视图 |
 | `CallerAccessTarget`、`CallerAuthorizationRequest` | 向可信授权器提供 Caller、方法、最小目标和预期持久化访问种类，不传输入正文、游标、预算或审批决定内容 |
 | `CallerAccessDecision`、`CallerAccessAuthorizer` | 必须显式注入的可信判断；拒绝只返回 allowed=false，允许只返回 scopeId/policyRevision 引用 |
 | `ResolvedCallerAccess` | 捕获的 Caller、完整已校验请求和 PersistenceScope，本次使用，不是长期授权凭据 |
@@ -345,7 +345,7 @@ Boot 必须停止外部接纳，并在执行面确认停止后按实际 ownershi
 
 | 访问种类 | 方法 |
 | --- | --- |
-| read | thread/read、thread/list、turn/read、events/read、history/read、thread/subscribe（Core 的 openThreadEvents 准备入口） |
+| read | model/list、thread/read、thread/list、turn/read、events/read、history/read、thread/subscribe（Core 的 openThreadEvents 准备入口） |
 | write | thread/create、thread/resume、turn/start、turn/interrupt、approval/respond |
 
 thread/resume 虽不复活旧执行，仍是资源恢复命令，按写命令授权。初始化、健康、能力读取及精确取消订阅不属于此入口；特别是 thread/unsubscribe 的连接绑定和句柄身份仍归 App Server。thread/create/list 的授权目标为空对象，实际 Profile/主体取自 Caller，列表的范围过滤必须由对应存储范围落实；指定 Thread/Turn/审批的方法只传其真实目标 ID。
@@ -1172,6 +1172,8 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 复现命令为 `bun test packages/harness/storage/tests/integration/local-delegation-sqlite.test.ts`。 [真实 SQLite 双装配测试](../storage/tests/integration/local-delegation-sqlite.test.ts)
 
 ## 变更记录
+
+- 2026-11-30 `model/list` 复用 CallerAccess 的当次只读授权，目标为空，范围来自认证 Caller。 [双装配验证](../storage/tests/integration/model-catalog-sqlite.test.ts)
 
 ### 2026-11-29 DeepSeek 单次模型调用
 

@@ -18,6 +18,7 @@ import type {
 import type { HealthPingResult } from './health'
 import type { HistoryReadParams, HistoryReadResult } from './history'
 import type { InitializeParams, InitializeResult } from './initialize'
+import type { ModelListParams, ModelListResult } from './model'
 import type {
   ThreadCreateParams,
   ThreadCreateResult,
@@ -45,6 +46,8 @@ export type HarnessRequestMap = {
   'health/ping': { params: undefined; result: HealthPingResult }
   /** 查询当前连接的可见能力，不携带参数。 */
   'capabilities/read': { params: undefined; result: CapabilitiesReadResult }
+  /** 读取本次已授权的模型目录。 */
+  'model/list': { params: ModelListParams; result: ModelListResult }
   /** 创建持久线程，默认配置也需显式传空参数对象。 */
   'thread/create': { params: ThreadCreateParams; result: ThreadCreateResult }
   /** 读取线程元数据与事件边界。 */

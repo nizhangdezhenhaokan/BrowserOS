@@ -38,6 +38,7 @@ import eventFixture from './fixtures/event-stream.json'
 import healthFixture from './fixtures/health.json'
 import historyFixture from './fixtures/history.json'
 import initializeFixture from './fixtures/initialize.json'
+import modelFixture from './fixtures/model.json'
 import fixtures from './fixtures/schema.json'
 import threadFixture from './fixtures/thread.json'
 import turnFixture from './fixtures/turn.json'
@@ -47,6 +48,7 @@ const messages = {
   initialize: initializeFixture,
   'health/ping': healthFixture,
   'capabilities/read': capabilitiesFixture,
+  'model/list': modelFixture,
   'thread/create': threadFixture.create,
   'thread/read': threadFixture.read,
   'thread/list': threadFixture.list,
@@ -131,7 +133,7 @@ for (const [name, fixture] of Object.entries(messages)) {
 }
 
 describe('封闭方法表与 JSON 防护', () => {
-  test('注册表冻结且请求/结果恰好覆盖 15 个已知方法', () => {
+  test('注册表冻结且请求/结果恰好覆盖 16 个已知方法', () => {
     expect(Object.keys(HarnessRequestSchemas).sort()).toEqual(
       Object.keys(messages).sort(),
     )

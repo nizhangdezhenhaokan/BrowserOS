@@ -423,6 +423,7 @@
         "@browseros/harness-core": "workspace:*",
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-credentials": "workspace:*",
+        "@browseros/harness-models": "workspace:*",
         "@browseros/harness-observability": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
         "@browseros/harness-sandbox": "workspace:*",

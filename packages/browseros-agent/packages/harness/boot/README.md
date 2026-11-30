@@ -52,6 +52,12 @@ Native Loop 经 `createDrivers(executor, persistence, observability, stepHooks?)
 
 Turn 开始与终态由 Controller 在提交确认后投递到接纳时固定的 Registry。取消终态的观察信号由 Registry 单独管理。静态与 Cordis 的关闭验收均验证观察超时后 SQLite 仍保留原 Host 写入资格，原 Promise 退出后才完成释放。Cordis 用例同时核对插件 Fiber 的释放时机。 [双装配验收](../storage/tests/integration/turn-hooks-sqlite.test.ts) · [Controller 消费点](../core/README.md#turn-提交后通知)
 
+## 模型目录与接纳
+
+设置 `bootstrap.core.modelCatalog`，并将同一目录的 `createCatalogModelService(catalog)` 交给 Native Loop。启用目录时，宿主的 `resolveAdmissionPlan` 可省略 native-loop 的模型字段。Boot 在可信配置解析完成后按原主体取当次选定的模型，将精确引用交给原 Core 接纳事务。目录无可用选择时返回 `PERMISSION_DENIED`。 [Boot 工厂](src/factories/model-catalog.ts) · [DeepSeek 装配示例](../storage/tests/fixtures/deepseek-provider.ts)
+
+静态与 Cordis 的就绪控制面发布同一 `listModels` 入口。它把认证 Caller 和本次查询信号交给 `callerAccess.resolve`，再按授权结果中的主体读取模型。未装配目录的 Host 对 `model/list` 返回 `CAPABILITY_UNSUPPORTED`。 [真实 WS 与 SQLite 验收](../storage/tests/integration/model-catalog-sqlite.test.ts)
+
 ## Core 启停装配
 
 DeepSeek 冒烟通过现有 Driver 工厂注入显式配置的 `ModelService`。静态和 Cordis 共用可信 Profile、单路 Adapter、真实 Native Loop 和只读计数工具。原 Boot 负责关闭，模型监督等本次 HTTP 流退出后归还准备句柄。 [Models 装配](../models/README.md) · [双装配验证](../storage/tests/integration/deepseek-provider-sqlite.test.ts)
@@ -186,6 +192,8 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 同日工具 Hook 接线后，根 Harness 增至 3,391 项通过，10 个包类型检查通过。新增 19 项覆盖固定集合、作用域、顺序、取消/超时、变换后授权及审批、只读观察失败隔离、观察容量、历史读取和卸载/启动回滚；Windows 双装配独立 Host 验收再次通过。
 
 ## 变更记录
+
+- 2026-11-30 接通可选模型目录、原 Caller 读权与可信接纳解析。静态和 Cordis 通过同一 WebSocket 查询和 Provider 换版验收。
 
 - 2026-11-29 接入可选的受管子进程 owner。关闭先封闭进程接纳并请求取消，等待原任务排空后释放插件和 SQLite。[受管子进程](../subprocess/README.md)
 - 2026-11-29 通过静态注册和 Cordis Fiber 注册验收工作区只读工具。两种装配共用 ScopeRegistry、资源策略和 ToolExecutor，Host 显式登记测试根。文件句柄随原工具生命周期关闭。 [文件契约](../fs/README.md) · [SQLite 双装配](../storage/tests/integration/workspace-read-sqlite.test.ts)

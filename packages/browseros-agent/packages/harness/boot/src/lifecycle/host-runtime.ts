@@ -16,7 +16,11 @@ export type HostPhase =
 export type HostControlPlaneServices = Readonly<
   Pick<
     CoreBootstrap,
-    'facade' | 'approvals' | 'respondApproval' | 'driverDescriptors'
+    | 'listModels'
+    | 'facade'
+    | 'approvals'
+    | 'respondApproval'
+    | 'driverDescriptors'
   >
 >
 
@@ -79,6 +83,8 @@ export async function createHostRuntime(
   const now = bootstrap.core.clock.now.bind(bootstrap.core.clock)
   const boot = await createBootstrap(bootstrap)
   const services = Object.freeze({
+    // 两种装配在 Host 就绪后开放同一读取入口。
+    listModels: boot.listModels,
     facade: boot.facade,
     driverDescriptors: boot.driverDescriptors,
     approvals: boot.approvals,

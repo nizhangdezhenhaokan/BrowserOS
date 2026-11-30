@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, test } from 'bun:test'
 import type { CallerContext } from '@browseros/harness-core-api/execution-context'
 import type { RuntimeFacade } from '@browseros/harness-core-api/runtime-facade'
 import {
+  authorizeModelList,
   type CallerAccessDecision,
   type CallerAccessMethod,
   type CallerAccessRequest,
@@ -26,7 +27,7 @@ const read: CallerAccessRequest = {
   params: { threadId: 'thread-1' },
 }
 
-/** 完整覆盖 Core 门面的十个方法和事件流打开入口。 */
+/** 覆盖 Core 门面及目录授权。 */
 const cases: {
   request: CallerAccessRequest
   access: 'read' | 'write'
@@ -42,6 +43,7 @@ const cases: {
     access: 'read',
     target: {},
   },
+  { request: { method: 'model/list', params: {} }, access: 'read', target: {} },
   { request: read, access: 'read', target: { threadId: 'thread-1' } },
   {
     request: { method: 'thread/resume', params: { threadId: 'thread-1' } },
@@ -559,6 +561,7 @@ describe('稳定快照与取消边界', () => {
   })
   test('访问方法覆盖真实门面，公共请求保持方法/参数联合', () => {
     const mapping = {
+      listModels: 'model/list',
       createThread: 'thread/create',
       readThread: 'thread/read',
       listThreads: 'thread/list',
@@ -570,10 +573,60 @@ describe('稳定快照与取消边界', () => {
       readEvents: 'events/read',
       readHistory: 'history/read',
       openThreadEvents: 'thread/subscribe',
-    } satisfies Record<keyof RuntimeFacade, CallerAccessMethod>
+    } satisfies Record<keyof RuntimeFacade | 'listModels', CallerAccessMethod>
     expect(new Set(Object.values(mapping)).size).toBe(cases.length)
     expectTypeOf<
       Extract<CallerAccessRequest, { method: 'turn/interrupt' }>['params']
     >().toEqualTypeOf<Readonly<{ threadId: string; turnId: string }>>()
   })
+})
+
+test('目录授权拒绝解析器替换当前 Profile', async () => {
+  const resolver = createCallerAccess('host-1', async () => allowed())
+  await expect(
+    authorizeModelList(
+      {
+        ...resolver,
+        async resolve(...args) {
+          const result = await resolver.resolve(...args)
+          if (!result.ok) return result
+          const { value } = result
+          return {
+            ok: true,
+            value: {
+              ...value,
+              scope: {
+                ...value.scope,
+                principal: {
+                  ...value.scope.principal,
+                  profileId: 'another-profile',
+                },
+              },
+            },
+          }
+        },
+      },
+      caller(),
+      {},
+    ),
+  ).rejects.toThrow('范围与已授权入口不一致')
+})
+
+test('目录授权等待期间取消时不交付访问范围', async () => {
+  const controller = new AbortController()
+  const held = Promise.withResolvers<void>()
+  const resolver = createCallerAccess('host-1', async (_request, options) => {
+    expect(options?.signal).toBe(controller.signal)
+    await held.promise
+    return allowed()
+  })
+  const read = authorizeModelList(
+    resolver,
+    caller(),
+    {},
+    { signal: controller.signal },
+  )
+  controller.abort(new Error('连接已关闭'))
+  held.resolve()
+  await expect(read).rejects.toThrow('连接已关闭')
 })

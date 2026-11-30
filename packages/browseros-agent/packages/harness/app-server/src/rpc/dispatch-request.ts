@@ -1,5 +1,6 @@
 ﻿import type { CallerContext } from '@browseros/harness-core-api/execution-context'
 import type {
+  ModelListQuery,
   RuntimeFacade,
   RuntimeResult,
 } from '@browseros/harness-core-api/runtime-facade'
@@ -34,7 +35,9 @@ export type AppRuntime = Pick<
   | 'readEvents'
   | 'openThreadEvents'
 > &
-  Partial<Pick<RuntimeFacade, 'resumeThread' | 'respondApproval'>>
+  Partial<Pick<RuntimeFacade, 'resumeThread' | 'respondApproval'>> & {
+    readonly listModels?: ModelListQuery
+  }
 
 interface RequestContext {
   readonly runtime: AppRuntime
@@ -117,6 +120,13 @@ export async function dispatchRequest(
       })
     case 'capabilities/read':
       return reply({ ok: true, value: initialization.capabilities })
+    // 目录读取沿用原连接身份和本次查询取消信号。
+    case 'model/list':
+      return reply(
+        runtime.listModels
+          ? await runtime.listModels(caller, params, options)
+          : unsupported,
+      )
     case 'thread/create':
       return reply(await runtime.createThread(caller, params))
     case 'thread/read':
