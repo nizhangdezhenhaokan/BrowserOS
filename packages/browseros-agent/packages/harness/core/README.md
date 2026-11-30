@@ -546,6 +546,8 @@ Native Loop 读取活跃执行和预算后，先等待 `context/assemble`，再�
 
 账本按 `invocationId` 首次接纳。本地已有活跃 owner 时同步拒绝重复请求。账本回滚确认重复时，事件流交付接纳错误，`finished` 继续确认本次本地收尾。原调用的派发状态通过独立 `read` 查询。需要人审时，同事务提交最终 intent 和待决审批，审批绑定原 Profile、Thread、Turn、参数摘要和策略版本。原批准决定与账本中的实际审批匹配后，授权事务同时提交 intent、授权及一次性消费。独立 MCP 仅可使用明确免审批的路径。派发占用继续比较原授权版本，实际调用紧邻最终 Policy、固定注册、取消与期限复核。 [最终派发](src/tools/tool-dispatch.ts) · [协议审批](../protocol/src/app/approval.ts)
 
+出站 MCP 注册使用原工具引用选择私有代次作用域。异步准备期间保留原已核销授权快照。适配器使用原活跃派发证明在网络入口复核当前策略，真实发包才通知 Executor 记录派发。发包前确认失败保留未派发结算。 [派发边界](src/tools/tool-dispatch.ts) · [MCP 调用](../mcp/README.md#发现接纳与派发)
+
 适配器已进入本地派发边界时，Executor 调用 `recordDispatch` 按原授权版本及占用提交 `dispatched`。写入发生在实际适配器开始之后，最终 Policy 复核紧邻实际调用。独立 `read` 按阶段校验账本快照、intent、授权及派发位置，含输出时按原调用固定的输出 Schema 和容量校验。注册随后撤销也可读出合规的历史快照。远端接收由执行边界提供证据。 [快照校验](src/tools/tool-result.ts)
 
 每次接纳的调用拥有单消费者有界事件流。只有匹配的提交回执会产生进展快照，流尾给出一个 `settled`。派发后等到有效期限且结果仍未知时，Executor 可在适配器尚未退出时先写入 `indeterminate`，写入无法确认则随 `unconfirmed` 交付原未知观察。晚到的明确结果按原调用和原账本版本核对，已确认的结果可由 `read` 取得。提前结束事件迭代仅取消原调用，`finished` 持续等待原适配器、账本写入和本地收尾。调用与审批计时器唤醒时以注入时钟复核绝对期限，提前唤醒会释放旧句柄并重排同一到期点。读入口使用独立查询信号并重新核对原调用的访问权。
@@ -1174,6 +1176,10 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 复现命令为 `bun test packages/harness/storage/tests/integration/local-delegation-sqlite.test.ts`。 [真实 SQLite 双装配测试](../storage/tests/integration/local-delegation-sqlite.test.ts)
 
 ## 变更记录
+
+### 2026-11-30 出站 MCP 工具派发
+
+动态工具按固定注册引用解析作用域。出站适配器在原派发证明上标记物理 I/O，复用现有授权、占用和未知结算。 [双装配](../storage/tests/integration/mcp-client-sqlite.test.ts)
 
 - 2026-11-30 接纳解析捕获 Native Loop 的可选技能目录版本和引用。Core 复用原事务、工具预算、作用域和 Executor 将固定版本交给领域服务。 [接纳校验](src/access/admission-resolver.ts) · [双装配验收](../storage/tests/integration/skill-catalog-sqlite.test.ts)
 

@@ -17,6 +17,13 @@ import { createHarnessClient } from '../../../client/src/client'
 import { harnessMigrations } from '../../src/migrations/manifest'
 import { sqliteOptions, withSqliteFile } from '../fixtures/core-sqlite-harness'
 import { normalizeTranscript } from '../fixtures/normalize-transcript'
+import {
+  createMcpFixtureServer,
+  mcpTool,
+  readMcpBinding,
+  readMcpCalls,
+  remoteTool,
+} from '../fixtures/outbound-mcp'
 import type { C6Composition } from './host-fixture'
 import { verifyC6Graph } from './verify-host-graph'
 
@@ -50,6 +57,25 @@ async function verifyHost(artifact: string, composition: C6Composition) {
     const directory = dirname(path)
     const executable = join(directory, basename(artifact))
     await copyFile(resolve(artifact), executable)
+    const mcpKey = crypto.randomUUID()
+    const mcpEvidence: unknown[] = []
+    const mcp = createMcpFixtureServer(mcpKey, (name, args) => {
+      // 对端在发送回执前，用独立 SQLite 连接核对真实调用和原接纳。
+      try {
+        const [call] = readMcpCalls(path)
+        assert.ok(call && call.claimed === 1)
+        assert.equal(name, remoteTool)
+        assert.deepEqual(args, { note: 'compiled evidence' })
+        assert.deepEqual(args, call.snapshot.intent.arguments)
+        assert.deepEqual(readMcpBinding(path, call.turnId)[0]?.tools, [
+          call.snapshot.intent.descriptor.reference,
+        ])
+        mcpEvidence.push(null)
+      } catch (error) {
+        mcpEvidence.push(error)
+      }
+    })
+    mcp.enableWatch()
     const child = spawn(executable, [path], {
       cwd: directory,
       env: {
@@ -57,6 +83,8 @@ async function verifyHost(artifact: string, composition: C6Composition) {
         TEMP: directory,
         TMP: directory,
         HARNESS_C6_TOKEN: token,
+        HARNESS_C6_MCP_ENDPOINT: mcp.endpoint,
+        HARNESS_C6_MCP_KEY: mcpKey,
       },
       stdio: ['pipe', 'pipe', 'inherit'],
       windowsHide: true,
@@ -207,13 +235,17 @@ async function verifyHost(artifact: string, composition: C6Composition) {
         [
           { toolName: 'echo-count', status: 'succeeded' },
           { toolName: 'echo-count', status: 'succeeded' },
+          { toolName: mcpTool, status: 'succeeded' },
         ],
       )
+      assert.equal(mcp.calls(), 1)
+      assert.deepEqual(mcpEvidence, [null])
+      assert.equal(readMcpCalls(path)[0]?.snapshot.output.value, 'note from 1')
       const history = await client.readHistory({ threadId, limit: 2 })
       assert.deepEqual(readDatabase(), {
         owner: { host_epoch: ready.hostEpoch },
         migration: { user_version: harnessMigrations.length },
-        dispatches: 2,
+        dispatches: 3,
       })
       // 保持客户端在线，请 Host 自行关闭连接并释放持久写入资格。
       child.stdin.end()
@@ -226,9 +258,11 @@ async function verifyHost(artifact: string, composition: C6Composition) {
         observed: [
           { eventId: terminal.eventId, seq: terminal.seq, status: 'completed' },
         ],
-        modelRequests: 3,
+        modelRequests: 4,
         toolDispatch: [1, 2],
       })
+      assert.equal(mcp.closedStreams(), 1)
+      assert.equal(mcp.deleted(), 1)
       assert.deepEqual(readDatabase().owner, { host_epoch: null })
       const successor = await createSqliteStorage(
         sqliteOptions(path, 'c6-successor'),
@@ -250,7 +284,7 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       listener.close()
       await closed
       console.log(
-        `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, approval and 2 tool dispatches, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
+        `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, approval, 2 local and 1 outbound MCP dispatches, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
       )
       return normalizeTranscript({
         capabilities: init.capabilities,
@@ -268,6 +302,7 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       lines.close()
       if (child.exitCode === null && child.signalCode === null) child.kill()
       await exited
+      mcp.stop()
     }
   })
 }

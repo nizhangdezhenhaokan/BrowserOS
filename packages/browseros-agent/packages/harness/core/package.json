@@ -26,6 +26,7 @@
     "./drivers/driver-registry": "./src/drivers/driver-registry.ts",
     "./drivers/native-loop-driver": "./src/drivers/native-loop-driver.ts",
     "./scopes/scope-registry": "./src/scopes/scope-registry.ts",
+    "./tools/tool-schema": "./src/tools/tool-schema.ts",
     "./tools/tool-registry": "./src/tools/tool-registry.ts",
     "./tools/tool-executor": "./src/tools/tool-executor.ts",
     "./policy/policy-service": "./src/policy/policy-service.ts",

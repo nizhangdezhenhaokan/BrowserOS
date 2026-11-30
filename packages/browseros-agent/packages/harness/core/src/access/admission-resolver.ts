@@ -187,6 +187,7 @@ function captureConfiguration(input: unknown): TurnConfigurationSnapshot {
         kind: descriptor.kind,
         capabilities: descriptor.capabilities,
         ...(native.skills ? { skills: native.skills } : {}),
+        ...(native.mcp ? { mcp: native.mcp } : {}),
         model: {
           providerId: identity(model.providerId),
           providerRevision: identity(model.providerRevision),

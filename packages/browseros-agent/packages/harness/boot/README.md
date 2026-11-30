@@ -64,6 +64,12 @@ Host 先创建并刷新 `createSkillCatalog()`。调用 `bindSkillCatalog(catalo
 
 Host 将 `binding.tool` 的 Schema、效果和执行函数交给正常静态注册或 Cordis Fiber 注册。Executor 在已核对的注册引用上调用 `binding.tool.resolveAction(args, context)`，权威策略为实际主体和资源范围提供对应的逐项读授予。Native Loop 在原 `resolveTurnSetup` 上应用 `binding.bindTurnSetup(resolve, descriptor)`，借用同一工具注册，按已接纳目录产生摘要和工具描述。没有可读技能时模型只得到既有准备结果中的其余贡献。 [真实双装配](../storage/tests/integration/skill-catalog-sqlite.test.ts)
 
+## 出站 MCP 工具与接纳
+
+可信 Host 为相同的 Profile、主体、授权范围和策略版本登记 `mcp-request` 凭据与只读 Server 工具。使用同一 ToolRegistry 和 ScopeRegistry 创建 `createOutboundMcpTools()`，作为 `bootstrap.outboundMcp` 传入。通过返回的 Server 句柄显式刷新。Native Loop 用 `outboundMcp.bindTurnSetup(resolveTurnSetup)` 组装已接纳工具。权威工具策略继续逐项检查 `mcp-tool` 资源引用与原调用。 [工厂](src/factories/mcp-tools.ts) · [装配示例](../storage/tests/fixtures/outbound-mcp.ts)
+
+Boot 将精确目录绑定交给原接纳事务，并将原注册引用用于统一 Executor 的作用域和动作解析。停止时先撤下目录并中止出站 HTTP，确认 Core 和出站 owner 排空后释放 SQLite。静态和 Cordis 共享此接线。 [双装配](../storage/tests/integration/mcp-client-sqlite.test.ts) · [出站 MCP](../mcp/README.md)
+
 ## Core 启停装配
 
 DeepSeek 冒烟通过现有 Driver 工厂注入显式配置的 `ModelService`。静态和 Cordis 共用可信 Profile、单路 Adapter、真实 Native Loop 和只读计数工具。原 Boot 负责关闭，模型监督等本次 HTTP 流退出后归还准备句柄。 [Models 装配](../models/README.md) · [双装配验证](../storage/tests/integration/deepseek-provider-sqlite.test.ts)
@@ -243,3 +249,5 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 - 2026-11-28 向两种装配接入同一观察控制器，每个 Host 独立拥有队列和关闭任务。`stopped` 增加 `diagnostics`，已有 Driver 工厂可以继续忽略第三个参数。验收覆盖后端关闭逾期、迟到拒绝和重复关闭。[双装配验收](../storage/tests/integration/observability-composition.test.ts)
 
 - 2026-11-29 静态与 Cordis Boot 接入独立 MCP 的连接授权、工具执行、审计读取和限时关闭。两个真实硬退出窗口验证恢复以原审计为准。 [验收及上游依据](../storage/README.md#无-thread-的外部-mcp-私有审计)
+
+- 2026-11-30 接入出站 MCP 的可信接纳、精确注册路由、发包前凭据及策略复核和关闭屏障。独立 Windows Host 实际派发并关闭 MCP 会话。

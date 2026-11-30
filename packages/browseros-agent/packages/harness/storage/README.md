@@ -217,6 +217,8 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 
 仓储从同一事务的追加批次核对指定序号的 `turn/created` 及携带完整有序输入的 `item/created`。Core 先保存对应 Turn 和 Item，再在更新 Thread 水位前插入接纳记录。SQL 一次性核对这两个投影行，并用现有复合主键插入记录。重复插入或关联失败会使事务回滚。全部受影响 Thread 的最终投影与槽位检查由提交校验负责。
 
+Native Loop 的接纳 JSON 可保存出站 MCP 的 Server、连接、目录版本与精确注册引用。沿用迁移 11。联调使用独立只读 SQLite 连接在实际 HTTP 请求中核对原接纳与已核销的工具占用，以及实际远端参数与原 intent。 [双装配](tests/integration/mcp-client-sqlite.test.ts)
+
 ### 私有模型调用仓储
 
 `modelAttempts.admit()` 核对真实活跃 Turn、原 Host、主体、授权和执行实例。普通 step 还核对接纳时固定的模型。请求以 Profile、Thread、Turn、逻辑请求 ID 和 attempt 为键。重试须沿用同一配置、输入及用途，按前次已结算记录顺序递增。重复请求或已有在途、可进入历史的同一步请求返回 false。Core 只在首次写入确认提交后派发。 [模型账本](../core/README.md#sqlite-模型调用账本与内部历史)
@@ -565,3 +567,5 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 - 2026-11-28 补齐 CoreReady §16.2 第 10 项。静态及 Cordis 各覆盖健康、无 exporter、sink 抛错、队列满、取消、诊断关闭超时和 EventStore 写入失败。测试同时检查实际导出内容与故障时的累计缺口。全量回归通过 11 个包类型检查、87 个文件和 3,426 项测试。SQLite 协议与迁移版本沿用原版。[本地诊断](../observability/README.md)
 
 - 2026-11-29 迁移 10 接纳独立 MCP 来源，增加按授权查询、预算排他占用和 Host 接管后的原证据核对。两种装配各通过 6 个真实 SQLite 用例，覆盖进程硬退出及工具实际执行计数。 全量通过 11 个包类型检查、88 个文件和 3,439 项测试。 [验收及上游依据](#无-thread-的外部-mcp-私有审计)
+
+- 2026-11-30 接纳仓储保留可选出站 MCP 版本绑定，独立 Windows Host 验证真实调用和 SQLite 写入资格交接。 [独立验收](tests/acceptance/verify-host.ts)

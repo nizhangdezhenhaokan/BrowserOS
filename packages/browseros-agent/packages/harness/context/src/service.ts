@@ -192,7 +192,7 @@ function captureAssembly(request: ContextAssemblyRequest, profileId: string) {
     'agent',
     'driver',
   ])
-  // 核对接纳配置的同一可选技能绑定，正文只经工具反馈进入历史。
+  // 核对接纳配置的同一可选技能和 MCP 绑定，正文只经工具反馈进入历史。
   const driver = parseNativeDriverData(turn.driver)
   DriverDescriptorSchema.parse({
     kind: driver.kind,

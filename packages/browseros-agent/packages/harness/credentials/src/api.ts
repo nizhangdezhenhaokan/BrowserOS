@@ -21,7 +21,10 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-import type { ModelSelectionReference } from '@browseros/harness-core-api/configuration'
+import type {
+  McpServerReference,
+  ModelSelectionReference,
+} from '@browseros/harness-core-api/configuration'
 import type {
   ExecutionAuthorization,
   ExecutionPrincipal,
@@ -50,14 +53,25 @@ export type CredentialSource = (
   signal: AbortSignal,
 ) => Promise<CredentialMaterial | null>
 
-export interface CredentialAudience {
+interface CredentialOwner {
   readonly principal: ExecutionPrincipal
   readonly authorization: Pick<
     ExecutionAuthorization,
     'scopeId' | 'policyRevision'
   >
-  readonly model: ModelSelectionReference
   readonly purpose: string
+}
+
+export interface CredentialAudience extends CredentialOwner {
+  readonly model: ModelSelectionReference
+}
+
+export const MCP_CREDENTIAL_PURPOSE = 'mcp-request'
+
+/** MCP 与模型分属不同受众，登记仅适用于同一 Server 配置版本。 */
+export interface McpCredentialAudience extends CredentialOwner {
+  readonly server: McpServerReference
+  readonly purpose: typeof MCP_CREDENTIAL_PURPOSE
 }
 
 /** 解析结果仅供可信网络适配器在本次操作中使用。 */

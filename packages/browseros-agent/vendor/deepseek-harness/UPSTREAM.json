@@ -337,6 +337,53 @@
         "packages/harness/models/tests/deepseek-adapter.test.ts"
       ],
       "status": "verified"
+    },
+    {
+      "id": "outbound-mcp-streamable-http-tools",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/mcp/mcp-client/src/transport.ts",
+        "packages/mcp/mcp-client/src/tools.ts",
+        "packages/mcp/mcp-client/src/connection.ts",
+        "packages/mcp/mcp-client/tests/mcp-client.spec.ts",
+        "packages/mcp/mcp-client/tests/reconnect.spec.ts"
+      ],
+      "sourceSha256": {
+        "packages/mcp/mcp-client/src/transport.ts": "07f977e2fa72f1c11f7a45621e6d20e04a1bee1e73168974860b860e75ea6be6",
+        "packages/mcp/mcp-client/src/tools.ts": "17a108175b4f5bbf8cb387c501b281d943829fb246c9f259aa26172c84669203",
+        "packages/mcp/mcp-client/src/connection.ts": "95b1b4eb67047a81ad4cca6b8d3e673425a39726f5d15d5b85972ea6e5a1f870",
+        "packages/mcp/mcp-client/tests/mcp-client.spec.ts": "036d82f6168f4f9b2badd74aa38ecc34b43493ea7fc2f29f6089624f4bdd6cbf",
+        "packages/mcp/mcp-client/tests/reconnect.spec.ts": "38a73202bfe0af5f0f2dcabdba6425d1f9aa6878d8bae907d3e8a8c4bdb6f223"
+      },
+      "symbols": [
+        "createTransport (Streamable HTTP branch)",
+        "publicToolName",
+        "listToolsUncached",
+        "callToolUncached (request shape)",
+        "syncTools (candidate collection)",
+        "enqueueSync and generation/close checks (behavior reference)"
+      ],
+      "targetFiles": [
+        "packages/harness/mcp/src/clients/streamable-http.ts",
+        "packages/harness/mcp/src/clients/connection.ts",
+        "packages/harness/mcp/src/tool-adapter/catalog.ts",
+        "packages/harness/mcp/src/tool-adapter/execute.ts",
+        "packages/harness/boot/src/factories/mcp-tools.ts"
+      ],
+      "localChanges": "Keep SDK HTTP construction, pure name derivation and uncached requests. Use the official call result envelope, bounded text projection, exact Profile/subject/scope and revision, per-request credential and Core dispatch proof, atomic generation publication, and physical response ownership. Connection close and stale notifications use upstream behavior as reference. Exclude Cordis ToolRuntime, direct stdio spawn and automatic reconnect.",
+      "runtimeDependencies": [
+        "@modelcontextprotocol/sdk 1.30.0",
+        "Bun fetch and Web Streams",
+        "node:async_hooks",
+        "node:crypto",
+        "Harness Core, Credentials and Boot ports"
+      ],
+      "testMapping": [
+        "mcp-client.spec.ts (names, duplicate names, pagination and raw tool name) -> packages/harness/mcp/tests/connector.test.ts and packages/harness/storage/tests/integration/mcp-client-sqlite.test.ts",
+        "reconnect.spec.ts (generation replacement, stale callbacks and shutdown) -> packages/harness/mcp/tests/connector.test.ts, packages/harness/storage/tests/integration/mcp-client-sqlite.test.ts and packages/harness/storage/tests/acceptance/verify-host.ts"
+      ],
+      "status": "verified"
     }
   ]
 }

@@ -64,6 +64,7 @@ describe('computeAffectedSuites', () => {
       'boot',
       'bundle',
       'credentials',
+      'mcp',
       'fs',
       'sandbox',
       'subprocess',

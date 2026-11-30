@@ -53,6 +53,7 @@ import {
   createExternalMcpToolAccess,
   type ExternalMcpAuthority,
 } from './factories/external-mcp-tool-access'
+import type { createOutboundMcpTools } from './factories/mcp-tools'
 import {
   bindModelCatalog,
   type CatalogPlanResolver,
@@ -127,6 +128,8 @@ export type CoreBootstrapOptions = {
     ReturnType<typeof bindSkillCatalog>,
     'hostEpoch' | 'bindAdmission'
   >
+  /** 出站 MCP 由同一 Host 管理接纳、派发和物理 I/O 收尾。 */
+  readonly outboundMcp?: ReturnType<typeof createOutboundMcpTools>
   /** Boot 为当前 Host 创建一个 controller，并负责其最终排空。 */
   readonly observability?: ObservabilityOptions
   readonly hostEpoch: HarnessCoreDependencies['hostEpoch']
@@ -206,6 +209,7 @@ function composeTools(
   scheduleDeadline: HarnessCoreDependencies['scheduleDeadline'],
   hooks: HarnessCoreDependencies['hooks'],
   observability: Observability,
+  outboundMcp: CoreBootstrapOptions['outboundMcp'],
 ) {
   const access = tools.ledger
   const external = tools.externalMcp
@@ -258,8 +262,10 @@ function composeTools(
     ledger,
     policy,
     scheduleDeadline,
-    resolveScope: executor.resolveScope.bind(executor),
-    resolveAction: executor.resolveAction.bind(executor),
+    resolveScope: (...args) =>
+      outboundMcp?.resolveScope(...args) ?? executor.resolveScope(...args),
+    resolveAction: (...args) =>
+      outboundMcp?.resolveAction(...args) ?? executor.resolveAction(...args),
     waitForApproval,
     observability,
     ...(hooks ? { hooks } : {}),
@@ -299,7 +305,13 @@ export async function createCoreBootstrap(
   beforeStorageClose?: () => Promise<void>,
 ): Promise<CoreBootstrap> {
   const { hostEpoch, core, sandbox, subprocess, storage: settings } = options
-  const { skills } = options
+  const { outboundMcp, skills } = options
+  if (
+    outboundMcp &&
+    (outboundMcp.hostEpoch !== hostEpoch ||
+      outboundMcp.registry !== options.tools?.executor.registry)
+  )
+    throw new Error('出站 MCP 需要同一 Host 的工具注册表')
   if (skills && (skills.hostEpoch !== hostEpoch || !options.tools))
     throw new Error('技能目录需要同一 Host 的工具装配')
   const clock = { now: core.clock.now.bind(core.clock) }
@@ -336,6 +348,7 @@ export async function createCoreBootstrap(
           scheduleDeadline,
           core.hooks,
           diagnostics.observability,
+          outboundMcp,
         )
       : { drivers: options.drivers, approvals: null, mcp: null }
     const checkStartup = core.checkStartup.bind(core)
@@ -389,6 +402,9 @@ export async function createCoreBootstrap(
           listModels: null,
           resolveAdmissionPlan: core.resolveAdmissionPlan.bind(core),
         }
+    const baseAdmission = skills
+      ? skills.bindAdmission(resolve.resolveAdmissionPlan)
+      : resolve.resolveAdmissionPlan
     const runtime = createHarnessCore({
       ...runtimeCore,
       observability: diagnostics.observability,
@@ -398,9 +414,8 @@ export async function createCoreBootstrap(
       drivers,
       scheduleDeadline,
       resolveBinding: core.resolveBinding.bind(core),
-      resolveAdmissionPlan: skills
-        ? skills.bindAdmission(resolve.resolveAdmissionPlan)
-        : resolve.resolveAdmissionPlan,
+      resolveAdmissionPlan:
+        outboundMcp?.bindAdmission(baseAdmission) ?? baseAdmission,
       resolveOwnerScope: core.resolveOwnerScope.bind(core),
       authorizeDispatch: core.authorizeDispatch.bind(core),
       verifySettlement: core.verifySettlement.bind(core),
@@ -420,10 +435,16 @@ export async function createCoreBootstrap(
       },
     })
     const closePlugins =
-      beforeStorageClose || core.hooks || mcp || sandbox || subprocess
+      beforeStorageClose ||
+      core.hooks ||
+      mcp ||
+      outboundMcp ||
+      sandbox ||
+      subprocess
         ? createShutdownTask(async () => {
             // 观察者独立于 Turn 结算，但必须在插件及 SQLite 释放前确认退出。
             await mcp?.drain()
+            await outboundMcp?.drain()
             await core.hooks?.drain()
             await sandbox?.drain()
             await subprocess?.drain()
@@ -451,12 +472,14 @@ export async function createCoreBootstrap(
       },
       stop() {
         mcp?.stop()
+        outboundMcp?.stop()
         sandbox?.stop()
         subprocess?.stop()
         runtime.owner.stop()
       },
       async shutdown(shutdownOptions) {
         mcp?.stop()
+        outboundMcp?.stop()
         sandbox?.stop()
         subprocess?.stop()
         const result = await runtime.owner.shutdown(shutdownOptions)
@@ -485,7 +508,13 @@ export async function createCoreBootstrap(
   } catch (cause) {
     // 构造阶段还未启动 Core。已取得的 SQLite 资格在这里回收。
     try {
-      await storage.owner.close()
+      outboundMcp?.stop()
+      try {
+        // 构造失败时没有已接纳 Turn，连接清理故障不占留 SQLite。
+        await storage.owner.close()
+      } finally {
+        await outboundMcp?.drain()
+      }
     } catch (cleanup) {
       throw new AggregateError(
         [cause, cleanup],

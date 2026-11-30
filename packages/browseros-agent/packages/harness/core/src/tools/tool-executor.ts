@@ -107,7 +107,7 @@ type Pending = {
 }
 
 /** 供受信工具报告与原 intent 绑定的已确认失败或取消。 */
-export { toolBoundaryRejection } from './tool-dispatch'
+export { activeToolDispatch, toolBoundaryRejection } from './tool-dispatch'
 
 /** Core/Storage 组合提供的私有事务口。各次写入按原版本比较，连同相关事实与投影提交。 */
 export interface ToolExecutionLedger {
@@ -160,6 +160,8 @@ export interface ToolExecutorDependencies
   readonly resolveScope: (
     context: ToolExecutionRequest['context'],
     origin: ToolInvocationOrigin,
+    /** 动态注册按原引用选择私有作用域。 */
+    reference: ToolDescriptor['reference'],
   ) => ToolDescriptor['scopeId'] | undefined
   readonly resolveAction: ToolIntentPreparationInput['resolveAction']
   /** 获取已提交的决定，返回前收尾本次等待。null 表示无法取得决定。 */
@@ -564,7 +566,11 @@ async function runInvocation(
   let preparationUnavailable = false
   try {
     if (!toolSignalAborted(signal)) {
-      const scope: unknown = deps.resolveScope(liveContext, invocation.origin)
+      const scope: unknown = deps.resolveScope(
+        liveContext,
+        invocation.origin,
+        invocation.reference,
+      )
       if (scope instanceof Promise)
         requireSynchronousCompletion(scope, () => {})
       if (scope !== undefined)

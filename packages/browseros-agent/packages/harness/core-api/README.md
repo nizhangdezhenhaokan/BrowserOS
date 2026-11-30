@@ -122,6 +122,8 @@ ACP 选择独立的 Agent 配置，而不是本地 LLM Provider。`agentId` 定�
 
 配置服务须在接纳前完成明确选择、默认值解析、版本可用性与权限检查，再发布快照。指定版本失效或模型不可用时明确失败，不得在 Driver 开始执行时改读最新配置或悄悄选择另一个默认模型。运行期撤权和注册撤销仍须阻止新调用；固定版本不表示旧权限可继续使用。
 
+`TurnMcpBinding` 保存出站 Server 配置版本、连接代次、目录版本和原工具注册引用。Native Loop 可选携带该绑定，Core、Context 与 SQLite 共用字段、名称唯一和容量校验。地址、凭据和会话句柄由可信 Host 持有。 [配置数据边界](src/configuration-data.ts)
+
 ### Driver 与能力
 
 | kind | 必须提供 | 必须省略 |
@@ -909,3 +911,7 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 - 2026-11-28 补充原观察契约在本地 sink、Core 与双装配中的运行时验证范围。端口签名沿用原版。[双装配验收](../storage/tests/integration/observability-composition.test.ts)
 
 - 2026-11-29 放宽首次接纳类型以保留独立 MCP 来源，增加按原审计引用点查的可选读能力。已有仅支持 Turn 的后端可以继续实现原读面。 [编译期契约](tests/persistence.types.ts) · [运行时与来源记录](../storage/README.md#无-thread-的外部-mcp-私有审计)
+
+### 2026-11-30 出站 MCP 的 Turn 快照
+
+为 Native Loop 增加可选 MCP 版本绑定，兼容此前的接纳记录。

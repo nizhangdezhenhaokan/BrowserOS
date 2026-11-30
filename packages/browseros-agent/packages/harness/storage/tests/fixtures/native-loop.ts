@@ -92,7 +92,8 @@ export function modelFixture(
     readonly firstTextGate?: Promise<void>
     readonly lastText?: string
     readonly argumentsText?: (step: number) => string
-    readonly toolName?: string
+    // Windows 独立 Host 以同一模型夹具验证原生与出站工具。
+    readonly toolName?: string | ((step: number) => string)
     readonly finalStep?: number
     readonly beforeStep?: (step: number) => Promise<void> | undefined
   } = {},
@@ -107,7 +108,9 @@ export function modelFixture(
       const base = reply(
         purpose.step,
         options.argumentsText?.(purpose.step),
-        options.toolName,
+        typeof options.toolName === 'function'
+          ? options.toolName(purpose.step)
+          : options.toolName,
         options.finalStep,
       )
       const result =

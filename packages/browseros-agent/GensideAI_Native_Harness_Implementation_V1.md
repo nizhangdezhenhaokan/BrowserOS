@@ -2118,6 +2118,16 @@ Host 按 Profile 显式登记技能根并原子刷新。有界目录按用户根
 
 Windows x64 / Bun 1.4.2 下，`bun run test:harness` 通过 18 个包的类型检查和 107 个测试文件中的 3,624 项测试。CI 套件选择通过 17 项。`bun run test:harness:composition:windows` 通过独立静态和 Cordis Host 的审批、工具派发、退出和 SQLite 资格交接。静态产物含 154 个模块，其中 Cordis 模块为 0。Cordis 产物含 177 个模块，其中 Cordis 模块为 8。 [独立 Host 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
 
+#### 2026-11-30 PR-10 按 Profile 授权的出站 MCP 工具、Turn 版本绑定与派发
+
+Host 显式配置经批准的 Streamable HTTP 端点、Profile、主体、授权范围和只读工具白名单。分页发现完成后原子发布目录。Native Loop 在迁移 11 的接纳 JSON 保存 Server、连接、目录版本及精确注册引用。工具经原 ToolExecutor、权威 Policy 和 SQLite 排他占用执行。适配器在真实 HTTP 前复核原派发与凭据，只有进入传输后才报告派发。公开协议和投影版本为 1。 [MCP 文档](packages/harness/mcp/README.md) · [Boot 工厂](packages/harness/boot/src/factories/mcp-tools.ts) · [DeepSeek 上游登记](vendor/deepseek-harness/UPSTREAM.json)
+
+静态和 Cordis 各通过 8 项正式 Client、真实 HTTP/SSE 与 SQLite 联调。独立只读 SQLite 连接在对端核对原工具注册、已核销派发和最终参数。非法候选保留仍有效的旧目录，换版或通知失效后旧 Turn 零请求。派发前凭据和策略撤权均零 HTTP，已发包后响应中断保留未知结果且只发送一次。另有 4 项连接单测，验证传输前拒绝、单次取消和原读取器排空、工具命名与分页限额。 [SQLite 双装配](packages/harness/storage/tests/integration/mcp-client-sqlite.test.ts) · [连接测试](packages/harness/mcp/tests/connector.test.ts)
+
+Windows x64 / Bun 1.4.2 的 `bun run test:harness` 通过 19 个包的类型检查、109 个测试文件中的 3,644 项测试。CI 套件选择通过 17 项。
+
+Windows x64 / Bun 1.4.2 的 `bun run test:harness:composition:windows` 通过独立静态和 Cordis Host。两种产物各完成两次本地调用和一次真实出站 MCP 调用，关闭时对端均确认通知流退出及会话终止。两个进程退出码为 0，端口可重绑，SQLite 写入资格可交接。静态产物有 277 个模块，其中 Cordis 为 0。Cordis 产物有 300 个模块，其中 Cordis 为 8。 [独立 Host 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
 <a id="chapter-17"></a>
 
 ## 17. 数据切换、功能开关与旧实现退出

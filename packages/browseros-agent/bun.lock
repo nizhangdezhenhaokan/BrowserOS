@@ -424,6 +424,7 @@
         "@browseros/harness-core": "workspace:*",
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-credentials": "workspace:*",
+        "@browseros/harness-mcp": "workspace:*",
         "@browseros/harness-models": "workspace:*",
         "@browseros/harness-observability": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
@@ -497,6 +498,15 @@
       "dependencies": {
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-sandbox": "workspace:*",
+      },
+    },
+    "packages/harness/mcp": {
+      "name": "@browseros/harness-mcp",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-credentials": "workspace:*",
+        "@modelcontextprotocol/sdk": "1.30.0",
       },
     },
     "packages/harness/models": {
@@ -900,6 +910,8 @@
     "@browseros/harness-fs": ["@browseros/harness-fs@workspace:packages/harness/fs"],
 
     "@browseros/harness-integrations-rust": ["@browseros/harness-integrations-rust@workspace:crates/harness-integrations"],
+
+    "@browseros/harness-mcp": ["@browseros/harness-mcp@workspace:packages/harness/mcp"],
 
     "@browseros/harness-models": ["@browseros/harness-models@workspace:packages/harness/models"],
 

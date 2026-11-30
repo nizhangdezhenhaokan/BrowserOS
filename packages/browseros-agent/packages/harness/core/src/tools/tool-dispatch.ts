@@ -51,6 +51,8 @@ const activeDispatches = new WeakMap<
     readonly snapshot: AuthorizedSnapshot
     readonly signal: AbortSignal
     readonly expiresAt: number
+    readonly revalidate: () => Promise<boolean>
+    readonly markEntered: () => void
   }
 >()
 
@@ -326,10 +328,15 @@ async function runTool(
   signal: AbortSignal,
   schema: PreparedToolSchema,
   expiresAt: number,
+  revalidate: () => Promise<boolean>,
+  markEntered: () => void,
 ): Promise<ToolDispatchReport> {
   const { intent } = snapshot
   let output: ToolOutput
-  activeDispatches.set(intent, Object.freeze({ snapshot, signal, expiresAt }))
+  activeDispatches.set(
+    intent,
+    Object.freeze({ snapshot, signal, expiresAt, revalidate, markEntered }),
+  )
   try {
     output = await tool.execute(intent, signal)
   } catch (error) {
@@ -465,14 +472,42 @@ export async function dispatchTool(
     } catch {
       return blocked('dispatch-check-unavailable')
     }
-    const report = runTool(tool, snapshot, signal, schema, expiresAt)
-    // 适配器已进入本地调用边界。通知发生在实际调用之后，继续等待原工具退出。
-    try {
-      void Promise.resolve(onEntered?.()).catch(() => {})
-    } catch {
-      // 协调通知失败不能丢弃已启动的工具观察。
+    let entered = false
+    const markEntered = () => {
+      if (entered) return
+      entered = true
+      try {
+        void Promise.resolve(onEntered?.()).catch(() => {})
+      } catch {
+        // 协调通知失败不能丢弃已启动的工具观察。
+      }
     }
-    return await report
+    // 网络适配器异步准备期间保留原已核销授权，真实 I/O 前可重读策略。
+    const report = runTool(
+      tool,
+      snapshot,
+      signal,
+      schema,
+      expiresAt,
+      async () =>
+        !entered &&
+        !checkStop(signal, deadlineSignal, expiresAt, now) &&
+        !policyDenial(await readBoundary(() => revalidate(request)), request) &&
+        !entered &&
+        !checkStop(signal, deadlineSignal, expiresAt, now),
+      markEntered,
+    )
+    if (!tool.reportsDispatch) markEntered()
+    const result = await report
+    if (!entered && result.status === 'observed') {
+      const { observation } = result
+      const dispatch = observation.ok
+        ? observation.outcome.dispatch
+        : observation.dispatch
+      if (dispatch !== 'not-dispatched')
+        return blocked('invalid-dispatch-binding')
+    }
+    return result
   } finally {
     dispose()
   }

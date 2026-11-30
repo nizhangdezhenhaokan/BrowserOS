@@ -29,6 +29,8 @@ Compaction 从 `@browseros/harness-context/history` 直接复用 `captureHistory
 
 启用 Skill 的 Native Loop 从已接纳的目录引用组装有界 `runtime-fact` 摘要。组装器沿用现有来源、摘要和计量规则，并校验 Driver 中可选的 `skills` 绑定。通过 `load_skill` 得到的正文沿真实工具反馈进入后续模型请求。 [技能摘要](../skill/src/prompts/catalog.ts) · [SQLite 联调](../storage/tests/integration/skill-catalog-sqlite.test.ts)
 
+Native Loop 可在请求中携带接纳时固定的出站 MCP 注册引用。Context 使用共享配置校验并接收 Boot 准备的已授权工具描述。当前流水的工具描述仍受原工具容量和固定来源约束。 [快照校验](../core-api/src/configuration-data.ts) · [工具装配](../boot/src/factories/mcp-tools.ts)
+
 ## 结果与退出
 
 - `ready` 提供冻结的 `ContextSnapshot` 和可验证 token 上界，交给 Core 记录并派发。
@@ -55,3 +57,5 @@ Compaction 从 `@browseros/harness-context/history` 直接复用 `captureHistory
 - 2026-11-23 导出现有 JSON 数据辅助函数，供 Compaction 冻结摘要输入和捕获模型结果。
 - 2026-11-23 共用检查点解析和 revision 编码，支持 SQLite 仓储校验原摘要与来源关联。
 - 2026-11-24 修复多区间压缩的容量下限。回归覆盖未知工具反馈隔开两个区间时，消息上限为 4 则阻断，为 5 则允许提出候选。 [Context 测试](tests/service.test.ts)
+
+- 2026-11-30 接入可选 MCP 固定版本配置的共享校验。

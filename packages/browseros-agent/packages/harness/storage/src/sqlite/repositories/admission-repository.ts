@@ -65,7 +65,7 @@ function captureDriver(input: JsonValue): DriverConfigurationSnapshot {
     capabilities: input.capabilities,
   })
   if (kind === 'native-loop') {
-    const { model, skills } = parseNativeDriverData(input)
+    const { model, skills, mcp } = parseNativeDriverData(input)
     const { providerId, providerRevision, modelId } = fields(model, [
       'providerId',
       'providerRevision',
@@ -75,6 +75,7 @@ function captureDriver(input: JsonValue): DriverConfigurationSnapshot {
       kind,
       capabilities,
       ...(skills ? { skills } : {}),
+      ...(mcp ? { mcp } : {}),
       model: {
         providerId: reference(providerId),
         providerRevision: reference(providerRevision),

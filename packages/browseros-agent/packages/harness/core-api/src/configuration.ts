@@ -9,6 +9,7 @@ import type {
 } from '@browseros/harness-protocol/app/capabilities'
 import type { Thread } from '@browseros/harness-protocol/app/thread'
 import type { ExecutionPrincipal } from './execution-context'
+import type { ToolRegistrationReference } from './ports/tool-executor'
 
 /** 已选 Agent 定义的版本引用，不在接口包中复制提示词、工具或权限定义。 */
 export interface AgentDefinitionReference {
@@ -41,6 +42,18 @@ export interface TurnSkillBinding {
   readonly entries: readonly SkillVersionReference[]
 }
 
+/** 出站连接与目录的精确身份。运行时路由和凭据不进入快照。 */
+export interface McpServerReference {
+  readonly serverId: string
+  readonly serverRevision: string
+}
+
+export interface TurnMcpBinding extends McpServerReference {
+  readonly connectionId: string
+  readonly catalogRevision: string
+  readonly tools: readonly ToolRegistrationReference[]
+}
+
 /** ACP Agent 的独立配置选择，不把外部 Agent 当成本地单步模型 Provider。 */
 export interface AcpAgentSelectionReference {
   /** 平台 ACP 配置目录中的身份，不是 AgentDefinition、进程或 ACP session ID。 */
@@ -67,6 +80,8 @@ export type DriverConfigurationSnapshot =
       readonly model: ModelSelectionReference
       /** 可选的本地只读技能绑定，历史记录可省略。 */
       readonly skills?: TurnSkillBinding
+      /** Turn 接纳所绑定的出站 MCP 注册。 */
+      readonly mcp?: readonly TurnMcpBinding[]
       /** 内置 Loop 不同时驱动外部 ACP Agent。 */
       readonly acp?: never
     })

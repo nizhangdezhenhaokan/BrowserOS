@@ -173,6 +173,7 @@ const PACKAGE_SUITES: Record<string, string[]> = {
   '@browseros/harness-core-api': ['harness-storage'],
   '@browseros/harness-credentials': ['harness-storage'],
   '@browseros/harness-fs': ['harness-storage'],
+  '@browseros/harness-mcp': ['harness-storage'],
   '@browseros/harness-models': ['harness-storage'],
   '@browseros/harness-observability': ['harness-storage'],
   '@browseros/harness-protocol': ['harness-storage'],

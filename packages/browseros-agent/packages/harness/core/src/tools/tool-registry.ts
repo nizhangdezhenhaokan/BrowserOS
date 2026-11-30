@@ -41,6 +41,8 @@ export type ToolRegistrationDefinition = Omit<ToolDescriptor, 'reference'> &
 
 /** 可信工具实现消费最终 intent 和当前调用的取消信号。 */
 export interface ToolImplementation {
+  /** 网络适配器在实际 I/O 入口通过原派发证明报告开始。 */
+  readonly reportsDispatch?: true
   readonly execute: (
     intent: ToolInvocationIntent,
     signal: AbortSignal,
@@ -193,6 +195,7 @@ export function createToolRegistry(): ToolRegistry {
         throw new Error('同一 scope 的工具名称重复注册')
 
       const execute = readDependencyMember(implementation, 'execute')
+      const reportsDispatch = implementation.reportsDispatch === true
       if (typeof execute !== 'function') throw new Error('工具必须提供 execute')
       const descriptor = freezeDescriptor({
         ...data,
@@ -203,6 +206,7 @@ export function createToolRegistry(): ToolRegistry {
       let active = true
       const tool = Object.freeze<RegisteredTool>({
         descriptor,
+        ...(reportsDispatch ? { reportsDispatch: true as const } : {}),
         async execute(intent, signal) {
           if (!active) throw new Error('工具注册已释放')
           return Reflect.apply(execute, implementation, [intent, signal])

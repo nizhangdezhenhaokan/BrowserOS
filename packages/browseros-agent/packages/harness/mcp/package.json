@@ -1,0 +1,20 @@
+{
+  "name": "@browseros/harness-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "dependencies": {
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-credentials": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.30.0"
+  },
+  "exports": {
+    "./clients/connection": "./src/clients/connection.ts",
+    "./tool-adapter/catalog": "./src/tool-adapter/catalog.ts",
+    "./tool-adapter/execute": "./src/tool-adapter/execute.ts"
+  }
+}

@@ -12,7 +12,8 @@ import type {
 } from '../../../core/src/hooks/hook-types'
 import { checkCommittedTurn } from '../fixtures/committed-turn'
 import { fixtureAgentDefinitionId } from '../fixtures/core-sqlite-harness'
-import { loopFixture, modelFixture } from '../fixtures/native-loop'
+import { type loopFixture, modelFixture } from '../fixtures/native-loop'
+import { mcpLoopFixture, mcpTool } from '../fixtures/outbound-mcp'
 
 export type C6Composition = 'static' | 'cordis'
 
@@ -32,17 +33,25 @@ export async function runC6Host(
 ): Promise<void> {
   const path = process.argv[2]
   const token = process.env.HARNESS_C6_TOKEN
-  if (!path || !token) throw new Error('C6 Host 需要新库路径和测试凭据')
+  const mcpEndpoint = process.env.HARNESS_C6_MCP_ENDPOINT
+  const mcpKey = process.env.HARNESS_C6_MCP_KEY
+  if (!path || !token || !mcpEndpoint || !mcpKey)
+    throw new Error('C6 Host 需要新库路径、出站 MCP 地址和测试凭据')
   await (await open(path, 'wx')).close()
   const hostEpoch = crypto.randomUUID()
-  const model = modelFixture()
-  const fixture = loopFixture(
+  const model = modelFixture({
+    finalStep: 4,
+    toolName: (step) => (step === 3 ? mcpTool : 'echo-count'),
+    argumentsText: (step) =>
+      step === 3 ? '{"note":"compiled evidence"}' : String(step),
+  })
+  const { fixture, bootstrap, remote } = mcpLoopFixture(
     path,
     model,
-    true,
-    undefined,
     hostEpoch,
-    composition === 'cordis' ? 'plugin' : 'static',
+    composition,
+    mcpEndpoint,
+    mcpKey,
   )
   const diagnostics: HookDiagnostic['code'][] = []
   const hooks = createHookRegistry({
@@ -90,8 +99,8 @@ export async function runC6Host(
   const host = await createHost(
     {
       bootstrap: {
-        ...fixture.options,
-        core: { ...fixture.options.core, hooks },
+        ...bootstrap,
+        core: { ...bootstrap.core, hooks },
       },
       controlPlane: transport,
       startupRollbackTimeoutMs: 5000,
@@ -102,8 +111,10 @@ export async function runC6Host(
     await registration?.dispose()
     throw error
   })
+  let shutdown: Awaited<ReturnType<HostLifecycle['shutdown']>>
   try {
     await host.start()
+    await remote.refresh(AbortSignal.timeout(5000))
     const { kind, capabilities } = await fixture.driver
     console.log(
       JSON.stringify({
@@ -120,14 +131,14 @@ export async function runC6Host(
       process.stdin.once('error', fail)
     })
   } finally {
-    const result = await host.shutdown({
+    shutdown = await host.shutdown({
       signal: AbortSignal.timeout(5000),
       deadlineAt: Date.now() + 5000,
     })
-    if (result.status !== 'stopped')
-      throw new Error(`C6 Host 关闭未完成: ${result.reason}`)
     await registration?.dispose()
   }
+  if (shutdown.status !== 'stopped')
+    throw new Error(`C6 Host 关闭未完成: ${shutdown.reason}`)
   const { registry, definition } = fixture.tool
   if (
     composition === 'cordis' &&
