@@ -5,6 +5,7 @@ import { app } from "electron";
 
 import type { CaptureConfig } from "../../common/config";
 import { EventType } from "../../common/events";
+import type { TerminalCommandPayload } from "../../common/events";
 import type {
   DiscardResult,
   MarkerResult,
@@ -51,6 +52,10 @@ export interface RecorderDeps {
   deleteSession?: (sessionId: string) => Promise<void>;
   /** Optional best-effort post-processing (frames + correlation) after save. */
   postProcess?: (sessionDir: string) => Promise<void>;
+  /** Current recorded-terminal activity, used to guard stop/discard. */
+  terminalBusy?: () => { busy: boolean; command: string | null };
+  /** Flush and close the recorded terminal before the event stream is finalized. */
+  finishTerminal?: () => Promise<void>;
 }
 
 type FinishIntent = "save" | "discard";
@@ -96,6 +101,16 @@ export class RecorderController {
       : null;
   }
 
+  recordTerminalCommand(payload: TerminalCommandPayload): boolean {
+    if (!this.store) return false;
+    this.bus.publish({
+      type: EventType.TerminalCommand,
+      source: "recorded-terminal",
+      payload,
+    });
+    return true;
+  }
+
   /**
    * Forget a session if it's the one being tracked as "last completed" — called
    * after a session is deleted, so status()/analyze no longer point at a dir that
@@ -138,12 +153,12 @@ export class RecorderController {
     );
   }
 
-  stop(): Promise<StopResult> {
-    return this.enqueue(() => this.finish("save"));
+  stop(forceTerminal = false): Promise<StopResult> {
+    return this.enqueue(() => this.finish("save", forceTerminal));
   }
 
-  discard(): Promise<DiscardResult> {
-    return this.enqueue(() => this.finish("discard"));
+  discard(forceTerminal = false): Promise<DiscardResult> {
+    return this.enqueue(() => this.finish("discard", forceTerminal));
   }
 
   // 保留标记事件接口，不依赖任何音频采集。
@@ -268,12 +283,38 @@ export class RecorderController {
 
   private async finish(
     intent: FinishIntent,
+    forceTerminal = false,
   ): Promise<FinishResult> {
     const store = this.store;
     if (!store) return { ok: false, error: "Not recording" };
+    const terminal = this.deps.terminalBusy?.();
+    if (terminal?.busy && !forceTerminal) {
+      return {
+        ok: false,
+        requiresTerminalConfirmation: true,
+        terminalCommand: terminal.command ?? undefined,
+      };
+    }
+
     this.transition = intent === "save" ? "stopping" : "discarding";
     this.emit();
 
+    // Stop producers before finalizing the event stream. The terminal goes first
+    // so its final command event can still be persisted to the attached event bus.
+    if (this.deps.finishTerminal) {
+      try {
+        await this.deps.finishTerminal();
+      } catch (error) {
+        const terminalError = error instanceof Error ? error.message : String(error);
+        this.transition = "none";
+        this.emit();
+        this.logFailure("finish.stopTerminal", error, { intent });
+        return {
+          ok: false,
+          error: `Could not finalize the recorded terminal: ${terminalError}`,
+        };
+      }
+    }
     try {
       await this.host.stopAll();
     } catch (error) {

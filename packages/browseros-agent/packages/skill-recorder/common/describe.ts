@@ -39,6 +39,7 @@ function overview(b: SessionBundle): string {
   if (b.steps.length === 0) return "No activity was captured during this session.";
   const apps = uniq(b.steps.map((s) => s.app));
   const hosts = uniq(b.steps.flatMap((s) => s.hosts));
+  const commandCount = b.steps.reduce((n, s) => n + s.commands.length, 0);
   const markerCount = b.steps.reduce((n, s) => n + s.markers.length, 0);
 
   const parts: string[] = [];
@@ -53,6 +54,7 @@ function overview(b: SessionBundle): string {
   }
   let text = parts.join("") + ".";
   if (hosts.length) text += ` Visited ${hosts.length} site${hosts.length === 1 ? "" : "s"}: ${hosts.slice(0, 6).join(", ")}.`;
+  if (commandCount) text += ` Ran ${commandCount} terminal command${commandCount === 1 ? "" : "s"}.`;
   if (markerCount) text += ` Left ${markerCount} note${markerCount === 1 ? "" : "s"}.`;
   return text;
 }
@@ -63,6 +65,9 @@ function stepDetails(s: Step): string[] {
     out.push(`- Opened: ${s.urls.slice(0, 5).map((u) => `\`${u}\``).join(", ")}`);
   } else if (s.hosts.length) {
     out.push(`- Sites: ${s.hosts.join(", ")}`);
+  }
+  if (s.commands.length) {
+    out.push(`- Commands: ${s.commands.map((c) => `\`${c}\``).join(", ")}`);
   }
   if (s.titles.length) {
     out.push(`- Windows: ${s.titles.slice(0, 5).join("; ")}`);

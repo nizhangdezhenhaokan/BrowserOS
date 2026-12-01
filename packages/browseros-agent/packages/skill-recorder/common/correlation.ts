@@ -10,6 +10,7 @@ export const MEANINGFUL_EVENT_TYPES = new Set<string>([
   "app.activate",
   "app.title-change",
   "browser.url",
+  "terminal.command",
   "clipboard.change",
   "marker",
 ]);

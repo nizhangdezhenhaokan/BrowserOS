@@ -39,6 +39,7 @@ export const browserosServerBuildProduct: BuildProductDescriptor = {
     defaultR2DownloadPrefix: 'artifacts/vendor',
   },
   bundle: {
+    external: ['node-pty'],
     plugins: [wasmBinaryPlugin()],
   },
 }

@@ -14,68 +14,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { buildBundle, type SessionBundle } from "../../common/bundle";
+import type { SessionBundle } from "../../common/bundle";
 import type { RecEvent, SessionMeta } from "../../common/types";
-import { readBundle } from "../../electron/builders/read-tools";
-import { createDescriberTools } from "../../electron/describer/tools";
 import { processSession } from "../../electron/pipeline";
-
-// 同时验证旧文件兼容和模型工具输出，防止历史命令经摘要或指定事件查询重新进入分析。
-test("历史终端内容保持在原文件中，并从时间线和事件工具中排除", async (t) => {
-  const root = await mkdtemp(path.join(tmpdir(), "skill-recorder-legacy-terminal-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const command = "legacy-private-command-value";
-  const meta: SessionMeta = {
-    id: "legacy-terminal",
-    startedAt: 1000,
-    stoppedAt: 3000,
-    platform: process.platform,
-    appVersion: "0.6.0-test",
-  };
-  const events: RecEvent[] = [
-    {
-      seq: 0, t: 100, epoch: 1100, type: "app.activate", source: "test",
-      payload: { app: "Example", title: "Visible page" },
-    },
-    {
-      seq: 1, t: 200, epoch: 1200, type: "terminal.command", source: "recorded-terminal",
-      payload: { command, commandId: "old-command" },
-    },
-  ];
-  const bundle = buildBundle({ meta, events });
-  assert.equal(bundle.stats.meaningfulEventCount, 1);
-  const legacy = {
-    ...bundle,
-    steps: [{ ...bundle.steps[0], boundary: "command", commands: [command], summary: command }],
-  };
-  const original = JSON.stringify(legacy);
-  const eventText = events.map((event) => JSON.stringify(event)).join("\n");
-  await writeFile(path.join(root, "bundle.json"), original);
-  await writeFile(path.join(root, "events.jsonl"), eventText);
-  const restored = readBundle(root);
-  assert.ok(restored);
-  assert.equal(restored.steps[0].boundary, "start");
-  assert.equal(JSON.stringify(restored).includes(command), false);
-  assert.equal("commands" in restored.steps[0], false);
-
-  const tools = createDescriberTools({
-    sessionDir: root, startedAt: 1000, extractor: null,
-    redaction: { current: null }, onSubmit: () => undefined,
-  });
-  const context = { signal: new AbortController().signal };
-  const timelineTool = tools.find((tool) => tool.name === "get_timeline");
-  const eventsTool = tools.find((tool) => tool.name === "get_events");
-  assert.ok(timelineTool);
-  assert.ok(eventsTool);
-  const timeline = await timelineTool.handler({}, context);
-  const filtered = await eventsTool.handler(
-    { types: ["terminal.command"] }, context,
-  );
-  assert.equal(JSON.stringify(timeline).includes(command), false);
-  assert.equal(JSON.stringify(filtered).includes(command), false);
-  assert.equal(await readFile(path.join(root, "bundle.json"), "utf8"), original);
-  assert.equal(await readFile(path.join(root, "events.jsonl"), "utf8"), eventText);
-});
 
 test("processSession skips legacy video-only frame extraction", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "skill-recorder-pipeline-"));

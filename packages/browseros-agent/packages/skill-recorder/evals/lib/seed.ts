@@ -52,6 +52,7 @@ export function toSeedBundle(scenario: SeedInput): SessionBundle {
       titles: [],
       hosts,
       urls,
+      commands: [],
       clipboardCount,
       markers: [],
       eventSeqs: [i],

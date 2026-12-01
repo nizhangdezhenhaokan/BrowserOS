@@ -43,7 +43,7 @@ test("中文工具说明覆盖分析和通用技能生成的全部参数层级",
     architecture: "agent-skill", onPlan: () => undefined, onSubmit: () => undefined,
   });
   assert.deepEqual(analysisTools().map((tool) => tool.name), [
-    "get_timeline", "get_events",
+    "get_timeline", "get_events", "list_terminal_commands", "search_terminal_output",
     "list_frames", "get_frames", "submit_analysis",
   ]);
   assert.deepEqual([...readTools, ...skills].map((tool) => tool.name), [

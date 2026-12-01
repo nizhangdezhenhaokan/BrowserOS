@@ -8,6 +8,12 @@ import type {
   TargetPlacement,
 } from "./skill";
 import type { RecorderState } from "./types";
+import type {
+  SupportedShellId,
+  TerminalActionResult,
+  TerminalShellDescriptor,
+  TerminalStatus,
+} from "./terminal";
 
 export type {
   SensitiveCategory,
@@ -202,12 +208,16 @@ export interface StopResult {
   ok: boolean;
   sessionId?: string;
   sessionDir?: string;
+  requiresTerminalConfirmation?: boolean;
+  terminalCommand?: string;
   error?: string;
 }
 
 export interface DiscardResult {
   ok: boolean;
   sessionId?: string;
+  requiresTerminalConfirmation?: boolean;
+  terminalCommand?: string;
   error?: string;
 }
 
@@ -333,6 +343,17 @@ export const IPC = {
   cancelSkill: "skill:cancel",
   revealSkill: "skill:reveal",
   skillProgress: "skill:progress",
+  terminalOpen: "terminal:open",
+  terminalReady: "terminal:ready",
+  terminalStatus: "terminal:status",
+  terminalShells: "terminal:shells",
+  terminalSwitchShell: "terminal:switch-shell",
+  terminalInput: "terminal:input",
+  terminalResize: "terminal:resize",
+  terminalHide: "terminal:hide",
+  terminalStatusChanged: "terminal:status-changed",
+  terminalFinishConfirmationRequested: "terminal:finish-confirmation-requested",
+  terminalOutput: "terminal:output",
   openLibrary: "ui:open-library",
   closeLibrary: "ui:close-library",
   recordingControlsExpanded: "ui:recording-controls-expanded",
@@ -347,8 +368,8 @@ export interface SkillRecorderApi {
   confirmStart(): Promise<StartResult>;
   markRecordingPrivacyReviewed(): Promise<void>;
   onRecordingPrivacyWarningRequested(cb: () => void): () => void;
-  stop(): Promise<StopResult>;
-  discard(): Promise<DiscardResult>;
+  stop(forceTerminal?: boolean): Promise<StopResult>;
+  discard(forceTerminal?: boolean): Promise<DiscardResult>;
   screenSettings(): Promise<ScreenSettingsStatus>;
   selectScreen(sourceId: string): Promise<ScreenSettingsResult>;
   onScreenSettingsChanged(
@@ -358,6 +379,17 @@ export interface SkillRecorderApi {
   marker(note: string): Promise<MarkerResult>;
   doctor(): Promise<DoctorReport>;
   onStatusChanged(cb: (status: RecorderStatus) => void): () => void;
+  openTerminal(): Promise<TerminalActionResult>;
+  terminalReady(): Promise<TerminalActionResult>;
+  terminalStatus(): Promise<TerminalStatus>;
+  terminalShells(): Promise<TerminalShellDescriptor[]>;
+  switchTerminalShell(shell: SupportedShellId): Promise<TerminalActionResult>;
+  writeTerminal(data: string): void;
+  resizeTerminal(columns: number, rows: number): void;
+  hideTerminal(): Promise<void>;
+  onTerminalStatusChanged(cb: (status: TerminalStatus) => void): () => void;
+  onTerminalFinishConfirmationRequested(cb: () => void): () => void;
+  onTerminalOutput(cb: (data: string) => void): () => void;
   /** Current status of the "Advanced protection" model (on-device frame OCR). */
   sensitiveModelStatus(): Promise<SensitiveModelStatus>;
   /** Toggle "Advanced protection". Enabling persists the opt-in and provisions the

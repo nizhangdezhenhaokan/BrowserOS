@@ -1,9 +1,12 @@
 import {
+  createReadStream,
   existsSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createInterface } from "node:readline";
+import { stripVTControlCharacters } from "node:util";
 import path from "node:path";
 
 import {
@@ -17,6 +20,7 @@ import {
   type SensitiveSource,
 } from "../../common/sensitive";
 import type { RecEvent, SessionMeta } from "../../common/types";
+import { TERMINAL_ARTIFACTS } from "../../common/terminal";
 import { readEvents } from "../frames/correlate";
 import { createLogger } from "../logger";
 import { isValidSessionId, sessionDir } from "../recorder/session-store";
@@ -67,11 +71,16 @@ const KNOWN_FIELD_SOURCES: Record<string, Record<string, SensitiveSource>> = {
   "app.activate": { title: "window-title", url: "url" },
   "app.title-change": { title: "window-title" },
   "browser.url": { url: "url", title: "window-title" },
+  "terminal.command": { command: "command" },
   "clipboard.change": { textPreview: "clipboard" },
   marker: { note: "note" },
 };
 
-/** 扫描事件中的全部文本字段，覆盖窗口路径等附加信息，避免发送前遗漏凭据。 */
+/** Pull every scannable string field from one event's payload, tagged with
+ *  provenance + time. Scans the ENTIRE payload — not a hand-picked subset — so any
+ *  value get_events could surface (a path in `cwd`, a `host`, a window `path`, or
+ *  future PTY output) is covered by the pre-send redaction, not just the primary
+ *  fields. Non-string fields (numbers, bounds, format lists) carry no free text. */
 function fieldsFromEvent(ev: RecEvent, startedAt: number | null): ScanField[] {
   const atMs = startedAt != null ? ev.epoch - startedAt : null;
   const known = KNOWN_FIELD_SOURCES[ev.type];
@@ -102,6 +111,74 @@ function collectFields(dir: string): ScanField[] {
   return fields;
 }
 
+/** Stream searchable terminal output without ever materializing an unbounded
+ * transcript in memory. PTY chunks can split a token, so retain a small overlap
+ * when a command emits a very long line. */
+async function* terminalOutputFields(dir: string): AsyncGenerator<ScanField> {
+  const file = path.join(
+    dir,
+    TERMINAL_ARTIFACTS.directory,
+    TERMINAL_ARTIFACTS.transcript,
+  );
+  if (!existsSync(file)) return;
+  const lines = createInterface({
+    input: createReadStream(file, { encoding: "utf8" }),
+    crlfDelay: Infinity,
+  });
+  let first = true;
+  let pending = "";
+  let pendingAtMs: number | null = null;
+  for await (const line of lines) {
+    if (first) {
+      first = false;
+      continue;
+    }
+    let row: unknown;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (
+      !Array.isArray(row) ||
+      row[1] !== "o" ||
+      typeof row[0] !== "number" ||
+      typeof row[2] !== "string"
+    ) {
+      continue;
+    }
+    if (pendingAtMs === null) pendingAtMs = Math.max(0, Math.round(row[0] * 1000));
+    pending += stripVTControlCharacters(row[2]).replaceAll("\u0000", "");
+    while (true) {
+      const newline = pending.indexOf("\n");
+      if (newline >= 0) {
+        const text = pending.slice(0, newline + 1);
+        pending = pending.slice(newline + 1);
+        if (text.trim()) {
+          yield { text, source: "terminal-output", atMs: pendingAtMs };
+        }
+        pendingAtMs = Math.max(0, Math.round(row[0] * 1000));
+        continue;
+      }
+      if (pending.length > 16_384) {
+        yield {
+          text: pending.slice(0, 16_384),
+          source: "terminal-output",
+          atMs: pendingAtMs,
+        };
+        pending = pending.slice(12_288);
+        pendingAtMs = Math.max(0, Math.round(row[0] * 1000));
+        continue;
+      }
+      break;
+    }
+  }
+  lines.close();
+  if (pending.trim()) {
+    yield { text: pending, source: "terminal-output", atMs: pendingAtMs };
+  }
+}
+
 /** Run every detection layer over one string and merge them (overlaps resolved). */
 async function matchesFor(text: string): Promise<SensitiveMatch[]> {
   const secrets = await scanSecrets(text);
@@ -119,7 +196,7 @@ function findingKey(source: SensitiveSource, match: SensitiveMatch): string {
  * would send to GitHub Copilot. Scans EVERY string field of every recorded event
  * — the whole payload, not a curated subset — because the describer's get_events
  * tool can surface any payload field (window titles, URLs, clipboard previews,
- * window paths, markers…). Runs the
+ * commands, cwd/host/path, markers…). Runs the
  * secret + structured-PII detection layers over each field.
  *
  * Runs entirely on this computer and is best-effort / non-throwing — an unreadable
@@ -175,6 +252,9 @@ export async function scanSession(sessionId: string): Promise<ScanResult> {
     }
   };
   for (const field of collectFields(dir)) await scanField(field);
+  for await (const field of terminalOutputFields(dir)) {
+    await scanField(field);
+  }
 
   const findings = [...byKey.values()].sort((a, b) => {
     const sev = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
@@ -248,7 +328,7 @@ export function loadSensitiveReport(sessionId: string): SensitiveReport | null {
   if (!raw || typeof raw.totalFindings !== "number" || !Array.isArray(raw.findings)) return null;
   // 旧报告可能包含已移除的来源；仅更新返回值，保留磁盘上的历史文件。
   const sources = new Set([
-    "window-title", "url", "clipboard", "note", "frame", "other",
+    "window-title", "url", "command", "terminal-output", "clipboard", "note", "frame", "other",
   ]);
   const findings = raw.findings.filter((finding) => finding && sources.has(finding.source));
   const counts: SensitiveReport["counts"] = {};

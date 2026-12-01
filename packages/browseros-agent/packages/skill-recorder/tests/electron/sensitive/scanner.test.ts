@@ -37,11 +37,11 @@ async function seedSession(root: string, id: string): Promise<void> {
 
   const lines = [
     event(1, 1_500, "clipboard.change", { textPreview: `card ${CARD} for the test account` }),
-    event(2, 3_000, "marker", { note: `echo ${GH_TOKEN}` }),
+    event(2, 3_000, "terminal.command", { command: `echo ${GH_TOKEN}` }),
     event(3, 2_500, "marker", { note: `met with ${PERSON} to review; ping ${EMAIL}` }),
     event(4, 4_000, "app.title-change", { app: "Chrome", title: "Nothing sensitive here" }),
     // Same GitHub token again, later — should dedupe into one finding (occurrences: 2).
-    event(5, 5_000, "marker", { note: `echo ${GH_TOKEN}` }),
+    event(5, 5_000, "terminal.command", { command: `echo ${GH_TOKEN}` }),
   ];
   await writeFile(path.join(dir, "events.jsonl"), lines.join("\n") + "\n");
 
@@ -122,7 +122,7 @@ test("中国个人信息和中文凭据经过整条扫描链路后不会泄漏�
     await writeFile(path.join(root, id, "events.jsonl"), [
       event(1, 1_000, "clipboard.change", { textPreview: texts[0] }),
       event(2, 2_000, "marker", { note: texts[1] }),
-      event(3, 3_000, "marker", { note: texts[2] }),
+      event(3, 3_000, "terminal.command", { command: texts[2] }),
     ].join("\n") + "\n");
     const { report, values } = await scanSession(id);
     assert.ok(report.findings.some((finding) => finding.category === "id-card"));
@@ -188,7 +188,7 @@ test("scanSession leaves personal names alone (NER layer removed)", async () => 
 
 });
 
-test("legacy terminal artifacts are preserved and ignored during scanning", async () => {
+test("scanSession streams and scans terminal output split across PTY chunks", async () => {
   await withSessionRoot(async (root) => {
     const id = "terminal-output";
     const dir = path.join(root, id);
@@ -206,9 +206,9 @@ test("legacy terminal artifacts are preserved and ignored during scanning", asyn
     await writeFile(path.join(dir, "terminal", "output.cast"), `${cast}\n`);
 
     const { report, values } = await scanSession(id);
-    assert.deepEqual(values, []);
-    assert.equal(report.totalFindings, 0);
-    assert.equal(await readFile(path.join(dir, "terminal", "output.cast"), "utf8"), `${cast}\n`);
+    assert.ok(values.includes(GH_TOKEN));
+    const finding = report.findings.find((item) => item.label === "GitHub token");
+    assert.equal(finding?.source, "terminal-output");
     assert.equal(JSON.stringify(report).includes(GH_TOKEN), false);
   });
 });
@@ -222,11 +222,12 @@ test("scanSession scans the whole event payload, not just primary fields", async
       path.join(dir, "session.json"),
       JSON.stringify({ id, startedAt: STARTED_AT, stoppedAt: STARTED_AT + 2_000 }),
     );
-    // 附加字段同样可能携带凭据，验证事件载荷能被完整扫描。
+    // A secret that lives ONLY in a non-primary payload field — a terminal `cwd`,
+    // which get_events emits but the old curated scan (command-only) never read.
     const CWD_TOKEN = "ghp_" + "Z9y8X7w6V5u4T3s2R1q0P9o8N7m6L5k4J3i2";
     await writeFile(
       path.join(dir, "events.jsonl"),
-      event(1, 500, "marker", { note: "ls -la", cwd: `/srv/ci/${CWD_TOKEN}` }) + "\n",
+      event(1, 500, "terminal.command", { command: "ls -la", cwd: `/srv/ci/${CWD_TOKEN}` }) + "\n",
     );
 
     const { report, values } = await scanSession(id);
@@ -322,7 +323,7 @@ const sampleReport = (id: string): SensitiveReport => ({
       category: "api-key",
       label: "API key",
       severity: "high",
-      source: "note",
+      source: "command",
       redactedValue: "gh••••8",
       snippet: "echo gh••••8",
       atMs: 3_000,

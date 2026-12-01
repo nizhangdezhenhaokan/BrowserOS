@@ -14,6 +14,7 @@ tests/
 │   ├── recorder/            # 录制生命周期与持久化
 │   ├── sensitive/           # OCR、敏感信息扫描与遮蔽
 │   ├── skillbuilder/        # 通用技能规划、预览与导出
+│   └── terminal/            # 终端协议与输出记录
 ├── evals/                   # 评估加载器与业务模块的导入兼容性
 ├── scripts/                 # 开发启动、依赖管理与许可证工具测试
 └── src/                     # 界面状态和显示逻辑

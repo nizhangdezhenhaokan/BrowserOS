@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
-import { cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -223,6 +223,20 @@ export async function stageSkillRecorder(context: {
           ],
           env,
           runtimeRoot,
+        )
+        // node-pty's postinstall normally places ConPTY beside its prebuilt addon.
+        // Reproduce that file copy for Windows without executing a target script.
+        const conptyRoot = join(
+          runtimeRoot,
+          'node_modules/node-pty/third_party/conpty',
+        )
+        const versions = await readdir(conptyRoot)
+        if (versions.length !== 1)
+          throw new Error('Expected one pinned ConPTY version.')
+        await cp(
+          join(conptyRoot, versions[0], `win10-${context.target.arch}`),
+          join(runtimeRoot, 'node_modules/node-pty/build/Release/conpty'),
+          { recursive: true },
         )
         await copyRecorderRuntime(runtimeRoot, destination)
       } finally {

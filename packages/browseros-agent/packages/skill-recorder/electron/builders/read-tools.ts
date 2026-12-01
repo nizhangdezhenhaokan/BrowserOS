@@ -5,7 +5,7 @@ import { adaptLocalTools, type LocalTool as Tool } from "../ai/tool-results";
 import type { AiTool } from "../ai/types";
 
 import type { Analysis } from "../../common/analysis";
-import { parseSessionBundle, type SessionBundle } from "../../common/bundle";
+import type { SessionBundle } from "../../common/bundle";
 
 /** 技能生成只读取已确认分析和确定性时间线，避免在泛化时编造操作证据。 */
 
@@ -13,7 +13,7 @@ export function readBundle(sessionDir: string): SessionBundle | null {
   const p = path.join(sessionDir, "bundle.json");
   if (!existsSync(p)) return null;
   try {
-    return parseSessionBundle(JSON.parse(readFileSync(p, "utf8")));
+    return JSON.parse(readFileSync(p, "utf8")) as SessionBundle;
   } catch {
     return null;
   }
@@ -58,7 +58,7 @@ export function createReadTools(ctx: ReadToolsContext): AiTool[] {
   const getTimeline: Tool = {
     name: "get_timeline",
     description:
-      "返回支撑分析结果的确定性时间线，包括有序步骤及其应用、窗口标题、主机、网址、剪贴板次数和标记。用于为原生工具映射提供真实证据。",
+      "返回支撑分析结果的确定性时间线，包括有序步骤及其应用、窗口标题、主机、网址、终端命令、剪贴板次数和标记。用于为原生工具映射提供真实证据。",
     parameters: { type: "object", properties: {}, additionalProperties: false },
     handler: () => {
       progress("正在读取时间线…");
@@ -75,6 +75,7 @@ export function createReadTools(ctx: ReadToolsContext): AiTool[] {
           titles: s.titles,
           hosts: s.hosts,
           urls: s.urls,
+          commands: s.commands,
           clipboardCount: s.clipboardCount,
           markers: s.markers,
           summary: s.summary,

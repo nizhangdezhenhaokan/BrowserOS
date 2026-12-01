@@ -22,6 +22,7 @@
     "test:ai": "node --experimental-transform-types --no-warnings --import ./evals/register.mjs --test \"tests/electron/ai/**/*.test.ts\"",
     "test": "node --experimental-transform-types --no-warnings --import ./evals/register.mjs --test \"tests/**/*.test.ts\" \"tests/**/*.test.mjs\"",
     "eval": "node --experimental-transform-types --no-warnings --import ./evals/register.mjs evals/run.ts",
+    "eval:terminal": "node --experimental-transform-types --no-warnings --import ./evals/register.mjs evals/run.ts --only=terminal-output-required,terminal-failure-recovery,terminal-sensitive-output",
     "eval:skill": "node --experimental-transform-types --no-warnings --import ./evals/register.mjs evals/skillbuilder/run.ts",
     "eval:sensitive": "node --experimental-transform-types --no-warnings --import ./evals/register.mjs evals/sensitive/run.ts",
     "eval:sensitive:ocr": "node --experimental-transform-types --no-warnings --import ./evals/register.mjs evals/sensitive/ocr-images.ts",
@@ -38,8 +39,11 @@
     "@secretlint/core": "^13.0.4",
     "@secretlint/secretlint-rule-pattern": "^13.0.4",
     "@secretlint/secretlint-rule-preset-recommend": "^13.0.4",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "archiver": "^8.0.0",
     "koffi": "^3.1.1",
+    "node-pty": "1.1.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "sharp": "^0.35.3",
@@ -74,6 +78,7 @@
   "allowScripts": {
     "get-windows@9.3.0": true,
     "koffi@3.1.1": true,
+    "node-pty@1.1.0": true,
     "tesseract.js": false
   }
 }

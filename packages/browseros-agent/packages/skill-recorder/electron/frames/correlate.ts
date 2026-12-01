@@ -23,9 +23,7 @@ export function readEvents(eventsPath: string): RecEvent[] {
     const s = line.trim();
     if (!s) continue;
     try {
-      const event = JSON.parse(s) as RecEvent;
-      // 历史文件保持原样，读取时跳过已移除的终端专用事件。
-      if (event.type !== "terminal.command") out.push(event);
+      out.push(JSON.parse(s) as RecEvent);
     } catch {
       // ignore partial/corrupt trailing line
     }
