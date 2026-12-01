@@ -174,33 +174,6 @@ class Replay:
         write_json(file, {"列名": columns, "记录": records})
         return file
 
-    async def next_list_page(self, scope, rows, expected=None):
-        """正常遍历和返回恢复共用翻页等待，恢复时须核对目标页的完整记录。"""
-        previous = tuple(await rows.all_inner_texts())
-        button = scope.locator(
-            'a[rel=next], button[aria-label="Next"], '
-            'button[aria-label="下一页"], button:has-text("下一页")'
-        ).filter(visible=True).first
-        if (
-            not await button.count()
-            or await button.is_disabled()
-            or await button.get_attribute("aria-disabled") == "true"
-        ):
-            return False
-        await button.click()
-        for _ in range(30):
-            current = tuple(await rows.all_inner_texts())
-            if current and current != previous and (
-                expected is None or current == expected
-            ):
-                return True
-            await asyncio.sleep(0.2)
-        raise RuntimeError(
-            "next_list_page 翻页后未获得预期列表，"
-            f"原记录数={len(previous)}，预期记录数="
-            f"{len(expected) if expected is not None else '待确定'}。"
-        )
-
     async def batch(self, events, mark, output):
         """用示例的行内选择器处理每一行，每次返回原列表后再打开下一行。"""
         first_detail = next(index for index, event in enumerate(events)
@@ -217,17 +190,12 @@ class Replay:
         await rows.first.wait_for()
         files = []
         ordinal = 0
-        page_signatures = []
+        seen = set()
         while await rows.count():
             signature = tuple(await rows.all_inner_texts())
-            if signature in page_signatures:
+            if signature in seen:
                 raise RuntimeError("返回了已处理的列表页，已停止以避免重复采集。")
-            page_signatures.append(signature)
-            page_number = len(page_signatures)
-            LOG.info(
-                "batch 开始处理列表页，page=%s，row_count=%s，output=%s",
-                page_number, len(signature), output,
-            )
+            seen.add(signature)
             for index, _ in enumerate(signature):
                 ordinal += 1
                 list_url = page.url
@@ -236,10 +204,6 @@ class Replay:
                 item = []
                 await self.play(events, output / f"item_{ordinal:05d}", item, (example, target))
                 files.extend(item)
-                LOG.info(
-                    "batch 详情已保存，page=%s，row=%s，total=%s，files=%s",
-                    page_number, index + 1, ordinal, item,
-                )
                 for opened in self.context.pages:
                     if opened not in before:
                         await opened.close()
@@ -248,28 +212,20 @@ class Replay:
                 if not await root.is_visible():
                     await page.goto(list_url, wait_until="domcontentloaded")
                 await rows.first.wait_for()
-                current = tuple(await rows.all_inner_texts())
-                if current != signature:
-                    # 页面返回可能重置分页，只有命中已访问页才允许逐页恢复。
-                    if current not in page_signatures:
-                        raise RuntimeError(
-                            "返回后列表记录已变化，无法确认下一条。"
-                            f"page={page_number}，row={index + 1}，"
-                            f"expected_rows={len(signature)}，actual_rows={len(current)}。"
-                        )
-                    restored_index = page_signatures.index(current)
-                    LOG.info(
-                        "batch 恢复返回后的分页，current_page=%s，target_page=%s",
-                        restored_index + 1, page_number,
-                    )
-                    for expected in page_signatures[restored_index + 1:]:
-                        if not await self.next_list_page(scope, rows, expected):
-                            raise RuntimeError(
-                                "batch 恢复分页时缺少可用的下一页按钮，"
-                                f"target_page={page_number}，row={index + 1}。"
-                            )
-            if not await self.next_list_page(scope, rows):
+                if tuple(await rows.all_inner_texts()) != signature:
+                    raise RuntimeError("返回后列表记录已变化，无法确认下一条。")
+            next_page = scope.locator(
+                'a[rel=next], button[aria-label="Next"], button[aria-label="下一页"], button:has-text("下一页")'
+            ).filter(visible=True).first
+            if not await next_page.count() or await next_page.is_disabled() or await next_page.get_attribute("aria-disabled") == "true":
                 break
+            await next_page.click()
+            for _ in range(30):
+                if tuple(await rows.all_inner_texts()) != signature and await rows.count():
+                    break
+                await asyncio.sleep(0.2)
+            else:
+                raise RuntimeError("点击下一页后列表未更新。")
         return files
 
 
