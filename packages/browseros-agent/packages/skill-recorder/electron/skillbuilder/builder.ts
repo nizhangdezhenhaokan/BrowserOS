@@ -24,8 +24,6 @@ import { createReadTools } from "../builders/read-tools";
 import { loadPersistedAnalysis } from "../describer/describer";
 import { createLogger } from "../logger";
 import { isValidSessionId, sessionDir } from "../recorder/session-store";
-import { readReplayPlan, replayMarkdown, replayPythonSource } from "../recorder/replay-package";
-import type { ReplayPlan } from "../../../shared/src/schemas/recorded-replay";
 import { SKILL_BUILDER_INSTRUCTIONS } from "./instructions";
 import { createSkillBuilderTools } from "./tools";
 
@@ -42,12 +40,11 @@ const CREATE_PROMPT =
 /** 保存由浏览器接管；显式目录目标继续供离线验证和旧导出调用使用。 */
 export type SkillTarget = { kind: "export"; dir: string } | {
   kind: "export";
-  save: (name: string, markdown: string, saveId: string, replay?: ReplayPlan) => Promise<string>;
+  save: (name: string, markdown: string, saveId: string) => Promise<string>;
 };
 type SkillTargetPicker = () => Promise<SkillTarget | null>;
 
 interface PreparedSkill extends SkillPreview {
-  replay?: ReplayPlan;
   skill: BuiltSkill;
   planKey: string;
   analysisKey: string;
@@ -213,8 +210,8 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
       if (prepared.analysisKey !== analysisInputKey(this.requireAnalysis(sessionId))) throw new SkillPreviewExpiredError();
       const browserStorage = "save" in destination;
       const exportPath = "save" in destination
-        ? await destination.save(prepared.skill.name, prepared.markdown, prepared.id, prepared.replay)
-        : this.exportSkillTo(prepared.skill, destination.dir, prepared.markdown, prepared.replay);
+        ? await destination.save(prepared.skill.name, prepared.markdown, prepared.id)
+        : this.exportSkillTo(prepared.skill, destination.dir, prepared.markdown);
       // 文件落盘后提交结果优先于迟到的取消；保留预览标识可让失败后的重试复用同一次保存。
       const finalSkill: BuiltSkill = { ...prepared.skill, exportedPath: exportPath, exportedAt: Date.now(), ...(browserStorage ? { storage: "browser" as const } : {}) };
       this.persist(sessionDir(sessionId), finalSkill);
@@ -296,9 +293,7 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
       body: submission.body,
     };
     const skill = toBuiltSkill(sessionId, plan.architecture, finalSubmission, plan);
-    const replay = readReplayPlan(sessionDir(sessionId));
-    return { id: randomUUID(), skill, planKey: JSON.stringify(plan), analysisKey: context.analysisKey,
-      markdown: replayMarkdown(renderSkillMarkdown(skill), replay), replay };
+    return { id: randomUUID(), skill, planKey: JSON.stringify(plan), analysisKey: context.analysisKey, markdown: renderSkillMarkdown(skill) };
   }
 
   private emit(sessionId: string, phase: SkillBuildProgress["phase"], message: string): void {
@@ -370,7 +365,7 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
 
   /** Export (download) the SKILL.md into a user-picked folder as `<baseDir>/<name>/SKILL.md`;
    *  returns its path. Always picks a fresh, non-colliding subfolder within `baseDir`. */
-  private exportSkillTo(skill: BuiltSkill, baseDir: string, markdown: string, replay?: ReplayPlan): string {
+  private exportSkillTo(skill: BuiltSkill, baseDir: string, markdown: string): string {
     const name = slugifySkillName(skill.name);
     let dir = path.join(baseDir, name);
     if (existsSync(dir)) {
@@ -379,12 +374,6 @@ export class SkillBuilder extends AgentBuilder<LiveBuild> {
       dir = path.join(baseDir, `${name}-${n}`);
     }
     mkdirSync(dir, { recursive: true });
-    if (replay) {
-      const scripts = path.join(dir, "scripts");
-      mkdirSync(scripts);
-      writeFileSync(path.join(scripts, "replay.json"), JSON.stringify(replay, null, 2));
-      writeFileSync(path.join(scripts, "replay.py"), replayPythonSource());
-    }
     const file = path.join(dir, "SKILL.md");
     writeFileSync(file, markdown);
     return file;

@@ -211,7 +211,6 @@ export class AiSdkAgent {
       const reservedInternalToolNames = new Set(Object.keys(internalMcp.tools))
       reservedInternalToolNames.add('load_skill')
       reservedInternalToolNames.add('run_python')
-      reservedInternalToolNames.add('run_recorded_replay')
       reservedInternalToolNames.add('request_credentials')
       reservedInternalToolNames.add('create_schedule')
       reservedInternalToolNames.add('suggest_schedule')

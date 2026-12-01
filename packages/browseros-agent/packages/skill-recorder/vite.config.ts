@@ -30,7 +30,6 @@ function copyStaticAssets(): void {
     copyFileSync(path.join(rootDir, "electron", "assets", "tessdata", file), path.join(tessdata, file));
   }
   copyFileSync(path.join(rootDir, "electron", "preload.cjs"), path.join(out, "preload.cjs"));
-  copyFileSync(path.join(rootDir, "electron", "recorder", "replay.py"), path.join(out, "replay.py"));
   copyFileSync(
     path.join(rootDir, "electron", "video", "capture.html"),
     path.join(out, "video", "capture.html"),

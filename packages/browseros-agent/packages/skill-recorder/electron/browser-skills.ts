@@ -1,7 +1,6 @@
 /** 将用户确认的技能文档交给浏览器保存，记录器不推测安装目录或弹出目录选择框。 */
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import type { ReplayPlan } from '../../shared/src/schemas/recorded-replay'
 import { createLogger } from './logger'
 
 const log = createLogger('BrowserSkills')
@@ -11,7 +10,6 @@ export async function saveBrowserSkill(
   name: string,
   markdown: string,
   saveId: string,
-  replay?: ReplayPlan,
 ): Promise<string> {
   if (!process.connected || !process.send) {
     throw new Error(
@@ -70,7 +68,7 @@ export async function saveBrowserSkill(
       process.on('disconnect', onDisconnect)
       try {
         process.send!(
-          { type: 'skill-recorder:save-request', id, saveId, name, markdown, ...(replay && { replay }) },
+          { type: 'skill-recorder:save-request', id, saveId, name, markdown },
           (error: Error | null) => {
             if (error)
               finish(
