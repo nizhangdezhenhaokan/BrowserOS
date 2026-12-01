@@ -1,3 +1,8 @@
+/**
+ * 负责把消息中的图片、文件等二进制内容转换为轻量文本占位符。
+ * 这样既保留“这里曾经有媒体内容”的语义，又避免把庞大的二进制数据
+ * 继续发送给模型或带入上下文压缩流程。
+ */
 import type {
   AssistantContent,
   AssistantModelMessage,
@@ -69,6 +74,9 @@ function toolResultContentToText(parts: ToolResultContentPart[]): string {
     .join('\n')
 }
 
+/**
+ * 把不同结构的工具输出转换为可读文本，供不支持复合工具结果的模型使用。
+ */
 export function toolResultOutputToText(output: ToolResultOutput): string {
   switch (output.type) {
     case 'text':
@@ -84,6 +92,10 @@ export function toolResultOutputToText(output: ToolResultOutput): string {
   }
 }
 
+/**
+ * 估算一个工具结果中的文本字符数和媒体数量。
+ * 二进制数据只按媒体数量统计，绝不把 base64 数据长度当成文本长度。
+ */
 export function estimateToolResultOutput(output: ToolResultOutput): {
   chars: number
   images: number
@@ -126,6 +138,10 @@ export function estimateToolResultOutput(output: ToolResultOutput): {
   }
 }
 
+/**
+ * 把工具结果的复合内容统一转换成文本结果。
+ * 普通文本和 URL 会保留，图片与文件的原始数据则替换为占位符。
+ */
 export function stripToolResultOutput(
   output: ToolResultOutput,
 ): ToolResultOutput {
@@ -199,6 +215,10 @@ function stripAssistantMessage(
   }
 }
 
+/**
+ * 按消息角色遍历整个上下文，并把其中的二进制媒体替换成文本占位符。
+ * 函数会创建新的消息对象，不直接修改传入的原始消息数组。
+ */
 export function stripBinaryContent(messages: ModelMessage[]): ModelMessage[] {
   return messages.map((msg) => {
     switch (msg.role) {
@@ -216,6 +236,9 @@ export function stripBinaryContent(messages: ModelMessage[]): ModelMessage[] {
   })
 }
 
+/**
+ * 统计工具结果中仍然存在的二进制图片和文件片段，主要用于验证清理结果。
+ */
 export function countBinaryParts(messages: ModelMessage[]): number {
   let count = 0
 

@@ -21,9 +21,9 @@ export interface StepWithUsage {
 }
 
 /**
- * Characters per token. The AI SDK compaction guide suggests 4, but browser
- * transcripts are dense with markup and JSON tool arguments, which tokenize
- * closer to 3 characters per token.
+ * 每个 Token 对应的估算字符数。AI SDK 的压缩指南建议使用 4，
+ * 但浏览器对话中包含大量标记文本和 JSON 工具参数，实际分词更接近
+ * 每 3 个字符一个 Token，因此这里采用 3。
  */
 const CHARS_PER_TOKEN = 3
 
@@ -119,12 +119,11 @@ function estimateToolContent(content: ToolContent): {
 }
 
 /**
- * Estimates tokens for a message list.
+ * 估算一组消息所占用的 Token 数量。
  *
- * Images are counted as a flat per-image cost rather than by their encoded
- * length, so a base64 screenshot contributes its render cost instead of
- * hundreds of thousands of characters. This is why the guide's
- * `JSON.stringify(messages).length / 4` is not usable here.
+ * 图片使用固定的单张图片 Token 成本计算，而不是按照编码后的字符串长度计算。
+ * 因此，一张 base64 截图只计算模型处理图片的大致成本，不会被当成几十万个字符。
+ * 这也是这里不能直接使用指南中 `JSON.stringify(messages).length / 4` 的原因。
  */
 export function estimateTokens(
   messages: ModelMessage[],
@@ -159,11 +158,11 @@ export function estimateTokens(
 }
 
 /**
- * Estimated prompt size, including the overhead `prepareStep` cannot see.
+ * 估算完整提示词大小，并加上 `prepareStep` 无法看到的固定开销。
  *
- * `prepareStep` receives only the conversation messages: the system prompt and
- * the tool schemas are passed separately and are invisible here, so estimating
- * from messages alone under-counts every request by a five-figure token amount.
+ * `prepareStep` 只能接收到对话消息；系统提示词和工具 Schema 是通过其他参数
+ * 单独传递的，在这里不可见。如果只估算 messages，每个请求都可能少计算
+ * 上万 Token。
  */
 export function estimateTotalTokens(
   messages: ModelMessage[],
@@ -173,11 +172,11 @@ export function estimateTotalTokens(
 }
 
 /**
- * Current prompt size, preferring the provider's own accounting.
+ * 计算当前提示词大小，并优先使用模型服务商返回的实际 Token 统计。
  *
- * When the previous step reported usage, that number already includes the
- * system prompt and tool schemas. Messages appended after that reading (a fresh
- * page snapshot, for example) are not in it, so they are estimated and added.
+ * 如果上一步返回了 usage，其中已经包含系统提示词和工具 Schema。
+ * 但该统计之后新追加的消息（例如最新网页快照）并未包含在内，
+ * 所以需要单独估算这些尾部消息，再加到服务商报告值上。
  */
 export function getCurrentTokenCount(
   steps: ReadonlyArray<StepWithUsage>,
