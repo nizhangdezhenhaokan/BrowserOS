@@ -1,6 +1,5 @@
 import type { FC } from 'react'
 import { SidebarNavigation } from './SidebarNavigation'
-import { SidebarSettingsFooter } from './SidebarSettingsFooter'
 
 export interface AppSidebarProps {
   onNavigate?: () => void
@@ -21,7 +20,6 @@ export const AppSidebar: FC<AppSidebarProps> = ({
         onNewConversation={onNewConversation}
         historyFocusRequest={historyFocusRequest}
       />
-      <SidebarSettingsFooter onNavigate={onNavigate} />
     </div>
   )
 }

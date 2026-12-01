@@ -1,16 +1,7 @@
 import { Loader2, MessageSquare, Pencil, Search, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useActiveConversation } from '@/modules/conversations/active-conversation-context'
 import {
@@ -39,23 +30,32 @@ export function SidebarHistory({
   const [limit, setLimit] = useState(HISTORY_PAGE_SIZE)
   const [now, setNow] = useState(() => new Date())
   const { id: activeId, setId: setActiveId } = useActiveConversation()
+  const { pathname, search: routeSearch } = useLocation()
   const navigate = useNavigate()
   const rename = useRenameServerConversation()
   const deletion = useDeleteServerConversation()
   const [renaming, setRenaming] = useState<ServerConversationSummary | null>(
     null,
   )
-  const [deleting, setDeleting] = useState<ServerConversationSummary | null>(
-    null,
-  )
   const [titleDraft, setTitleDraft] = useState('')
   const [actionError, setActionError] = useState<string | null>(null)
   const busy = rename.isPending || deletion.isPending
+  const openConversationIdRef = useRef<string | null>(null)
   const titleInputRef = useRef<HTMLInputElement>(null)
   const savingTitleRef = useRef(false)
   const cancelTitleRef = useRef(false)
   const searchRef = useRef<HTMLInputElement>(null)
   const handledFocusRequest = useRef(0)
+
+  useLayoutEffect(() => {
+    openConversationIdRef.current =
+      pathname === '/home/chat'
+        ? (new URLSearchParams(routeSearch).get('conversationId') ?? activeId)
+        : null
+    return () => {
+      openConversationIdRef.current = null
+    }
+  }, [pathname, routeSearch, activeId])
 
   useEffect(() => {
     if (!renaming) return
@@ -112,18 +112,19 @@ export function SidebarHistory({
     }
   }
 
-  const confirmDelete = async () => {
-    if (!deleting || busy) return
-    setActionError(null)
+  const deleteConversation = async (conversationId: string) => {
+    if (busy) return
     try {
-      await deletion.mutateAsync(deleting.id)
-      if (deleting.id === activeId) {
+      await deletion.mutateAsync(conversationId)
+      setRenaming((current) =>
+        current?.id === conversationId ? null : current,
+      )
+      if (openConversationIdRef.current === conversationId) {
         setActiveId(null)
-        navigate('/home', { replace: true })
+        void navigate('/home', { replace: true })
       }
-      setDeleting(null)
     } catch {
-      setActionError('删除失败，请重试。')
+      toast.error('删除失败，请重试。')
     }
   }
 
@@ -334,10 +335,9 @@ export function SidebarHistory({
                                 title="删除"
                                 aria-label={`删除对话：${title}`}
                                 disabled={busy}
-                                onClick={() => {
-                                  setActionError(null)
-                                  setDeleting(conversation)
-                                }}
+                                onClick={() =>
+                                  void deleteConversation(conversation.id)
+                                }
                               >
                                 <Trash2 aria-hidden="true" className="size-3" />
                               </button>
@@ -362,42 +362,6 @@ export function SidebarHistory({
           </section>
         </div>
       </div>
-      <AlertDialog
-        open={!!deleting}
-        onOpenChange={(next) => {
-          if (!next && !busy) setDeleting(null)
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>删除对话？</AlertDialogTitle>
-            <AlertDialogDescription>
-              确定删除“
-              {deleting &&
-                conversationTitle(deleting.lastUserMessage, deleting.title)}
-              ”及其聊天记录吗？此操作无法撤销。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {actionError && (
-            <p role="alert" className="text-destructive text-sm">
-              {actionError}
-            </p>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={busy}
-              onClick={(event) => {
-                event.preventDefault()
-                void confirmDelete()
-              }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deletion.isPending ? '删除中…' : '删除'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }
