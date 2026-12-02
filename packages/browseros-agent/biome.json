@@ -16,6 +16,7 @@
       "!crates/browseros-core/tests/data/captured",
       "!apps/server/src/lib/db/migrations",
       "!apps/server/src/a2a/sdk",
+      "!packages/a2a-wire/src",
       "!vendor/deepseek-harness"
     ]
   },

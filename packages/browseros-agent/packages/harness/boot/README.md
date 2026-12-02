@@ -70,6 +70,10 @@ Host 将 `binding.tool` 的 Schema、效果和执行函数交给正常静态注�
 
 Boot 将精确目录绑定交给原接纳事务，并将原注册引用用于统一 Executor 的作用域和动作解析。停止时先撤下目录并中止出站 HTTP，确认 Core 和出站 owner 排空后释放 SQLite。静态和 Cordis 共享此接线。 [双装配](../storage/tests/integration/mcp-client-sqlite.test.ts) · [出站 MCP](../mcp/README.md)
 
+## A2A 专家目录与接纳
+
+Host 以 `createExpertCatalog()` 注入 Profile 发布许可、发现网络与认证、逐项读取授权。将与 Core 共用的 Registry、ScopeRegistry 和时钟传给 `bindExpertCatalog()`，把结果交给 `bootstrap.experts`，并用同一绑定包装 Native Loop 的 `resolveTurnSetup`。Tool Policy 按 `harness-a2a-expert` 原资源发放逐项授予。Host 启动后可显式刷新，关闭时由 Boot 中止并排空原发现操作。 [装配](src/factories/expert-catalog.ts) · [目录](../experts/README.md)
+
 ## Core 启停装配
 
 DeepSeek 冒烟通过现有 Driver 工厂注入显式配置的 `ModelService`。静态和 Cordis 共用可信 Profile、单路 Adapter、真实 Native Loop 和只读计数工具。原 Boot 负责关闭，模型监督等本次 HTTP 流退出后归还准备句柄。 [Models 装配](../models/README.md) · [双装配验证](../storage/tests/integration/deepseek-provider-sqlite.test.ts)
@@ -251,3 +255,39 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 - 2026-11-29 静态与 Cordis Boot 接入独立 MCP 的连接授权、工具执行、审计读取和限时关闭。两个真实硬退出窗口验证恢复以原审计为准。 [验收及上游依据](../storage/README.md#无-thread-的外部-mcp-私有审计)
 
 - 2026-11-30 接入出站 MCP 的可信接纳、精确注册路由、发包前凭据及策略复核和关闭屏障。独立 Windows Host 实际派发并关闭 MCP 会话。
+
+- 2026-11-30 接入按 Profile 授权的专家目录和只读固定工具。原刷新与 DNS 无法立刻退出时，Host 保留 SQLite 写入资格。
+
+### 远端专家任务
+
+在同一个 `bootstrap.experts` 绑定上配置 `bootstrap.expertTasks`。Host 提供目标网络许可、固定 DNS 的 fetch、各操作的当前路由授权，以及必要的 Bearer 解析器。原 Native Loop Driver 通过 `createDrivers` 收到的第 5 个参数包装原 `resolveTurnSetup`。开启工具前配置相应的 `harness-a2a-expert` 和 `harness-a2a-task` 资源 Policy。任务管理的资源 ID 由原 Thread 和 Agent 定义派生。静态和 Cordis 使用同一个工厂，Boot 在关闭 SQLite 之前停止并排空实际工具操作。 [Boot](src/core-bootstrap.ts) · [任务绑定](src/factories/expert-tasks.ts)
+
+### 随包插件与工具贡献目录
+
+为当前 Host 建立 `createPluginCatalog({ hostEpoch, registry, canReadPlugin, canReadTool })`，通过 `bootstrap.pluginCatalog` 装配。传入与 ToolExecutor 共用的 Registry。可信 Host 在工具已注册后按 Profile 调用 `publish(profileId, revision, plugins)`，清单填写批准公开的显示元数据、插件 owner 和原工具注册引用。首批清单收录实际提供至少一个已注册 Host 工具的随包插件。单次最多 64 个插件、128 项工具贡献、单插件 32 项工具。校验失败保留上一版。 [目录实现](src/catalog/plugin-catalog.ts)
+
+`plugins/snapshot` 复用 `model/list` 的 Caller 结果核对，每次按当前 Profile、主体及授权版本调用插件和工具读取策略。公开 DTO 只含插件 ID、版本、API 版本、显示名与工具名和版本。目录版本在当前 Host 的单个 Profile 内随发布和原注册撤销前进，权限变化可以在同一目录版本下产生不同视图。正式 Client 重连后重新读取完整快照。 [协议](../protocol/src/app/plugins.ts) · [正式 Client 联调](../storage/tests/integration/plugin-catalog-sqlite.test.ts)
+
+为静态和 Cordis 统一撤销语义，原 ToolRegistry 在注册释放时同步结束私有 `lifetime`，目录观测该句柄并核对同一精确引用。部分工具释放时保留原插件的其余工具，最后一项释放时撤下该插件。Cordis 继续通过原 Fiber effect 释放同一个工具注册。只读快照沿独立 RPC 返回，SQLite 和 Thread 事件保持原契约。 [精确注册](../core/src/tools/tool-registry.ts) · [Fiber 接线](../cordis/src/bindings/tool-registration.ts)
+
+#### 源码复用与变更记录
+
+- 2026-12-01 实现按 Profile 授权的 `plugins/snapshot`。直接使用本仓库已有的 DeepSeek `catalogDescription()`、原注册释放逻辑和 Caller 授权链。DeepSeek `47f943859b` 的 `PluginInventoryGateway.list()` 依赖 Cordis Loader 和 Typert。沿用其每次读取实际注册状态、禁用及删除立即可见的行为和用例。Codex `67f0994b53` 的 `plugin_list_response()` 和 `remote_plugin_summary_to_info()` 用于核对当前策略过滤。其 Rust 配置和市场 DTO 依赖本地根路径、市场及远端发现，查询由本地 TS 只读装配承担。 [DeepSeek 库存](../../../../../../deepseek-harness/packages/host/plugin-inventory/src/index.ts#L43) · [Codex 查询](../../../../../../codex/codex-rs/app-server/src/request_processors/plugins.rs#L549) · [实际源码记录](../../../vendor/deepseek-harness/UPSTREAM.json)
+
+### Thread 诊断快照
+
+在 `bootstrap.observability.recentDiagnostics` 配置本地保留窗口。静态和 Cordis 进入同一 Boot 工厂。宿主的 Caller 授权器针对 `diagnostics/read`、`read` 和具体 `threadId` 做当次判定。Boot 在持久化读取中沿用 SQLite 的授权范围和 Thread 归属校验，交付前再次授权并核对同一 scope 和策略版本。无权请求返回 `PERMISSION_DENIED`，SQLite 可读范围内找不到 Thread 时返回 `STALE_RESOURCE`。WebSocket 断开时使用原读取消信号，已接纳的 Turn 继续由 Core 管理。 [Boot 工厂](src/factories/diagnostics-read.ts) · [保留与脱敏](../observability/README.md#thread-诊断读取)
+
+- 2026-12-02 正式 Client 和独立 Windows Host 接通 `diagnostics/read`，校验真实持久事件、模型 attempt、工具调用、撤权和断线。协议、事件及投影版本为 1，SQLite 迁移为 12。 [双装配](../storage/tests/integration/diagnostics-read-sqlite.test.ts) · [独立 Host](../storage/tests/acceptance/verify-host.ts)
+
+### Thread 诊断导出与下载
+
+配置 `bootstrap.observability.recentDiagnostics` 和 `bootstrap.diagnosticsExport` 启用。导出和下载共用 `diagnostics/export` 对目标 Thread 的独立判定。Host 从 HTTP 凭据得到可信主体后，以该主体进入当前权限链。Boot 每次核对 SQLite Thread 归属、当前 scope 和策略版本，下载仍须匹配发布时的授权绑定。关闭时立即作废本 Host 的引用，控制面等待在途授权退出后才移交 SQLite。 [导出工厂](src/factories/diagnostics-export.ts) · [Host 配置](src/core-bootstrap.ts)
+
+- 2026-12-02 静态与 Cordis 接入同一限时诊断导出 owner。 [双装配联调](../storage/tests/integration/diagnostics-export-sqlite.test.ts)
+
+### Thread 公开会话日志导出
+
+`bootstrap.rolloutExport: {}` 启用独立的导出权限和限额。在一次 `persistence.read()` 内核对 Thread 归属、固定公开事件 `throughSeq` 并读取原接纳版本。读取完成后再次核对当前授权，再发布完整产物。HTTP 下载使用当次认证主体和原产物类型进入对应权限链。两种 Host 装配共用相同工厂与关闭边界。 [导出工厂](src/factories/rollout-export.ts) · [共享 Thread 授权](src/factories/authorized-thread-read.ts)
+
+- 2026-12-02 接入公开日志导出及同端口限时下载。 [正式 Client 联调](../storage/tests/integration/rollout-export-sqlite.test.ts)

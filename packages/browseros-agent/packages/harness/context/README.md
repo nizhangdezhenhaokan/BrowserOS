@@ -31,6 +31,8 @@ Compaction 从 `@browseros/harness-context/history` 直接复用 `captureHistory
 
 Native Loop 可在请求中携带接纳时固定的出站 MCP 注册引用。Context 使用共享配置校验并接收 Boot 准备的已授权工具描述。当前流水的工具描述仍受原工具容量和固定来源约束。 [快照校验](../core-api/src/configuration-data.ts) · [工具装配](../boot/src/factories/mcp-tools.ts)
 
+Skill 与 A2A 专家共用 `catalogDescription()` 的摘要规范化和限长。专家工具反馈继续按原模型输出界限处理，Native Loop 的专家绑定由共有配置解析器校验。 [数据校验](src/data.ts)
+
 ## 结果与退出
 
 - `ready` 提供冻结的 `ContextSnapshot` 和可验证 token 上界，交给 Core 记录并派发。
@@ -59,3 +61,5 @@ Native Loop 可在请求中携带接纳时固定的出站 MCP 注册引用。Con
 - 2026-11-24 修复多区间压缩的容量下限。回归覆盖未知工具反馈隔开两个区间时，消息上限为 4 则阻断，为 5 则允许提出候选。 [Context 测试](tests/service.test.ts)
 
 - 2026-11-30 接入可选 MCP 固定版本配置的共享校验。
+
+- 2026-11-30 将提取自 DeepSeek 的目录摘要函数共享给 Skill 和 A2A 领域。

@@ -52,6 +52,8 @@ export interface ToolImplementation {
 /** 仅供 Executor 借用，工具资源和清理仍归实际 owner。 */
 export interface RegisteredTool extends ToolImplementation {
   readonly descriptor: ToolDescriptor
+  /** 原注册撤销时失效，供只读贡献目录跟随同一 owner。 */
+  readonly lifetime: AbortSignal
 }
 
 /** 装配方将单条撤销句柄交给 descriptor.ownerId 对应的 owner。 */
@@ -203,12 +205,13 @@ export function createToolRegistry(): ToolRegistry {
       })
 
       // 改自 NamedEntries.insert。同步撤销同一插入，并让已借出的执行面同时失效。
-      let active = true
+      const lifetime = new AbortController()
       const tool = Object.freeze<RegisteredTool>({
         descriptor,
+        lifetime: lifetime.signal,
         ...(reportsDispatch ? { reportsDispatch: true as const } : {}),
         async execute(intent, signal) {
-          if (!active) throw new Error('工具注册已释放')
+          if (lifetime.signal.aborted) throw new Error('工具注册已释放')
           return Reflect.apply(execute, implementation, [intent, signal])
         },
       })
@@ -217,10 +220,10 @@ export function createToolRegistry(): ToolRegistry {
       return Object.freeze({
         descriptor,
         dispose() {
-          if (!active) return
-          active = false
+          if (lifetime.signal.aborted) return
           entries.delete(toolName)
           if (entries.size === 0) scopes.delete(scopeId)
+          lifetime.abort()
         },
       })
     },

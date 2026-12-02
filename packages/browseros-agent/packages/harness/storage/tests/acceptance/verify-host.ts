@@ -1,21 +1,35 @@
 import { Database } from 'bun:sqlite'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { copyFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { basename, dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
+import { expertResource } from '@browseros/harness-experts/registry/catalog'
+import { EXPERT_TASK_TOOLS } from '@browseros/harness-experts/tools/expert-tasks'
+import { DiagnosticsExportPackageSchema } from '@browseros/harness-protocol/app/diagnostics'
+import { RolloutManifestSchema } from '@browseros/harness-protocol/app/rollout'
 import { HARNESS_EVENT_SCHEMA_VERSION } from '@browseros/harness-protocol/events/envelope'
 import type {
   ApprovalRequestedEvent,
   TurnSettledEvent,
 } from '@browseros/harness-protocol/events/lifecycle'
+import { HarnessLifecycleEventSchema } from '@browseros/harness-protocol/events/lifecycle'
 import { HARNESS_PROTOCOL_VERSION } from '@browseros/harness-protocol/rpc/version'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import { createHarnessClient } from '../../../client/src/client'
 import { harnessMigrations } from '../../src/migrations/manifest'
 import { sqliteOptions, withSqliteFile } from '../fixtures/core-sqlite-harness'
+import {
+  createExpertFixtureServer,
+  expertId,
+  expertTool,
+  readExpertBinding,
+  readExpertTaskBindings,
+  readExpertTools,
+} from '../fixtures/expert-catalog'
 import { normalizeTranscript } from '../fixtures/normalize-transcript'
 import {
   createMcpFixtureServer,
@@ -76,6 +90,76 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       }
     })
     mcp.enableWatch()
+    const taskKey = crypto.randomUUID()
+    const taskCalls: string[] = []
+    const taskEvidence: unknown[] = []
+    const expert = await createExpertFixtureServer(
+      crypto.randomUUID(),
+      async (request) => {
+        if (request.headers.get('authorization') !== `Bearer ${taskKey}`)
+          return new Response(null, { status: 401 })
+        const rpc = (await request.json()) as {
+          id: string
+          method: string
+          params: {
+            id?: string
+            message?: { messageId: string; parts: unknown[] }
+          }
+        }
+        taskCalls.push(rpc.method)
+        const sending = rpc.method === 'SendMessage'
+        const state = sending
+          ? 'TASK_STATE_SUBMITTED'
+          : rpc.method === 'GetTask'
+            ? 'TASK_STATE_WORKING'
+            : 'TASK_STATE_CANCELED'
+        try {
+          const [task] = readExpertTaskBindings(path)
+          assert.ok(task)
+          if (sending) {
+            assert.equal(task.observation, null)
+            assert.equal(
+              task.route.expertRevision,
+              readExpertBinding(path, task.turnId)?.entries[0]?.expertRevision,
+            )
+            assert.equal(task.messageId, rpc.params.message?.messageId)
+            assert.deepEqual(rpc.params.message?.parts, [
+              { text: 'compiled evidence' },
+            ])
+            using db = new Database(path, { readonly: true })
+            assert.deepEqual(
+              db
+                .query(
+                  'SELECT claimed_revision, dispatch_claimed FROM harness_tool_invocations WHERE invocation_id = ?',
+                )
+                .get(task.invocationId),
+              { claimed_revision: task.claimRevision, dispatch_claimed: 1 },
+            )
+          } else {
+            assert.equal(rpc.params.id, 'compiled-task')
+            assert.equal(task.observation?.type, 'task')
+            assert.equal(task.observation.remoteTaskId, rpc.params.id)
+            assert.equal(
+              task.observation.state,
+              rpc.method === 'GetTask' ? 'submitted' : 'working',
+            )
+          }
+          taskEvidence.push(null)
+        } catch (error) {
+          taskEvidence.push(error)
+        }
+        const task = {
+          id: 'compiled-task',
+          contextId: 'compiled-context',
+          status: { state },
+        }
+        return Response.json({
+          jsonrpc: '2.0',
+          id: rpc.id,
+          result: sending ? { task } : task,
+        })
+      },
+    )
     const child = spawn(executable, [path], {
       cwd: directory,
       env: {
@@ -85,6 +169,10 @@ async function verifyHost(artifact: string, composition: C6Composition) {
         HARNESS_C6_TOKEN: token,
         HARNESS_C6_MCP_ENDPOINT: mcp.endpoint,
         HARNESS_C6_MCP_KEY: mcpKey,
+        HARNESS_C6_EXPERT_CARD: expert.cardUrl,
+        HARNESS_C6_EXPERT_CA: expert.ca,
+        HARNESS_C6_EXPERT_KEY: expert.key,
+        HARNESS_C6_EXPERT_TASK_KEY: taskKey,
       },
       stdio: ['pipe', 'pipe', 'inherit'],
       windowsHide: true,
@@ -138,6 +226,21 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       assert.deepEqual(await client.request('health/ping', undefined), {
         status: 'ok',
         hostEpoch: ready.hostEpoch,
+      })
+      const pluginSnapshot = await client.request('plugins/snapshot', {})
+      assert.deepEqual(pluginSnapshot, {
+        catalogRevision: 1,
+        plugins: [
+          {
+            pluginId: 'fixture-tool',
+            displayName: 'Fixture tools',
+            apiVersion: 1,
+            version: '1.0.0',
+            contributions: [
+              { kind: 'tool', toolName: 'echo-count', revision: 'echo-v1' },
+            ],
+          },
+        ],
       })
       const { thread } = await client.request('thread/create', {})
       const { threadId } = thread
@@ -213,6 +316,77 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       const turn = await client.request('turn/read', target)
       assert.equal(turn.turn.status, 'completed')
       assert.deepEqual(turn.turn, terminal.payload.turn)
+      const diagnostics = await client.request('diagnostics/read', {
+        threadId,
+        limit: 64,
+      })
+      assert.equal(diagnostics.threadId, threadId)
+      assert.equal(diagnostics.coverage, 'retained-window')
+      assert.equal(diagnostics.omittedInWindow, 0)
+      assert.ok(
+        diagnostics.entries.some(
+          (entry) =>
+            entry.operation === 'turn/commit' &&
+            entry.turnId === accepted.turnId &&
+            entry.state === 'completed' &&
+            entry.event?.eventId === terminal.eventId &&
+            entry.event.seq === terminal.seq,
+        ),
+      )
+      assert.ok(
+        diagnostics.entries.some(
+          (entry) => entry.operation === 'model/request' && entry.model,
+        ),
+      )
+      assert.ok(
+        diagnostics.entries.some(
+          (entry) => entry.operation === 'tool/commit' && entry.invocationId,
+        ),
+      )
+      const limitedDiagnostics = await client.request('diagnostics/read', {
+        threadId,
+        limit: 1,
+      })
+      assert.deepEqual(
+        limitedDiagnostics.entries,
+        diagnostics.entries.slice(0, 1),
+      )
+      assert.equal(
+        limitedDiagnostics.omittedInWindow,
+        diagnostics.entries.length - 1,
+      )
+      const { artifact: diagnosticsArtifact } = await client.request(
+        'diagnostics/export',
+        { threadId, limit: 1 },
+      )
+      const download = new URL(
+        `/harness/artifacts/${diagnosticsArtifact.artifactId}`,
+        url,
+      )
+      download.protocol = 'http:'
+      assert.equal((await fetch(download)).status, 401)
+      const downloaded = await fetch(download, {
+        headers: { authorization: `Bearer ${token}` },
+      })
+      assert.equal(downloaded.status, 200)
+      assert.equal(downloaded.headers.get('cache-control'), 'no-store')
+      assert.equal(
+        downloaded.headers.get('content-type'),
+        diagnosticsArtifact.mediaType,
+      )
+      const body = await downloaded.text()
+      assert.equal(
+        Buffer.byteLength(body, 'utf8'),
+        diagnosticsArtifact.byteLength,
+      )
+      const diagnosticPackage = DiagnosticsExportPackageSchema.parse(
+        JSON.parse(body),
+      )
+      assert.deepEqual(diagnosticPackage.diagnostics, limitedDiagnostics)
+      assert.ok(
+        diagnosticPackage.manifest.createdAt < diagnosticsArtifact.expiresAt,
+      )
+
       assert.deepEqual(await client.request('turn/start', params), accepted)
 
       // 正式分页校验 Thread、Profile、窗口和跨页重复事件。
@@ -225,6 +399,44 @@ async function verifyHost(artifact: string, composition: C6Composition) {
         events.filter((event) => event.type === 'turn/settled'),
         [terminal],
       )
+      const rollout = await client.request('rollout/export', {
+        threadId,
+        throughSeq: turn.throughSeq,
+      })
+      assert.equal(rollout.throughSeq, turn.throughSeq)
+      const rolloutUrl = new URL(
+        `/harness/artifacts/${rollout.artifact.artifactId}`,
+        download,
+      )
+      assert.equal((await fetch(rolloutUrl)).status, 401)
+      const rolloutResponse = await fetch(rolloutUrl, {
+        headers: { authorization: `Bearer ${token}` },
+      })
+      assert.equal(rolloutResponse.status, 200)
+      assert.equal(
+        rolloutResponse.headers.get('content-type'),
+        rollout.artifact.mediaType,
+      )
+      const rolloutText = await rolloutResponse.text()
+      assert.equal(
+        Buffer.byteLength(rolloutText, 'utf8'),
+        rollout.artifact.byteLength,
+      )
+      const [header, ...eventLines] = rolloutText
+        .trimEnd()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+      const manifest = RolloutManifestSchema.parse(header)
+      assert.equal(manifest.threadId, threadId)
+      assert.equal(manifest.throughSeq, turn.throughSeq)
+      assert.deepEqual(
+        manifest.configurationVersions.map((entry) => entry.turnId),
+        [accepted.turnId],
+      )
+      assert.deepEqual(
+        eventLines.map((line) => HarnessLifecycleEventSchema.parse(line)),
+        events,
+      )
       const toolCalls = events.flatMap((event) => {
         if (event.type !== 'item/completed') return []
         const { payload } = event.payload.item
@@ -236,16 +448,53 @@ async function verifyHost(artifact: string, composition: C6Composition) {
           { toolName: 'echo-count', status: 'succeeded' },
           { toolName: 'echo-count', status: 'succeeded' },
           { toolName: mcpTool, status: 'succeeded' },
+          { toolName: expertTool, status: 'succeeded' },
+          { toolName: EXPERT_TASK_TOOLS.send.name, status: 'succeeded' },
+          { toolName: EXPERT_TASK_TOOLS.read.name, status: 'succeeded' },
+          { toolName: EXPERT_TASK_TOOLS.cancel.name, status: 'succeeded' },
         ],
       )
       assert.equal(mcp.calls(), 1)
       assert.deepEqual(mcpEvidence, [null])
       assert.equal(readMcpCalls(path)[0]?.snapshot.output.value, 'note from 1')
+      const experts = readExpertBinding(path, accepted.turnId)
+      const [listed] = readExpertTools(path, accepted.turnId)
+      assert.equal(experts?.entries.length, 1)
+      assert.ok(listed && listed.claimed === 1)
+      assert.deepEqual(
+        listed.snapshot.intent.resources,
+        experts?.entries.map(expertResource),
+      )
+      assert.equal(listed.snapshot.output.value.agents[0]?.id, expertId)
+      assert.equal(listed.snapshot.output.value.agents[0]?.name, 'Expert first')
+      assert.equal(listed.snapshot.output.value.source, 'external-agent-data')
+      assert.equal(expert.calls(), 1)
+      assert.equal(expert.authenticated(), 1)
+      assert.equal(expert.nonDiscovery(), 3)
+      assert.deepEqual(taskCalls, ['SendMessage', 'GetTask', 'CancelTask'])
+      assert.deepEqual(taskEvidence, [null, null, null])
+      const [task] = readExpertTaskBindings(path)
+      assert.ok(task)
+      const taskArguments = JSON.stringify({ taskId: task.taskId })
+      const taskArgumentsDigest = `sha256:v1:${createHash('sha256')
+        .update('browseros-tool-arguments:v1:1\n')
+        .update(taskArguments)
+        .digest('hex')}`
+      assert.deepEqual(
+        toolCalls.slice(-2).map(({ argumentsDigest }) => argumentsDigest),
+        [taskArgumentsDigest, taskArgumentsDigest],
+      )
+      assert.deepEqual(task.observation, {
+        type: 'task',
+        remoteTaskId: 'compiled-task',
+        contextId: 'compiled-context',
+        state: 'canceled',
+      })
       const history = await client.readHistory({ threadId, limit: 2 })
       assert.deepEqual(readDatabase(), {
         owner: { host_epoch: ready.hostEpoch },
         migration: { user_version: harnessMigrations.length },
-        dispatches: 3,
+        dispatches: 7,
       })
       // 保持客户端在线，请 Host 自行关闭连接并释放持久写入资格。
       child.stdin.end()
@@ -258,7 +507,7 @@ async function verifyHost(artifact: string, composition: C6Composition) {
         observed: [
           { eventId: terminal.eventId, seq: terminal.seq, status: 'completed' },
         ],
-        modelRequests: 4,
+        modelRequests: 8,
         toolDispatch: [1, 2],
       })
       assert.equal(mcp.closedStreams(), 1)
@@ -284,18 +533,22 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       listener.close()
       await closed
       console.log(
-        `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, approval, 2 local and 1 outbound MCP dispatches, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
+        `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, plugin and Thread diagnostics snapshots, authorized diagnostics and JSONL rollout downloads, approval, outbound MCP, HTTPS expert discovery and task send/get/cancel, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
       )
-      return normalizeTranscript({
-        capabilities: init.capabilities,
-        thread,
-        accepted,
-        decision,
-        turn,
-        events,
-        history,
-        observations,
-      })
+      return normalizeTranscript(
+        {
+          capabilities: init.capabilities,
+          pluginSnapshot,
+          thread,
+          accepted,
+          decision,
+          turn,
+          events,
+          history,
+          observations,
+        },
+        new Map([[taskArgumentsDigest, '<task-arguments-digest>']]),
+      )
     } finally {
       clearTimeout(timeout)
       client?.close()
@@ -303,6 +556,7 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       if (child.exitCode === null && child.signalCode === null) child.kill()
       await exited
       mcp.stop()
+      expert.stop()
     }
   })
 }

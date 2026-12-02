@@ -1,0 +1,46 @@
+{
+  "request": {
+    "jsonrpc": "2.0",
+    "id": "diagnostics-1",
+    "method": "diagnostics/read",
+    "params": {
+      "threadId": "thread-1",
+      "limit": 2
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": "diagnostics-1",
+    "result": {
+      "threadId": "thread-1",
+      "coverage": "retained-window",
+      "omittedInWindow": 1,
+      "entries": [
+        {
+          "observedAt": 123,
+          "level": "info",
+          "operation": "turn/commit",
+          "state": "completed",
+          "failed": false,
+          "turnId": "turn-1",
+          "event": {
+            "eventId": "event-1",
+            "seq": 8
+          }
+        },
+        {
+          "observedAt": 121,
+          "level": "info",
+          "operation": "model/request",
+          "state": null,
+          "failed": false,
+          "turnId": "turn-1",
+          "model": {
+            "modelRequestId": "model-1",
+            "attempt": 1
+          }
+        }
+      ]
+    }
+  }
+}

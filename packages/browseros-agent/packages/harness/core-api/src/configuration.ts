@@ -54,6 +54,17 @@ export interface TurnMcpBinding extends McpServerReference {
   readonly tools: readonly ToolRegistrationReference[]
 }
 
+/** 目录引用只包含本地身份与不可变专家版本。 */
+export interface ExpertVersionReference {
+  readonly expertId: string
+  readonly expertRevision: string
+}
+
+export interface TurnExpertBinding {
+  readonly catalogRevision: number
+  readonly entries: readonly ExpertVersionReference[]
+}
+
 /** ACP Agent 的独立配置选择，不把外部 Agent 当成本地单步模型 Provider。 */
 export interface AcpAgentSelectionReference {
   /** 平台 ACP 配置目录中的身份，不是 AgentDefinition、进程或 ACP session ID。 */
@@ -82,6 +93,8 @@ export type DriverConfigurationSnapshot =
       readonly skills?: TurnSkillBinding
       /** Turn 接纳所绑定的出站 MCP 注册。 */
       readonly mcp?: readonly TurnMcpBinding[]
+      /** 宿主选定的只读 A2A 专家目录。 */
+      readonly experts?: TurnExpertBinding
       /** 内置 Loop 不同时驱动外部 ACP Agent。 */
       readonly acp?: never
     })

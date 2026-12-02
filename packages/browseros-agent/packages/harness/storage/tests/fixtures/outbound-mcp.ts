@@ -228,6 +228,8 @@ export function mcpLoopFixture(
   controls: {
     readonly readCredential?: CredentialSource
     readonly policyAllowed?: () => boolean
+    /** 独立 Host 在同一 Turn 并用专家与 MCP 工具。 */
+    readonly bindTurnSetup?: NonNullable<Parameters<typeof loopFixture>[9]>
   } = {},
 ) {
   const scopes = createScopeRegistry(hostEpoch)
@@ -243,8 +245,8 @@ export function mcpLoopFixture(
     undefined,
     undefined,
     scopes,
-    (base) =>
-      outboundMcp.bindTurnSetup(async (request, signal) => {
+    (base, descriptor) => {
+      const resolve = outboundMcp.bindTurnSetup(async (request, signal) => {
         const setup = await base(request, signal)
         return {
           ...setup,
@@ -253,7 +255,9 @@ export function mcpLoopFixture(
             limits: { ...setup.assembly.limits, maxTools: 2 },
           },
         }
-      }),
+      })
+      return controls.bindTurnSetup?.(resolve, descriptor) ?? resolve
+    },
   )
   const credentials = createCredentialResolver(
     hostEpoch,

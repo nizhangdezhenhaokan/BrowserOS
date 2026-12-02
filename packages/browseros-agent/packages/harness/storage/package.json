@@ -14,6 +14,7 @@
     "@browseros/harness-protocol": "workspace:*"
   },
   "devDependencies": {
+    "@browseros/harness-experts": "workspace:*",
     "@browseros/harness-credentials": "workspace:*",
     "@browseros/harness-fs": "workspace:*",
     "@browseros/harness-skill": "workspace:*",

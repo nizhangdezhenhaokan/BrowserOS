@@ -12,6 +12,8 @@
 
 下行短消息保持单条 JSON 文本。长消息按实际 UTF-8 字节拆分，收到完整消息后才应用原事件游标。客户端接入方式见 [Harness WebSocket 编解码](../../packages/harness/protocol/src/rpc/websocket-framing.ts)。
 
+启用 `diagnosticsExport` 或 `rolloutExport` 后，同一 loopback 端口提供 `GET /harness/artifacts/:artifactId`。按可信产物类型返回 JSON 诊断包或 JSONL 公开日志。每次下载复用 Host 认证和该产物对应的 Thread 导出权限。请求携带 Origin 时须匹配白名单。HTTP 响应使用附件和 `no-store`，引用失效或归属不匹配返回 404。请求退出或 Host 停止时中止准备，控制面仍等待已进入的授权查询退出。 [下载入口](src/harness/artifact-download.ts)
+
 2026-11-25 下行分片共用每连接的有序写入和 drain 背压，覆盖长回答的完成事件、历史响应及中途断线回补。
 
 2026-11-30 接入 Boot 可选的 `model/list` 只读服务。静态与 Cordis 共用认证连接和请求取消信号。 [双装配目录验收](../../packages/harness/storage/tests/integration/model-catalog-sqlite.test.ts)

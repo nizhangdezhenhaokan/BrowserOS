@@ -17,6 +17,10 @@ import {
   InitializeSessionSchema,
 } from '@browseros/harness-protocol/app/initialize'
 import { websocketFrames } from '@browseros/harness-protocol/rpc/websocket-framing'
+import {
+  ARTIFACT_DOWNLOAD_PREFIX,
+  createArtifactDownloadHandler,
+} from './artifact-download'
 
 export interface HarnessWebSocketOptions
   extends Pick<
@@ -121,15 +125,64 @@ export function createHarnessWebSocket(
     }
   }
 
+  const downloads = createArtifactDownloadHandler(
+    authenticate,
+    origins,
+    options.maxPendingRequests,
+  )
+
+  /** 服务就绪后，只把已装配的授权读取借给连接层。 */
+  function createApp(
+    services: NonNullable<ReturnType<HostControlPlaneContext['getServices']>>,
+  ) {
+    return createHarnessAppServer({
+      hostEpoch: options.hostEpoch,
+      serverInfo: options.serverInfo,
+      maxPendingRequests: options.maxPendingRequests,
+      drivers: services.driverDescriptors,
+      runtime: {
+        ...services.facade,
+        // 只向 RPC 借出已装配的授权读取入口。
+        ...(services.listModels && { listModels: services.listModels }),
+        ...(services.readPlugins && { readPlugins: services.readPlugins }),
+        ...(services.readDiagnostics && {
+          readDiagnostics: services.readDiagnostics,
+        }),
+        ...(services.exportRollout && {
+          exportRollout: services.exportRollout,
+        }),
+        ...(services.exportDiagnostics && {
+          exportDiagnostics: services.exportDiagnostics,
+        }),
+        ...(services.respondApproval && {
+          respondApproval: services.respondApproval,
+        }),
+      },
+    })
+  }
+
   function mount({ getServices, signal }: HostControlPlaneContext) {
     signal.throwIfAborted()
     if (server || closing) throw new Error('Harness WebSocket 已启动或关闭')
+
+    // 两条协议入口在同一 Host 就绪及关闭边界内接纳。
+    const readyServices = () =>
+      closing || signal.aborted ? null : getServices()
+
     server = Bun.serve<SocketData>({
       hostname: '127.0.0.1',
       port: options.port,
       fetch(request, listener) {
-        if (new URL(request.url).pathname !== '/harness/ws')
-          return new Response(null, { status: 404 })
+        const path = new URL(request.url).pathname
+        if (path.startsWith(ARTIFACT_DOWNLOAD_PREFIX)) {
+          return downloads.handle(
+            request,
+            path,
+            readyServices()?.downloadArtifact ?? null,
+            signal,
+          )
+        }
+        if (path !== '/harness/ws') return new Response(null, { status: 404 })
         if (
           request.method !== 'GET' ||
           request.headers.get('upgrade')?.toLowerCase() !== 'websocket'
@@ -138,27 +191,14 @@ export function createHarnessWebSocket(
         const origin = request.headers.get('origin')
         if (!origin || !origins.has(origin))
           return new Response(null, { status: 403 })
-        const services = closing || signal.aborted ? null : getServices()
+        const services = readyServices()
         if (!services) return new Response(null, { status: 503 })
         const session = authenticate(request)
         if (!session) return new Response(null, { status: 401 })
         if (sockets.size >= options.maxConnections)
           return new Response(null, { status: 429 })
 
-        app ??= createHarnessAppServer({
-          hostEpoch: options.hostEpoch,
-          serverInfo: options.serverInfo,
-          maxPendingRequests: options.maxPendingRequests,
-          drivers: services.driverDescriptors,
-          runtime: {
-            ...services.facade,
-            // 只向 RPC 借出已装配的授权读取入口。
-            ...(services.listModels && { listModels: services.listModels }),
-            ...(services.respondApproval && {
-              respondApproval: services.respondApproval,
-            }),
-          },
-        })
+        app ??= createApp(services)
         const data: SocketData = { session }
         sockets.add(data)
         if (listener.upgrade(request, { data })) return undefined
@@ -170,7 +210,7 @@ export function createHarnessWebSocket(
         backpressureLimit: options.maxBufferedBytes,
         closeOnBackpressureLimit: true,
         open(ws) {
-          if (!app || signal.aborted || closing || !getServices()) {
+          if (!app || !readyServices()) {
             ws.close(1001)
             return
           }
@@ -195,7 +235,7 @@ export function createHarnessWebSocket(
           }
         },
         message(ws, text) {
-          if (signal.aborted || closing || !getServices()) {
+          if (!readyServices()) {
             ws.close(1001)
           } else if (typeof text !== 'string') {
             ws.close(1003)
@@ -233,7 +273,7 @@ export function createHarnessWebSocket(
     },
     close() {
       closing ??= Promise.resolve().then(async () => {
-        await Promise.all([app?.close(), server?.stop(true)])
+        await Promise.all([app?.close(), server?.stop(true), downloads.drain()])
         sockets.clear()
       })
       return closing

@@ -13,6 +13,10 @@ Host 以 `createSkillCatalog({ hostEpoch, profiles, isAllowed })` 声明 Profile
 - DeepSeek Harness `47f943859b`。提取逐行 frontmatter 边界、显式布尔字段、摘要限长及确定性候选去重。适配本地受信任根、原文件身份、Profile 当前授权和 Turn 固定版本。上游 Cordis 服务、默认根、watcher 和 pre-step Session 消息由已有 Host 接纳、Context 与 Executor 接线承担本切片所需职责。 [来源、哈希与测试映射](../../../vendor/deepseek-harness/UPSTREAM.json)
 - Codex `67f0994b53`。参考发现容量、策略过滤后的不可变步骤快照、原 package/resource 和执行环境关联。上游依赖 Rust `serde_yaml`、Executor 文件系统及扩展工具 API。本地使用 TypeScript 和 Bun 文件边界，并把固定点提前到 Turn 接纳。 [有界发现](../../../../../../codex/codex-rs/ext/skills/src/loader/discovery.rs#L54) · [固定快照](../../../../../../codex/codex-rs/ext/skills/src/step_state.rs#L14) · [读取路由](../../../../../../codex/codex-rs/ext/skills/src/tools/read.rs#L128)
 
+目录摘要的规范化与限长由 Context 数据模块提供，A2A 专家目录使用同一实现。 [摘要函数](../context/src/data.ts)
+
 ## 验证与变更
 
 - 2026-11-30 新增技能目录、接纳绑定和只读加载。单测覆盖 CRLF、Profile/主体隔离、同内容替换、非法更新、根外链接、超限及取消。静态与 Cordis 各使用正式 Client 检查已提交接纳、实际文件句柄和工具结算。后续切片包括公开目录 RPC、自动刷新、管理写入、辅助资源和脚本。 [目录单测](tests/skill-catalog.test.ts) · [双装配验收](../storage/tests/integration/skill-catalog-sqlite.test.ts)
+
+- 2026-11-30 共享目录摘要函数，并为旧 Server 的严格类型检查显式返回未命中。

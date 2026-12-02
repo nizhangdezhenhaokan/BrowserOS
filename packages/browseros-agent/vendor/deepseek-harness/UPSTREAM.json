@@ -38,9 +38,11 @@
         "packages/harness/skill/src/loaders/local.ts",
         "packages/harness/skill/src/registry.ts",
         "packages/harness/skill/src/prompts/catalog.ts",
+        "packages/harness/context/src/data.ts",
+        "packages/harness/experts/src/a2a-client/discovery.ts",
         "packages/harness/skill/src/tools/load-skill.ts"
       ],
-      "localChanges": "Extract the YAML frontmatter boundary and invocation flags, candidate ordering and deduplication, and bounded summary normalization. Use explicit Profile roots and the existing versioned file handle reads. Replace dynamic Session lookup and Cordis pre-step injection with narrow admission references, Context data contributions and existing ToolExecutor dispatch. Keep live policy and exact file/revision checks at load and delivery.",
+      "localChanges": "Share the already extracted catalogDescription helper through Harness Context for Skill and A2A Agent Card summaries. Extract the YAML frontmatter boundary and invocation flags, candidate ordering and deduplication, and bounded summary normalization. Use explicit Profile roots and the existing versioned file handle reads. Replace dynamic Session lookup and Cordis pre-step injection with narrow admission references, Context data contributions and existing ToolExecutor dispatch. Keep live policy and exact file/revision checks at load and delivery.",
       "runtimeDependencies": [
         "yaml@2.9.0",
         "node:crypto",
@@ -50,7 +52,9 @@
       ],
       "testMapping": [
         "packages/harness/skill/tests/skill-catalog.test.ts",
-        "packages/harness/storage/tests/integration/skill-catalog-sqlite.test.ts"
+        "packages/harness/storage/tests/integration/skill-catalog-sqlite.test.ts",
+        "packages/harness/experts/tests/agent-card.test.ts",
+        "packages/harness/storage/tests/integration/expert-catalog-sqlite.test.ts"
       ],
       "status": "verified"
     },
@@ -382,6 +386,157 @@
       "testMapping": [
         "mcp-client.spec.ts (names, duplicate names, pagination and raw tool name) -> packages/harness/mcp/tests/connector.test.ts and packages/harness/storage/tests/integration/mcp-client-sqlite.test.ts",
         "reconnect.spec.ts (generation replacement, stale callbacks and shutdown) -> packages/harness/mcp/tests/connector.test.ts, packages/harness/storage/tests/integration/mcp-client-sqlite.test.ts and packages/harness/storage/tests/acceptance/verify-host.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "profile-bundled-plugin-snapshot",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/skill/tool-skill/src/index.ts",
+        "packages/core/scope/src/store.ts",
+        "packages/host/plugin-inventory/src/index.ts",
+        "packages/host/plugin-inventory/tests/inventory.spec.ts"
+      ],
+      "sourceSha256": {
+        "packages/skill/tool-skill/src/index.ts": "ce77832b79d257f3b8e50f768261b1f6e017d44f0bd5e5822298bb9d031c7df4",
+        "packages/core/scope/src/store.ts": "e2f6c98e271cbae483393ccd1e5212a255def165a8a591d308efbd827af67278",
+        "packages/host/plugin-inventory/src/index.ts": "ad04775a9ee5eb830a1d8dc0c31122c62faaf76cf06c113fdbf3eb3116a5095c",
+        "packages/host/plugin-inventory/tests/inventory.spec.ts": "592ddfefbe3c951d81fad4f384e85746686f6409c566402eba63cec6acbbc520"
+      },
+      "symbols": [
+        "catalogDescription (existing extraction reused)",
+        "NamedEntries.insert (existing ToolRegistry adaptation reused)",
+        "PluginInventoryGateway.list (behavior and tests only)"
+      ],
+      "targetFiles": [
+        "packages/harness/boot/src/catalog/plugin-catalog.ts",
+        "packages/harness/core/src/tools/tool-registry.ts"
+      ],
+      "localChanges": "Reuse the existing summary normalization and exact registration cleanup. Observe the original tool lifetime in both compositions and project host-approved data after current Caller authorization. The upstream Loader and Typert service is a behavior reference for live inventory and withdrawal.",
+      "runtimeDependencies": [
+        "local Harness context, protocol and ToolRegistry",
+        "AbortSignal"
+      ],
+      "testMapping": [
+        "packages/harness/boot/tests/plugin-catalog.test.ts",
+        "packages/harness/protocol/tests/app/plugins.test.ts",
+        "packages/harness/storage/tests/integration/plugin-catalog-sqlite.test.ts",
+        "packages/harness/storage/tests/acceptance/verify-host.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "profile-thread-diagnostics-read",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/util/output-retention/src/index.ts",
+        "packages/util/output-retention/tests/output-retention.spec.ts",
+        "packages/session/session-telemetry/src/coordinator.ts",
+        "packages/session/session-telemetry/tests/redact.spec.ts"
+      ],
+      "sourceSha256": {
+        "packages/util/output-retention/src/index.ts": "3a11646c883fd7317c2e35526d17e570c5c6ec7b7362111668e34f83c4649403",
+        "packages/util/output-retention/tests/output-retention.spec.ts": "03714c598546ae13189d3b90a4ab26b18d969c39013afda81cb1cf7f2dc5311d",
+        "packages/session/session-telemetry/src/coordinator.ts": "815ea69deccdd4a3a480db6c123fa13a629f93a5435f937502f7f7a50874bff7",
+        "packages/session/session-telemetry/tests/redact.spec.ts": "f3d6c306aa2b61b28db31ee066fb3abac6118ad2ef6c7cafe11d85ad802e795e"
+      },
+      "symbols": [
+        "ItemRetainer and its head retention types",
+        "SessionTelemetryCoordinator.contain and captureEvent (behavior only)"
+      ],
+      "targetFiles": [
+        "packages/harness/observability/src/diagnostics/item-retainer.ts",
+        "packages/harness/observability/src/diagnostics/recent-records.ts",
+        "packages/harness/observability/src/controller.ts",
+        "packages/harness/boot/src/factories/diagnostics-read.ts"
+      ],
+      "localChanges": "Extract the dependency-free ItemRetainer, its budget check and required types with formatting only. Retain whole sanitized records in a Host-bounded local window. Filter the scope before the head pass so omissions count only current authorized records. Use the existing synchronous allowlist, Caller authorization and SQLite Thread read. The upstream telemetry service is a behavior reference for sink fault containment and relies on Cordis Session and waterfall hooks.",
+      "runtimeDependencies": [
+        "none for ItemRetainer"
+      ],
+      "testMapping": [
+        "output-retention.spec.ts (head order, limit and omitted count) -> packages/harness/observability/tests/diagnostics-read.test.ts",
+        "redact.spec.ts (per-record fault isolation) -> packages/harness/observability/tests/diagnostics-read.test.ts and packages/harness/storage/tests/integration/diagnostics-read-sqlite.test.ts",
+        "Caller scope, committed SQLite correlation and both Windows Host compositions -> packages/harness/storage/tests/integration/diagnostics-read-sqlite.test.ts and packages/harness/storage/tests/acceptance/verify-host.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "profile-thread-diagnostics-export",
+      "decision": "K+R",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/util/output-retention/src/index.ts",
+        "packages/util/output-retention/tests/output-retention.spec.ts",
+        "packages/host/apiproxy/src/fetch/handler.ts",
+        "packages/host/apiproxy/src/api-proxy.ts",
+        "packages/host/apiproxy/src/session-export.ts",
+        "packages/host/apiproxy/tests/session-export.spec.ts"
+      ],
+      "sourceSha256": {
+        "packages/util/output-retention/src/index.ts": "3a11646c883fd7317c2e35526d17e570c5c6ec7b7362111668e34f83c4649403",
+        "packages/util/output-retention/tests/output-retention.spec.ts": "03714c598546ae13189d3b90a4ab26b18d969c39013afda81cb1cf7f2dc5311d",
+        "packages/host/apiproxy/src/fetch/handler.ts": "e5016c1083e807bca3727e15d8bfad6f0234d3c09ea34ea7875cd810e1cad345",
+        "packages/host/apiproxy/src/api-proxy.ts": "8af1f96a31b035a0e5f4a8ef3904212dce3985446c4790b9a4b5149fda76fbb9",
+        "packages/host/apiproxy/src/session-export.ts": "12d6b35c268d847e3da24c8c0b452f71b8572706d030acd3ae4fa67ecc35de05",
+        "packages/host/apiproxy/tests/session-export.spec.ts": "27a68891c2ea3205bd395aa2bd59b092a548c85772d7f68a71956b8a6679cabe"
+      },
+      "symbols": [
+        "ItemRetainer (existing extraction used via the diagnostic snapshot)",
+        "toFetchHandler GET session.export branch and sessionLog (behavior only)",
+        "streamSessionLogZip and cancellation tests (behavior only)"
+      ],
+      "targetFiles": [
+        "packages/harness/observability/src/diagnostics/export-store.ts",
+        "packages/harness/boot/src/factories/diagnostics-export.ts",
+        "apps/server/src/harness/artifact-download.ts"
+      ],
+      "localChanges": "Reuse the retained-window item and omission accounting through the existing sanitized reader. Adapt preflight-before-body and request abort behavior to the same authenticated loopback Host. Publish a complete bounded JSON Blob with an opaque expiring handle and reauthorize the exact Thread and principal on each download. Cordis SessionStore, lineage, raw attachments and fflate are specific to the upstream export pipeline. Codex 67f0994b53 archive::save and BudgetWriter are behavior references for complete bounded publication and manifest accounting.",
+      "runtimeDependencies": [
+        "existing Harness observability and Caller authorization",
+        "WHATWG Blob, Request, Response and AbortSignal"
+      ],
+      "testMapping": [
+        "output-retention.spec.ts (limit and omissions) -> packages/harness/storage/tests/integration/diagnostics-export-sqlite.test.ts",
+        "session-export.spec.ts (headers, pre-body failure and cancellation) -> packages/harness/storage/tests/integration/diagnostics-export-sqlite.test.ts and packages/harness/storage/tests/acceptance/verify-host.ts",
+        "Codex save_rollout_tests.rs (bounds and no partial publication) -> packages/harness/observability/tests/diagnostic-export-store.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "profile-thread-public-rollout-export",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/session/session-persistence-jsonl/src/format.ts",
+        "packages/session/session-persistence-jsonl/src/index.ts",
+        "packages/session/session-persistence-jsonl/tests/jsonl.spec.ts"
+      ],
+      "sourceSha256": {
+        "packages/session/session-persistence-jsonl/src/format.ts": "c9bcc782eb162a136201f2054027ca3d10eb1e3b53a15fbc7c7fc40337213d48",
+        "packages/session/session-persistence-jsonl/src/index.ts": "9715f1a45bc1778c1904d018f2a97c0ee1710327cea3b9fc0cf910215fbf3cdb",
+        "packages/session/session-persistence-jsonl/tests/jsonl.spec.ts": "4196d8ce69c2310a0d79b668d563837e1ac5ee93f8cc5403a70049006bba8823"
+      },
+      "symbols": [
+        "eventLines unpacked branch and LF terminator",
+        "readRaw committed-prefix behavior (reference only)"
+      ],
+      "targetFiles": [
+        "packages/harness/observability/src/rollout/export-jsonl.ts",
+        "packages/harness/boot/src/factories/rollout-export.ts"
+      ],
+      "localChanges": "Extract unpacked JSON serialization and the LF record boundary. Serialize validated public lifecycle rows under a whole-record UTF-8 budget including a versioned manifest. Hold the SQLite event prefix and admission versions in one read transaction and publish through the existing Host artifact lifetime. Session lifecycle packing, raw-file decoding and ZIP dependencies remain with the source. Codex 67f0994b53 read_rollout_prefix and BudgetWriter are behavior references for fixed bounds and complete publication.",
+      "runtimeDependencies": [
+        "existing Harness public event schema and scoped SQLite read views",
+        "WHATWG Blob"
+      ],
+      "testMapping": [
+        "jsonl.spec.ts (unpacked byte identity and committed prefix) -> packages/harness/observability/tests/rollout-jsonl.test.ts and packages/harness/storage/tests/integration/rollout-export-sqlite.test.ts",
+        "Codex seekable_reader_tests.rs and save_rollout_tests.rs (fixed prefix and budget) -> packages/harness/storage/tests/integration/rollout-export-sqlite.test.ts",
+        "public metadata and real download in both compiled compositions -> packages/harness/protocol/tests/app/rollout.test.ts and packages/harness/storage/tests/acceptance/verify-host.ts"
       ],
       "status": "verified"
     }

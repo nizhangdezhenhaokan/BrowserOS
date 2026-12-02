@@ -87,6 +87,7 @@
     "@browseros/browser-mcp": "workspace:*",
     "@browseros/cdp-protocol": "workspace:*",
     "@browseros/harness-app-server": "workspace:*",
+    "@browseros/harness-experts": "workspace:*",
     "@browseros/harness-boot": "workspace:*",
     "@browseros/harness-core-api": "workspace:*",
     "@browseros/harness-fs": "workspace:*",
@@ -109,7 +110,8 @@
     "jsonc-parser": "^3.3.1",
     "pino": "^9.14.0",
     "zod": "^4.5.2",
-    "zod-to-json-schema": "^3.25.2"
+    "zod-to-json-schema": "^3.25.2",
+    "@browseros/a2a-wire": "workspace:*"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",

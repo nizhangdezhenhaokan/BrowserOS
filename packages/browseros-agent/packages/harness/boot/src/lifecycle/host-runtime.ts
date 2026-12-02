@@ -17,6 +17,11 @@ export type HostControlPlaneServices = Readonly<
   Pick<
     CoreBootstrap,
     | 'listModels'
+    | 'readPlugins'
+    | 'readDiagnostics'
+    | 'exportDiagnostics'
+    | 'exportRollout'
+    | 'downloadArtifact'
     | 'facade'
     | 'approvals'
     | 'respondApproval'
@@ -85,6 +90,11 @@ export async function createHostRuntime(
   const services = Object.freeze({
     // 两种装配在 Host 就绪后开放同一读取入口。
     listModels: boot.listModels,
+    readPlugins: boot.readPlugins,
+    readDiagnostics: boot.readDiagnostics,
+    exportDiagnostics: boot.exportDiagnostics,
+    exportRollout: boot.exportRollout,
+    downloadArtifact: boot.downloadArtifact,
     facade: boot.facade,
     driverDescriptors: boot.driverDescriptors,
     approvals: boot.approvals,

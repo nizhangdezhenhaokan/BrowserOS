@@ -40,6 +40,7 @@ function boundSkill(
   const digest = match?.[3]
   if (resource && revision && digest)
     return { resource, reference: { skillId: id, revision, digest } }
+  return undefined
 }
 
 type Rejection = Extract<

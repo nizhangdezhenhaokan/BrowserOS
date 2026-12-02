@@ -10,6 +10,9 @@
   },
   "exports": {
     "./controller": "./src/controller.ts",
+    "./diagnostics/export-store": "./src/diagnostics/export-store.ts",
+    "./artifacts/export-store": "./src/artifacts/export-store.ts",
+    "./rollout/export-jsonl": "./src/rollout/export-jsonl.ts",
     "./shutdown-task": "./src/shutdown-task.ts"
   },
   "dependencies": {

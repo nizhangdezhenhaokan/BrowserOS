@@ -4,6 +4,11 @@
  */
 
 import type { DriverKind } from '@browseros/harness-protocol/app/capabilities'
+import type {
+  DiagnosticOperation,
+  DiagnosticsReadParams,
+  DiagnosticsReadResult,
+} from '@browseros/harness-protocol/app/diagnostics'
 import type { ItemError } from '@browseros/harness-protocol/app/item'
 import type { Thread } from '@browseros/harness-protocol/app/thread'
 import type { HarnessEventEnvelope } from '@browseros/harness-protocol/events/envelope'
@@ -19,28 +24,7 @@ import type {
 } from './tool-executor'
 
 /** 固定的观察操作目录，动态工具名、模型名、路径或执行 ID 不能变成操作名称。 */
-export type ObservationOperation =
-  | 'host/start'
-  | 'host/shutdown'
-  | 'turn/admit'
-  | 'turn/execute'
-  | 'turn/cancel'
-  | 'turn/commit'
-  | 'context/assemble'
-  | 'context/compact'
-  | 'model/prepare'
-  | 'model/request'
-  | 'tool/prepare'
-  | 'tool/policy'
-  | 'tool/approval'
-  | 'tool/dispatch'
-  | 'tool/commit'
-  | 'native/request'
-  | 'remote/wait'
-  | 'events/deliver'
-  | 'persistence/read'
-  | 'persistence/write'
-  | 'observer/export'
+export type ObservationOperation = DiagnosticOperation
 
 /** 仅用于追踪关联的无秘密引用；格式、来源可信度和跨进程传播由边界适配器核对。 */
 export interface TraceReference {
@@ -365,12 +349,19 @@ export type ObservabilityDrainResult = {
     }
 )
 
+/** 仅由已核对 Thread 的 Host 读取入口调用。 */
+export type RecentDiagnosticsReader = (
+  scope: Readonly<Pick<ExecutionContext, 'hostEpoch' | 'principal'>>,
+  params: Readonly<DiagnosticsReadParams>,
+) => DiagnosticsReadResult
+
 /** 仅 boot/Host 持有的后端 owner，Core 只取得 observability 观察面。 */
 export interface ObservabilityController {
   /** 向 Core 注入的窄观察面，不将本控制器本身交给普通消费者。 */
   readonly observability: Observability
   /** 同步读取有界累计统计，统计自身失败也不能递归依赖原 sink。 */
   readonly readStats: () => ObservabilityStats
+  readonly readRecentDiagnostics?: RecentDiagnosticsReader
   /**
    * 捕获调用时已接纳记录的有限边界并在期限内处理，不等待后续持续生产的记录。
    * owner 串行化 flush/shutdown，防止 SDK 并发收尾丢尾；失败不影响关键事实提交。

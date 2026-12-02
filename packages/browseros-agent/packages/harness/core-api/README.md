@@ -124,6 +124,8 @@ ACP 选择独立的 Agent 配置，而不是本地 LLM Provider。`agentId` 定�
 
 `TurnMcpBinding` 保存出站 Server 配置版本、连接代次、目录版本和原工具注册引用。Native Loop 可选携带该绑定，Core、Context 与 SQLite 共用字段、名称唯一和容量校验。地址、凭据和会话句柄由可信 Host 持有。 [配置数据边界](src/configuration-data.ts)
 
+`TurnExpertBinding` 保存本轮已接纳的 A2A 目录和专家版本。Core、Context 和 SQLite 共用字段、身份唯一性与容量校验。未配置的 Native Loop 可省略该绑定。 [快照校验](src/configuration-data.ts)
+
 ### Driver 与能力
 
 | kind | 必须提供 | 必须省略 |
@@ -915,3 +917,19 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 ### 2026-11-30 出站 MCP 的 Turn 快照
 
 为 Native Loop 增加可选 MCP 版本绑定，兼容此前的接纳记录。
+
+### 2026-11-30 A2A 专家版本绑定
+
+Native Loop 接纳数据可保存可选的专家目录版本与精确引用。
+
+### 远端专家任务持久化端口
+
+私有 `RemoteTaskBinding` 固定源 Tool 占用、执行归属、专家路由和版本。仓库通过原事务视图暴露有作用域的读取、首次提交占用和回执更新，CAS 保留原远端任务与 Context 身份。公开 Turn、事件与 Item 协议继续使用版本 1。 [绑定契约](src/ports/expert-task.ts) · [事务视图](src/ports/persistence.ts)
+
+- 2026-12-01 增加 `PluginsSnapshotQuery`。Boot 仅在 Host 装配插件目录时向已认证控制面发布此只读查询，参数和结果复用 Protocol 的公开类型。 [查询类型](src/runtime-facade.ts) · [公开契约](../protocol/src/app/plugins.ts)
+
+- 2026-12-02 `DiagnosticsReadQuery` 复用现有 Caller 读取签名和 Protocol 的请求／结果。Boot 持有可选的 `ObservabilityController.readRecentDiagnostics`，只有通过 Caller 与 SQLite 归属核对后才借用该本地窗口。Core 继续使用原同步观察端口。 [查询契约](src/runtime-facade.ts) · [观察端口](src/ports/observability.ts)
+
+- 2026-12-02 `DiagnosticsExportQuery` 复用 Caller 与操作级取消选项。公开结果使用 Protocol 的 `ArtifactRef`。Boot 持有诊断包和下载入口。 [调用契约](src/runtime-facade.ts)
+
+- 2026-12-02 加入 `RolloutExportQuery`。Boot 使用现有 `PersistenceReadView` 的 Thread、事件页和原接纳仓储，在同一租用内物化只读产物。 [调用契约](src/runtime-facade.ts) · [只读租用](src/ports/persistence.ts)

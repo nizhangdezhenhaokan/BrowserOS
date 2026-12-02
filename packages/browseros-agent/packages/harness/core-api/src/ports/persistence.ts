@@ -45,6 +45,7 @@ import type {
   TurnExecutionIdentity,
 } from '../execution-context'
 import type { ContextCompactionCheckpoint } from './context'
+import type { RemoteTaskReader, RemoteTaskRepository } from './expert-task'
 import type {
   ModelCallIdentity,
   ModelRequestSnapshot,
@@ -265,6 +266,7 @@ export interface ThreadProjectionCheckpoint {
  * 句柄仅在回调期间有效；可返回已物化数据，不能让游标、事务或仓储逃逸后继续使用。
  */
 export interface PersistenceReadView {
+  readonly expertTasks?: RemoteTaskReader
   /** 只按当前授权读取，涉及父子两条 Thread。 */
   readonly delegations?: LocalDelegationReader
   /** 当前公共投影版本；不支持的检查点不能按当前结构直接加载。 */
@@ -397,6 +399,7 @@ export interface PersistenceReadView {
  * 回调内可见自己的暂存写入；只有提交前校验完成的投影才可对外发布。
  */
 export interface PersistenceTransaction extends PersistenceReadView {
+  readonly writeExpertTasks?: RemoteTaskRepository
   /** 检查原授权占用、父子生存性与账户余额，再在同一事务预留并保存边。 */
   readonly insertLocalDelegation?: (
     record: PersistedLocalDelegation,

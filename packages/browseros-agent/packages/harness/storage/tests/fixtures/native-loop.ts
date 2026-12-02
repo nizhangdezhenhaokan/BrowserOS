@@ -377,7 +377,13 @@ export function loopFixture(
         resolveAction: () => ({ effects, resources: [] }),
       },
       notifyApproval: () => {},
-      createDrivers(executor, persistence, observability, stepHooks) {
+      createDrivers(
+        executor,
+        persistence,
+        observability,
+        stepHooks,
+        bindExpertTaskSetup,
+      ) {
         registered = registry.find(
           toolDefinition.scopeId,
           toolDefinition.toolName,
@@ -388,7 +394,10 @@ export function loopFixture(
         // 保留原默认准备，领域只在显式装配时补充贡献。
         const configureSetup = (
           base: NativeLoopDriverDependencies['resolveTurnSetup'],
-        ) => (bindTurnSetup ? bindTurnSetup(base, descriptor) : base)
+        ) => {
+          const setup = bindTurnSetup ? bindTurnSetup(base, descriptor) : base
+          return bindExpertTaskSetup?.(setup) ?? setup
+        }
         const driver = createNativeLoopDriver({
           // 使用 Boot 给出的同一观察面连接模型账本。
           observability,

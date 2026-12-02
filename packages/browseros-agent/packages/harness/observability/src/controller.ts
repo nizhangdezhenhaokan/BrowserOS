@@ -10,6 +10,10 @@ import type {
   ObservationDelivery,
 } from '@browseros/harness-core-api/ports/observability'
 import { diagnosticRecord, metricSample } from './diagnostic-record'
+import {
+  createRecentDiagnosticRecords,
+  type RecentDiagnosticsOptions,
+} from './diagnostics/recent-records'
 import { createShutdownTask } from './shutdown-task'
 
 /** write 的返回表示本条本地处理结束。异步传输或阻塞应由 sink 自行调度。 */
@@ -26,18 +30,27 @@ export interface ObservabilityOptions {
   readonly sink?: LocalObservationSink
   readonly maxRecords?: number
   readonly maxBytes?: number
+  /** 启用独立的本地 Thread 诊断窗口。 */
+  readonly recentDiagnostics?: RecentDiagnosticsOptions
 }
 
 type DropReason = Extract<ObservationDelivery, { status: 'dropped' }>['reason']
 
 export function createObservabilityController(
-  { sink, maxRecords = 256, maxBytes = 256 * 1024 }: ObservabilityOptions = {},
+  {
+    sink,
+    maxRecords = 256,
+    maxBytes = 256 * 1024,
+    recentDiagnostics,
+  }: ObservabilityOptions = {},
   now: () => number = Date.now,
 ): ObservabilityController {
   for (const limit of [maxRecords, maxBytes]) {
     if (!Number.isSafeInteger(limit) || limit < 1)
       throw new Error('诊断容量必须为正安全整数')
   }
+  const recent =
+    recentDiagnostics && createRecentDiagnosticRecords(recentDiagnostics, now)
   let closed = false
   let droppedRecords = 0
   let lossUnknown = false
@@ -106,10 +119,26 @@ export function createObservabilityController(
     }
   }
 
+  function emit(input: DiagnosticRecord): ObservationDelivery {
+    if (!recent || closed) return enqueue(() => diagnosticRecord(input))
+    let record: DiagnosticRecord
+    try {
+      record = diagnosticRecord(input)
+    } catch {
+      return drop('invalid')
+    }
+    // 只有通过原脱敏的记录进入窗口，并且窗口故障不能中止原投递。
+    try {
+      if (!closed) recent.retain(record)
+    } catch {
+      // 本地保留是尽力观察。
+    }
+    return enqueue(() => record)
+  }
+
   const observability: Observability = Object.freeze({
     diagnostics: {
-      emit: (record: DiagnosticRecord) =>
-        enqueue(() => diagnosticRecord(record)),
+      emit,
     },
     metrics: {
       record: (sample: MetricSample) => enqueue(() => metricSample(sample)),
@@ -155,7 +184,10 @@ export function createObservabilityController(
     )
       throw new Error('诊断收尾需要绝对期限与独立 signal')
     const boundary = accepted
-    if (shutdown) closed = true
+    if (shutdown) {
+      closed = true
+      recent?.clear()
+    }
     const flush = captureFlush()
     if (shutdown && !waitForClose) {
       // 所有 write 都已退出才调用一次后端关闭，超时的调用方可独立再次等待。
@@ -199,6 +231,7 @@ export function createObservabilityController(
   return Object.freeze<ObservabilityController>({
     observability,
     readStats,
+    ...(recent && { readRecentDiagnostics: recent.read }),
     flush: (options) => drain(options, false),
     shutdown: (options) => drain(options, true),
   })

@@ -1,8 +1,53 @@
 import type { JsonValue } from '@browseros/harness-protocol/rpc/types'
-import type { TurnMcpBinding, TurnSkillBinding } from './configuration'
+import type {
+  TurnExpertBinding,
+  TurnMcpBinding,
+  TurnSkillBinding,
+} from './configuration'
 import { modelCount, modelFields, modelRecord } from './ports/model-data'
 
 export const MAX_TURN_SKILLS = 32
+export const MAX_TURN_EXPERTS = 16
+export const EXPERT_ID = /^[A-Za-z0-9_-]{1,64}$/u
+export const EXPERT_REVISION =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u
+
+/** 仅接受有界精确引用，禁止重复专家身份。 */
+function parseExpertBinding(input: JsonValue | undefined): TurnExpertBinding {
+  const { catalogRevision, entries } = modelFields(input, [
+    'catalogRevision',
+    'entries',
+  ])
+  const revision = modelCount(catalogRevision, 1)
+  if (
+    !Array.isArray(entries) ||
+    entries.length === 0 ||
+    entries.length > MAX_TURN_EXPERTS
+  )
+    throw new Error('专家接纳目录超出容量')
+  const ids = new Set<string>()
+  return Object.freeze({
+    catalogRevision: revision,
+    entries: Object.freeze(
+      entries.map((entry) => {
+        const { expertId, expertRevision } = modelFields(entry, [
+          'expertId',
+          'expertRevision',
+        ])
+        if (
+          typeof expertId !== 'string' ||
+          !EXPERT_ID.test(expertId) ||
+          ids.has(expertId) ||
+          typeof expertRevision !== 'string' ||
+          !EXPERT_REVISION.test(expertRevision)
+        )
+          throw new Error('专家接纳身份或版本无效')
+        ids.add(expertId)
+        return Object.freeze({ expertId, expertRevision })
+      }),
+    ),
+  })
+}
 export const MAX_TURN_MCP_TOOLS = 32
 export const MCP_SERVER_ID = /^[A-Za-z0-9-]{1,48}$/u
 export const MCP_TOOL_NAME = /^mcp__[A-Za-z0-9_-]{1,59}$/u
@@ -91,10 +136,14 @@ export function parseNativeDriverData(input: JsonValue | undefined) {
     'model',
     ...(Object.hasOwn(raw, 'skills') ? ['skills' as const] : []),
     ...(Object.hasOwn(raw, 'mcp') ? ['mcp' as const] : []),
+    ...(Object.hasOwn(raw, 'experts') ? ['experts' as const] : []),
   ])
   const mcp = Object.hasOwn(raw, 'mcp') ? parseMcpBindings(raw.mcp) : undefined
+  const experts = Object.hasOwn(raw, 'experts')
+    ? parseExpertBinding(raw.experts)
+    : undefined
   if (!Object.hasOwn(raw, 'skills'))
-    return { ...driver, skills: undefined, mcp }
+    return { ...driver, skills: undefined, mcp, experts }
   const binding = modelFields(raw.skills, ['catalogRevision', 'entries'])
   const catalogRevision = modelCount(binding.catalogRevision, 1)
   if (
@@ -126,5 +175,5 @@ export function parseNativeDriverData(input: JsonValue | undefined) {
     catalogRevision,
     entries: Object.freeze(entries),
   })
-  return { ...driver, skills, mcp }
+  return { ...driver, skills, mcp, experts }
 }

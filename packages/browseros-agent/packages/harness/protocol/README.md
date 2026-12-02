@@ -1630,6 +1630,10 @@ const nextRequest = page.nextCursor !== null
 | `health/ping` | undefined 标记，省略参数 | `HealthPingResult` |
 | `capabilities/read` | undefined 标记，省略参数 | `CapabilitiesReadResult` |
 | `model/list` | `ModelListParams` | `ModelListResult` |
+| `plugins/snapshot` | `PluginsSnapshotParams` | `PluginsSnapshotResult` |
+| `diagnostics/read` | `DiagnosticsReadParams` | `DiagnosticsReadResult` |
+| `diagnostics/export` | `DiagnosticsExportParams` | `DiagnosticsExportResult` |
+| `rollout/export` | `RolloutExportParams` | `RolloutExportResult` |
 | `thread/create` | `ThreadCreateParams` | `ThreadCreateResult` |
 | `thread/read` | `ThreadReadParams` | `ThreadReadResult` |
 | `thread/list` | `ThreadListParams` | `ThreadListResult` |
@@ -2109,3 +2113,11 @@ RPC 运行时校验已采用 Zod `4.5.2`；后续应用与事件 Schema 随对�
 - 2026-11-30 在协议版本 1 中新增 `model/list` 及 `./app/model` 子入口。正式 Client 使用泛型 `request('model/list', {})` 查询，既有 `turn/start` 沿用原参数。新增严格请求/响应、容量及双装配真实传输回归。 [目录协议测试](tests/app/model.test.ts)
 
 - 2026-11-25 增加下行 WebSocket 消息分片和有界重组，保留完整事件身份、RPC 内容和持久游标。真实传输测试覆盖超限完成事件中途断线后的重放。
+
+- 2026-12-01 在协议版本 1 中新增 `plugins/snapshot` 及 `./app/plugins`。请求传 `{}`。插件 API 版本为 1。返回按当前权限过滤的插件元数据与工具引用，`catalogRevision` 为 Host 内该 Profile 的发布版本，0 表示尚未发布。版本相同的读取仍根据当次授权过滤。重连重新查询完整快照。 [协议回归](tests/app/plugins.test.ts) · [公开样例](tests/app/fixtures/plugins.json)
+
+- 2026-12-02 在协议版本 1 中新增 `diagnostics/read` 及 `./app/diagnostics`。完成握手后请求传 `{ threadId, limit? }`，默认 32 条、最多 64 条。Profile 和主体取自认证连接。成功结果包含 `threadId`、`coverage: 'retained-window'`、`omittedInWindow` 和按接纳时间从新到旧排列的 `entries`。省略数仅统计该主体当前窗口中超出本次条数限制的记录。条目使用固定字段和封闭状态值，按观察类型携带 Turn、事件位置、模型 attempt 或工具调用关联。Host 未启用本地窗口时返回 `CAPABILITY_UNSUPPORTED`。 [Schema](src/app/diagnostics.ts) · [协议测试](tests/app/diagnostics.test.ts) · [公开样例](tests/app/fixtures/diagnostics.json)
+
+- 2026-12-02 新增 `diagnostics/export({ threadId, limit? })` 和 `./artifacts/reference`，沿用协议版本 1。结果的 `artifact` 只含不透明 UUID、`kind: 'thread-diagnostics'`、媒体类型、实际 UTF-8 字节数和到期时间。认证后向同一 Host 发起 `GET /harness/artifacts/:artifactId` 下载 JSON。正文由独立版本的 `manifest` 和原 `diagnostics/read` 投影组成，保留 `coverage` 与 `omittedInWindow`。Host 未启用导出时返回 `CAPABILITY_UNSUPPORTED`。授权拒绝使用 `PERMISSION_DENIED`，容量不足使用 `RESOURCE_EXHAUSTED`，仅暂时占满的容量可重试。 [导出 Schema](src/app/diagnostics.ts) · [ArtifactRef](src/artifacts/reference.ts) · [协议测试](tests/app/diagnostics-export.test.ts)
+
+- 2026-12-02 新增 `rollout/export({ threadId, throughSeq? })` 与 `./app/rollout`。省略上界时使用同一 SQLite 读取事务内的当前 Thread 水位。成功返回固定 `throughSeq` 和 `kind: 'thread-rollout'` 的 ArtifactRef。JSONL 首行是版本 1 的 manifest，其后逐行写公共生命周期事件。配置版本只含 Turn ID、接纳序号、配置及 Agent revision。附件字段 `references-only` 表示只导出事件已公开的附件引用，可用性未经核验。下载复用现有 HTTP 路由，重新认证并核对当前导出授权。协议版本保持 1。 [RPC 和 manifest](src/app/rollout.ts) · [公开样例](tests/app/fixtures/rollout.json)

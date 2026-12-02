@@ -45,6 +45,14 @@ export function contextDigest(value: unknown): string {
     .digest('hex')
 }
 
+/** 提取 DeepSeek 展示摘要限长。正文、路径和执行许可均留在各自边界。 */
+export function catalogDescription(value: string, maxLength: number): string {
+  const normalized = value.replaceAll(/\s+/g, ' ').trim()
+  return normalized.length <= maxLength
+    ? normalized
+    : `${normalized.slice(0, maxLength - 3)}...`
+}
+
 export function parseBoundary(raw: JsonValue): ContextHistoryBoundary {
   const data = modelFields(raw, [
     'profileId',

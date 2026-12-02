@@ -598,7 +598,11 @@ test('过期、撤权和相同资源 ID 的不同命名空间均无法让真实 
     clock: { now: f.now },
     persistence: { read: unused },
     registry: {
-      resolve: () => ({ descriptor: intent.descriptor, execute: unused }),
+      resolve: () => ({
+        descriptor: intent.descriptor,
+        execute: unused,
+        lifetime: signal,
+      }),
     },
     resolvePolicy: f.resolvePolicy,
   })

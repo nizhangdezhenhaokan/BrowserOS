@@ -84,5 +84,9 @@
       "sha256": "8cfdb2bc081827e7d64313a01ca5995530afab1a3bdb876687b5394f148d0834",
       "reason": "Override annotation for host noImplicitOverride."
     }
+  },
+  "sharedCodecFiles": {
+    "types/protojson.ts": "packages/a2a-wire/src/protojson.ts",
+    "types/pb/a2a.ts": "packages/a2a-wire/src/pb/a2a.ts"
   }
 }

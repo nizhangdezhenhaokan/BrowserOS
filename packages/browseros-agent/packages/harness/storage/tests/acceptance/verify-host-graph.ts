@@ -3,7 +3,7 @@ import { isBuiltin } from 'node:module'
 import { basename, posix } from 'node:path'
 import type { C6Composition } from './host-fixture'
 
-type Dependency = { path: string; external?: boolean }
+type Dependency = { path: string; external?: boolean; original?: string }
 interface C6Metafile {
   inputs: Record<string, { imports: Dependency[] }>
   outputs: Record<
@@ -18,6 +18,7 @@ interface C6Metafile {
 
 const required = [
   'packages/harness/boot/src/core-bootstrap.ts',
+  'packages/harness/boot/src/catalog/plugin-catalog.ts',
   'packages/harness/core/src/create-harness-core.ts',
   'apps/server/src/harness/websocket.ts',
 ]
@@ -107,9 +108,17 @@ export function verifyC6Graph(
     for (const dependency of source.imports) {
       if (!isExternal(dependency)) continue
       const reference = dependency.path.replaceAll('\\', '/')
+      // Bun 同时记录上游 .js 类型边及其实际解析的 TS 输入，枚举会内联为零输出字节。
+      const bundled = source.imports.find(
+        (edge) =>
+          !edge.external &&
+          edge.original === dependency.path &&
+          Object.hasOwn(output.inputs, edge.path),
+      )
       assert(
         (reference.startsWith('./') || reference.startsWith('../')) &&
-          paths.has(posix.join(posix.dirname(normalize(path)), reference)),
+          (bundled ||
+            paths.has(posix.join(posix.dirname(normalize(path)), reference))),
         `C6 存在未打包的运行依赖 ${dependency.path}`,
       )
     }

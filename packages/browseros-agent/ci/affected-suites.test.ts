@@ -50,6 +50,18 @@ describe('computeAffectedSuites', () => {
     expect(suiteNames([pkg('@browseros/app', 'apps/app')])).toEqual(['agent'])
   })
 
+  it('checks both Harness and the legacy A2A API when shared expert code changes', () => {
+    for (const [name, path] of [
+      ['@browseros/harness-experts', 'packages/harness/experts'],
+      ['@browseros/a2a-wire', 'packages/a2a-wire'],
+    ] as const) {
+      expect(suiteNames([pkg(name, path)])).toEqual([
+        'server-api',
+        'harness-storage',
+      ])
+    }
+  })
+
   it('runs the Harness integration suite for its workspace packages', () => {
     for (const name of [
       'storage',

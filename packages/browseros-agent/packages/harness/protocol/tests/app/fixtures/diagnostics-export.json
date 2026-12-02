@@ -1,0 +1,24 @@
+{
+  "request": {
+    "jsonrpc": "2.0",
+    "id": "diagnostics-export-1",
+    "method": "diagnostics/export",
+    "params": {
+      "threadId": "thread-1",
+      "limit": 2
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": "diagnostics-export-1",
+    "result": {
+      "artifact": {
+        "artifactId": "01234567-89ab-4def-8123-456789abcdef",
+        "kind": "thread-diagnostics",
+        "mediaType": "application/json",
+        "byteLength": 386,
+        "expiresAt": 300123
+      }
+    }
+  }
+}

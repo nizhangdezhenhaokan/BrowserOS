@@ -18,6 +18,12 @@ import {
   CapabilitiesReadSuccessResponseSchema,
 } from './capabilities'
 import {
+  DiagnosticsExportRequestSchema,
+  DiagnosticsExportSuccessResponseSchema,
+  DiagnosticsReadRequestSchema,
+  DiagnosticsReadSuccessResponseSchema,
+} from './diagnostics'
+import {
   EventsReadRequestSchema,
   EventsReadSuccessResponseSchema,
   ThreadEventNotificationSchema,
@@ -52,6 +58,14 @@ import type {
 } from './methods'
 import { ModelListRequestSchema, ModelListSuccessResponseSchema } from './model'
 import {
+  PluginsSnapshotRequestSchema,
+  PluginsSnapshotSuccessResponseSchema,
+} from './plugins'
+import {
+  RolloutExportRequestSchema,
+  RolloutExportSuccessResponseSchema,
+} from './rollout'
+import {
   ThreadCreateRequestSchema,
   ThreadCreateSuccessResponseSchema,
   ThreadListRequestSchema,
@@ -74,6 +88,10 @@ import {
 export const HarnessRequestSchemas = Object.freeze({
   initialize: InitializeRequestSchema,
   'model/list': ModelListRequestSchema,
+  'plugins/snapshot': PluginsSnapshotRequestSchema,
+  'diagnostics/read': DiagnosticsReadRequestSchema,
+  'diagnostics/export': DiagnosticsExportRequestSchema,
+  'rollout/export': RolloutExportRequestSchema,
   'health/ping': HealthPingRequestSchema,
   'capabilities/read': CapabilitiesReadRequestSchema,
   'thread/create': ThreadCreateRequestSchema,
@@ -96,6 +114,10 @@ export const HarnessRequestSchemas = Object.freeze({
 export const HarnessSuccessResponseSchemas = Object.freeze({
   initialize: InitializeSuccessResponseSchema,
   'model/list': ModelListSuccessResponseSchema,
+  'plugins/snapshot': PluginsSnapshotSuccessResponseSchema,
+  'diagnostics/read': DiagnosticsReadSuccessResponseSchema,
+  'diagnostics/export': DiagnosticsExportSuccessResponseSchema,
+  'rollout/export': RolloutExportSuccessResponseSchema,
   'health/ping': HealthPingSuccessResponseSchema,
   'capabilities/read': CapabilitiesReadSuccessResponseSchema,
   'thread/create': ThreadCreateSuccessResponseSchema,

@@ -34,11 +34,15 @@ import {
 } from '../../src/rpc/schema'
 import approvalFixture from './fixtures/approval.json'
 import capabilitiesFixture from './fixtures/capabilities.json'
+import diagnosticsFixture from './fixtures/diagnostics.json'
+import diagnosticsExportFixture from './fixtures/diagnostics-export.json'
 import eventFixture from './fixtures/event-stream.json'
 import healthFixture from './fixtures/health.json'
 import historyFixture from './fixtures/history.json'
 import initializeFixture from './fixtures/initialize.json'
 import modelFixture from './fixtures/model.json'
+import pluginsFixture from './fixtures/plugins.json'
+import rolloutFixture from './fixtures/rollout.json'
 import fixtures from './fixtures/schema.json'
 import threadFixture from './fixtures/thread.json'
 import turnFixture from './fixtures/turn.json'
@@ -49,6 +53,10 @@ const messages = {
   'health/ping': healthFixture,
   'capabilities/read': capabilitiesFixture,
   'model/list': modelFixture,
+  'plugins/snapshot': pluginsFixture,
+  'rollout/export': rolloutFixture,
+  'diagnostics/export': diagnosticsExportFixture,
+  'diagnostics/read': diagnosticsFixture,
   'thread/create': threadFixture.create,
   'thread/read': threadFixture.read,
   'thread/list': threadFixture.list,
@@ -133,7 +141,7 @@ for (const [name, fixture] of Object.entries(messages)) {
 }
 
 describe('封闭方法表与 JSON 防护', () => {
-  test('注册表冻结且请求/结果恰好覆盖 16 个已知方法', () => {
+  test('注册表冻结且请求/结果恰好覆盖全部已知方法', () => {
     expect(Object.keys(HarnessRequestSchemas).sort()).toEqual(
       Object.keys(messages).sort(),
     )

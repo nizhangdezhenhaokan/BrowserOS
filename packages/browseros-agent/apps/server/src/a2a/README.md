@@ -228,6 +228,8 @@ Card 先做结构校验，再交给官方编解码器，避免把错误类型的
 
 ## 浏览器 HTTP API
 
+A2A 网络固定、Card wire 校验和有界响应读取与 Harness 专家目录共享。旧入口继续使用既有 API 错误、取消等待语义和 SDK v0.3 显式兼容。 [提取记录](../../../../packages/harness/experts/README.md#源码提取与适配)
+
 以下接口均为 POST，挂在已有本地服务的 `/a2a` 下，并沿用可信本地应用请求校验。
 开发前端使用已有的本地服务 URL，不新增固定端口。
 请求体均可附带顶层 `timeoutMs`。
@@ -382,3 +384,5 @@ bun run test:a2a
 bun run build:a2a
 bun run verify:a2a-bundle
 ```
+
+A2A v1 ProtoJSON 编解码与生成的协议类型由 `@browseros/a2a-wire` 共享。旧 SDK 的两个入口继续重导出同一份文件。供应脚本同步记录共享源路径和 SHA-256，独立 A2A Bundle 也会编入这份共享实现。 [来源](sdk/UPSTREAM.json)

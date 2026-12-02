@@ -506,7 +506,8 @@ Codex App Server 提供 Thread/Turn/Item、运行中事件、审批和中断等�
 | `jobs/*`、`workflow/*`、`schedule/*`、`goal/*`、`plan/*`、`preset/*` | 各领域明确声明的创建/查询/更新/提交/取消方法，不是任意服务反射调用 | P5–P7 必需服务能力，分别校验对象、revision、授权与幂等 |
 | `interaction/respond`、`domain/subscribe`、`domain/unsubscribe` | 回答持久问题及订阅非 Thread 聚合；使用独立 aggregate 游标 | 完整平台必需，重连不丢失待答状态，不混用 Thread seq |
 | `model/list`、`agent/list` | 查询配置视图与执行能力 | 可适配现有服务 |
-| `plugins/snapshot`、`ui/contributions/read` | 读取当前 Profile 的能力与展示目录及 revision | CoreReady 后的可选扩展；缺失 Client renderer 时仍有通用展示 |
+| `plugins/snapshot` | 读取当前 Profile 的随包插件和 Host 工具贡献及目录版本 | Host 装配插件目录时可用 |
+| `ui/contributions/read` | 读取当前 Profile 的可序列化展示目录 | 后续可选扩展，缺失 Client renderer 时使用通用展示 |
 | `turn/steer`、通用 pause、fork | 高级运行控制 | 后续协商，不假实现 |
 
 能力公告的 Driver 列表来自 Core 注册表，由 Boot 交给控制面。`initialize` 与 `capabilities/read` 返回同一份描述。Driver 的 `resume`、`approvalBridge` 表示驱动层能力。Native Loop 当前的 `approvalBridge=false`，平台审批由 Boot 单独装配。连接能力只说明当前接线，方法访问仍须按请求鉴权。 [Driver 注册表](packages/harness/core/src/drivers/driver-registry.ts) · [WebSocket 公告](apps/server/src/harness/websocket.ts) · [RPC 分派](packages/harness/app-server/src/rpc/dispatch-request.ts)
@@ -684,7 +685,7 @@ SQLite 是执行事实的权威存储。公开 EventStore 与私有类型化账�
 
 #### 导出、恢复与删除
 
-- **导出。** 规划的 `rollout/export` 默认导出授权的公开日志。JSONL manifest 记录事件格式、公共投影版本、Profile/Thread 范围、`throughSeq`、必要配置版本、脱敏范围与附件可用状态。私有审计导出需单独授权并明确选取账本及字段。在同一 SQLite 读快照中固定公开水位和所选私有记录的内容，再用导出标识绑定生成的清单和文件。清单标明记录身份、所含字段及已知缺口，并在授权范围内区分未结算、记录不可用和字段已脱敏。若未来要按过去水位精确查询当时的私有状态，须先保留可定位的私有版本或变更记录。导出失败只影响导出结果，JSONL 仅用于只读查看或交换。
+- **导出。** `rollout/export` 导出授权的公开日志。Host 在同一 SQLite 读取中固定事件上界和版本，发布完整的限时 JSONL 产物。JSONL manifest 记录事件格式、公共投影版本、Profile/Thread 范围、`throughSeq`、必要配置版本、脱敏范围与附件可用状态。私有审计导出需单独授权并明确选取账本及字段。在同一 SQLite 读快照中固定公开水位和所选私有记录的内容，再用导出标识绑定生成的清单和文件。清单标明记录身份、所含字段及已知缺口，并在授权范围内区分未结算、记录不可用和字段已脱敏。若未来要按过去水位精确查询当时的私有状态，须先保留可定位的私有版本或变更记录。导出失败只影响导出结果，JSONL 仅用于只读查看或交换。
 - **恢复。** 当前公开历史查询从公共检查点和事件后缀重建展示。Boot 从 SQLite 分页发现非终态 Turn。Core 核对原接纳、当前投影和已提交事实，并将符合条件的遗留执行收敛为 `interrupted`。所需的模型尝试、工具或审批证据须从各自账本按原身份核对。缺失证据继续保持未知。只读回放编排仅依赖授权的读取与投影接口。显式重新执行使用新 Turn、当前授权及新调用身份。
 - **删除。** 规划的 `thread/delete` 先禁止目标 Thread 的新执行与读取，并按归属处理原活动执行和子 Thread。SQLite 内用 Profile/Thread/Turn 与领域身份定位清理范围，在同一写事务按外键顺序处理公开事件及检查点、投影和私有接纳、模型尝试、上下文检查点、工具与审批账本。文件、索引、trace 和受管理导出按同一归属清单清理，跨介质步骤使用可重试任务。共享附件只移除属于目标的引用，实体按其剩余归属与保留规则处理。清理期间保持删除边界，阻止后台投影或索引重新生成数据。已下载的外部副本由其持有人另行处理。
 
@@ -718,7 +719,11 @@ observability 的新 logger 可选 Pino 等结构化后端，在进入日志/tra
 
 本地 trace、导出文件和诊断包分别设置容量、保留期和删除规则；磁盘满、sink 报错、exporter 离线、队列溢出及限时 flush 失败只降低诊断能力，不能阻塞 Turn 或改变已提交结果。相反，EventStore 或关键状态事务失败必须停止相关执行/接纳，不能按遥测失败忽略。关闭时先完成必要事实提交，再在期限内 flush 诊断与 exporter，超时记录缺失并退出。
 
-按规划，`rollout/export` 默认导出公开会话日志，纳入私有账本时使用 §9.7 的独立授权和读快照。`diagnostics/export` 按独立权限导出脱敏诊断包。返回受授权的 ArtifactRef，下载复用已有 HTTP 文件通道，不向 UI 暴露任意本地路径。诊断包使用独立版本的 manifest，可复用现有 DiagnosticsSnapshot 的系统信息，不能将会话正文塞进系统 diagnostics v1 契约。
+已实现 `diagnostics/read` 的本地 Thread 只读快照。Host 可启用独立保留窗口，经 Caller 和 SQLite Thread 归属核验后返回当前主体的已脱敏关联记录。返回值明确标记当前保留窗口。 [本地窗口](packages/harness/observability/README.md#thread-诊断读取)
+
+已实现 `diagnostics/export`。按独立权限生成带版本 manifest 的脱敏诊断包，引用只包含不透明 ID、媒体类型、字节及过期时间。独立 Host 在同一端口提供授权 HTTP 下载。包保留在本次 Host 的有界内存，下载前重新核对原 Thread 和当前授权。 [诊断包与限额](packages/harness/observability/README.md#thread-诊断导出)
+
+`rollout/export` 已接入公开会话日志与独立的下载权限核对。私有账本导出使用 §9.7 规划的独立授权和读快照。诊断包的系统信息可在后续切片采用现有 DiagnosticsSnapshot 的白名单。
 
 远端遥测默认关闭，启用时显式声明 endpoint、数据字段、采样与保留策略，遵守产品及 Profile 设置；不得因注册专家或启用业务插件自动上传。删除会话时，本地 trace、索引与受管理导出遵循 §9.7 的归属和清理边界。跨介质清理状态可重试，已下载的外部副本另行处理。
 
@@ -2127,6 +2132,54 @@ Host 显式配置经批准的 Streamable HTTP 端点、Profile、主体、授权
 Windows x64 / Bun 1.4.2 的 `bun run test:harness` 通过 19 个包的类型检查、109 个测试文件中的 3,644 项测试。CI 套件选择通过 17 项。
 
 Windows x64 / Bun 1.4.2 的 `bun run test:harness:composition:windows` 通过独立静态和 Cordis Host。两种产物各完成两次本地调用和一次真实出站 MCP 调用，关闭时对端均确认通知流退出及会话终止。两个进程退出码为 0，端口可重绑，SQLite 写入资格可交接。静态产物有 277 个模块，其中 Cordis 为 0。Cordis 产物有 300 个模块，其中 Cordis 为 8。 [独立 Host 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+#### 2026-11-30 PR-10 按 Profile 授权的 A2A 专家只读目录与 Turn 版本绑定
+
+Host 配置原 Card 地址、目标接口、发现权限与只读目录许可。经 HTTPS 获取 v1.0 Card，复用旧 A2A 的 DNS 全地址校验、IP 固定和 TLS 主机校验。候选完整校验后按 Profile 原子切换。Native Loop 接纳保存目录 revision 与专家精确引用，`list_expert_agents` 经原 Policy、SQLite 排他占用和 ToolExecutor 只读返回经批准的有界摘要。协议及投影版本为 1，SQLite 为 11。 [专家文档与复用记录](packages/harness/experts/README.md) · [Boot 装配](packages/harness/boot/src/factories/expert-catalog.ts)
+
+静态与 Cordis 各通过 5 项正式 Client、实际 HTTPS 和 SQLite 双装配用例。验证非法候选保留原版本，换版后的旧 Turn 无新版混入，凭据解析中撤权零 HTTPS 请求，以及 Host 等待原 DNS 退出后才释放 SQLite 资格。独立 SQLite 连接核对接纳、原派发资源和工具结算。另有 7 项 Card 和目录单测覆盖限制、授权隔离和并发撤回。 [双装配](packages/harness/storage/tests/integration/expert-catalog-sqlite.test.ts) · [目录单测](packages/harness/experts/tests/expert-catalog.test.ts)
+
+Windows x64 / Bun 1.4.2 执行 `bun run test:harness`，20 个包的类型检查、112 个测试文件的 3,661 项测试通过，CI 套件选择另通过 18 项。独立静态和 Cordis Host 在同一 Turn 分别通过真实 HTTPS 专家发现、列表读取、原审批和真实 MCP 派发，退出后端口可重绑并完成 SQLite owner 交接。静态产物 285 个模块，Cordis 为 0。Cordis 产物 308 个模块，Cordis 为 8。旧 Server A2A 的 90 项回归、独立 Bundle 验证和 Server 类型检查通过。 [独立 Host 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+#### 2026-12-01 PR-10 按 Profile 授权的 A2A 远端 Task
+
+Native Loop 通过固定工具首次提交、查询和显式取消 A2A 1.0 JSON-RPC 任务。首次提交使用原 Turn 接纳的专家精确版本，并在实际发包前提交原 ToolExecutor 派发占用关联与私有任务绑定。查询和取消只接收本地任务 ID，跨轮与重启后继续使用原端点、租户及版本，并按 Profile、主体、Thread、Agent 定义和当前操作权限复核。提交确认丢失仅做只读核对。远端未知结果保留原绑定，单次调用最多一笔 HTTP。本地中断独立于显式远端取消。协议、事件和投影版本均为 1，SQLite 迁移为 12。 [专家任务](packages/harness/experts/README.md#a2a-远端任务) · [迁移](packages/harness/storage/src/migrations/0012-expert-tasks.sql)
+
+真实 HTTPS 对端用独立 SQLite 连接核对发送前的源占用、原专家版本和 `messageId`。正式 Client 联调还覆盖原 ID 查询和取消、换版与重启后的绑定、跨 Profile／主体／Thread 拒绝、凭据撤销后零派发、回执身份冲突、未知结果及 401 单次请求、即时 Message 和本地中断。A2A SDK v1 编解码和生成类型按原哈希移动到共享包。 [SQLite 联调](packages/harness/storage/tests/integration/expert-task-sqlite.test.ts) · [编解码来源](apps/server/src/a2a/sdk/UPSTREAM.json)
+
+Windows x64 / Bun 1.4.2 执行 `bun run test:harness`，20 个包的类型检查、114 个测试文件和 3,670 项测试通过。独立静态和 Cordis Host 分别完成真实 HTTPS 提交、查询和显式取消，对比审批、派发、持久事实及公开投影一致。静态产物 292 个模块，Cordis 为 0。Cordis 产物 315 个模块，Cordis 为 8。两种产物退出后均可重绑端口并完成 SQLite owner 交接。旧 Server A2A 90 项测试、独立 Bundle、Server 类型检查与 18 项 CI 套件选择测试通过。 [独立 Host 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+#### 2026-12-01 PR-10 按 Profile 授权的随包插件与 Host 工具贡献快照
+
+可信 Host 以与 ToolExecutor 共用的 Registry 发布按 Profile 隔离的有界目录。整批通过校验后切换。`plugins/snapshot` 通过认证 Caller 执行当次插件和工具读取授权。公开结果仅含插件元数据和精确版本的工具名称。原 ToolRegistry 同步报告注册释放，双装配沿同一私有生命周期撤下目录条目及轮转版本。Cordis 继续使用原 Fiber effect，静态产物不需要 Cordis。协议、事件与投影版本为 1，SQLite 为 12。 [目录与复用记录](packages/harness/boot/README.md#随包插件与工具贡献目录) · [公开协议](packages/harness/protocol/src/app/plugins.ts)
+
+正式 WebSocket Client 验证跨 Profile、同 Profile 不同主体、失败发布保留上一版、撤权、原工具撤销、同名重新注册隔离及断线重连。独立 SQLite 连接核对目录查询没有写入 Thread 事件。 [双装配联调](packages/harness/storage/tests/integration/plugin-catalog-sqlite.test.ts)
+
+Windows x64 / Bun 1.4.2 执行 `bun run test:harness`，20 个包类型检查、117 个测试文件和 3,684 项测试通过。`bun run test:harness:composition:windows` 通过，两种独立产物通过正式 Client 查询同一公开快照并完成原 Turn 联调。静态产物 295 个模块，Cordis 为 0。Cordis 产物 318 个模块，其中 Cordis 为 8。两个进程退出后均可重绑端口并完成 SQLite owner 交接。 [进程验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+#### 2026-12-02 PR-10 按 Profile 授权的 Thread 诊断只读快照
+
+Host 可启用独立的本地保留窗口，默认保留最多 256 条、256 KiB 和 15 分钟。原观察白名单之后按 Host epoch、Profile、主体和 Thread 精确匹配。协议返回当前保留窗口，从新到旧最多 64 条，`omittedInWindow` 仅描述该主体本次结果中的条数省略。Boot 使用原 Caller 和连接取消信号读取实际 SQLite Thread，交付前复核当前权限及 scope。协议、事件和投影版本均为 1，SQLite 迁移为 12。 [公开协议](packages/harness/protocol/src/app/diagnostics.ts) · [窗口与上游源码](packages/harness/observability/README.md#thread-诊断读取) · [Boot 工厂](packages/harness/boot/src/factories/diagnostics-read.ts)
+
+正式 Client 验证跨 Profile 和同 Profile 不同主体隔离、读取期间策略轮转、断线取消、无 sink 和 sink 失败。独立 SQLite 连接核对终态事件的 ID／seq、模型 attempt 和工具 invocation，确认查询不生成持久事件。 [窗口测试](packages/harness/observability/tests/diagnostics-read.test.ts) · [双装配联调](packages/harness/storage/tests/integration/diagnostics-read-sqlite.test.ts)
+
+Windows x64 / Bun 1.4.2 执行 `bun run test:harness`，20 个包通过类型检查，120 个测试文件和 3,695 项测试通过。`bun run test:harness:composition:windows` 通过，独立进程都完成正式 Client 查询、原 Turn 联调、退出后端口重绑和 SQLite owner 交接。静态产物 299 个模块，其中 Cordis 为 0。Cordis 产物 322 个模块，其中 Cordis 为 8。 [独立 Host 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+#### 2026-12-02 PR-10 按 Profile 授权的 Thread 诊断导出与限时下载
+
+Host 显式启用导出后，`diagnostics/export` 使用独立授权与真实 SQLite Thread 归属，只从已有脱敏窗口生成版本 1 JSON 包。RPC 返回受管 `ArtifactRef`。同一 Host 的 HTTP 下载重新认证主体、核对原 Thread 和当前策略。导出有单包、总字节、件数和到期限制，失败保留已发布的包，关闭等待实际授权退出并清空。协议、事件和投影版本为 1，SQLite 迁移为 12。 [Boot 导出工厂](packages/harness/boot/src/factories/diagnostics-export.ts) · [下载与取消](apps/server/src/harness/artifact-download.ts)
+
+正式 Client 与真实 HTTP 双装配覆盖只有窗口读权时无法导出、跨 Profile 与主体隔离、缓存产物撤权、原字节重复下载、容量及到期、客户端取消和关闭等待。独立 SQLite 连接确认导出及下载均不新增 Thread 事件，待处理 HTTP 授权退出后归还 SQLite owner。 [SQLite 联调](packages/harness/storage/tests/integration/diagnostics-export-sqlite.test.ts)
+
+Windows x64 / Bun 1.4.2 执行 `bun run test:harness`，20 个包通过类型检查，123 个测试文件中的 3,707 项测试全部通过。`bun run test:harness:composition:windows` 通过。静态产物 304 个模块，其中 Cordis 为 0。Cordis 产物 327 个模块，其中 Cordis 为 8。两个独立进程都通过正式 Client 导出和真实 HTTP 下载，下载字节与引用一致，退出后均能重绑端口并完成 SQLite owner 交接。 [独立 Host 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+#### 2026-12-02 按 Profile 授权的 Thread 公开日志导出与限时下载
+
+`rollout/export` 在同一 SQLite 只读事务中固定授权 Thread 的 `throughSeq`，逐页读取连续公开事件，并从原接纳提取配置和 Agent revision。导出生成版本 1 的 JSONL manifest 和事件正文，经当前导出权限复核才发布不透明 ArtifactRef。与诊断包共用同一 HTTP 下载路由、配额实现和 Host 收尾，权限及配额分别配置。协议、事件和投影版本为 1，SQLite 迁移为 12。 [导出契约](packages/harness/protocol/src/app/rollout.ts) · [Boot 工厂](packages/harness/boot/src/factories/rollout-export.ts)
+
+正式 Client 与真实 HTTP 双装配覆盖已授权的多页事件，与独立 SQLite 连接逐条核对事件和原接纳版本。测试在导出固定水位后提交新 Turn，验证历史水位、撤权、跨 Profile／主体、过期、超额、取消、缺页和零新增持久事件。 [双装配联调](packages/harness/storage/tests/integration/rollout-export-sqlite.test.ts)
+
+Windows x64 / Bun 1.4.2 执行 `bun run test:harness`，20 个包完成类型检查，126 个测试文件中的 3,717 项测试全部通过。`bun run test:harness:composition:windows` 通过。两个独立 Host 都通过正式 Client 取得引用并真实下载诊断 JSON 和日志 JSONL，两种正文分别通过原公开协议校验。静态产物 309 个模块，其中 Cordis 为 0。Cordis 产物 332 个模块，其中 Cordis 为 8。两种产物退出后均能重绑端口并交接 SQLite owner。 [独立 Host 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
 
 <a id="chapter-17"></a>
 

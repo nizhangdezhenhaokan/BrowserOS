@@ -1,0 +1,24 @@
+{
+  "name": "@browseros/harness-experts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "dependencies": {
+    "@browseros/harness-core-api": "workspace:*",
+    "zod": "4.5.2",
+    "@browseros/harness-context": "workspace:*",
+    "@browseros/a2a-wire": "workspace:*"
+  },
+  "exports": {
+    "./a2a-client/network-policy": "./src/a2a-client/network-policy.ts",
+    "./a2a-client/agent-card": "./src/a2a-client/agent-card.ts",
+    "./registry/catalog": "./src/registry/catalog.ts",
+    "./tools/list-expert-agents": "./src/tools/list-expert-agents.ts",
+    "./a2a-client/task": "./src/a2a-client/task.ts",
+    "./tools/expert-tasks": "./src/tools/expert-tasks.ts"
+  }
+}

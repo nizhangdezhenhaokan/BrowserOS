@@ -8,6 +8,12 @@ import {
   CapabilitiesReadSuccessResponseSchema,
 } from '../../src/app/capabilities'
 import {
+  DiagnosticsExportRequestSchema,
+  DiagnosticsExportSuccessResponseSchema,
+  DiagnosticsReadRequestSchema,
+  DiagnosticsReadSuccessResponseSchema,
+} from '../../src/app/diagnostics'
+import {
   EventsReadRequestSchema,
   EventsReadSuccessResponseSchema,
   ThreadEventNotificationSchema,
@@ -51,6 +57,14 @@ import {
   ModelListSuccessResponseSchema,
 } from '../../src/app/model'
 import {
+  PluginsSnapshotRequestSchema,
+  PluginsSnapshotSuccessResponseSchema,
+} from '../../src/app/plugins'
+import {
+  RolloutExportRequestSchema,
+  RolloutExportSuccessResponseSchema,
+} from '../../src/app/rollout'
+import {
   ThreadCreateRequestSchema,
   ThreadCreateSuccessResponseSchema,
   ThreadListRequestSchema,
@@ -74,11 +88,15 @@ import {
 } from '../../src/rpc/schema'
 import approvalFixture from './fixtures/approval.json'
 import capabilitiesFixture from './fixtures/capabilities.json'
+import diagnosticsFixture from './fixtures/diagnostics.json'
+import diagnosticsExportFixture from './fixtures/diagnostics-export.json'
 import eventFixture from './fixtures/event-stream.json'
 import healthFixture from './fixtures/health.json'
 import historyFixture from './fixtures/history.json'
 import initializeFixture from './fixtures/initialize.json'
 import modelFixture from './fixtures/model.json'
+import pluginsFixture from './fixtures/plugins.json'
+import rolloutFixture from './fixtures/rollout.json'
 import threadFixture from './fixtures/thread.json'
 import turnFixture from './fixtures/turn.json'
 
@@ -96,6 +114,30 @@ const samples = {
     request: CapabilitiesReadRequestSchema.parse(capabilitiesFixture.request),
     response: CapabilitiesReadSuccessResponseSchema.parse(
       capabilitiesFixture.response,
+    ),
+  },
+  'rollout/export': {
+    request: RolloutExportRequestSchema.parse(rolloutFixture.request),
+    response: RolloutExportSuccessResponseSchema.parse(rolloutFixture.response),
+  },
+  'diagnostics/export': {
+    request: DiagnosticsExportRequestSchema.parse(
+      diagnosticsExportFixture.request,
+    ),
+    response: DiagnosticsExportSuccessResponseSchema.parse(
+      diagnosticsExportFixture.response,
+    ),
+  },
+  'diagnostics/read': {
+    request: DiagnosticsReadRequestSchema.parse(diagnosticsFixture.request),
+    response: DiagnosticsReadSuccessResponseSchema.parse(
+      diagnosticsFixture.response,
+    ),
+  },
+  'plugins/snapshot': {
+    request: PluginsSnapshotRequestSchema.parse(pluginsFixture.request),
+    response: PluginsSnapshotSuccessResponseSchema.parse(
+      pluginsFixture.response,
     ),
   },
   'model/list': {
@@ -307,7 +349,7 @@ describe('方法映射与已有消息组合', () => {
     expectTypeOf<HarnessRequest>().toExtend<KnownRequests>()
     expectTypeOf<KnownRequests>().toExtend<HarnessRequest>()
     expectTypeOf<HarnessRequestMethod>().toEqualTypeOf<keyof typeof samples>()
-    expect(Object.keys(samples)).toHaveLength(16)
+    expect(Object.keys(samples)).toHaveLength(20)
   })
 
   test('按方法名取得参数与结果，无参标记不构成 JSON 载荷', () => {

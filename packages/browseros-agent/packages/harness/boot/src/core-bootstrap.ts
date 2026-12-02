@@ -32,14 +32,23 @@ import type {
 import type { HarnessPersistence } from '@browseros/harness-core-api/ports/persistence'
 import type { ToolExecutor } from '@browseros/harness-core-api/ports/tool-executor'
 import type {
+  DiagnosticsExportQuery,
+  DiagnosticsReadQuery,
   ModelListQuery,
+  PluginsSnapshotQuery,
+  RolloutExportQuery,
   RuntimeFacade,
 } from '@browseros/harness-core-api/runtime-facade'
+import type { ExpertTaskClientOptions } from '@browseros/harness-experts/a2a-client/task'
 import type { ModelCatalog } from '@browseros/harness-models/catalog/registry'
 import {
   createObservabilityController,
   type ObservabilityOptions,
 } from '@browseros/harness-observability/controller'
+import {
+  createDiagnosticExportStore,
+  type DiagnosticExportStoreOptions,
+} from '@browseros/harness-observability/diagnostics/export-store'
 import { ApprovalRespondParamsSchema } from '@browseros/harness-protocol/app/approval'
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import type { SandboxService } from '@browseros/harness-sandbox/api'
@@ -49,6 +58,18 @@ import type {
 } from '@browseros/harness-storage/api'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import type { SubprocessService } from '@browseros/harness-subprocess/api'
+import type { PluginCatalog } from './catalog/plugin-catalog'
+import {
+  type ArtifactDownload,
+  combineArtifactDownloads,
+} from './factories/artifact-export'
+import { bindDiagnosticsExport } from './factories/diagnostics-export'
+import { bindDiagnosticsRead } from './factories/diagnostics-read'
+import type { bindExpertCatalog } from './factories/expert-catalog'
+import type {
+  BindExpertTaskSetup,
+  bindExpertTasks,
+} from './factories/expert-tasks'
 import {
   createExternalMcpToolAccess,
   type ExternalMcpAuthority,
@@ -58,10 +79,15 @@ import {
   bindModelCatalog,
   type CatalogPlanResolver,
 } from './factories/model-catalog'
+import { bindPluginSnapshot } from './factories/plugin-snapshot'
 import {
   createResolveToolPolicy,
   type ResolveToolPolicyDependencies,
 } from './factories/resolve-tool-policy'
+import {
+  bindRolloutExport,
+  type RolloutExportOptions,
+} from './factories/rollout-export'
 import type { bindSkillCatalog } from './factories/skill-catalog'
 import {
   createToolApprovalWaiter,
@@ -102,6 +128,7 @@ export type CoreBootstrapTools = {
       NonNullable<HarnessCoreDependencies['hooks']>,
       'assembleContext' | 'prepareModelRequest'
     >,
+    bindExpertTaskSetup?: BindExpertTaskSetup,
   ) => Drivers
 } & (
   | {
@@ -130,8 +157,17 @@ export type CoreBootstrapOptions = {
   >
   /** 出站 MCP 由同一 Host 管理接纳、派发和物理 I/O 收尾。 */
   readonly outboundMcp?: ReturnType<typeof createOutboundMcpTools>
+  /** 可选的只读专家目录及原工具作用域。 */
+  readonly experts?: ReturnType<typeof bindExpertCatalog>
+  readonly expertTasks?: ExpertTaskClientOptions
+  /** 受信 Host 发布的独立只读目录。 */
+  readonly pluginCatalog?: PluginCatalog
   /** Boot 为当前 Host 创建一个 controller，并负责其最终排空。 */
   readonly observability?: ObservabilityOptions
+  /** 显式启用 Host 内诊断包导出与下载。 */
+  readonly diagnosticsExport?: DiagnosticExportStoreOptions
+  /** 显式启用公开会话日志导出。 */
+  readonly rolloutExport?: RolloutExportOptions
   readonly hostEpoch: HarnessCoreDependencies['hostEpoch']
   readonly storage: Omit<
     SqliteStorageOptions,
@@ -183,6 +219,11 @@ export interface CoreBootstrap {
     | null
   /** 已授权的目录只读入口，由 Host 生命周期发布。 */
   readonly listModels: ModelListQuery | null
+  readonly readPlugins: PluginsSnapshotQuery | null
+  readonly readDiagnostics: DiagnosticsReadQuery | null
+  readonly exportDiagnostics: DiagnosticsExportQuery | null
+  readonly exportRollout: RolloutExportQuery | null
+  readonly downloadArtifact: ArtifactDownload | null
   readonly readStats: ObservabilityController['readStats']
   /** Core 实际装配的静态 Driver 描述。 */
   readonly driverDescriptors: HarnessCore['driverDescriptors']
@@ -210,6 +251,8 @@ function composeTools(
   hooks: HarnessCoreDependencies['hooks'],
   observability: Observability,
   outboundMcp: CoreBootstrapOptions['outboundMcp'],
+  experts: CoreBootstrapOptions['experts'],
+  expertTasks: ReturnType<typeof bindExpertTasks> | undefined,
 ) {
   const access = tools.ledger
   const external = tools.externalMcp
@@ -263,9 +306,15 @@ function composeTools(
     policy,
     scheduleDeadline,
     resolveScope: (...args) =>
-      outboundMcp?.resolveScope(...args) ?? executor.resolveScope(...args),
+      outboundMcp?.resolveScope(...args) ??
+      experts?.resolveScope(...args) ??
+      expertTasks?.resolveScope(...args) ??
+      executor.resolveScope(...args),
     resolveAction: (...args) =>
-      outboundMcp?.resolveAction(...args) ?? executor.resolveAction(...args),
+      outboundMcp?.resolveAction(...args) ??
+      experts?.resolveAction(...args) ??
+      expertTasks?.resolveAction(...args) ??
+      executor.resolveAction(...args),
     waitForApproval,
     observability,
     ...(hooks ? { hooks } : {}),
@@ -293,9 +342,36 @@ function composeTools(
         assembleContext: hooks.assembleContext.bind(hooks),
         prepareModelRequest: hooks.prepareModelRequest.bind(hooks),
       },
+      expertTasks?.bindTurnSetup,
     ),
     approvals,
   }
+}
+
+function validateCapabilityOwners(options: CoreBootstrapOptions) {
+  const { hostEpoch, experts, outboundMcp, skills, pluginCatalog } = options
+  if (
+    pluginCatalog &&
+    (pluginCatalog.hostEpoch !== hostEpoch ||
+      pluginCatalog.registry !== options.tools?.executor.registry)
+  )
+    throw new Error('插件目录需要同一 Host 的工具注册表')
+  if (options.expertTasks && !experts)
+    throw new Error('远端任务需要同一 Host 的专家目录')
+  if (
+    experts &&
+    (experts.hostEpoch !== hostEpoch ||
+      experts.registry !== options.tools?.executor.registry)
+  )
+    throw new Error('专家目录需要同一 Host 的工具注册表')
+  if (
+    outboundMcp &&
+    (outboundMcp.hostEpoch !== hostEpoch ||
+      outboundMcp.registry !== options.tools?.executor.registry)
+  )
+    throw new Error('出站 MCP 需要同一 Host 的工具注册表')
+  if (skills && (skills.hostEpoch !== hostEpoch || !options.tools))
+    throw new Error('技能目录需要同一 Host 的工具装配')
 }
 
 /** 只在 Host 装配处持有 SQLite 的关闭权。运行依赖借用同一持久化实例。 */
@@ -305,15 +381,11 @@ export async function createCoreBootstrap(
   beforeStorageClose?: () => Promise<void>,
 ): Promise<CoreBootstrap> {
   const { hostEpoch, core, sandbox, subprocess, storage: settings } = options
-  const { outboundMcp, skills } = options
-  if (
-    outboundMcp &&
-    (outboundMcp.hostEpoch !== hostEpoch ||
-      outboundMcp.registry !== options.tools?.executor.registry)
-  )
-    throw new Error('出站 MCP 需要同一 Host 的工具注册表')
-  if (skills && (skills.hostEpoch !== hostEpoch || !options.tools))
-    throw new Error('技能目录需要同一 Host 的工具装配')
+  const { outboundMcp, experts, skills, pluginCatalog } = options
+  validateCapabilityOwners(options)
+  const readPlugins = pluginCatalog
+    ? bindPluginSnapshot(pluginCatalog, core.callerAccess)
+    : null
   const clock = { now: core.clock.now.bind(core.clock) }
   const scheduleDeadline = core.scheduleDeadline.bind(core)
   const storage = await createSqliteStorage({
@@ -333,12 +405,53 @@ export async function createCoreBootstrap(
   })
   const { persistence } = storage
   let controller: ObservabilityController | undefined
+  let rolloutExport: ReturnType<typeof bindRolloutExport> | undefined
+  let diagnosticExports:
+    | ReturnType<typeof createDiagnosticExportStore>
+    | undefined
+  let expertTasks: ReturnType<typeof bindExpertTasks> | undefined
   try {
     const diagnostics = createObservabilityController(
       options.observability,
       clock.now,
     )
     controller = diagnostics
+    const recent = diagnostics.readRecentDiagnostics
+    const readDiagnostics = recent
+      ? bindDiagnosticsRead(core.callerAccess, persistence, recent)
+      : null
+    if (options.diagnosticsExport && !recent)
+      throw new Error('诊断导出需要启用本地 Thread 诊断窗口')
+    diagnosticExports = options.diagnosticsExport
+      ? createDiagnosticExportStore(options.diagnosticsExport, clock.now)
+      : undefined
+    const diagnosticExport =
+      recent && diagnosticExports
+        ? bindDiagnosticsExport(
+            core.callerAccess,
+            persistence,
+            recent,
+            diagnosticExports,
+          )
+        : undefined
+    if (options.rolloutExport)
+      rolloutExport = bindRolloutExport(
+        core.callerAccess,
+        persistence,
+        options.rolloutExport,
+        clock.now,
+      )
+    const downloadArtifact = combineArtifactDownloads(
+      diagnosticExport?.download,
+      rolloutExport?.download,
+    )
+    if (options.expertTasks)
+      expertTasks = experts?.bindTasks({
+        persistence,
+        client: options.expertTasks,
+        now: clock.now,
+      })
+    const remoteTasks = expertTasks
     const { drivers, approvals, mcp } = options.tools
       ? composeTools(
           options.tools,
@@ -349,6 +462,8 @@ export async function createCoreBootstrap(
           core.hooks,
           diagnostics.observability,
           outboundMcp,
+          experts,
+          remoteTasks,
         )
       : { drivers: options.drivers, approvals: null, mcp: null }
     const checkStartup = core.checkStartup.bind(core)
@@ -405,6 +520,10 @@ export async function createCoreBootstrap(
     const baseAdmission = skills
       ? skills.bindAdmission(resolve.resolveAdmissionPlan)
       : resolve.resolveAdmissionPlan
+    const expertAdmission =
+      experts?.bindAdmission(baseAdmission) ?? baseAdmission
+    const taskAdmission =
+      remoteTasks?.bindAdmission(expertAdmission) ?? expertAdmission
     const runtime = createHarnessCore({
       ...runtimeCore,
       observability: diagnostics.observability,
@@ -415,7 +534,7 @@ export async function createCoreBootstrap(
       scheduleDeadline,
       resolveBinding: core.resolveBinding.bind(core),
       resolveAdmissionPlan:
-        outboundMcp?.bindAdmission(baseAdmission) ?? baseAdmission,
+        outboundMcp?.bindAdmission(taskAdmission) ?? taskAdmission,
       resolveOwnerScope: core.resolveOwnerScope.bind(core),
       authorizeDispatch: core.authorizeDispatch.bind(core),
       verifySettlement: core.verifySettlement.bind(core),
@@ -439,12 +558,15 @@ export async function createCoreBootstrap(
       core.hooks ||
       mcp ||
       outboundMcp ||
+      experts ||
       sandbox ||
       subprocess
         ? createShutdownTask(async () => {
             // 观察者独立于 Turn 结算，但必须在插件及 SQLite 释放前确认退出。
             await mcp?.drain()
             await outboundMcp?.drain()
+            await experts?.drain()
+            await remoteTasks?.drain()
             await core.hooks?.drain()
             await sandbox?.drain()
             await subprocess?.drain()
@@ -455,6 +577,11 @@ export async function createCoreBootstrap(
       admitLocalDelegation: runtime.owner.admitLocalDelegation,
       reconcileLocalDelegation: runtime.owner.reconcileLocalDelegation,
       listModels: resolve.listModels,
+      readPlugins,
+      readDiagnostics,
+      exportDiagnostics: diagnosticExport?.create ?? null,
+      exportRollout: rolloutExport?.create ?? null,
+      downloadArtifact,
       externalMcp: mcp?.access ?? null,
       readStats: diagnostics.readStats,
       facade: runtime.facade,
@@ -471,15 +598,25 @@ export async function createCoreBootstrap(
         return task
       },
       stop() {
+        rolloutExport?.stop()
+        diagnosticExports?.stop()
+        pluginCatalog?.stop()
         mcp?.stop()
         outboundMcp?.stop()
+        remoteTasks?.stop()
+        experts?.stop()
         sandbox?.stop()
         subprocess?.stop()
         runtime.owner.stop()
       },
       async shutdown(shutdownOptions) {
+        rolloutExport?.stop()
+        diagnosticExports?.stop()
+        pluginCatalog?.stop()
         mcp?.stop()
         outboundMcp?.stop()
+        remoteTasks?.stop()
+        experts?.stop()
         sandbox?.stop()
         subprocess?.stop()
         const result = await runtime.owner.shutdown(shutdownOptions)
@@ -506,14 +643,23 @@ export async function createCoreBootstrap(
       },
     })
   } catch (cause) {
+    rolloutExport?.stop()
+    diagnosticExports?.stop()
     // 构造阶段还未启动 Core。已取得的 SQLite 资格在这里回收。
     try {
+      pluginCatalog?.stop()
       outboundMcp?.stop()
+      expertTasks?.stop()
+      experts?.stop()
       try {
         // 构造失败时没有已接纳 Turn，连接清理故障不占留 SQLite。
         await storage.owner.close()
       } finally {
-        await outboundMcp?.drain()
+        await Promise.all([
+          outboundMcp?.drain(),
+          experts?.drain(),
+          expertTasks?.drain(),
+        ])
       }
     } catch (cleanup) {
       throw new AggregateError(

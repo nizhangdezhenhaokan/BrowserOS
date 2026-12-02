@@ -1,4 +1,5 @@
 /** Caller 的方法访问入口；授权器由可信 owner 注入，不认证业务参数或执行工具。 */
+
 import type {
   CallerContext,
   ExecutionPrincipal,
@@ -9,6 +10,11 @@ import type {
   RuntimeResult,
 } from '@browseros/harness-core-api/runtime-facade'
 import { ApprovalRespondParamsSchema } from '@browseros/harness-protocol/app/approval'
+import {
+  DiagnosticsExportParamsSchema,
+  type DiagnosticsReadParams,
+  DiagnosticsReadParamsSchema,
+} from '@browseros/harness-protocol/app/diagnostics'
 import {
   EventsReadParamsSchema,
   ThreadSubscribeParamsSchema,
@@ -23,6 +29,14 @@ import {
   type ModelListParams,
   ModelListParamsSchema,
 } from '@browseros/harness-protocol/app/model'
+import {
+  type PluginsSnapshotParams,
+  PluginsSnapshotParamsSchema,
+} from '@browseros/harness-protocol/app/plugins'
+import {
+  type RolloutExportParams,
+  RolloutExportParamsSchema,
+} from '@browseros/harness-protocol/app/rollout'
 import {
   ThreadCreateParamsSchema,
   ThreadListParamsSchema,
@@ -43,6 +57,10 @@ import { captureResult, captureScope } from './service-boundary'
 /** 覆盖 Core 和目录访问方法；恢复资源按写命令处理，订阅准备只申请持久读取。 */
 const methodAccess = Object.freeze({
   'model/list': 'read', // Profile 来自认证 Caller。
+  'plugins/snapshot': 'read',
+  'diagnostics/read': 'read',
+  'diagnostics/export': 'read',
+  'rollout/export': 'read',
   'thread/create': 'write',
   'thread/read': 'read',
   'thread/list': 'read',
@@ -198,6 +216,22 @@ function captureRequest(request: CallerAccessRequest): CallerAccessRequest {
         method: value.method,
         params: ModelListParamsSchema.parse(value.params),
       }
+    case 'plugins/snapshot':
+      return {
+        method: value.method,
+        params: PluginsSnapshotParamsSchema.parse(value.params),
+      }
+    case 'rollout/export':
+      return {
+        method: value.method,
+        params: RolloutExportParamsSchema.parse(value.params),
+      }
+    case 'diagnostics/export':
+    case 'diagnostics/read':
+      return {
+        method: value.method,
+        params: DiagnosticsReadParamsSchema.parse(value.params),
+      }
     case 'thread/create':
       return {
         method: value.method,
@@ -262,6 +296,7 @@ function captureRequest(request: CallerAccessRequest): CallerAccessRequest {
 function targetOf(request: CallerAccessRequest): CallerAccessTarget {
   switch (request.method) {
     case 'model/list':
+    case 'plugins/snapshot':
     case 'thread/create':
     case 'thread/list':
       return { method: request.method, target: {} }
@@ -347,28 +382,109 @@ function captureDecision(decision: CallerAccessDecision): CallerAccessDecision {
   }
 }
 
-/** 目录读取沿用原授权结果核对，解析器不能换读另一个主体或 Profile。 */
-export async function authorizeModelList(
+const scopedReadSchemas = {
+  'model/list': ModelListParamsSchema,
+  'plugins/snapshot': PluginsSnapshotParamsSchema,
+  'diagnostics/read': DiagnosticsReadParamsSchema,
+  'diagnostics/export': DiagnosticsExportParamsSchema,
+  'rollout/export': RolloutExportParamsSchema,
+}
+
+type ScopedReadRequest = Extract<
+  CallerAccessRequest,
+  { method: keyof typeof scopedReadSchemas }
+>
+
+/** 独立控制面读取共同核对原授权结果及调用身份。 */
+async function authorizeScopedRead(
   access: CallerAccessResolver,
   input: CallerContext,
-  params: Readonly<ModelListParams>,
+  requested: ScopedReadRequest,
   options?: RuntimeReadOptions,
-): Promise<RuntimeResult<ExecutionPrincipal>> {
+): Promise<RuntimeResult<PersistenceScope>> {
   const caller = freeze(captureCaller(input))
-  const request = freeze({
-    method: 'model/list' as const,
-    params: ModelListParamsSchema.parse(params),
-  })
+  const request = freeze(captureRequest(requested))
   const reads = captureOptions(options)
   reads?.signal?.throwIfAborted()
   const result = await access.resolve(caller, request, reads)
   reads?.signal?.throwIfAborted()
-  return captureResult(
-    result,
-    (value) =>
-      captureScope(value, caller, request, access.hostEpoch, (_, raw) =>
-        ModelListParamsSchema.parse(raw),
-      ).principal,
+  return captureResult(result, (value) =>
+    captureScope(value, caller, request, access.hostEpoch, (_, raw) =>
+      scopedReadSchemas[requested.method].parse(raw),
+    ),
+  )
+}
+
+export async function authorizeModelList(
+  access: CallerAccessResolver,
+  caller: CallerContext,
+  params: Readonly<ModelListParams>,
+  options?: RuntimeReadOptions,
+): Promise<RuntimeResult<ExecutionPrincipal>> {
+  const result = await authorizeScopedRead(
+    access,
+    caller,
+    { method: 'model/list', params },
+    options,
+  )
+  return result.ok ? { ok: true, value: result.value.principal } : result
+}
+
+export function authorizePluginSnapshot(
+  access: CallerAccessResolver,
+  caller: CallerContext,
+  params: Readonly<PluginsSnapshotParams>,
+  options?: RuntimeReadOptions,
+) {
+  return authorizeScopedRead(
+    access,
+    caller,
+    { method: 'plugins/snapshot', params },
+    options,
+  )
+}
+
+export function authorizeDiagnosticsRead(
+  access: CallerAccessResolver,
+  caller: CallerContext,
+  params: Readonly<DiagnosticsReadParams>,
+  options?: RuntimeReadOptions,
+) {
+  return authorizeScopedRead(
+    access,
+    caller,
+    { method: 'diagnostics/read', params },
+    options,
+  )
+}
+
+/** 导出独立授权，读取窗口的权限不隐含导出权限。 */
+export function authorizeDiagnosticsExport(
+  access: CallerAccessResolver,
+  caller: CallerContext,
+  params: Readonly<DiagnosticsReadParams>,
+  options?: RuntimeReadOptions,
+) {
+  return authorizeScopedRead(
+    access,
+    caller,
+    { method: 'diagnostics/export', params },
+    options,
+  )
+}
+
+/** 会话日志导出单独按目标 Thread 授权。 */
+export function authorizeRolloutExport(
+  access: CallerAccessResolver,
+  caller: CallerContext,
+  params: Readonly<RolloutExportParams>,
+  options?: RuntimeReadOptions,
+) {
+  return authorizeScopedRead(
+    access,
+    caller,
+    { method: 'rollout/export', params },
+    options,
   )
 }
 

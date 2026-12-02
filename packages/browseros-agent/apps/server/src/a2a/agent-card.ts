@@ -1,67 +1,13 @@
-import { z } from 'zod'
+import {
+  AgentCardError,
+  LegacySchema,
+  readCardBytes,
+  V1Schema,
+} from '@browseros/harness-experts/a2a-client/agent-card'
 import { A2AClientError } from './errors'
 import { DefaultAgentCardResolver } from './sdk/client'
 import { isLegacyAgentCard } from './sdk/compat/v0_3/client'
 import { AgentCard } from './sdk/types'
-
-const CommonSchema = z
-  .object({
-    name: z.string().trim().min(1),
-    version: z.string().min(1),
-    description: z.string(),
-    capabilities: z
-      .object({
-        streaming: z.boolean().optional(),
-        pushNotifications: z.boolean().optional(),
-        extendedAgentCard: z.boolean().optional(),
-        extensions: z
-          .array(
-            z
-              .object({
-                uri: z.string().min(1),
-                required: z.boolean().optional(),
-              })
-              .passthrough(),
-          )
-          .optional(),
-      })
-      .passthrough(),
-    defaultInputModes: z.array(z.string().min(1)),
-    defaultOutputModes: z.array(z.string().min(1)),
-    skills: z.array(
-      z
-        .object({
-          id: z.string().min(1),
-          name: z.string().min(1),
-          description: z.string(),
-          tags: z.array(z.string()),
-        })
-        .passthrough(),
-    ),
-    securitySchemes: z
-      .record(z.string(), z.record(z.string(), z.unknown()))
-      .optional(),
-  })
-  .passthrough()
-const V1Schema = CommonSchema.extend({
-  supportedInterfaces: z
-    .array(
-      z
-        .object({
-          url: z.url(),
-          protocolBinding: z.string().min(1),
-          protocolVersion: z.string().min(1),
-          tenant: z.string().optional(),
-        })
-        .passthrough(),
-    )
-    .min(1),
-})
-const LegacySchema = CommonSchema.extend({
-  url: z.url(),
-  protocolVersion: z.string().optional(),
-  preferredTransport: z.string().optional(),
-})
 
 /** Validate wire data before the upstream codecs coerce strings, enums and booleans. */
 export class ValidatedAgentCardResolver extends DefaultAgentCardResolver {
@@ -92,35 +38,13 @@ export async function boundedCardResponse(
   maxBytes = 1_048_576,
 ): Promise<Response> {
   if (!response.ok) return response
-  if (!response.body)
-    throw new A2AClientError(
-      'A2A_INVALID_CARD',
-      'Agent Card response has no body',
-    )
-  const reader = response.body.getReader()
-  const chunks: Uint8Array[] = []
-  let size = 0
+  let bytes: Uint8Array<ArrayBuffer>
   try {
-    while (true) {
-      const chunk = await reader.read()
-      if (chunk.done) break
-      size += chunk.value.byteLength
-      if (size > maxBytes)
-        throw new A2AClientError(
-          'A2A_INVALID_CARD',
-          'Agent Card exceeds the size limit',
-        )
-      chunks.push(chunk.value)
-    }
-  } finally {
-    await reader.cancel().catch(() => {})
-    reader.releaseLock()
-  }
-  const bytes = new Uint8Array(size)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
+    bytes = await readCardBytes(response, maxBytes)
+  } catch (error) {
+    if (error instanceof AgentCardError)
+      throw new A2AClientError('A2A_INVALID_CARD', error.message)
+    throw error
   }
   try {
     JSON.parse(new TextDecoder().decode(bytes))

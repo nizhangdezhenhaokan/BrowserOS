@@ -26,6 +26,10 @@ import {
   createSqliteDelegationRepository,
 } from './repositories/delegation-repository'
 import {
+  createSqliteExpertTaskReader,
+  createSqliteExpertTaskRepository,
+} from './repositories/expert-task-repository'
+import {
   createSqliteItemReader,
   createSqliteItemRepository,
   readSqliteItems,
@@ -90,6 +94,7 @@ export function createSqliteRepositoryViews(
       },
       admissions: createSqliteAdmissionReader(db, scope, context),
       delegations: createSqliteDelegationReader(db, scope, context),
+      expertTasks: createSqliteExpertTaskReader(db, scope, context),
       modelAttempts: createSqliteModelAttemptReader(db, scope, context),
       contextCompactions: createSqliteContextCompactionReader(
         db,
@@ -160,6 +165,12 @@ export function createSqliteRepositoryViews(
             appendedEvents,
           ),
           delegations: createSqliteDelegationReader(db, scope, writeContext),
+          expertTasks: createSqliteExpertTaskReader(db, scope, writeContext),
+          writeExpertTasks: createSqliteExpertTaskRepository(
+            db,
+            scope,
+            writeContext,
+          ),
           insertLocalDelegation: createSqliteDelegationRepository(
             db,
             scope,

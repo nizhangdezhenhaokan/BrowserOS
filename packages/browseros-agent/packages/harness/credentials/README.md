@@ -8,6 +8,8 @@ Boot 将 `model-request` 用途固定于模型接线，复用与 TurnController 
 
 出站 MCP 使用独立的 Server 配置版本受众与 `mcp-request` 用途。Host 能保留原授予的即时有效性检查，实际 HTTP 交换逐次解析凭据。授予或材料版本变化会使原会话失效。 [出站凭据接线](../boot/src/factories/resolve-mcp-credential.ts) · [传输复核](../mcp/src/clients/streamable-http.ts)
 
+A2A Card 发现使用 `a2a-card-discovery` 用途和专家配置版本受众。原凭据授予可在异步 DNS 和解析后复核，实际网络凭据只在发包边界借用。 [接线](../boot/src/factories/resolve-expert-credential.ts)
+
 ## 来源与适配
 
 - DeepSeek Harness `47f943859b` 提取 `credentialRef()` 的符号校验与启动环境的 `lookupKey()`。本地使用自己的类型品牌和固定错误信息，由 Host 限定只读来源；上游 local Provider 依赖 Cordis、YAML 文件、watcher 和多层 `.env` 回退。MIT 许可保留在提取文件中。[引用校验](../../../../../../deepseek-harness/packages/credentials/credentials/src/index.ts#L23) · [环境名称](../../../../../../deepseek-harness/packages/util/launch-environment/src/index.ts#L60) · [来源记录](../../../vendor/deepseek-harness/UPSTREAM.json)
@@ -18,3 +20,9 @@ Boot 将 `model-request` 用途固定于模型接线，复用与 TurnController 
 - 2026-11-29 接入主体及用途解析、撤权和派发前同步复核。服务测试覆盖跨 Profile、主体、用途、授权范围及模型拒绝。Boot 验证同名作用域替换，适配器验证异步检查结束后、`fetch` 之前的撤权。双装配使用本地真实 HTTP/SSE 和合成凭据，验证撤权、同值重授和查询中取消均为零 HTTP 请求，并检查事件、SQLite 请求/结果和诊断的秘密隔离。[服务测试](tests/credential-resolver.test.ts) · [作用域测试](../boot/tests/resolve-model-credential.test.ts) · [双装配验收](../storage/tests/integration/deepseek-provider-sqlite.test.ts)
 
 - 2026-11-30 增加按 Profile、主体、授权范围和 Server 版本隔离的出站 MCP 凭据受众及派发前复核。 [真实 HTTP 与 SQLite](../storage/tests/integration/mcp-client-sqlite.test.ts)
+
+- 2026-11-30 增加专家发现受众，静态与 Cordis 在凭据解析中撤权均验证零 HTTPS 发包。
+
+### 远端专家任务用途
+
+任务凭据按原 Profile、主体、授权范围、策略版本、专家配置版本及 `a2a-task-send`、`a2a-task-read` 或 `a2a-task-cancel` 精确匹配。发现保留独立的 `a2a-card-discovery` 授权。任务 HTTPS 派发前复查凭据的有效性，撤销后新派发需要新的授予。 [CredentialResolver](src/service.ts) · [Boot 适配](../boot/src/factories/resolve-expert-credential.ts)

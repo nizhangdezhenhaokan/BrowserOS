@@ -1,6 +1,10 @@
 ﻿import type { CallerContext } from '@browseros/harness-core-api/execution-context'
 import type {
+  DiagnosticsExportQuery,
+  DiagnosticsReadQuery,
   ModelListQuery,
+  PluginsSnapshotQuery,
+  RolloutExportQuery,
   RuntimeFacade,
   RuntimeResult,
 } from '@browseros/harness-core-api/runtime-facade'
@@ -37,6 +41,10 @@ export type AppRuntime = Pick<
 > &
   Partial<Pick<RuntimeFacade, 'resumeThread' | 'respondApproval'>> & {
     readonly listModels?: ModelListQuery
+    readonly readPlugins?: PluginsSnapshotQuery
+    readonly readDiagnostics?: DiagnosticsReadQuery
+    readonly exportDiagnostics?: DiagnosticsExportQuery
+    readonly exportRollout?: RolloutExportQuery
   }
 
 interface RequestContext {
@@ -125,6 +133,30 @@ export async function dispatchRequest(
       return reply(
         runtime.listModels
           ? await runtime.listModels(caller, params, options)
+          : unsupported,
+      )
+    case 'plugins/snapshot':
+      return reply(
+        runtime.readPlugins
+          ? await runtime.readPlugins(caller, params, options)
+          : unsupported,
+      )
+    case 'rollout/export':
+      return reply(
+        runtime.exportRollout
+          ? await runtime.exportRollout(caller, params, options)
+          : unsupported,
+      )
+    case 'diagnostics/export':
+      return reply(
+        runtime.exportDiagnostics
+          ? await runtime.exportDiagnostics(caller, params, options)
+          : unsupported,
+      )
+    case 'diagnostics/read':
+      return reply(
+        runtime.readDiagnostics
+          ? await runtime.readDiagnostics(caller, params, options)
           : unsupported,
       )
     case 'thread/create':

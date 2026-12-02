@@ -393,6 +393,8 @@ Native Loop 接纳可附带宿主固定的 Skill 目录版本及技能引用。�
 
 当前已实现的是接纳元数据准备，没有持久接纳承诺。现有 turn-admission/Controller 先查既有幂等接纳，避免为重试重新解析已固定配置，再对新请求核对 Thread 绑定/检查点、唯一身份、活跃槽位、权限/Host fencing、父 owner/预算及实际 Driver 可用性，同事务保存事件、公共接纳/投影及所需私有记录后才能执行。失败、提交未知或恢复不能凭这份快照启动 Driver、重做副作用或复活旧 owner。未补入 Model、Context、Executor、默认放行 Policy 或 Storage。
 
+Native Loop 可捕获按 Profile 授权的 A2A 专家目录。只读列表通过原 `ToolExecutor` 及资源授权，过滤已失效的精确条目。 [接纳](src/access/admission-resolver.ts) · [专家目录及工具](../experts/README.md)
+
 ## 静态 Driver 注册与选择
 
 源码：[driver-registry.ts](src/drivers/driver-registry.ts)。窄入口为 `@browseros/harness-core/drivers/driver-registry`，唯一运行时导出为 createDriverRegistry；DriverRegistry 为类型。
@@ -1177,6 +1179,11 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 
 ## 变更记录
 
+### 2026-11-30 出站 A2A 目录读取
+
+在原接纳事务保存专家引用，使用活跃 ToolExecutor 派发证明及逐项资源授权读取列表。 [双装配](../storage/tests/integration/expert-catalog-sqlite.test.ts)
+
+
 ### 2026-11-30 出站 MCP 工具派发
 
 动态工具按固定注册引用解析作用域。出站适配器在原派发证明上标记物理 I/O，复用现有授权、占用和未知结算。 [双装配](../storage/tests/integration/mcp-client-sqlite.test.ts)
@@ -1611,3 +1618,9 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 - 2026-11-29 无 Thread 的外部调用复用工具接纳、排他占用、派发和结算路径，只写私有工具账本。在同一事务核对授权及独立工具预算，回读时验证快照来源和原关联。 [账本](src/persistence/tool-execution-ledger.ts) · [双装配验收与来源](../storage/README.md#无-thread-的外部-mcp-私有审计)
 
 - 2026-11-29 从 Executor 现有入口公开 `toolBoundaryRejection`，供可信文件工具提交与原 intent 绑定的已确认失败或取消。工作区双装配用真实 SQLite 核对原调用的结算状态和空输出。 [Executor](src/tools/tool-executor.ts) · [验证](../storage/tests/integration/workspace-read-sqlite.test.ts)
+
+- 2026-12-01 `ToolRegistry.resolve()` 返回的原注册带私有只读生命周期。静态和 Cordis 都沿原 `dispose()` 在删除精确注册后同步结束该生命周期，供插件快照撤下失效的工具。运行 owner 继续管理已开始调用的结算和排空。 [ToolRegistry](src/tools/tool-registry.ts) · [目录集成](../storage/tests/integration/plugin-catalog-sqlite.test.ts)
+
+- 2026-12-02 将 `diagnostics/export` 登记为按 Thread 单独授权的操作，所需持久化访问范围为读。查询、下载和导出所借用的业务数据均来自 Boot 的授权结果与 SQLite Thread 归属核对。 [Caller 授权](src/access/caller-access.ts)
+
+- 2026-12-02 增加按 Thread 独立授权的 `rollout/export` 访问入口。公开事件边界与必要接纳版本通过已授权 SQLite 读取视图取得。 [Caller 授权](src/access/caller-access.ts)

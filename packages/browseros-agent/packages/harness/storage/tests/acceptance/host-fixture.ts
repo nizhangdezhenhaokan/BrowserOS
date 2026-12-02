@@ -1,5 +1,7 @@
 import { open } from 'node:fs/promises'
+import { EXPERT_TASK_TOOLS } from '@browseros/harness-experts/tools/expert-tasks'
 import { createHarnessWebSocket } from '../../../../../apps/server/src/harness/websocket'
+import { createPluginCatalog } from '../../../boot/src/catalog/plugin-catalog'
 import type {
   HostLifecycle,
   HostRuntimeOptions,
@@ -12,6 +14,12 @@ import type {
 } from '../../../core/src/hooks/hook-types'
 import { checkCommittedTurn } from '../fixtures/committed-turn'
 import { fixtureAgentDefinitionId } from '../fixtures/core-sqlite-harness'
+import {
+  attachFixtureExperts,
+  expertId,
+  expertTool,
+  readExpertTaskBindings,
+} from '../fixtures/expert-catalog'
 import { type loopFixture, modelFixture } from '../fixtures/native-loop'
 import { mcpLoopFixture, mcpTool } from '../fixtures/outbound-mcp'
 
@@ -35,24 +43,96 @@ export async function runC6Host(
   const token = process.env.HARNESS_C6_TOKEN
   const mcpEndpoint = process.env.HARNESS_C6_MCP_ENDPOINT
   const mcpKey = process.env.HARNESS_C6_MCP_KEY
-  if (!path || !token || !mcpEndpoint || !mcpKey)
-    throw new Error('C6 Host 需要新库路径、出站 MCP 地址和测试凭据')
+  const cardUrl = process.env.HARNESS_C6_EXPERT_CARD
+  const ca = process.env.HARNESS_C6_EXPERT_CA
+  const expertKey = process.env.HARNESS_C6_EXPERT_KEY
+  const taskKey = process.env.HARNESS_C6_EXPERT_TASK_KEY
+  if (
+    !path ||
+    !token ||
+    !mcpEndpoint ||
+    !mcpKey ||
+    !cardUrl ||
+    !ca ||
+    !expertKey ||
+    !taskKey
+  )
+    throw new Error('C6 Host 需要数据库、出站 MCP 和专家测试连接')
   await (await open(path, 'wx')).close()
   const hostEpoch = crypto.randomUUID()
   const model = modelFixture({
-    finalStep: 4,
-    toolName: (step) => (step === 3 ? mcpTool : 'echo-count'),
-    argumentsText: (step) =>
-      step === 3 ? '{"note":"compiled evidence"}' : String(step),
+    finalStep: 8,
+    toolName: (step) => {
+      if (step === 3) return mcpTool
+      if (step === 4) return expertTool
+      if (step === 5) return EXPERT_TASK_TOOLS.send.name
+      if (step === 6) return EXPERT_TASK_TOOLS.read.name
+      if (step === 7) return EXPERT_TASK_TOOLS.cancel.name
+      return 'echo-count'
+    },
+    argumentsText: (step) => {
+      if (step === 3) return '{"note":"compiled evidence"}'
+      if (step === 4) return '{}'
+      if (step === 5)
+        return JSON.stringify({ expertId, text: 'compiled evidence' })
+      if (step === 6 || step === 7) {
+        const task = readExpertTaskBindings(path)[0]
+        if (!task?.observation) throw new Error('缺少已提交的专家任务绑定')
+        return JSON.stringify({ taskId: task.taskId })
+      }
+      return String(step)
+    },
   })
-  const { fixture, bootstrap, remote } = mcpLoopFixture(
-    path,
-    model,
-    hostEpoch,
-    composition,
-    mcpEndpoint,
-    mcpKey,
+  let directory: ReturnType<typeof attachFixtureExperts>
+  const {
+    fixture,
+    bootstrap: mcpBootstrap,
+    remote,
+  } = mcpLoopFixture(path, model, hostEpoch, composition, mcpEndpoint, mcpKey, {
+    bindTurnSetup: (base) =>
+      directory.experts.bindTurnSetup(async (request, signal) => {
+        const setup = await base(request, signal)
+        return {
+          ...setup,
+          modelLimits: { ...setup.modelLimits, maxRequestBytes: 16384 },
+          toolLimits: {
+            ...setup.toolLimits,
+            maxArgumentsBytes: 256,
+            maxModelContentBytes: 4096,
+            maxResultBytes: 8192,
+          },
+          assembly: {
+            ...setup.assembly,
+            limits: {
+              ...setup.assembly.limits,
+              maxTools: 6,
+              maxMessages: 24,
+              maxInputBytes: 16384,
+            },
+          },
+        }
+      }),
+  })
+  directory = attachFixtureExperts(
+    fixture,
+    mcpBootstrap,
+    {
+      cardUrl,
+      ca,
+      key: expertKey,
+    },
+    { tasks: { key: taskKey } },
   )
+  const { bootstrap } = directory
+  const { registry, definition } = fixture.tool
+  const pluginCatalog = createPluginCatalog({
+    hostEpoch,
+    registry,
+    canReadPlugin: ({ principal }) =>
+      principal.profileId === fixture.own.profileId &&
+      principal.subjectId === fixture.own.subjectId,
+    canReadTool: () => true,
+  })
   const diagnostics: HookDiagnostic['code'][] = []
   const hooks = createHookRegistry({
     hostEpoch,
@@ -100,7 +180,16 @@ export async function runC6Host(
     {
       bootstrap: {
         ...bootstrap,
-        core: { ...bootstrap.core, hooks },
+        pluginCatalog,
+        observability: { ...bootstrap.observability, recentDiagnostics: {} },
+        diagnosticsExport: {},
+        rolloutExport: {},
+        core: {
+          ...bootstrap.core,
+          hooks,
+          // 验收在原 MCP Turn 中多读一次专家目录，保留原生产限额。
+          limits: { ...bootstrap.core.limits, maxAssistantItems: 8 },
+        },
       },
       controlPlane: transport,
       startupRollbackTimeoutMs: 5000,
@@ -113,8 +202,22 @@ export async function runC6Host(
   })
   let shutdown: Awaited<ReturnType<HostLifecycle['shutdown']>>
   try {
+    // 同一个目录绑定静态注册或 Cordis Fiber 注册，只在实际工具就绪后发布。
+    const registered = registry.find(definition.scopeId, definition.toolName)
+    if (!registered) throw new Error('C6 缺少目录工具的原注册')
+    pluginCatalog.publish(fixture.own.profileId, 1, [
+      {
+        pluginId: 'fixture-tool',
+        displayName: 'Fixture tools',
+        apiVersion: 1,
+        version: '1.0.0',
+        ownerId: registered.ownerId,
+        tools: [registered],
+      },
+    ])
     await host.start()
     await remote.refresh(AbortSignal.timeout(5000))
+    await directory.refresh(AbortSignal.timeout(5000))
     const { kind, capabilities } = await fixture.driver
     console.log(
       JSON.stringify({
@@ -139,7 +242,6 @@ export async function runC6Host(
   }
   if (shutdown.status !== 'stopped')
     throw new Error(`C6 Host 关闭未完成: ${shutdown.reason}`)
-  const { registry, definition } = fixture.tool
   if (
     composition === 'cordis' &&
     registry.find(definition.scopeId, definition.toolName)

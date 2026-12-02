@@ -1,0 +1,14 @@
+{
+  "name": "@browseros/a2a-wire",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "exports": {
+    "./protojson": "./src/protojson.ts",
+    "./pb/a2a": "./src/pb/a2a.ts"
+  }
+}

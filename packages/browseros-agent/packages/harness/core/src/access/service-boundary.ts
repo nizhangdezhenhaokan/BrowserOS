@@ -109,6 +109,10 @@ export function captureScope(
   if (
     ![
       'model/list',
+      'plugins/snapshot',
+      'diagnostics/read',
+      'diagnostics/export',
+      'rollout/export',
       'thread/create',
       'thread/read',
       'thread/list',

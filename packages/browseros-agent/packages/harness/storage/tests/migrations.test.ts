@@ -43,7 +43,7 @@ const memory = {
   journalMode: 'wal',
   busyTimeoutMs: 0,
 } as const
-const latestVersion = 11n
+const latestVersion = 12n
 
 function readHeader({ db }: SqliteConnection) {
   return {
@@ -80,6 +80,7 @@ test('首次建库后重开，业务数据和版本均保留', async () => {
         ['harness_context_compactions'],
         ['harness_delegations'],
         ['harness_events'],
+        ['harness_expert_tasks'],
         ['harness_host_ownership'],
         ['harness_items'],
         ['harness_model_attempts'],

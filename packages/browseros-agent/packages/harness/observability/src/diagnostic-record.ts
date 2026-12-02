@@ -3,61 +3,22 @@ import { createHash } from 'node:crypto'
 import type {
   DiagnosticRecord,
   MetricSample,
-  ObservationOperation,
 } from '@browseros/harness-core-api/ports/observability'
 import { DriverKindSchema } from '@browseros/harness-protocol/app/capabilities'
+import {
+  DiagnosticIdentitySchema,
+  DiagnosticLevelSchema,
+  DiagnosticOperationSchema,
+  DiagnosticStateSchema,
+} from '@browseros/harness-protocol/app/diagnostics'
 import { HARNESS_EVENT_SCHEMA_VERSION } from '@browseros/harness-protocol/events/envelope'
 import { z } from 'zod'
 
-const operations = z.enum([
-  'host/start',
-  'host/shutdown',
-  'turn/admit',
-  'turn/execute',
-  'turn/cancel',
-  'turn/commit',
-  'context/assemble',
-  'context/compact',
-  'model/prepare',
-  'model/request',
-  'tool/prepare',
-  'tool/policy',
-  'tool/approval',
-  'tool/dispatch',
-  'tool/commit',
-  'native/request',
-  'remote/wait',
-  'events/deliver',
-  'persistence/read',
-  'persistence/write',
-  'observer/export',
-] satisfies ObservationOperation[])
-const level = z.enum(['debug', 'info', 'warn', 'error'])
 const outcome = z.enum(['ok', 'error', 'cancelled', 'indeterminate'])
-const states = new Set([
-  'created',
-  'running',
-  'cancelling',
-  'completed',
-  'failed',
-  'cancelled',
-  'interrupted',
-  'requested',
-  'faulted',
-  'dispatched',
-  'succeeded',
-  'denied',
-  'indeterminate',
-  'unconfirmed',
-])
+const states = new Set<string>(DiagnosticStateSchema.options)
 const count = z.int().nonnegative()
 const positive = z.int().positive()
-// ID 来自已认证的执行边界。限制长度及字符集，拒绝路径、控制符及任意正文。
-const id = z
-  .string()
-  .min(1)
-  .max(160)
-  .pipe(z.string().regex(/^[A-Za-z0-9_.:@-]+$/))
+const id = DiagnosticIdentitySchema
 const principal = z.object({ profileId: id, subjectId: id })
 const execution = z.object({ threadId: id, turnId: id, agentInstanceId: id })
 const lineage = z.discriminatedUnion('type', [
@@ -144,7 +105,7 @@ const eventReference = z.object({
 })
 
 export function diagnosticRecord(input: DiagnosticRecord): DiagnosticRecord {
-  const operation = operations.parse(input.operation)
+  const operation = DiagnosticOperationSchema.parse(input.operation)
   const captured = context.parse(input.context)
   const event = eventReference.nullable().parse(input.event)
   if (event) {
@@ -167,7 +128,7 @@ export function diagnosticRecord(input: DiagnosticRecord): DiagnosticRecord {
   const message = input.message
   return {
     observedAt: count.parse(input.observedAt),
-    level: level.parse(input.level),
+    level: DiagnosticLevelSchema.parse(input.level),
     operation,
     context: captured,
     event,
@@ -193,7 +154,7 @@ const metric = z.discriminatedUnion('name', [
   z.object({
     name: z.literal('operation.duration'),
     ...latency,
-    labels: z.object({ operation: operations, outcome }),
+    labels: z.object({ operation: DiagnosticOperationSchema, outcome }),
   }),
   z.object({
     name: z.enum([

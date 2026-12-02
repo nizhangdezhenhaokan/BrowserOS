@@ -125,6 +125,10 @@ type RuntimeCall<TMethod extends RuntimeMethod> = (
 type RuntimeReadCall<
   TMethod extends
     | 'model/list'
+    | 'plugins/snapshot'
+    | 'diagnostics/read'
+    | 'diagnostics/export'
+    | 'rollout/export'
     | Extract<
         RuntimeMethod,
         | 'thread/read'
@@ -141,6 +145,10 @@ type RuntimeReadCall<
 
 /** Boot 的可选目录读取沿用同一个 Caller、取消和业务结果契约。 */
 export type ModelListQuery = RuntimeReadCall<'model/list'>
+export type PluginsSnapshotQuery = RuntimeReadCall<'plugins/snapshot'>
+export type DiagnosticsReadQuery = RuntimeReadCall<'diagnostics/read'>
+export type DiagnosticsExportQuery = RuntimeReadCall<'diagnostics/export'>
+export type RolloutExportQuery = RuntimeReadCall<'rollout/export'>
 
 /**
  * 注入 App Server/领域服务的 Core 门面；可信 caller 与业务参数分开传入。

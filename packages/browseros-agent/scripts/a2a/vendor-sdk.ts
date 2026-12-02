@@ -7,6 +7,11 @@ const source = resolve(process.argv[2] ?? '')
 if (!process.argv[2])
   throw new Error('Usage: bun scripts/a2a/vendor-sdk.ts <sdk-checkout>')
 const destination = resolve(import.meta.dir, '../../apps/server/src/a2a/sdk')
+const sharedCodec = resolve(import.meta.dir, '../../packages/a2a-wire')
+const sharedFiles = {
+  'types/protojson.ts': 'src/protojson.ts',
+  'types/pb/a2a.ts': 'src/pb/a2a.ts',
+} as Readonly<Record<string, string>>
 const upstream = JSON.parse(
   await readFile(join(source, 'package.json'), 'utf8'),
 )
@@ -73,12 +78,22 @@ const patches: Record<string, [string, string, string]> = {
   ],
 }
 for (const file of files.sort()) {
-  const target = join(destination, file)
+  const shared = sharedFiles[file]
+  const target = shared ? join(sharedCodec, shared) : join(destination, file)
   await mkdir(dirname(target), { recursive: true })
   await copyFile(join(source, 'src', file), target)
   hashes[file] = createHash('sha256')
     .update(await readFile(target))
     .digest('hex')
+  if (shared) {
+    const wrapper = shared.slice('src/'.length, -'.ts'.length)
+    const wrapperPath = join(destination, file)
+    await mkdir(dirname(wrapperPath), { recursive: true })
+    await writeFile(
+      wrapperPath,
+      `export * from '@browseros/a2a-wire/${wrapper}'\n`,
+    )
+  }
   if (patches[file]) {
     const [before, after, reason] = patches[file]
     const content = await readFile(target, 'utf8')
@@ -100,6 +115,7 @@ for (const file of ['LICENSE', 'README.md']) {
     join(destination, file === 'README.md' ? 'README.upstream.md' : file),
   )
 }
+await copyFile(join(source, 'LICENSE'), join(sharedCodec, 'LICENSE'))
 await copyFile(
   join(source, 'package.json'),
   join(destination, 'package.upstream.json'),
@@ -116,6 +132,12 @@ await writeFile(
         'HTTP client (JSON-RPC, REST, SSE), shared types/errors/signatures, opt-in v0.3 compatibility',
       files: hashes,
       patchedFiles,
+      sharedCodecFiles: Object.fromEntries(
+        Object.entries(sharedFiles).map(([file, target]) => [
+          file,
+          `packages/a2a-wire/${target}`,
+        ]),
+      ),
     },
     null,
     2,

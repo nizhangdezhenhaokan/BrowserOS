@@ -266,6 +266,7 @@
         "@ai-sdk/openai": "^4.0.0",
         "@ai-sdk/openai-compatible": "^3.0.40",
         "@ai-sdk/provider": "^4.0.0",
+        "@browseros/a2a-wire": "workspace:*",
         "@browseros/acpx-ai-provider": "workspace:*",
         "@browseros/browser-core": "workspace:*",
         "@browseros/browser-mcp": "workspace:*",
@@ -273,6 +274,7 @@
         "@browseros/harness-app-server": "workspace:*",
         "@browseros/harness-boot": "workspace:*",
         "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-experts": "workspace:*",
         "@browseros/harness-fs": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
         "@browseros/shared": "workspace:*",
@@ -324,6 +326,10 @@
     "crates/harness-integrations": {
       "name": "@browseros/harness-integrations-rust",
       "version": "0.0.0",
+    },
+    "packages/a2a-wire": {
+      "name": "@browseros/a2a-wire",
+      "version": "0.1.0",
     },
     "packages/acpx-ai-provider": {
       "name": "@browseros/acpx-ai-provider",
@@ -424,6 +430,7 @@
         "@browseros/harness-core": "workspace:*",
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-credentials": "workspace:*",
+        "@browseros/harness-experts": "workspace:*",
         "@browseros/harness-mcp": "workspace:*",
         "@browseros/harness-models": "workspace:*",
         "@browseros/harness-observability": "workspace:*",
@@ -490,6 +497,16 @@
       "version": "0.1.0",
       "dependencies": {
         "@browseros/harness-core-api": "workspace:*",
+      },
+    },
+    "packages/harness/experts": {
+      "name": "@browseros/harness-experts",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/a2a-wire": "workspace:*",
+        "@browseros/harness-context": "workspace:*",
+        "@browseros/harness-core-api": "workspace:*",
+        "zod": "4.5.2",
       },
     },
     "packages/harness/fs": {
@@ -561,6 +578,7 @@
       },
       "devDependencies": {
         "@browseros/harness-credentials": "workspace:*",
+        "@browseros/harness-experts": "workspace:*",
         "@browseros/harness-fs": "workspace:*",
         "@browseros/harness-models": "workspace:*",
         "@browseros/harness-sandbox": "workspace:*",
@@ -851,6 +869,8 @@
 
     "@braintree/sanitize-url": ["@braintree/sanitize-url@7.1.2", "https://registry.npmmirror.com/@braintree/sanitize-url/-/sanitize-url-7.1.2.tgz", {}, "sha512-jigsZK+sMF/cuiB7sERuo9V7N9jx+dhmHHnQyDSVdpZwVutaBu7WvNYqMDLSgFgfB30n452TP3vjDAvFC973mA=="],
 
+    "@browseros/a2a-wire": ["@browseros/a2a-wire@workspace:packages/a2a-wire"],
+
     "@browseros/acpx-ai-provider": ["@browseros/acpx-ai-provider@workspace:packages/acpx-ai-provider"],
 
     "@browseros/agent-mcp-manager": ["@browseros/agent-mcp-manager@workspace:packages/agent-mcp-manager"],
@@ -906,6 +926,8 @@
     "@browseros/harness-core-api": ["@browseros/harness-core-api@workspace:packages/harness/core-api"],
 
     "@browseros/harness-credentials": ["@browseros/harness-credentials@workspace:packages/harness/credentials"],
+
+    "@browseros/harness-experts": ["@browseros/harness-experts@workspace:packages/harness/experts"],
 
     "@browseros/harness-fs": ["@browseros/harness-fs@workspace:packages/harness/fs"],
 

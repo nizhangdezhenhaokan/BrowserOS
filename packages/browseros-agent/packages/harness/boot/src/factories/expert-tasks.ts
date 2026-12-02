@@ -1,0 +1,554 @@
+import { isDeepStrictEqual } from 'node:util'
+import { contextDigest } from '@browseros/harness-context/data'
+import type { AdmissionPlanResolver } from '@browseros/harness-core/access/admission-resolver'
+import type { NativeLoopDriverDependencies } from '@browseros/harness-core/drivers/native-loop-driver'
+import type { ScopeRegistry } from '@browseros/harness-core/scopes/scope-registry'
+import {
+  activeToolDispatch,
+  type ToolExecutorDependencies,
+  toolBoundaryRejection,
+} from '@browseros/harness-core/tools/tool-executor'
+import type { ToolRegistry } from '@browseros/harness-core/tools/tool-registry'
+import {
+  type ExpertTaskAction,
+  isTerminalExpertTask,
+  type RemoteTaskBinding,
+  type RemoteTaskRepository,
+} from '@browseros/harness-core-api/ports/expert-task'
+import type {
+  HarnessPersistence,
+  PersistenceScope,
+} from '@browseros/harness-core-api/ports/persistence'
+import type {
+  ToolInvocationIntent,
+  ToolOutput,
+} from '@browseros/harness-core-api/ports/tool-executor'
+import {
+  type ExpertTaskClientOptions,
+  exchangeExpertTask,
+} from '@browseros/harness-experts/a2a-client/task'
+import {
+  EXPERT_RESOURCE_NAMESPACE,
+  type ExpertCatalog,
+  expertReference,
+} from '@browseros/harness-experts/registry/catalog'
+import {
+  EXPERT_TASK_NAMESPACE,
+  EXPERT_TASK_OUTPUT_SCHEMA,
+  EXPERT_TASK_TOOLS,
+  taskArguments,
+} from '@browseros/harness-experts/tools/expert-tasks'
+
+export type BindExpertTaskSetup = (
+  base: NativeLoopDriverDependencies['resolveTurnSetup'],
+) => NativeLoopDriverDependencies['resolveTurnSetup']
+
+function persistenceScope<A extends 'read' | 'write'>(
+  { hostEpoch, principal, authorization }: ToolInvocationIntent['context'],
+  access: A,
+) {
+  const { scopeId, policyRevision } = authorization
+  return {
+    hostEpoch,
+    principal,
+    authorization: { scopeId, policyRevision },
+    access,
+  }
+}
+
+async function commitTask(
+  persistence: HarnessPersistence,
+  scope: Extract<PersistenceScope, { access: 'write' }>,
+  expected: RemoteTaskBinding,
+  work: (repository: RemoteTaskRepository) => Promise<boolean>,
+  signal: AbortSignal,
+) {
+  const result = await persistence.write(
+    scope,
+    async ({ writeExpertTasks }) => {
+      const changed = !!writeExpertTasks && (await work(writeExpertTasks))
+      return { action: changed ? 'commit' : 'rollback', value: changed }
+    },
+    { signal },
+  )
+  if (result.status === 'committed') return result.value
+  if (result.status !== 'indeterminate') return false
+  // 使用同一条绑定和写入版本，只读核对原提交，绝不重做写入或网络操作。
+  return persistence.read(
+    { ...scope, access: 'read' },
+    async ({ expertTasks }) =>
+      isDeepStrictEqual(
+        await expertTasks?.find(expected.threadId, expected.taskId),
+        expected,
+      ),
+    { signal: AbortSignal.timeout(3000) },
+  )
+}
+
+function taskOutput(
+  action: ExpertTaskAction,
+  taskId: string,
+  { text, observation }: Awaited<ReturnType<typeof exchangeExpertTask>>,
+  limits: ToolInvocationIntent['limits'],
+): ToolOutput {
+  const value = {
+    source: 'external-agent-data',
+    text: text,
+    ...(observation.type === 'task'
+      ? {
+          kind: 'task',
+          taskId: taskId,
+          state: observation.state,
+        }
+      : { kind: 'message' }),
+  }
+  const output: ToolOutput = {
+    value,
+    modelContent: [{ type: 'text', text: JSON.stringify(value) }],
+    artifactIds: [],
+    delegation: null,
+    effects: {
+      coverage: action === 'read' ? 'complete' : 'unknown',
+      resources: [],
+    },
+  }
+  if (
+    Buffer.byteLength(JSON.stringify(output)) > limits.maxResultBytes ||
+    Buffer.byteLength(JSON.stringify(output.modelContent)) >
+      limits.maxModelContentBytes
+  )
+    throw new Error('远端任务结果超出本轮限额')
+  return output
+}
+
+export function bindExpertTasks(
+  catalog: ExpertCatalog,
+  registry: ToolRegistry,
+  scopes: Pick<ScopeRegistry, 'resolve'>,
+  {
+    persistence,
+    client,
+    now,
+  }: {
+    readonly persistence: HarnessPersistence
+    readonly client: ExpertTaskClientOptions
+    readonly now: () => number
+  },
+) {
+  const lifetime = new AbortController()
+  const pending = new Set<Promise<ToolOutput>>()
+  const managing = new Set<string>()
+  const ownerId = crypto.randomUUID()
+  const actions = ['send', 'read', 'cancel'] as const
+
+  function resolveAction(
+    action: ExpertTaskAction,
+    args: ToolInvocationIntent['arguments'],
+    context: ToolInvocationIntent['context'],
+  ) {
+    const target = taskArguments(action, args)
+    if (
+      !target ||
+      lifetime.signal.aborted ||
+      context.hostEpoch !== catalog.hostEpoch
+    )
+      return
+    const resource = context.resources.references.find(
+      ({ namespace, resourceId }) => {
+        if (target.action !== 'send') return namespace === EXPERT_TASK_NAMESPACE
+        if (namespace !== EXPERT_RESOURCE_NAMESPACE) return false
+        const reference = expertReference(resourceId)
+        if (!reference || reference.expertId !== target.expertId) return false
+        const route = catalog.resolveTask(context, reference)
+        return !!route && client.isAllowed(context, route, 'send') === true
+      },
+    )
+    return resource
+      ? { effects: EXPERT_TASK_TOOLS[action].effects, resources: [resource] }
+      : undefined
+  }
+
+  function captureIntent(
+    action: ExpertTaskAction,
+    intent: ToolInvocationIntent,
+    signal: AbortSignal,
+  ) {
+    const proof = activeToolDispatch(intent)
+    const { origin, context } = intent
+    const args = taskArguments(action, intent.arguments)
+    const reference = intent.resources[0]
+    const manager = context.resources.references.find(
+      ({ namespace }) => namespace === EXPERT_TASK_NAMESPACE,
+    )
+    if (
+      !proof ||
+      !args ||
+      !reference ||
+      !manager ||
+      origin.source !== 'model' ||
+      intent.resources.length !== 1 ||
+      !isDeepStrictEqual(
+        resolveAction(action, intent.arguments, context)?.resources,
+        intent.resources,
+      )
+    )
+      throw new Error('远端任务调用绑定无效')
+
+    const ownerTarget = {
+      hostEpoch: context.hostEpoch,
+      principal: context.principal,
+      execution: origin.turn,
+      resourceScopeId: context.resources.scopeId,
+    }
+    const owner = scopes.resolve(ownerTarget)
+    const current = () =>
+      !!owner &&
+      !signal.aborted &&
+      now() < proof.expiresAt &&
+      activeToolDispatch(intent) === proof &&
+      scopes.resolve(ownerTarget) === owner
+    if (!current()) throw new Error('远端任务所有权已失效')
+    return {
+      args,
+      context,
+      origin,
+      manager,
+      reference,
+      proof,
+      current,
+      scope: persistenceScope(context, 'write'),
+    }
+  }
+
+  async function prepareSend(
+    captured: ReturnType<typeof captureIntent>,
+    text: string,
+    signal: AbortSignal,
+  ) {
+    const { context, origin, manager, reference, proof, scope } = captured
+    const expert = expertReference(reference.resourceId)
+    const route = expert && catalog.resolveTask(context, expert)
+    if (!route) throw new Error('远端任务版本不可用')
+    const binding: RemoteTaskBinding = {
+      taskId: crypto.randomUUID(),
+      ...context.principal,
+      threadId: origin.turn.threadId,
+      agentInstanceId: origin.turn.agentInstanceId,
+      turnId: origin.turn.turnId,
+      managerResourceId: manager.resourceId,
+      itemId: origin.itemId,
+      invocationId: proof.snapshot.invocationId,
+      claimRevision: proof.snapshot.revision,
+      messageId: crypto.randomUUID(),
+      route,
+      revision: crypto.randomUUID(),
+      observation: null,
+    }
+    if (
+      !(await commitTask(
+        persistence,
+        scope,
+        binding,
+        (repository) => repository.reserve(binding),
+        signal,
+      ))
+    )
+      throw new Error('远端任务提交占用未确认')
+    return {
+      binding,
+      request: { action: 'send' as const, messageId: binding.messageId, text },
+    }
+  }
+
+  async function prepareManagement(
+    captured: ReturnType<typeof captureIntent>,
+    action: 'read' | 'cancel',
+    taskId: string,
+    signal: AbortSignal,
+  ) {
+    const { origin, context, manager } = captured
+    const binding = await persistence.read(
+      persistenceScope(context, 'read'),
+      async ({ expertTasks }) =>
+        expertTasks?.find(origin.turn.threadId, taskId),
+      { signal },
+    )
+    const task = binding?.observation
+    if (
+      !binding ||
+      binding.managerResourceId !== manager.resourceId ||
+      task?.type !== 'task' ||
+      (action === 'cancel' && isTerminalExpertTask(task.state))
+    )
+      throw new Error('远端任务句柄不可用')
+    return { binding, request: { action, task } }
+  }
+
+  async function execute(
+    action: ExpertTaskAction,
+    intent: ToolInvocationIntent,
+    originalSignal: AbortSignal,
+  ): Promise<ToolOutput> {
+    const signal = AbortSignal.any([originalSignal, lifetime.signal])
+    let dispatched = false
+    let managementKey: string | undefined
+    try {
+      const captured = captureIntent(action, intent, signal)
+      const { args, context, proof, current, scope } = captured
+      if (args.action !== 'send') {
+        const key = JSON.stringify([
+          context.principal.profileId,
+          context.principal.subjectId,
+          captured.origin.turn.threadId,
+          args.taskId,
+        ])
+        if (managing.has(key)) throw new Error('远端任务已在查询或取消')
+        managing.add(key)
+        managementKey = key
+      }
+      const { binding, request } =
+        args.action === 'send'
+          ? await prepareSend(captured, args.text, signal)
+          : await prepareManagement(captured, args.action, args.taskId, signal)
+      const { route } = binding
+      const result = await exchangeExpertTask(client, {
+        access: context,
+        route,
+        request,
+        signal,
+        revalidate: proof.revalidate,
+        isCurrent: () =>
+          current() &&
+          (args.action !== 'send' ||
+            catalog.resolveTask(context, route) === route),
+        onDispatched() {
+          dispatched = true
+          proof.markEntered()
+        },
+      })
+      const revision = crypto.randomUUID()
+      const updated = { ...binding, revision, observation: result.observation }
+      // 已收到的 Task 标识需要留下，即使并行发生本地 interrupt。
+      if (
+        !(await commitTask(
+          persistence,
+          scope,
+          updated,
+          (repository) =>
+            repository.observe(binding, result.observation, revision),
+          AbortSignal.timeout(3000),
+        ))
+      )
+        throw new Error('远端任务回执提交未确认')
+
+      if (!result.canDeliver()) throw new Error('远端任务结果授权已失效')
+      return taskOutput(action, binding.taskId, result, intent.limits)
+    } catch {
+      if (dispatched) {
+        if (action === 'read' && !signal.aborted)
+          throw toolBoundaryRejection(intent, {
+            status: 'failed',
+            dispatch: 'dispatched',
+            output: null,
+            error: {
+              code: 'expert-task-read-failed',
+              message: '远端任务查询失败',
+            },
+          })
+        throw new Error('远端任务派发后未能确认结果')
+      }
+      throw toolBoundaryRejection(
+        intent,
+        signal.aborted
+          ? {
+              status: 'cancelled',
+              dispatch: 'not-dispatched',
+              output: null,
+              error: null,
+            }
+          : {
+              status: 'failed',
+              dispatch: 'not-dispatched',
+              output: null,
+              error: {
+                code: 'expert-task-unavailable',
+                message: '远端任务调用不可用',
+              },
+            },
+      )
+    } finally {
+      if (managementKey) managing.delete(managementKey)
+    }
+  }
+
+  const entries = actions.map((action) => {
+    const spec = EXPERT_TASK_TOOLS[action]
+    const inputSchema = {
+      type: 'object',
+      additionalProperties: false,
+      properties: spec.properties,
+      required: spec.required,
+    }
+    const registration = registry.register(
+      {
+        toolName: spec.name,
+        description: spec.description,
+        inputSchema,
+        outputSchema: EXPERT_TASK_OUTPUT_SCHEMA,
+        scopeId: ownerId,
+        ownerId,
+        revision: '1',
+        namespace: EXPERT_TASK_NAMESPACE,
+        schemaVersion: 1,
+        effects: spec.effects,
+        requiredCapabilities: [],
+        timeoutMs: 10_000,
+        concurrencyKey: null,
+        idempotency: 'none',
+      },
+      {
+        reportsDispatch: true,
+        execute(intent, signal) {
+          const run = execute(action, intent, signal)
+          pending.add(run)
+          return run.finally(() => pending.delete(run))
+        },
+      },
+    )
+    const definition = {
+      name: spec.name,
+      description: spec.description,
+      inputSchema,
+    }
+    return {
+      registration,
+      action,
+      name: spec.name,
+      contribution: {
+        definition,
+        source: {
+          type: 'tool-definition' as const,
+          toolName: spec.name,
+          revision: '1',
+          digest: contextDigest(definition),
+        },
+      },
+    }
+  })
+  const matches = (
+    reference: ToolInvocationIntent['descriptor']['reference'],
+  ) =>
+    entries.find(({ registration }) =>
+      isDeepStrictEqual(registration.descriptor.reference, reference),
+    )
+
+  return {
+    bindAdmission(resolve: AdmissionPlanResolver): AdmissionPlanResolver {
+      return async (request, signal) => {
+        const result = await resolve(request, signal)
+        if (
+          !result.ok ||
+          result.value.configuration.driver.kind !== 'native-loop'
+        )
+          return result
+        signal.throwIfAborted()
+        const { resources } = result.value
+        return {
+          ok: true,
+          value: {
+            ...result.value,
+            resources: {
+              ...resources,
+              references: [
+                ...resources.references.filter(
+                  ({ namespace }) => namespace !== EXPERT_TASK_NAMESPACE,
+                ),
+                {
+                  namespace: EXPERT_TASK_NAMESPACE,
+                  resourceId: contextDigest([
+                    request.execution.threadId,
+                    result.value.configuration.agent.agentDefinitionId,
+                  ]),
+                },
+              ],
+            },
+          },
+        }
+      }
+    },
+    bindTurnSetup: ((resolve) => async (request, signal) => {
+      const setup = await resolve(request, signal)
+      signal.throwIfAborted()
+      if (
+        lifetime.signal.aborted ||
+        request.context.hostEpoch !== catalog.hostEpoch ||
+        (setup.assembly.tools.length > 0 &&
+          setup.assembly.toolChoice === 'none')
+      )
+        return setup
+      const selected = entries.filter(({ action }) => {
+        if (request.context.authorization.readOnly && action !== 'read')
+          return false
+        return action === 'send'
+          ? request.configuration.driver.experts?.entries.some((reference) => {
+              const route = catalog.resolveTask(request.context, reference)
+              return (
+                !!route &&
+                client.isAllowed(request.context, route, 'send') === true
+              )
+            })
+          : request.context.resources.references.some(
+              ({ namespace }) => namespace === EXPERT_TASK_NAMESPACE,
+            )
+      })
+      if (!selected.length) return setup
+      if (
+        selected.some(
+          ({ name }) =>
+            setup.toolReferences.some(({ toolName }) => toolName === name) ||
+            setup.assembly.tools.some(
+              ({ definition }) => definition.name === name,
+            ),
+        )
+      )
+        throw new Error('远端任务工具与已有贡献重名')
+      return {
+        ...setup,
+        toolReferences: [
+          ...setup.toolReferences,
+          ...selected.map(
+            ({ registration }) => registration.descriptor.reference,
+          ),
+        ],
+        assembly: {
+          ...setup.assembly,
+          tools: [
+            ...setup.assembly.tools,
+            ...selected.map(({ contribution }) => contribution),
+          ],
+          toolChoice: 'auto',
+        },
+      }
+    }) satisfies BindExpertTaskSetup,
+    resolveScope: ((context, origin, reference) =>
+      !lifetime.signal.aborted &&
+      origin.source === 'model' &&
+      context.hostEpoch === catalog.hostEpoch &&
+      context.resources.references.some(
+        ({ namespace }) => namespace === EXPERT_TASK_NAMESPACE,
+      )
+        ? matches(reference)?.registration.descriptor.scopeId
+        : undefined) satisfies ToolExecutorDependencies['resolveScope'],
+    resolveAction: ((registered, args, context) => {
+      const entry = matches(registered.reference)
+      return entry && resolveAction(entry.action, args, context)
+    }) satisfies ToolExecutorDependencies['resolveAction'],
+    stop() {
+      lifetime.abort()
+      for (const { registration } of entries) registration.dispose()
+    },
+    async drain() {
+      await Promise.allSettled(pending)
+    },
+  }
+}

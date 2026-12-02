@@ -108,6 +108,7 @@ export function createSkillCatalog({
       visible(access, candidate)
     )
       return candidate
+    return undefined
   }
 
   return Object.freeze({

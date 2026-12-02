@@ -44,3 +44,9 @@ Host 使用 `createHostLifecycle()` 启动并关闭同一份 Core 和 SQLite。�
 - 2026-11-25 给取消和审批各增加一个连接级保留名额。真实 WebSocket 测试将四个历史请求挂在 Core 授权入口，验证取消和审批可在这些请求释放前提交。 [并发验证](../storage/tests/integration/native-loop-sqlite.test.ts)
 
 - 2026-11-26 接通实际 Driver 能力公告。真实 WebSocket 验证 Native Loop 描述、可用的独立平台审批以及 `thread/resume` 未装配时的协议错误。 [集成测试](../storage/tests/integration/native-loop-sqlite.test.ts)
+
+- 2026-12-02 分派 `diagnostics/read`，复用已认证 Caller 和连接读取消信号。Host 未配置窗口时按现有规则返回 `CAPABILITY_UNSUPPORTED`。 [RPC 分派](src/rpc/dispatch-request.ts) · [WebSocket 与 SQLite 验收](../storage/tests/integration/diagnostics-read-sqlite.test.ts)
+
+- 2026-12-02 接通 `diagnostics/export` RPC，借用原 Caller 与连接取消信号。HTTP 附件在独立 Host 的同一端口交付。 [导出协议](../protocol/src/app/diagnostics.ts) · [双装配](../storage/tests/integration/diagnostics-export-sqlite.test.ts)
+
+- 2026-12-02 分派 `rollout/export`，沿用 Caller、读操作信号和业务错误。服务未启用时返回 `CAPABILITY_UNSUPPORTED`。 [导出协议](../protocol/src/app/rollout.ts)

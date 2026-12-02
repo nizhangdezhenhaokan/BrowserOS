@@ -30,6 +30,8 @@ import type {
   ExecutionPrincipal,
 } from '@browseros/harness-core-api/execution-context'
 
+import type { ExpertTaskPurpose } from '@browseros/harness-core-api/ports/expert-task'
+
 declare const credentialReference: unique symbol
 export type CredentialRef = string & { readonly [credentialReference]: true }
 
@@ -72,6 +74,22 @@ export const MCP_CREDENTIAL_PURPOSE = 'mcp-request'
 export interface McpCredentialAudience extends CredentialOwner {
   readonly server: McpServerReference
   readonly purpose: typeof MCP_CREDENTIAL_PURPOSE
+}
+
+export interface ExpertTaskAudience
+  extends Omit<ExpertDiscoveryAudience, 'purpose'> {
+  readonly purpose: ExpertTaskPurpose
+}
+
+export const EXPERT_DISCOVERY_PURPOSE = 'a2a-card-discovery'
+
+/** Card 发现用途独立于模型、MCP 及后续专家任务派发。 */
+export interface ExpertDiscoveryAudience extends CredentialOwner {
+  readonly expert: {
+    readonly expertId: string
+    readonly configRevision: string
+  }
+  readonly purpose: typeof EXPERT_DISCOVERY_PURPOSE
 }
 
 /** 解析结果仅供可信网络适配器在本次操作中使用。 */

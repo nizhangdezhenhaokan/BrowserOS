@@ -45,6 +45,8 @@ export const HARNESS_ERROR_CODES = {
   APPROVAL_EXPIRED: 'APPROVAL_EXPIRED',
   /** 引用的资源已失效。 */
   STALE_RESOURCE: 'STALE_RESOURCE',
+  /** 已超出有界资源的容量。 */
+  RESOURCE_EXHAUSTED: 'RESOURCE_EXHAUSTED',
   /** 执行宿主当前不可用。 */
   HOST_UNAVAILABLE: 'HOST_UNAVAILABLE',
   /** 已派发操作的结果无法确认。 */

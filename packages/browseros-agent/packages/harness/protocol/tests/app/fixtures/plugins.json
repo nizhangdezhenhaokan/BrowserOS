@@ -1,0 +1,30 @@
+{
+  "request": {
+    "jsonrpc": "2.0",
+    "id": "plugin-catalog",
+    "method": "plugins/snapshot",
+    "params": {}
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": "plugin-catalog",
+    "result": {
+      "catalogRevision": 1,
+      "plugins": [
+        {
+          "pluginId": "fixture-tool",
+          "version": "1.0.0",
+          "apiVersion": 1,
+          "displayName": "Fixture tools",
+          "contributions": [
+            {
+              "kind": "tool",
+              "toolName": "echo-count",
+              "revision": "echo-v1"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

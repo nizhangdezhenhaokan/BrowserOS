@@ -1,0 +1,44 @@
+{
+  "request": {
+    "jsonrpc": "2.0",
+    "id": "rollout-1",
+    "method": "rollout/export",
+    "params": {
+      "threadId": "thr_1",
+      "throughSeq": 2
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": "rollout-1",
+    "result": {
+      "throughSeq": 2,
+      "artifact": {
+        "artifactId": "01234567-89ab-4def-8123-456789abcdef",
+        "kind": "thread-rollout",
+        "mediaType": "application/jsonl",
+        "byteLength": 800,
+        "expiresAt": 300123
+      }
+    }
+  },
+  "manifest": {
+    "type": "rollout-manifest",
+    "version": 1,
+    "eventSchemaVersion": 1,
+    "projectorVersion": 1,
+    "threadId": "thr_1",
+    "profileId": "profile-1",
+    "throughSeq": 2,
+    "content": "public-events",
+    "attachments": "references-only",
+    "configurationVersions": [
+      {
+        "turnId": "turn_1",
+        "acceptedSeq": 2,
+        "configurationRevision": "config-1",
+        "agentRevision": "agent-1"
+      }
+    ]
+  }
+}

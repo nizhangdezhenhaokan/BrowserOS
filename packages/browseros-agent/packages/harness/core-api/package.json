@@ -16,6 +16,7 @@
     "./execution-driver": "./src/execution-driver.ts",
     "./runtime-facade": "./src/runtime-facade.ts",
     "./ports/persistence": "./src/ports/persistence.ts",
+    "./ports/expert-task": "./src/ports/expert-task.ts",
     "./ports/model": "./src/ports/model.ts",
     "./ports/model-data": "./src/ports/model-data.ts",
     "./ports/context": "./src/ports/context.ts",

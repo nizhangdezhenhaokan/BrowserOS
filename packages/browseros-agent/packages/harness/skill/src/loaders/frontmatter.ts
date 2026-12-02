@@ -16,6 +16,7 @@ function findClosingFrontmatter(raw: string, start: number) {
     if (nextNewline < 0) return undefined
     lineStart = nextNewline + 1
   }
+  return undefined
 }
 
 function parseFrontmatter(raw: string) {

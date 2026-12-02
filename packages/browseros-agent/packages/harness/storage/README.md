@@ -219,6 +219,8 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 
 Native Loop 的接纳 JSON 可保存出站 MCP 的 Server、连接、目录版本与精确注册引用。沿用迁移 11。联调使用独立只读 SQLite 连接在实际 HTTP 请求中核对原接纳与已核销的工具占用，以及实际远端参数与原 intent。 [双装配](tests/integration/mcp-client-sqlite.test.ts)
 
+可选的专家目录绑定保存于原接纳 JSON。只读工具的账本资源引用与接纳中的专家版本一致，双装配使用独立 SQLite 连接查验。 [专家联调](tests/integration/expert-catalog-sqlite.test.ts)
+
 ### 私有模型调用仓储
 
 `modelAttempts.admit()` 核对真实活跃 Turn、原 Host、主体、授权和执行实例。普通 step 还核对接纳时固定的模型。请求以 Profile、Thread、Turn、逻辑请求 ID 和 attempt 为键。重试须沿用同一配置、输入及用途，按前次已结算记录顺序递增。重复请求或已有在途、可进入历史的同一步请求返回 false。Core 只在首次写入确认提交后派发。 [模型账本](../core/README.md#sqlite-模型调用账本与内部历史)
@@ -569,3 +571,11 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 - 2026-11-29 迁移 10 接纳独立 MCP 来源，增加按授权查询、预算排他占用和 Host 接管后的原证据核对。两种装配各通过 6 个真实 SQLite 用例，覆盖进程硬退出及工具实际执行计数。 全量通过 11 个包类型检查、88 个文件和 3,439 项测试。 [验收及上游依据](#无-thread-的外部-mcp-私有审计)
 
 - 2026-11-30 接纳仓储保留可选出站 MCP 版本绑定，独立 Windows Host 验证真实调用和 SQLite 写入资格交接。 [独立验收](tests/acceptance/verify-host.ts)
+
+- 2026-11-30 接纳仓储支持 A2A 专家引用，沿用迁移 11。
+
+### SQLite 12 远端专家任务
+
+迁移 12 添加私有 `harness_expert_tasks`。绑定行以 Profile、主体、Thread 和本地任务 ID 精确查询，外键及登记时的仓库检查关联原模型工具和唯一派发占用版本。一笔短事务先保留首次提交。远端应答后，第二笔短事务使用原版本更新观察结果。两次写入都支持原身份和精确版本的只读核对。已有数据库升级后保留原接纳、账本、投影及事件。 [迁移](src/migrations/0012-expert-tasks.sql) · [仓库](src/sqlite/repositories/expert-task-repository.ts)
+
+- 2026-12-02 `rollout/export` 复用读事务中的固定事件分页，缺页或索引不一致时拒绝完整导出。独立 SQLite 连接核对导出事件、原接纳版本与导出前后的写入情况。协议、事件和投影版本保持 1，迁移保持 12。 [双装配联调](tests/integration/rollout-export-sqlite.test.ts)

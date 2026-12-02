@@ -1,15 +1,10 @@
-import { contextDigest } from '@browseros/harness-context/data'
+import {
+  catalogDescription,
+  contextDigest,
+} from '@browseros/harness-context/data'
 import type { TurnSkillBinding } from '@browseros/harness-core-api/configuration'
 import type { ContextDataContribution } from '@browseros/harness-core-api/ports/context'
 import type { SkillCatalog } from '../registry'
-
-/** 提取 DeepSeek 展示摘要限长。正文、路径和执行许可均留在各自边界。 */
-function catalogDescription(value: string, maxLength: number): string {
-  const normalized = value.replaceAll(/\s+/g, ' ').trim()
-  return normalized.length <= maxLength
-    ? normalized
-    : `${normalized.slice(0, maxLength - 3)}...`
-}
 
 export function renderSkillCatalog(
   entries: ReturnType<SkillCatalog['describe']>,

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { verifyC6Graph } from './verify-host-graph'
 
 const plugin = 'packages/harness/boot/src/plugin-bootstrap.ts'
+const pluginCatalog = 'packages/harness/boot/src/catalog/plugin-catalog.ts'
 const fiber = 'vendor/deepseek-harness/vendor/cordis/src/fiber.ts'
 const corePlugin = 'packages/harness/boot/src/plugins/core-plugin.ts'
 const base = 'packages/harness/bundle/src/base.ts'
@@ -13,6 +14,7 @@ const exe = 'harness-host.exe'
 function fixture(composition: 'static' | 'cordis' = 'static') {
   const inputs = {
     'packages/harness/boot/src/core-bootstrap.ts': { bytesInOutput: 20 },
+    [pluginCatalog]: { bytesInOutput: 12 },
     'packages/harness/boot/src/lifecycle/static-host-lifecycle.ts': {
       bytesInOutput: 8,
     },
@@ -43,9 +45,17 @@ function fixture(composition: 'static' | 'cordis' = 'static') {
 
 test('静态产物按实际写入的字节判断依赖，允许被裁剪的模块和 Bun 内置模块', () => {
   expect(verifyC6Graph(fixture(), exe, 'static')).toEqual({
-    modules: 4,
+    modules: 5,
     cordisModules: 0,
   })
+})
+
+test('两种产物都包含真实插件目录', () => {
+  for (const composition of ['static', 'cordis'] as const) {
+    const graph = fixture(composition)
+    graph.outputs[exe].inputs[pluginCatalog] = { bytesInOutput: 0 }
+    expect(() => verifyC6Graph(graph, exe, composition)).toThrow(pluginCatalog)
+  }
 })
 
 test('静态产物拒绝链接进 exe 的 Cordis，即使仍声明为静态入口', () => {

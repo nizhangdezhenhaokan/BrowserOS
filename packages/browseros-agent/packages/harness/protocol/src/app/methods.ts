@@ -7,6 +7,12 @@ import type {
 import type { ApprovalRespondParams, ApprovalRespondResult } from './approval'
 import type { CapabilitiesReadResult } from './capabilities'
 import type {
+  DiagnosticsExportParams,
+  DiagnosticsExportResult,
+  DiagnosticsReadParams,
+  DiagnosticsReadResult,
+} from './diagnostics'
+import type {
   EventsReadParams,
   EventsReadResult,
   ThreadEventParams,
@@ -19,6 +25,8 @@ import type { HealthPingResult } from './health'
 import type { HistoryReadParams, HistoryReadResult } from './history'
 import type { InitializeParams, InitializeResult } from './initialize'
 import type { ModelListParams, ModelListResult } from './model'
+import type { PluginsSnapshotParams, PluginsSnapshotResult } from './plugins'
+import type { RolloutExportParams, RolloutExportResult } from './rollout'
 import type {
   ThreadCreateParams,
   ThreadCreateResult,
@@ -48,6 +56,19 @@ export type HarnessRequestMap = {
   'capabilities/read': { params: undefined; result: CapabilitiesReadResult }
   /** 读取本次已授权的模型目录。 */
   'model/list': { params: ModelListParams; result: ModelListResult }
+  'plugins/snapshot': {
+    params: PluginsSnapshotParams
+    result: PluginsSnapshotResult
+  }
+  'rollout/export': { params: RolloutExportParams; result: RolloutExportResult }
+  'diagnostics/export': {
+    params: DiagnosticsExportParams
+    result: DiagnosticsExportResult
+  }
+  'diagnostics/read': {
+    params: DiagnosticsReadParams
+    result: DiagnosticsReadResult
+  }
   /** 创建持久线程，默认配置也需显式传空参数对象。 */
   'thread/create': { params: ThreadCreateParams; result: ThreadCreateResult }
   /** 读取线程元数据与事件边界。 */
