@@ -7,6 +7,7 @@ import type {
   PersistenceEventPosition,
   PersistenceOperationOptions,
   PersistenceScope,
+  PersistenceTransaction,
   PersistenceWriteResult,
   ThreadProjectionCheckpoint,
 } from '@browseros/harness-core-api/ports/persistence'
@@ -61,9 +62,15 @@ import {
   type LocalDelegation,
   type LocalDelegationOutcome,
   type LocalDelegationPending,
+  type LocalDelegationReceipt,
   type LocalDelegationTask,
   rejectLocalDelegation,
 } from './local-delegation'
+import {
+  DELEGATE_AGENT,
+  missingDelegationResults,
+  recordLocalDelegationResult,
+} from './local-delegation-result'
 import { observeTurnFact } from './observations'
 import type { TurnAdmission, TurnAdmissionPending } from './turn-admission'
 import { planTurnSettlement } from './turn-settlement'
@@ -146,6 +153,11 @@ export interface TurnControllerOwner {
     intent: ToolInvocationIntent,
     task: LocalDelegationTask,
   ) => Promise<LocalDelegationOutcome>
+  /** 只供原产品工具等待已接纳的独立子执行。 */
+  readonly collectLocalDelegation: (
+    intent: ToolInvocationIntent,
+    receipt: LocalDelegationReceipt,
+  ) => ReturnType<typeof recordLocalDelegationResult>
   readonly wait: (
     options?: RuntimeReadOptions,
   ) => Promise<TurnControllerWaitReport>
@@ -497,6 +509,7 @@ export function createTurnController(
           state: ThreadProjectionCheckpoint,
         ) => HarnessLifecycleEvent,
       ) => Promise<void>,
+      tx: PersistenceTransaction,
     ) => Promise<void>,
     priority?: 'control',
   ) {
@@ -551,7 +564,7 @@ export function createTurnController(
           if (!isTerminalTurnStatus(original.status)) {
             if (thread.activeTurnId !== original.turnId)
               throw new Error('Controller 活跃槽位与目标不一致')
-            await change(state, append)
+            await change(state, append, tx)
           }
           captured.snapshot = TurnSnapshotSchema.parse({
             turn: turnOf(state, entry),
@@ -930,7 +943,15 @@ export function createTurnController(
     const snapshot = await serial(entry, () =>
       mutate(
         entry,
-        async (state, append) => {
+        async (state, append, tx) => {
+          const delegated = delegationParents.has(entry)
+            ? await missingDelegationResults(
+                tx,
+                entry.target.execution,
+                () => {},
+              )
+            : []
+          for (const fact of delegated) await append(fact)
           const plan = planTurnSettlement({
             scope: {
               profileId: state.snapshot.thread.profileId,
@@ -938,7 +959,7 @@ export function createTurnController(
             },
             snapshot: {
               turn: turnOf(state, entry),
-              throughSeq: state.snapshot.throughSeq,
+              throughSeq: state.snapshot.throughSeq + delegated.length,
             },
             items: state.items,
             report: entry.report,
@@ -1424,8 +1445,71 @@ export function createTurnController(
     },
   })
 
+  const collectLocalDelegation: TurnControllerOwner['collectLocalDelegation'] =
+    async (intent, receipt) => {
+      const proof = activeToolDispatch(intent)
+      const origin = proof?.snapshot.origin
+      const delegation = dependencies.localDelegation
+      if (
+        !delegation ||
+        !proof ||
+        origin?.source !== 'model' ||
+        origin.lineage.type !== 'root' ||
+        proof.snapshot.tool.toolName !== DELEGATE_AGENT
+      )
+        return null
+      const { principal } = intent.context
+      const parent = owned.get(
+        key({ hostEpoch, principal, execution: origin.turn }),
+      )
+      if (!parent) return null
+      const child = owned.get(
+        key({ hostEpoch, principal, execution: receipt.execution }),
+      )
+      const lineage = child?.context.lineage
+      if (
+        child &&
+        (child.parent !== parent ||
+          lineage?.type !== 'delegation' ||
+          lineage.parentInvocationId !== proof.snapshot.invocationId ||
+          lineage.delegationId !== receipt.delegation.delegationId)
+      )
+        return null
+      // 原父和工具信号由 transfer 绑定子取消，等待时不占用父邮箱或 SQLite 事务。
+      await child?.work
+      const lookup = {
+        threadId: origin.turn.threadId,
+        turnId: origin.turn.turnId,
+        invocationId: proof.snapshot.invocationId,
+      }
+      let readable = false
+      if (!proof.signal.aborted) {
+        const current = await delegation
+          .reconcile({ type: 'internal', hostEpoch, principal }, lookup, {
+            signal: proof.signal,
+          })
+          .catch(() => null)
+        readable =
+          current?.status === 'confirmed' &&
+          same(current.execution, receipt.execution) &&
+          same(current.delegation, receipt.delegation)
+      }
+      // 已取消的执行仍用原 owner 完成必要记账，不能用失效的操作信号停止收尾。
+      const result = await serial(parent, async () =>
+        recordLocalDelegationResult(
+          persistence,
+          await ownerScope(parent.target),
+          lookup,
+          receipt,
+          readable,
+        ),
+      )
+      return readable || proof.signal.aborted ? result : null
+    }
+
   const owner: TurnControllerOwner = Object.freeze({
     hostEpoch,
+    collectLocalDelegation,
     admitLocalDelegation: async (
       intent: ToolInvocationIntent,
       request: LocalDelegationTask,
@@ -1478,7 +1562,10 @@ export function createTurnController(
         const outcome = await delegation.admit(
           proof,
           taskInput,
-          parent?.context,
+          parent && {
+            context: parent.context,
+            configuration: parent.admission.configuration,
+          },
           abort.signal,
           replayOnly,
           () => parent !== undefined && currentParent(parent),

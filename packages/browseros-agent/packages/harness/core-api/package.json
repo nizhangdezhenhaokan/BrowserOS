@@ -13,6 +13,7 @@
     "./execution-context": "./src/execution-context.ts",
     "./configuration": "./src/configuration.ts",
     "./configuration-data": "./src/configuration-data.ts",
+    "./preset-data": "./src/preset-data.ts",
     "./execution-driver": "./src/execution-driver.ts",
     "./runtime-facade": "./src/runtime-facade.ts",
     "./ports/persistence": "./src/ports/persistence.ts",

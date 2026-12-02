@@ -1,5 +1,6 @@
 /** 本地子接纳只从真实工具派发边界进入，发布后由现有 Controller 取得 owner。 */
 import { isDeepStrictEqual as same } from 'node:util'
+import type { TurnConfigurationSnapshot } from '@browseros/harness-core-api/configuration'
 import type {
   CallerContext,
   TurnExecutionContext,
@@ -218,7 +219,12 @@ export function createLocalDelegation(deps: Dependencies) {
   async function admit(
     proof: Proof,
     task: ReturnType<typeof captureLocalDelegationTask>,
-    parent: TurnExecutionContext | undefined,
+    parent:
+      | {
+          readonly context: TurnExecutionContext
+          readonly configuration: TurnConfigurationSnapshot
+        }
+      | undefined,
     signal: AbortSignal,
     replayOnly: LocalDelegationPending | boolean,
     parentLive: () => boolean,
@@ -313,9 +319,9 @@ export function createLocalDelegation(deps: Dependencies) {
     const parentItem = initial.parentItem
     if (
       !parent ||
-      !same(parent.execution, turn) ||
-      !same(parent.principal, principal) ||
-      parent.lineage.type !== 'root' ||
+      !same(parent.context.execution, turn) ||
+      !same(parent.context.principal, principal) ||
+      parent.context.lineage.type !== 'root' ||
       !initial.active ||
       parentItem?.turnId !== turn.turnId ||
       parentItem.payload.type !== 'tool_call' ||
@@ -323,7 +329,7 @@ export function createLocalDelegation(deps: Dependencies) {
       parentItem.payload.delegation
     )
       return stale()
-    const parentOwner = parent
+    const { context: parentOwner, configuration: parentConfiguration } = parent
     const parentCard = { ...parentItem, payload: parentItem.payload }
     function stopped() {
       return (
@@ -345,6 +351,8 @@ export function createLocalDelegation(deps: Dependencies) {
       const binding = await deps.resolveBinding({
         hostEpoch,
         principal,
+        source: 'delegation',
+        parentConfiguration,
         agentDefinitionId: task.targetAgentId,
       })
       if (!binding.ok)
@@ -406,6 +414,7 @@ export function createLocalDelegation(deps: Dependencies) {
             params,
             thread: { thread: childThread, throughSeq: 1, activeTurnId: null },
             delegation: {
+              approvedResources: snapshot.intent.resources,
               context: {
                 hostEpoch,
                 principal,

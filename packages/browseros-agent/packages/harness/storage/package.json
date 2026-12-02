@@ -14,11 +14,14 @@
     "@browseros/harness-protocol": "workspace:*"
   },
   "devDependencies": {
+    "@agentclientprotocol/sdk": "1.4.0",
+    "@browseros/harness-browser": "workspace:*",
     "@browseros/harness-experts": "workspace:*",
     "@browseros/harness-credentials": "workspace:*",
     "@browseros/harness-fs": "workspace:*",
     "@browseros/harness-skill": "workspace:*",
     "@browseros/harness-models": "workspace:*",
+    "@browseros/harness-preset": "workspace:*",
     "@browseros/harness-sandbox": "workspace:*",
     "@browseros/harness-subprocess": "workspace:*"
   },

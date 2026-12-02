@@ -58,6 +58,12 @@ Turn 开始与终态由 Controller 在提交确认后投递到接纳时固定的
 
 静态与 Cordis 的就绪控制面发布同一 `listModels` 入口。它把认证 Caller 和本次查询信号交给 `callerAccess.resolve`，再按授权结果中的主体读取模型。未装配目录的 Host 对 `model/list` 返回 `CAPABILITY_UNSUPPORTED`。 [真实 WS 与 SQLite 验收](../storage/tests/integration/model-catalog-sqlite.test.ts)
 
+## Preset 与 Agent 定义
+
+Host 将已发布的 `PresetRegistry` 传给 `bootstrap.presets`，并提供同一 Host 的模型目录与工具注册表。在此模式下 Boot 用目录和实际 Native Loop 描述解析 Thread 绑定。公开创建按 Profile 选择根 Agent，内部委派从活跃父 Turn 的精确配置核对目标。接纳仍通过原 `resolveAdmissionPlan` 提供授权、资源和预算，再由 Boot 固定 Preset、Agent 与模型版本，取静态预算上限的最小值。
+
+`tools.createDrivers` 的第六个参数是可选的 `resolvePreset`。将它直接传给 `createNativeLoopDriver`，Driver 在原 `resolveTurnSetup` 返回全部工具贡献后收紧描述和派发引用，并将 Preset 的撤销信号传入模型和工具活动。静态和 Cordis 共用同一 Core Bootstrap。 [目录与发布](../preset/README.md) · [真实 Provider 装配示例](../storage/tests/integration/preset-sqlite.test.ts)
+
 ## 技能目录与接纳
 
 Host 先创建并刷新 `createSkillCatalog()`。调用 `bindSkillCatalog(catalog, scopes, now)`，将返回对象用作 `bootstrap.skills`。其中 `scopes` 与 Core 使用同一 `ScopeRegistry`。Boot 在已有模型/配置解析完成后把可读技能引用和 `harness-skill` 资源定位交给原接纳事务。 [装配工厂](src/factories/skill-catalog.ts)
@@ -105,6 +111,8 @@ Host 可按本次 hostEpoch 创建 ScopeRegistry，将它传给 `core.scopeRegis
 ## 可信本地委派
 
 静态和 Cordis 的 `CoreBootstrap` 提供 `admitLocalDelegation` 和 `reconcileLocalDelegation` 给可信 Host 装配。前者要求来自实际已进入工具体的 intent，后者按当前父子权限读取原关联。两种装配共用 Core 和同一个 SQLite owner。 [内部命令](../core/README.md#本地委派接纳与提交核对)
+
+产品装配在拥有 Preset 和完整 ToolRegistry 的 Host 显式配置 `bootstrap.delegateAgent`，提供子预算 `budget` 和可选 `timeoutMs`。工具按原当前策略申请 `write` 授权。静态工厂直接登记，Cordis 在 Core Fiber 上复用同一工具注册绑定。Native Loop 只在当前主体具备根委派条件时考虑该工具，最终描述与派发引用仍经过 Preset 交集。停机先排空 Core，再撤销工具注册并释放 SQLite。 [装配工厂](src/factories/delegate-agent.ts) · [联调](../storage/tests/integration/delegate-agent-sqlite.test.ts)
 
 ## 启动恢复
 
@@ -209,6 +217,10 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 
 ## 变更记录
 
+- 2026-12-02 接入显式启用的产品 `delegate_agent`。静态和 Cordis 共享前台执行、审批、子终态回传与恢复接线。
+
+- 2026-12-02 共用 Preset 的根创建、内部委派和 Native Loop 装配。正式 Client 与真实 SQLite、SSE 验证精确版本、模型授权、撤销和工具交集。 [验证](../storage/tests/integration/preset-sqlite.test.ts)
+
 - 2026-11-30 新增可选的 Skill 接纳与 Native Loop 接线。静态注册和 Cordis Fiber 使用同一工具适配及 SQLite 核销链路。
 
 - 2026-11-30 接通可选模型目录、原 Caller 读权与可信接纳解析。静态和 Cordis 通过同一 WebSocket 查询和 Provider 换版验收。
@@ -291,3 +303,15 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 `bootstrap.rolloutExport: {}` 启用独立的导出权限和限额。在一次 `persistence.read()` 内核对 Thread 归属、固定公开事件 `throughSeq` 并读取原接纳版本。读取完成后再次核对当前授权，再发布完整产物。HTTP 下载使用当次认证主体和原产物类型进入对应权限链。两种 Host 装配共用相同工厂与关闭边界。 [导出工厂](src/factories/rollout-export.ts) · [共享 Thread 授权](src/factories/authorized-thread-read.ts)
 
 - 2026-12-02 接入公开日志导出及同端口限时下载。 [正式 Client 联调](../storage/tests/integration/rollout-export-sqlite.test.ts)
+
+### Browser 子实例与 Tab 授予
+
+`bootstrap.browser` 借用当前 Host 的 ScopeRegistry、前台委派工具和 Tab 后端。可信 `selectTab` 在根接纳选择范围，原委派写效果和审批继续由基础策略决定。子策略以原父派发及当前授予构造父子层，交给通用工具策略求交集。静态和 Cordis 使用同一 Boot 工厂，关闭时先撤授权，再等待租约释放。 [Browser 模块](../browser/README.md) · [Boot 绑定](src/factories/browser.ts)
+
+- 2026-12-02 接入单 Tab 只读 `snapshot`，工具描述及固定注册仅提供给已取得租约的 Browser 子 Turn。 [双装配联调](../storage/tests/integration/browser-delegation-sqlite.test.ts)
+
+### ACP 单 Turn 驱动
+
+可信 `bootstrap.acp` 从当前 Profile 的精确 ACP Preset 解析私有进程授予，静态和 Cordis 通过同一工厂发布实际 Driver 能力。Core 先停止原 Turn，Boot 在 SQLite 关库前排空 Driver 与进程 owner。 [工厂](src/factories/acp.ts) · [ACP 模块](../acp/README.md)
+
+- 2026-12-03 正式 Client 接通 ACP 真实 stdio 子进程，Windows 两个独立产物均运行该路径。 [源码联调](../storage/tests/integration/acp-driver-sqlite.test.ts) · [编译验收](../storage/tests/acceptance/verify-host.ts)

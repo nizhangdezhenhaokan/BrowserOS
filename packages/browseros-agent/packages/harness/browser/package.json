@@ -1,0 +1,20 @@
+{
+  "name": "@browseros/harness-browser",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "exports": {
+    "./api": "./src/api.ts",
+    "./service": "./src/service.ts",
+    "./tools/snapshot": "./src/tools/snapshot.ts"
+  },
+  "dependencies": {
+    "@browseros/browser-mcp": "workspace:*",
+    "@browseros/harness-core": "workspace:*",
+    "@browseros/harness-core-api": "workspace:*"
+  }
+}

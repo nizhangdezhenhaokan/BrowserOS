@@ -14,3 +14,4 @@ Host 使用 `createSandboxService({ hostEpoch, scopes })` 创建一个实例，�
 ## 验证与变更记录
 
 - 2026-11-29 接入共享租约。4 项模块测试覆盖分项能力、主体隔离、同值重授、原 scope、取消和排空。静态和 Cordis 的真实 SQLite 回归覆盖 `trusted-local` 执行、`required` 零实际打开和启动，以及限时停机时插件和 SQLite owner 保留至原租约释放。 [模块测试](tests/service.test.ts)
+- 2026-12-03 ACP Driver 的 `acquireTurn` 使用原执行登记取得 Sandbox 租约，与工具入口共用范围、撤销及收尾。 `required` 在实际 ACP 子进程启动前拒绝。 [服务](src/service.ts) · [ACP 联调](../storage/tests/integration/acp-driver-sqlite.test.ts)

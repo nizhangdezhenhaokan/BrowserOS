@@ -1,5 +1,7 @@
+import assert from 'node:assert/strict'
 import { open } from 'node:fs/promises'
 import { EXPERT_TASK_TOOLS } from '@browseros/harness-experts/tools/expert-tasks'
+import { createPresetRegistry } from '@browseros/harness-preset/registry'
 import { createHarnessWebSocket } from '../../../../../apps/server/src/harness/websocket'
 import { createPluginCatalog } from '../../../boot/src/catalog/plugin-catalog'
 import type {
@@ -12,8 +14,8 @@ import type {
   HookDiagnostic,
   HookMap,
 } from '../../../core/src/hooks/hook-types'
+import { attachFixtureAcp, fixtureAcpPreset } from '../fixtures/acp'
 import { checkCommittedTurn } from '../fixtures/committed-turn'
-import { fixtureAgentDefinitionId } from '../fixtures/core-sqlite-harness'
 import {
   attachFixtureExperts,
   expertId,
@@ -22,6 +24,17 @@ import {
 } from '../fixtures/expert-catalog'
 import { type loopFixture, modelFixture } from '../fixtures/native-loop'
 import { mcpLoopFixture, mcpTool } from '../fixtures/outbound-mcp'
+import {
+  browserPreset,
+  fixtureModel,
+  fixtureModelCatalog,
+  readPresetTurn,
+  rootPreset,
+} from '../fixtures/preset'
+import {
+  ACP_FIXTURE_ARGUMENT,
+  runStdioAcpAgent,
+} from '../fixtures/stdio-acp-agent'
 
 export type C6Composition = 'static' | 'cordis'
 
@@ -40,6 +53,12 @@ export async function runC6Host(
   ) => Promise<HostLifecycle>,
 ): Promise<void> {
   const path = process.argv[2]
+  // 独立验收产物从自身启动真实 ACP 子进程，无开发目录或外置解释器依赖。
+  if (path === ACP_FIXTURE_ARGUMENT) {
+    const trace = process.argv[3]
+    if (!trace) throw new Error('C6 ACP 夹具缺少旁证路径')
+    return runStdioAcpAgent(trace)
+  }
   const token = process.env.HARNESS_C6_TOKEN
   const mcpEndpoint = process.env.HARNESS_C6_MCP_ENDPOINT
   const mcpKey = process.env.HARNESS_C6_MCP_KEY
@@ -94,7 +113,7 @@ export async function runC6Host(
         const setup = await base(request, signal)
         return {
           ...setup,
-          modelLimits: { ...setup.modelLimits, maxRequestBytes: 16384 },
+          modelLimits: { ...setup.modelLimits, maxRequestBytes: 32768 },
           toolLimits: {
             ...setup.toolLimits,
             maxArgumentsBytes: 256,
@@ -107,7 +126,8 @@ export async function runC6Host(
               ...setup.assembly.limits,
               maxTools: 6,
               maxMessages: 24,
-              maxInputBytes: 16384,
+              maxInputBytes: 32768,
+              maxMetadataBytes: 16384,
             },
           },
         }
@@ -123,8 +143,31 @@ export async function runC6Host(
     },
     { tasks: { key: taskKey } },
   )
-  const { bootstrap } = directory
+  const { options: bootstrap } = attachFixtureAcp(
+    fixture,
+    `${path}.acp.jsonl`,
+    { compiled: true },
+    directory.bootstrap,
+  )
   const { registry, definition } = fixture.tool
+  const presets = createPresetRegistry(hostEpoch)
+  presets.publish(fixture.own.profileId, {
+    revision: 1,
+    defaultRootAgentId: rootPreset.agent.agentDefinitionId,
+    agents: [
+      {
+        ...rootPreset,
+        model: fixtureModel,
+        // 编译验收额外允许原计数与 MCP 工具，保留原 C6 业务序列。
+        agent: {
+          ...rootPreset.agent,
+          tools: [...rootPreset.agent.tools, definition.toolName, mcpTool],
+        },
+      },
+      browserPreset,
+      fixtureAcpPreset,
+    ],
+  })
   const pluginCatalog = createPluginCatalog({
     hostEpoch,
     registry,
@@ -141,12 +184,13 @@ export async function runC6Host(
     onDiagnostic: ({ code }) => diagnostics.push(code),
   })
   const observed: ReturnType<typeof checkCommittedTurn>[] = []
+  const observedTurns: string[] = []
   const observer: TurnObserver = {
     definition: {
       hookName: 'turn/settled',
       handlerId: 'c6-turn-settled',
       ownerId: 'c6-turn-observer',
-      scopeId: fixtureAgentDefinitionId,
+      scopeId: rootPreset.agent.agentDefinitionId,
       profileId: fixture.own.profileId,
       capabilities: [],
       priority: 0,
@@ -154,6 +198,7 @@ export async function runC6Host(
     },
     handler(input) {
       observed.push(checkCommittedTurn(path, input))
+      observedTurns.push(input.event.turnId)
     },
   }
   const transport = createHarnessWebSocket({
@@ -180,12 +225,14 @@ export async function runC6Host(
     {
       bootstrap: {
         ...bootstrap,
+        presets,
         pluginCatalog,
         observability: { ...bootstrap.observability, recentDiagnostics: {} },
         diagnosticsExport: {},
         rolloutExport: {},
         core: {
           ...bootstrap.core,
+          modelCatalog: fixtureModelCatalog(hostEpoch, fixture.own),
           hooks,
           // 验收在原 MCP Turn 中多读一次专家目录，保留原生产限额。
           limits: { ...bootstrap.core.limits, maxAssistantItems: 8 },
@@ -253,6 +300,10 @@ export async function runC6Host(
   // Registry 会隔离观察异常，验收仍须报告额外的失败、超时或丢弃。
   if (diagnostics.length)
     throw new Error(`C6 Turn 观察诊断: ${diagnostics.join(', ')}`)
+  for (const turnId of observedTurns) {
+    // 对比真实 Driver 交给模型服务的输入与已提交的 JSON。
+    assert.deepEqual(readPresetTurn(path, turnId).requests, model.requests)
+  }
   console.log(
     JSON.stringify({
       observed,

@@ -95,6 +95,7 @@ export type HarnessCoreFacade = CoreRuntimeFacade
 export interface HarnessCoreOwner extends CoreOwner {
   /** 工具和 Host 的内部委派命令，普通 RuntimeFacade 不暴露。 */
   readonly admitLocalDelegation: TurnControllerOwner['admitLocalDelegation']
+  readonly collectLocalDelegation: TurnControllerOwner['collectLocalDelegation']
   readonly reconcileLocalDelegation: LocalDelegation['reconcile']
   readonly pendingThreadCreations: () => readonly string[]
   /** 可信检查违反 Promise<void> 移交约定时，无法证明启动工作/意外资源已收尾。 */
@@ -460,6 +461,8 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
                 'Core 委派核对入口尚未开放',
               ),
             ),
+      // 已进入工具体的结算由原 Controller 持有，Host stop 也要排空。
+      collectLocalDelegation: turns.owner.collectLocalDelegation,
       pendingThreadCreations: runtimeHandle.owner.pendingThreadCreations,
       startupUnconfirmed: () => startupReturns.length > 0,
     })

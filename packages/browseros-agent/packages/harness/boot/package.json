@@ -27,6 +27,8 @@
     "./lifecycle/startup-recovery": "./src/lifecycle/startup-recovery.ts"
   },
   "dependencies": {
+    "@browseros/harness-acp": "workspace:*",
+    "@browseros/harness-browser": "workspace:*",
     "@browseros/harness-bundle": "workspace:*",
     "@browseros/harness-cordis": "workspace:*",
     "@deepseek-ai/cordis": "workspace:*",
@@ -38,6 +40,7 @@
     "@browseros/harness-mcp": "workspace:*",
     "@browseros/harness-models": "workspace:*",
     "@browseros/harness-observability": "workspace:*",
+    "@browseros/harness-preset": "workspace:*",
     "@browseros/harness-protocol": "workspace:*",
     "@browseros/harness-sandbox": "workspace:*",
     "@browseros/harness-skill": "workspace:*",

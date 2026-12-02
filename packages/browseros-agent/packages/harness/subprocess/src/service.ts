@@ -4,12 +4,13 @@ import type {
   LocalCommand,
   LocalOutcome,
   ProcessExit,
+  StdioProcessAdmission,
   SubprocessGrant,
   SubprocessIntent,
   SubprocessResult,
   SubprocessService,
 } from './api'
-import { startLocalSubprocess } from './backends/local'
+import { startLocalStdio, startLocalSubprocess } from './backends/local'
 
 interface SubprocessOptions {
   readonly hostEpoch: string
@@ -20,7 +21,8 @@ interface SubprocessOptions {
     onDue: () => void,
   ) => () => void
   /** Host 装配与文件服务共用同一执行租约入口。 */
-  readonly sandbox: Pick<SandboxService, 'acquire'>
+  readonly sandbox: Pick<SandboxService, 'acquire'> &
+    Partial<Pick<SandboxService, 'acquireTurn'>>
   /** 后端只在确认原任务退出和关闭管道后返回。 */
   readonly run?: (
     command: LocalCommand,
@@ -58,6 +60,7 @@ function audienceKey(
     principal,
     authorization,
   }: Pick<SubprocessGrant, 'principal' | 'authorization'>,
+  mode: 'tool' | 'stdio' = 'tool',
 ) {
   const parts = [
     principal.profileId,
@@ -68,7 +71,7 @@ function audienceKey(
   ]
   if (parts.some((part) => typeof part !== 'string' || !part.trim()))
     throw new Error('命令授权范围无效')
-  return JSON.stringify(parts)
+  return JSON.stringify([mode, ...parts])
 }
 
 /** Windows 根相对路径仍依赖当前盘符，固定命令要求完整根。 */
@@ -137,7 +140,7 @@ export function createSubprocessService({
       readonly revoked: AbortController
     }
   >()
-  const tasks = new Set<Promise<SubprocessResult>>()
+  const tasks = new Set<Promise<SubprocessResult | LocalOutcome>>()
   const stopping = new AbortController()
   let draining: Promise<void> | undefined
 
@@ -149,7 +152,7 @@ export function createSubprocessService({
   return Object.freeze<SubprocessService>({
     grant(input) {
       if (stopping.signal.aborted) throw new Error('子进程服务已停止')
-      const key = audienceKey(input.commandId, input)
+      const key = audienceKey(input.commandId, input, input.mode)
       if (grants.has(key)) throw new Error('固定命令授权已登记')
       if (!Number.isSafeInteger(input.timeoutMs) || input.timeoutMs < 1)
         throw new Error('固定命令期限无效')
@@ -249,6 +252,104 @@ export function createSubprocessService({
         return await task
       } finally {
         tasks.delete(task)
+      }
+    },
+    openStdio(context, commandId, isolation, signal): StdioProcessAdmission {
+      if (stopping.signal.aborted)
+        return { status: 'denied', reason: 'stopped' }
+      if (signal.aborted || context.signal.aborted)
+        return { status: 'denied', reason: 'cancelled' }
+      if (
+        context.hostEpoch !== hostEpoch ||
+        context.lineage.type !== 'root' ||
+        context.authorization.readOnly
+      )
+        return { status: 'denied', reason: 'authorization' }
+      const key = audienceKey(commandId, context, 'stdio')
+      const grant = grants.get(key)
+      if (!grant) return { status: 'denied', reason: 'authorization' }
+      if (tasks.size >= maxActive)
+        return { status: 'denied', reason: 'capacity' }
+      const combined = AbortSignal.any([
+        signal,
+        context.signal,
+        stopping.signal,
+      ])
+      const admission = sandbox.acquireTurn?.(
+        context,
+        isolation,
+        combined,
+        grant.revoked.signal,
+      )
+      if (!admission) return { status: 'denied', reason: 'unavailable' }
+      if (admission.status === 'denied') return admission
+      const { lease } = admission
+
+      let unschedule: (() => void) | undefined
+      function release() {
+        try {
+          unschedule?.()
+        } finally {
+          lease[Symbol.dispose]()
+        }
+      }
+      try {
+        const at = processTimestamp(now)
+        const deadline = Math.min(
+          context.deadlineAt ?? Number.MAX_SAFE_INTEGER,
+          at + grant.timeoutMs,
+          Number.MAX_SAFE_INTEGER,
+        )
+        const timeout = new AbortController()
+        const active = AbortSignal.any([lease.signal, timeout.signal])
+        unschedule = scheduleDeadline(deadline, () => timeout.abort())
+        let live = true
+        const authorized = () =>
+          live &&
+          !active.aborted &&
+          grants.get(key) === grant &&
+          lease.check() === null &&
+          processTimestamp(now) < deadline
+        if (!authorized()) {
+          release()
+          return {
+            status: 'denied',
+            reason:
+              processTimestamp(now) >= deadline ? 'deadline' : 'authorization',
+          }
+        }
+        const raw = startLocalStdio(grant.command, active)
+        if (!raw) {
+          release()
+          return { status: 'denied', reason: 'unavailable' }
+        }
+        // 容量及原租约由物理退出屏障移交，停止观察不会释放它们。
+        const finished = raw.finished.then((outcome) => {
+          live = false
+          release()
+          tasks.delete(finished)
+          return outcome
+        })
+        tasks.add(finished)
+        void finished.catch(() => {})
+        return {
+          status: 'opened',
+          process: Object.freeze({
+            ...raw,
+            signal: active,
+            cwd: grant.command.cwd,
+            authorized,
+            finished,
+            close() {
+              live = false
+              raw.close()
+              return finished
+            },
+          }),
+        }
+      } catch {
+        release()
+        return { status: 'denied', reason: 'unavailable' }
       }
     },
     stop,

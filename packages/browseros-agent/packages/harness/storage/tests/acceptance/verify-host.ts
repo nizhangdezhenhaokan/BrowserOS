@@ -11,6 +11,7 @@ import { expertResource } from '@browseros/harness-experts/registry/catalog'
 import { EXPERT_TASK_TOOLS } from '@browseros/harness-experts/tools/expert-tasks'
 import { DiagnosticsExportPackageSchema } from '@browseros/harness-protocol/app/diagnostics'
 import { RolloutManifestSchema } from '@browseros/harness-protocol/app/rollout'
+import { isTerminalTurnStatus } from '@browseros/harness-protocol/app/turn'
 import { HARNESS_EVENT_SCHEMA_VERSION } from '@browseros/harness-protocol/events/envelope'
 import type {
   ApprovalRequestedEvent,
@@ -21,6 +22,7 @@ import { HARNESS_PROTOCOL_VERSION } from '@browseros/harness-protocol/rpc/versio
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import { createHarnessClient } from '../../../client/src/client'
 import { harnessMigrations } from '../../src/migrations/manifest'
+import { fixtureAcpPreset } from '../fixtures/acp'
 import { sqliteOptions, withSqliteFile } from '../fixtures/core-sqlite-harness'
 import {
   createExpertFixtureServer,
@@ -38,6 +40,11 @@ import {
   readMcpCalls,
   remoteTool,
 } from '../fixtures/outbound-mcp'
+import { fixtureModel, readPresetTurn, rootPreset } from '../fixtures/preset'
+import {
+  ACP_FIXTURE_SESSION,
+  ACP_FIXTURE_STDERR,
+} from '../fixtures/stdio-acp-agent'
 import type { C6Composition } from './host-fixture'
 import { verifyC6Graph } from './verify-host-graph'
 
@@ -57,6 +64,72 @@ if (cordisArtifact) {
   console.log(
     'CordisReady PASS: 两种 exe 的审批、派发、持久事实、投影和观察回执一致',
   )
+}
+
+/** 通过正式 Client 和独立连接验证部署目录里实际启动并回收的 ACP 子进程。 */
+async function verifyCompiledAcp(
+  client: ReturnType<typeof createHarnessClient>,
+  path: string,
+  hostPid: number | undefined,
+) {
+  const { thread } = await client.request('thread/create', {
+    agentDefinitionId: fixtureAcpPreset.agent.agentDefinitionId,
+  })
+  assert.equal(thread.driver, 'acp')
+  const input = [{ type: 'text' as const, text: 'ACP 编译验收🙂' }]
+  const { turnId } = await client.request('turn/start', {
+    threadId: thread.threadId,
+    clientRequestId: 'compiled-acp',
+    input,
+  })
+  const wait = AbortSignal.timeout(8000)
+  for (;;) {
+    wait.throwIfAborted()
+    const { turn } = await client.request('turn/read', {
+      threadId: thread.threadId,
+      turnId,
+    })
+    if (isTerminalTurnStatus(turn.status)) {
+      assert.equal(turn.status, 'completed')
+      break
+    }
+    await Bun.sleep(10)
+  }
+  const { admission, requests, dispatches } = readPresetTurn(path, turnId)
+  assert.equal(admission.configuration.driver.kind, 'acp')
+  assert.deepEqual(admission.configuration.driver.acp, fixtureAcpPreset.acp)
+  assert.deepEqual(requests, [])
+  assert.deepEqual(dispatches, [])
+  const { events } = await client.request('events/read', {
+    threadId: thread.threadId,
+    afterSeq: 0,
+  })
+  assert.equal(events.filter(({ type }) => type === 'turn/settled').length, 1)
+  const publicFacts = JSON.stringify(events)
+  assert(publicFacts.includes(input[0]?.text ?? 'missing'))
+  assert(!publicFacts.includes(ACP_FIXTURE_SESSION))
+  assert(!publicFacts.includes(ACP_FIXTURE_STDERR))
+  const evidence = (await Bun.file(`${path}.acp.jsonl`).text())
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as { event: string; data?: unknown })
+  assert.deepEqual(
+    evidence.map(({ event }) => event),
+    [
+      'spawn',
+      'initialize',
+      'session/new',
+      'session/prompt',
+      'permission',
+      'stdin-eof',
+      'exit',
+    ],
+  )
+  assert.notEqual(evidence[0]?.data, hostPid)
+  return {
+    kinds: evidence.map(({ event }) => event),
+    configuration: admission.configuration.driver,
+  }
 }
 
 async function verifyHost(artifact: string, composition: C6Composition) {
@@ -218,7 +291,19 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       assert.equal(init.session.profileId, 'integration-profile')
       assert.equal(init.session.subjectId, 'integration-subject')
       assert.equal(ready.driver.kind, 'native-loop')
-      assert.deepEqual(init.capabilities.drivers, [ready.driver])
+      assert.deepEqual(init.capabilities.drivers, [
+        ready.driver,
+        {
+          kind: 'acp',
+          capabilities: {
+            interrupt: true,
+            resume: false,
+            steer: false,
+            approvalBridge: false,
+            contextInspection: 'opaque',
+          },
+        },
+      ])
       assert.deepEqual(
         await client.request('capabilities/read', undefined),
         init.capabilities,
@@ -243,6 +328,7 @@ async function verifyHost(artifact: string, composition: C6Composition) {
         ],
       })
       const { thread } = await client.request('thread/create', {})
+      assert.equal(thread.agentDefinitionId, rootPreset.agent.agentDefinitionId)
       const { threadId } = thread
       const snapshot = await client.request('thread/read', { threadId })
       const page = await client.request('events/read', {
@@ -274,6 +360,16 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       }
       const accepted = await client.request('turn/start', params)
       const target = { threadId, turnId: accepted.turnId }
+      const { configuration } = readPresetTurn(path, target.turnId).admission
+      assert.deepEqual(configuration.preset, {
+        presetId: rootPreset.presetId,
+        revision: rootPreset.revision,
+      })
+      assert.deepEqual(configuration.agent, {
+        agentDefinitionId: rootPreset.agent.agentDefinitionId,
+        revision: rootPreset.agent.revision,
+      })
+      assert.deepEqual(configuration.driver.model, fixtureModel)
       function readDatabase() {
         const db = new Database(path, { readonly: true })
         try {
@@ -314,7 +410,16 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       assert.equal(decision.invocationId, approval.invocationId)
       const terminal = await Promise.race([settled.promise, earlyExit])
       const turn = await client.request('turn/read', target)
-      assert.equal(turn.turn.status, 'completed')
+      assert.equal(
+        turn.turn.status,
+        'completed',
+        JSON.stringify({
+          error: turn.turn.error,
+          steps: readPresetTurn(path, target.turnId).requests.map(({ input }) =>
+            input.tools.map(({ name }) => name),
+          ),
+        }),
+      )
       assert.deepEqual(turn.turn, terminal.payload.turn)
       const diagnostics = await client.request('diagnostics/read', {
         threadId,
@@ -490,7 +595,26 @@ async function verifyHost(artifact: string, composition: C6Composition) {
         contextId: 'compiled-context',
         state: 'canceled',
       })
+      const { requests } = readPresetTurn(path, target.turnId)
+      assert.equal(requests.length, 8)
+      for (const request of requests) {
+        assert.deepEqual(request.configuration.model, fixtureModel)
+        assert.deepEqual(
+          request.input.instructions.map(({ text }) => text),
+          [rootPreset.agent.instructions.join('\n')],
+        )
+        assert.deepEqual(
+          request.input.tools.map(({ name }) => name).sort(),
+          [
+            'echo-count',
+            mcpTool,
+            expertTool,
+            ...Object.values(EXPERT_TASK_TOOLS).map(({ name }) => name),
+          ].sort(),
+        )
+      }
       const history = await client.readHistory({ threadId, limit: 2 })
+      const acp = await verifyCompiledAcp(client, path, child.pid)
       assert.deepEqual(readDatabase(), {
         owner: { host_epoch: ready.hostEpoch },
         migration: { user_version: harnessMigrations.length },
@@ -533,7 +657,7 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       listener.close()
       await closed
       console.log(
-        `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, plugin and Thread diagnostics snapshots, authorized diagnostics and JSONL rollout downloads, approval, outbound MCP, HTTPS expert discovery and task send/get/cancel, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
+        `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, Orchestrator Preset and committed model input, ACP stdio Turn and child exit, plugin and Thread diagnostics snapshots, authorized diagnostics and JSONL rollout downloads, approval, outbound MCP, HTTPS expert discovery and task send/get/cancel, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
       )
       return normalizeTranscript(
         {
@@ -546,6 +670,7 @@ async function verifyHost(artifact: string, composition: C6Composition) {
           events,
           history,
           observations,
+          acp,
         },
         new Map([[taskArgumentsDigest, '<task-arguments-digest>']]),
       )

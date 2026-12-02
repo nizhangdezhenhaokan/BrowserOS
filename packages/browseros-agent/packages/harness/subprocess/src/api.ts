@@ -1,6 +1,7 @@
 import type {
   ExecutionAuthorization,
   ExecutionPrincipal,
+  TurnExecutionContext,
 } from '@browseros/harness-core-api/execution-context'
 import type { ToolInvocationIntent } from '@browseros/harness-core-api/ports/tool-executor'
 import type { SandboxRequirement } from '@browseros/harness-sandbox/api'
@@ -15,6 +16,8 @@ export interface LocalCommand {
 }
 
 export interface SubprocessGrant {
+  /** 双向会话命令和普通工具命令分别授予。 */
+  readonly mode?: 'stdio'
   readonly commandId: string
   readonly principal: ExecutionPrincipal
   readonly authorization: Pick<
@@ -24,6 +27,36 @@ export interface SubprocessGrant {
   readonly command: LocalCommand
   readonly timeoutMs: number
 }
+
+/** Driver 借用同一受控命令的活管道，仅原 close 证明进程与管道退出。 */
+export interface LocalStdioProcess {
+  readonly stdin: WritableStream<Uint8Array>
+  readonly stdout: ReadableStream<Uint8Array>
+  readonly started: Promise<number | null>
+  readonly finished: Promise<LocalOutcome>
+  readonly close: () => Promise<LocalOutcome>
+}
+
+export interface StdioProcess extends LocalStdioProcess {
+  readonly cwd: string
+  readonly signal: AbortSignal
+  /** 启动、握手后及发送业务输入前复核原租约和期限。 */
+  readonly authorized: () => boolean
+}
+
+export type StdioProcessAdmission =
+  | { readonly status: 'opened'; readonly process: StdioProcess }
+  | {
+      readonly status: 'denied'
+      readonly reason:
+        | 'authorization'
+        | 'isolation'
+        | 'capacity'
+        | 'stopped'
+        | 'cancelled'
+        | 'deadline'
+        | 'unavailable'
+    }
 
 /** 可信工具只转交 Executor 已确认的身份与有效期限。 */
 export type SubprocessIntent = Pick<
@@ -67,6 +100,12 @@ export interface SubprocessService {
     isolation: SandboxRequirement,
     signal: AbortSignal,
   ) => Promise<SubprocessResult>
+  readonly openStdio: (
+    context: TurnExecutionContext,
+    commandId: string,
+    isolation: SandboxRequirement,
+    signal: AbortSignal,
+  ) => StdioProcessAdmission
   readonly stop: () => void
   readonly drain: () => Promise<void>
 }

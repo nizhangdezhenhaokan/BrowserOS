@@ -4,6 +4,8 @@ import type {
 } from '@browseros/harness-core-api/execution-driver'
 import type { HarnessPersistence } from '@browseros/harness-core-api/ports/persistence'
 import type { ToolInvocationIntent } from '@browseros/harness-core-api/ports/tool-executor'
+import type { ModelCatalog } from '@browseros/harness-models/catalog/registry'
+import type { PresetRegistry } from '@browseros/harness-preset/registry'
 import {
   type CoreBootstrap,
   type CoreBootstrapOptions,
@@ -53,11 +55,22 @@ export async function openDelegationFixture(
     >
     readonly nativeChild?: boolean
     readonly canReadTurn?: (threadId: string) => boolean
+    readonly presetAssembly?: {
+      readonly presets: PresetRegistry
+      readonly modelCatalog: ModelCatalog
+    }
   },
 ) {
   let boot: CoreBootstrap
   let storage: HarnessPersistence
-  const model = modelFixture()
+  const model = modelFixture(
+    options.presetAssembly
+      ? {
+          finalStep: ({ context }) =>
+            context.lineage.type === 'delegation' ? 1 : 3,
+        }
+      : undefined,
+  )
   const fixture = loopFixture(
     path,
     model,
@@ -97,8 +110,14 @@ export async function openDelegationFixture(
   >[0]['context'][] = []
   const config: CoreBootstrapOptions = {
     ...fixture.options,
+    ...(options.presetAssembly
+      ? { presets: options.presetAssembly.presets }
+      : {}),
     core: {
       ...base,
+      ...(options.presetAssembly
+        ? { modelCatalog: options.presetAssembly.modelCatalog }
+        : {}),
       callerAccess: {
         hostEpoch: host,
         resolve(who, request, query) {
@@ -258,13 +277,22 @@ export async function openDelegationFixture(
           ],
         }
       },
-      createDrivers(executor, persistence, observability, stepHooks) {
+      createDrivers(
+        executor,
+        persistence,
+        observability,
+        stepHooks,
+        bindExpertTasks,
+        resolvePreset,
+      ) {
         storage = persistence
         const [parent] = tools.createDrivers(
           executor,
           persistence,
           observability,
           stepHooks,
+          bindExpertTasks,
+          resolvePreset,
         )
         if (parent?.kind !== 'native-loop') throw new Error('缺少 Native Loop')
         return [
@@ -315,7 +343,12 @@ export async function openDelegationFixture(
   boot = await (composition === 'static'
     ? createCoreBootstrap(config)
     : createPluginBootstrap(config, toolPlugin(fixture)))
-  await boot.start()
+  try {
+    await boot.start()
+  } catch (cause) {
+    await boot.shutdown(shutdown())
+    throw cause
+  }
   const who = caller(host)
   async function startParent(
     budget = { maxModelAttempts: 8, maxToolCalls: 6, maxSteps: 6 },

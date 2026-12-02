@@ -32,6 +32,7 @@ import {
   parseModelPart,
   parseModelSelection,
 } from '@browseros/harness-core-api/ports/model-data'
+import { parseTurnConfigurationFields } from '@browseros/harness-core-api/preset-data'
 import { DriverDescriptorSchema } from '@browseros/harness-protocol/app/capabilities'
 import type { JsonValue } from '@browseros/harness-protocol/rpc/types'
 import { captureJson, contextDigest, freezeData, parseSource } from './data'
@@ -186,12 +187,7 @@ function captureAssembly(request: ContextAssemblyRequest, profileId: string) {
     throw new Error('未知上下文组装规则')
   const call = parseModelCall(data.call)
   const configuration = parseModelConfiguration(data.model)
-  const turn = modelFields(data.configuration, [
-    'revision',
-    'profileId',
-    'agent',
-    'driver',
-  ])
+  const turn = parseTurnConfigurationFields(data.configuration)
   // 核对接纳配置的同一可选技能和 MCP 绑定，正文只经工具反馈进入历史。
   const driver = parseNativeDriverData(turn.driver)
   DriverDescriptorSchema.parse({
@@ -221,6 +217,13 @@ function captureAssembly(request: ContextAssemblyRequest, profileId: string) {
   ])
   for (const limit of Object.values(limits)) modelCount(limit)
   const tools = parseTools(readData(data, 'tools'))
+  const instructions = parseInstructions(readData(data, 'instructions'), agent)
+  if (
+    turn.preset &&
+    instructions.filter(({ source }) => source.type === 'agent-definition')
+      .length !== 1
+  )
+    throw new Error('Preset Turn 需要唯一的固定 Agent 指令来源')
   const toolChoice = data.toolChoice
   if (toolChoice !== 'none' && (toolChoice !== 'auto' || tools.length === 0))
     throw new Error('上下文工具选择与可见工具不一致')
@@ -229,7 +232,7 @@ function captureAssembly(request: ContextAssemblyRequest, profileId: string) {
     step: call.purpose.step,
     configuration,
     limits: limits as ContextLimits,
-    instructions: parseInstructions(readData(data, 'instructions'), agent),
+    instructions,
     data: parseData(readData(data, 'data')),
     tools,
     toolChoice: toolChoice as ModelInput['toolChoice'],

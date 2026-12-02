@@ -221,6 +221,8 @@ Native Loop 的接纳 JSON 可保存出站 MCP 的 Server、连接、目录版�
 
 可选的专家目录绑定保存于原接纳 JSON。只读工具的账本资源引用与接纳中的专家版本一致，双装配使用独立 SQLite 连接查验。 [专家联调](tests/integration/expert-catalog-sqlite.test.ts)
 
+可选 `configuration.preset` 与 Agent、模型精确引用共用原接纳 JSON 和事务。读写解析严格检查引用字段与 Native Loop 驱动，旧记录省略字段继续可读。 [双装配联调](tests/integration/preset-sqlite.test.ts)
+
 ### 私有模型调用仓储
 
 `modelAttempts.admit()` 核对真实活跃 Turn、原 Host、主体、授权和执行实例。普通 step 还核对接纳时固定的模型。请求以 Profile、Thread、Turn、逻辑请求 ID 和 attempt 为键。重试须沿用同一配置、输入及用途，按前次已结算记录顺序递增。重复请求或已有在途、可进入历史的同一步请求返回 false。Core 只在首次写入确认提交后派发。 [模型账本](../core/README.md#sqlite-模型调用账本与内部历史)
@@ -287,6 +289,8 @@ Windows 两种 exe 共用上述独立连接断言。父进程另核对批准前�
 在 browseros-agent 目录运行 `bun test packages/harness/storage/tests/integration/external-mcp-audit-sqlite.test.ts packages/harness/storage/tests/migrations.test.ts` 可复现双装配及迁移验收。 [双装配测试](tests/integration/external-mcp-audit-sqlite.test.ts)
 
 ### 本地委派事务与预算
+
+产品 `delegate_agent` 的父流 `delegation/settled` 使用现有事件表与父子边。提交端按父 invocation 验证唯一性，以子流水位找到原 `turn/settled`，复核子身份、真实终态与错误。正常结果和恢复补记共用精确点查，提交确认丢失可定位同一原事件。 [仓储](src/sqlite/repositories/delegation-repository.ts) · [提交核验](src/sqlite/validate-commit.ts)
 
 SQLite 迁移 11 建立 `harness_delegations`。Profile 与父 invocationId 唯一，子 Thread/Turn 有唯一反向定位。外键绑定父实际工具调用、原卡片、父创建委派事实，以及子 Turn 和子接纳。取得排他占用时同时保存原 authorized 版本。升级前的占用继续保留可核对的历史，只有迁移后带明确版本证据的占用可建立新委派。 [迁移 SQL](src/migrations/0011-local-delegations.sql) · [委派仓储](src/sqlite/repositories/delegation-repository.ts)
 
@@ -494,6 +498,10 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 
 ## 变更记录
 
+- 2026-12-02 接入前台委派原结果与幂等恢复，复用 SQLite 迁移 12。真实联调覆盖父模型读取子结果、提交确认丢失及独立进程硬退出。 [联调](tests/integration/delegate-agent-sqlite.test.ts)
+
+- 2026-12-02 SQLite 迁移 12 支持可选 Preset 引用。独立连接核对根和可信子接纳、原模型请求与工具占用，撤销后保留已经提交的原事实。 [联调](tests/integration/preset-sqlite.test.ts)
+
 - 2026-11-30 将可选 Skill 引用接入迁移 11 的既有 SQLite 接纳与原工具账本。
 
 - 2026-11-30 使用迁移 11 的既有接纳及 attempt 记录核对目录换版，双装配撤销版本和主体授权均验证零 HTTP 派发。
@@ -579,3 +587,7 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 迁移 12 添加私有 `harness_expert_tasks`。绑定行以 Profile、主体、Thread 和本地任务 ID 精确查询，外键及登记时的仓库检查关联原模型工具和唯一派发占用版本。一笔短事务先保留首次提交。远端应答后，第二笔短事务使用原版本更新观察结果。两次写入都支持原身份和精确版本的只读核对。已有数据库升级后保留原接纳、账本、投影及事件。 [迁移](src/migrations/0012-expert-tasks.sql) · [仓库](src/sqlite/repositories/expert-task-repository.ts)
 
 - 2026-12-02 `rollout/export` 复用读事务中的固定事件分页，缺页或索引不一致时拒绝完整导出。独立 SQLite 连接核对导出事件、原接纳版本与导出前后的写入情况。协议、事件和投影版本保持 1，迁移保持 12。 [双装配联调](tests/integration/rollout-export-sqlite.test.ts)
+
+- 2026-12-02 Browser Tab 的不透明引用进入原父子工具 intent，活租约只归当前 Host。正式 Client 触发双装配的审批、子快照、撤权和取消，独立 SQLite 连接核对派发及结算。另在子接纳提交回执丢失、快照实际进入两个边界硬退出，使用新 Host 恢复原委派并验证零重派。沿用迁移 12。 [SQLite 联调及恢复](tests/integration/browser-delegation-sqlite.test.ts)
+
+- 2026-12-03 双装配使用真实 stdio ACP Agent，独立 SQLite 连接回读精确 ACP/Preset 引用、助手 Item 与原终态。本地模型 attempt 和工具核销均为零。Windows 独立产物运行同一测试 Agent，SQLite 迁移保持 12。 [ACP 联调](tests/integration/acp-driver-sqlite.test.ts) · [编译验收](tests/acceptance/verify-host.ts)

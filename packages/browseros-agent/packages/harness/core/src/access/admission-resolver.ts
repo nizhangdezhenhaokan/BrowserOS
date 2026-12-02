@@ -13,6 +13,7 @@ import type {
   TurnExecutionLineage,
 } from '@browseros/harness-core-api/execution-context'
 import type { PersistenceScope } from '@browseros/harness-core-api/ports/persistence'
+import { parseTurnConfigurationFields } from '@browseros/harness-core-api/preset-data'
 import type { RuntimeResult } from '@browseros/harness-core-api/runtime-facade'
 import { DriverDescriptorSchema } from '@browseros/harness-protocol/app/capabilities'
 import { InitializeSessionSchema } from '@browseros/harness-protocol/app/initialize'
@@ -41,6 +42,7 @@ import {
   captureBudget,
   captureExecution,
   capturePrincipal,
+  captureResource,
   captureResources,
   deadline,
   freeze,
@@ -82,6 +84,8 @@ export interface AdmissionParent {
     >
   >
   readonly item: ReadonlyData<ThreadItem>
+  /** 仅来自当前父工具派发证明，用于选择本次子资源。 */
+  readonly approvedResources?: ExecutionResources['references']
 }
 
 /**
@@ -160,8 +164,7 @@ function captureCaller(input: unknown): CallerContext {
 
 /** 仅捕获固定版本引用；没有动态默认模型、秘密或模型 SDK。 */
 function captureConfiguration(input: unknown): TurnConfigurationSnapshot {
-  const value = record(input)
-  keys(value, ['revision', 'profileId', 'agent', 'driver'])
+  const value = parseTurnConfigurationFields(record(input))
   const agent = record(value.agent)
   keys(agent, ['agentDefinitionId', 'revision'])
   const rawDriver = record(value.driver)
@@ -172,6 +175,7 @@ function captureConfiguration(input: unknown): TurnConfigurationSnapshot {
   const base = {
     revision: identity(value.revision),
     profileId: identity(value.profileId),
+    ...(value.preset ? { preset: value.preset } : {}),
     agent: {
       agentDefinitionId: identity(agent.agentDefinitionId),
       revision: identity(agent.revision),
@@ -224,7 +228,14 @@ function captureConfiguration(input: unknown): TurnConfigurationSnapshot {
 function captureParent(input: unknown): AdmissionParent | null {
   if (input === null) return null
   const value = record(input)
-  keys(value, ['context', 'item'])
+  const approved = value.approvedResources
+  keys(value, [
+    'context',
+    'item',
+    ...(approved === undefined ? [] : ['approvedResources']),
+  ])
+  if (approved !== undefined && !Array.isArray(approved))
+    throw new Error('父工具授权资源必须是数组')
   const context = record(value.context)
   keys(context, [
     'hostEpoch',
@@ -244,6 +255,9 @@ function captureParent(input: unknown): AdmissionParent | null {
       deadlineAt: deadline(context.deadlineAt),
     },
     item: ThreadItemSchema.parse(value.item),
+    ...(approved === undefined
+      ? {}
+      : { approvedResources: approved.map(captureResource) }),
   }
 }
 
@@ -372,20 +386,27 @@ function minimum(...values: (number | null | undefined)[]): number | null {
 }
 
 /** 只合并静态上限；共享账户的预留、已用量与父剩余额度由同事务账本强制执行。 */
+export function intersectBudgetLimits(
+  limits: ExecutionBudgetLimits,
+  ...caps: readonly Readonly<Partial<ExecutionBudgetLimits>>[]
+): ExecutionBudgetLimits {
+  return Object.fromEntries(
+    limitFields.map((key) => [
+      key,
+      minimum(limits[key], ...caps.map((cap) => cap[key])),
+    ]),
+  ) as ExecutionBudgetLimits
+}
+
 function effectiveBudget(
   plan: AdmissionPlan,
   requested: Readonly<TurnBudgetLimits>,
 ): ExecutionBudget {
-  const limits = Object.fromEntries(
-    limitFields.map((key) => [
-      key,
-      minimum(
-        plan.budget.limits[key],
-        requested[key],
-        plan.parent?.context.budget.limits[key],
-      ),
-    ]),
-  ) as ExecutionBudgetLimits
+  const limits = intersectBudgetLimits(
+    plan.budget.limits,
+    requested,
+    plan.parent?.context.budget.limits ?? {},
+  )
   return { accountId: plan.budget.accountId, limits }
 }
 

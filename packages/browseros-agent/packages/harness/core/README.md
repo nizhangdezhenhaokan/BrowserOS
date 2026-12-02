@@ -774,6 +774,8 @@ DeepSeek Harness `47f943859b` 的 `tool-calls.ts` 提供可直接复用的 JSON 
 
 从 `@browseros/harness-core/drivers/native-loop-driver` 导入 `createNativeLoopDriver()`。每轮使用已接纳的执行上下文和固定配置，装配方通过 `resolveTurnSetup` 提供模型设置、Context 贡献、限制及工具注册引用。Driver 从第一步开始，直接调用 `runModelStep()` 组装 Context、按需压缩并受监督地派发普通模型请求，普通请求和辅助摘要共用累计模型预算。模型提出工具调用时直接调用 `runStepTools()`，等工具结果确认落盘与活动退出后才开始下一步。下一步从 SQLite 重建真实工具反馈。普通步骤受 `maxSteps` 限制，每次模型派发的接纳仍由持久账本决定。 [Driver](src/drivers/native-loop-driver.ts) · [普通模型步骤](#普通模型步骤) · [工具执行](#普通步骤的工具执行)
 
+已接纳 Preset 的 Turn 通过可信 `resolvePreset` 借用原版本，随后成对收紧 `resolveTurnSetup` 的模型工具描述和派发引用。精确引用缺失或撤回时结束该轮，撤销信号传入原模型准备、HTTP 和工具活动并沿用原退出监督。公开 Thread 创建固定根来源，内部委派由 Controller 从活跃父 owner 借用原配置，继续经现有父子接纳、共享预算、审批和工具派发链路。 [Preset 工厂](../boot/src/factories/preset.ts) · [SQLite 验收](../storage/tests/integration/preset-sqlite.test.ts)
+
 Driver 将普通模型步骤首个文本块的稳定前缀送入 Controller，等待每笔提交后继续拉取。交错的后续文本块在模型 settled 核对后按块顺序补齐。单条持久正文增量最多 2048 个 UTF-16 代码单元，最终助手状态及工具执行仍等待模型退出和账本确认。取消保留已提交的部分正文。模型推理保留在内部执行记录。中断按 Host、Profile、主体及实际 Thread/Turn/AgentInstance 精确定位，发出取消后继续等待原活动。模型退出、准备句柄释放或工具清理失败的原证据经 `DriverRun.finished` 交给 Core。Core 持久化公共进展与 Turn 终态，并按原工具调用核对未知事实。 [Driver 契约](../core-api/src/execution-driver.ts) · [Core 运行控制](#root-turn-的运行控制)
 
 Codex `67f0994b53` 的 `run_turn()`、`drain_in_flight()` 和任务取消/退出路径依赖 Rust Session、FuturesOrdered 与 CancellationToken。DeepSeek Harness `47f943859b` 的 Agent、`executeToolCalls()` 和 AgentLoop 生命周期依赖 Cordis、Session 日志与其模型和工具运行时。本实现采纳两套源码中的采样、工具收尾、继续采样顺序，以及独立的取消与退出确认。逐步编排和结果映射适配本仓库的 Driver 契约，实际模型与工具执行直接复用 Core 已有步骤。 `runStepTools()` 沿用已提取的 DeepSeek JSON 参数解析及空参数分支。 [Codex Turn 循环](../../../../../../codex/codex-rs/core/src/session/turn.rs#L490) · [Codex 工具收尾](../../../../../../codex/codex-rs/core/src/session/turn.rs#L2676) · [Codex 执行任务](../../../../../../codex/codex-rs/core/src/tasks/mod.rs#L325) · [DeepSeek Agent](../../../../../../deepseek-harness/packages/core/agent-loop/src/agent.ts#L246) · [DeepSeek 工具调度](../../../../../../deepseek-harness/packages/core/agent-loop/src/tool-calls.ts#L59) · [DeepSeek 活动退出](../../../../../../deepseek-harness/packages/core/agent-loop/src/index.ts#L405)
@@ -1177,7 +1179,17 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 
 复现命令为 `bun test packages/harness/storage/tests/integration/local-delegation-sqlite.test.ts`。 [真实 SQLite 双装配测试](../storage/tests/integration/local-delegation-sqlite.test.ts)
 
+### 产品前台委派
+
+`delegate_agent` 经过同一 ToolExecutor、Policy 和审批。工具参数只描述 Browser 任务、业务输入和期望字段提示，Host 配置子预算，执行身份来自原排他占用。工具在明确接纳后等待该子执行的 owner 退出，等待期间不持有 SQLite 事务。子状态取自真实已提交终态，有限文本取自子模型已结算步骤并作为父工具反馈。父取消和工具期限通过原 owner 传递，提交确认丢失只核对原结算事实。启动恢复先恢复子 Turn，再按原父调用补记结算。
+
+文本块选择提取自 DeepSeek Harness `outputValueText()`。前台取消交接及 Codex 指定子执行等待和提交丢失用例用于行为参考。 [工具实现](src/tools/delegate-agent.ts) · [结算](src/runtime/local-delegation-result.ts) · [复用记录](../../../vendor/deepseek-harness/UPSTREAM.json)
+
 ## 变更记录
+
+- 2026-12-02 接入产品 Browser 前台委派。真实双装配验证工具白名单、审批、提交确认、预算、父取消、工具期限和硬退出恢复。 [联调](../storage/tests/integration/delegate-agent-sqlite.test.ts)
+
+- 2026-12-02 Core 将可信创建来源交给 Thread 绑定器，原接纳固定 Preset 引用并沿用预算求交。Native Loop 消费固定指令和工具交集，真实 SQLite 与双装配验证根和子接纳以及撤销前零派发。 [Preset](../preset/README.md)
 
 ### 2026-11-30 出站 A2A 目录读取
 
@@ -1624,3 +1636,7 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 - 2026-12-02 将 `diagnostics/export` 登记为按 Thread 单独授权的操作，所需持久化访问范围为读。查询、下载和导出所借用的业务数据均来自 Boot 的授权结果与 SQLite Thread 归属核对。 [Caller 授权](src/access/caller-access.ts)
 
 - 2026-12-02 增加按 Thread 独立授权的 `rollout/export` 访问入口。公开事件边界与必要接纳版本通过已授权 SQLite 读取视图取得。 [Caller 授权](src/access/caller-access.ts)
+
+- 2026-12-02 将原父工具派发的资源引用传给内部子接纳计划，并由 Core 核对计划是否同时落在父执行及该 intent 授权范围内。Native Loop 等待可选资源的原打开及释放，将失败的释放保留为未确认退出。 [子接纳](src/runtime/local-delegation.ts) · [Native Loop](src/drivers/native-loop-driver.ts) · [Browser 实际消费](../browser/README.md)
+
+- 2026-12-03 Native Loop 和 ACP 共用助手增量、单消费者进展流及实际执行取消键。ACP 按既有 Driver 退出屏障进入 Turn 结算。 [进展流](src/drivers/text-progress.ts) · [ACP 实际消费](../acp/README.md)

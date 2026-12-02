@@ -9,6 +9,7 @@ import type {
   PersistenceReadView,
   PersistenceTransaction,
 } from '@browseros/harness-core-api/ports/persistence'
+import { parseTurnConfigurationFields } from '@browseros/harness-core-api/preset-data'
 import { DriverDescriptorSchema } from '@browseros/harness-protocol/app/capabilities'
 import {
   ThreadOriginSchema,
@@ -95,16 +96,13 @@ function captureDriver(input: JsonValue): DriverConfigurationSnapshot {
 }
 
 function captureConfiguration(input: JsonValue): TurnConfigurationSnapshot {
-  const { revision, profileId, agent, driver } = fields(input, [
-    'revision',
-    'profileId',
-    'agent',
-    'driver',
-  ])
+  const { revision, profileId, agent, driver, preset } =
+    parseTurnConfigurationFields(input)
   const agentRef = fields(agent, ['agentDefinitionId', 'revision'])
   return {
     revision: reference(revision),
     profileId: reference(profileId),
+    ...(preset ? { preset } : {}),
     agent: {
       agentDefinitionId: reference(agentRef.agentDefinitionId),
       revision: reference(agentRef.revision),

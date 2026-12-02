@@ -412,6 +412,16 @@
         "react": "^19.2.8",
       },
     },
+    "packages/harness/acp": {
+      "name": "@browseros/harness-acp",
+      "version": "0.1.0",
+      "dependencies": {
+        "@agentclientprotocol/sdk": "1.4.0",
+        "@browseros/harness-core": "workspace:*",
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-subprocess": "workspace:*",
+      },
+    },
     "packages/harness/app-server": {
       "name": "@browseros/harness-app-server",
       "version": "0.1.0",
@@ -424,6 +434,8 @@
       "name": "@browseros/harness-boot",
       "version": "0.1.0",
       "dependencies": {
+        "@browseros/harness-acp": "workspace:*",
+        "@browseros/harness-browser": "workspace:*",
         "@browseros/harness-bundle": "workspace:*",
         "@browseros/harness-context": "workspace:*",
         "@browseros/harness-cordis": "workspace:*",
@@ -434,12 +446,22 @@
         "@browseros/harness-mcp": "workspace:*",
         "@browseros/harness-models": "workspace:*",
         "@browseros/harness-observability": "workspace:*",
+        "@browseros/harness-preset": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
         "@browseros/harness-sandbox": "workspace:*",
         "@browseros/harness-skill": "workspace:*",
         "@browseros/harness-storage": "workspace:*",
         "@browseros/harness-subprocess": "workspace:*",
         "@deepseek-ai/cordis": "workspace:*",
+      },
+    },
+    "packages/harness/browser": {
+      "name": "@browseros/harness-browser",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/browser-mcp": "workspace:*",
+        "@browseros/harness-core": "workspace:*",
+        "@browseros/harness-core-api": "workspace:*",
       },
     },
     "packages/harness/bundle": {
@@ -544,6 +566,15 @@
         "zod": "4.5.2",
       },
     },
+    "packages/harness/preset": {
+      "name": "@browseros/harness-preset",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
+        "zod": "4.5.2",
+      },
+    },
     "packages/harness/protocol": {
       "name": "@browseros/harness-protocol",
       "version": "0.1.0",
@@ -577,10 +608,13 @@
         "@browseros/harness-protocol": "workspace:*",
       },
       "devDependencies": {
+        "@agentclientprotocol/sdk": "1.4.0",
+        "@browseros/harness-browser": "workspace:*",
         "@browseros/harness-credentials": "workspace:*",
         "@browseros/harness-experts": "workspace:*",
         "@browseros/harness-fs": "workspace:*",
         "@browseros/harness-models": "workspace:*",
+        "@browseros/harness-preset": "workspace:*",
         "@browseros/harness-sandbox": "workspace:*",
         "@browseros/harness-skill": "workspace:*",
         "@browseros/harness-subprocess": "workspace:*",
@@ -907,9 +941,13 @@
 
     "@browseros/diagnostics": ["@browseros/diagnostics@workspace:packages/diagnostics"],
 
+    "@browseros/harness-acp": ["@browseros/harness-acp@workspace:packages/harness/acp"],
+
     "@browseros/harness-app-server": ["@browseros/harness-app-server@workspace:packages/harness/app-server"],
 
     "@browseros/harness-boot": ["@browseros/harness-boot@workspace:packages/harness/boot"],
+
+    "@browseros/harness-browser": ["@browseros/harness-browser@workspace:packages/harness/browser"],
 
     "@browseros/harness-bundle": ["@browseros/harness-bundle@workspace:packages/harness/bundle"],
 
@@ -938,6 +976,8 @@
     "@browseros/harness-models": ["@browseros/harness-models@workspace:packages/harness/models"],
 
     "@browseros/harness-observability": ["@browseros/harness-observability@workspace:packages/harness/observability"],
+
+    "@browseros/harness-preset": ["@browseros/harness-preset@workspace:packages/harness/preset"],
 
     "@browseros/harness-protocol": ["@browseros/harness-protocol@workspace:packages/harness/protocol"],
 

@@ -126,6 +126,8 @@ ACP 选择独立的 Agent 配置，而不是本地 LLM Provider。`agentId` 定�
 
 `TurnExpertBinding` 保存本轮已接纳的 A2A 目录和专家版本。Core、Context 和 SQLite 共用字段、身份唯一性与容量校验。未配置的 Native Loop 可省略该绑定。 [快照校验](src/configuration-data.ts)
 
+`PresetReference` 只保存 `presetId` 与不可变 `revision`。它是 Native Loop 和 ACP 的 `TurnConfigurationSnapshot` 可选字段。Core、Storage 和 Context 由 `preset-data.ts` 共用严格字段及身份校验，同时读回省略此字段的历史记录。 [契约](src/configuration.ts) · [校验](src/preset-data.ts)
+
 ### Driver 与能力
 
 | kind | 必须提供 | 必须省略 |
@@ -294,6 +296,8 @@ Core 须保证队列有界、等待期间可取消、当前权限变更会停止
 PersistenceScope 绑定 hostEpoch、principal、持久化授权 scopeId/policyRevision 和 access。授权关联复用执行上下文的字段类型，但应解析为实际持久记录的访问范围；引用和普通字符串都不能充当凭据。Storage 必须在查询中限定 Profile，并落实获准的 Thread/资源范围，Core/策略服务仍须核对当前权限。hostEpoch 字符串不能代替实际单 Host 写入隔离、锁或租约，旧 owner 必须被拒绝。
 
 支持本地委派的适配器通过可选 `delegations` 读取关联，并在写视图通过 `insertLocalDelegation` 锁定原父调用、同事务检查并预留子额度。子接纳有效额度与关联同事务保存，查询与重放沿用原凭据。 [端口](src/ports/persistence.ts) · [SQLite 实现](../storage/README.md#本地委派事务与预算)
+
+`LocalDelegationReader.settlement` 是可选的精确点查端口。父调用和原关联共同定位已经提交的 `delegation/settled`，结果沿用既有事件 DTO。 [端口](src/ports/persistence.ts)
 
 access 分为 read 和 write；HarnessPersistence.write 只接收 write 分支，read 接收两种分支。它独立于 ExecutionAuthorization.readOnly：只读浏览器/文件任务仍须正常持久化接纳、执行和工具事实，而持久化 write 不授权修改工具目标资源。同进程代码仍能伪造对象或使用类型断言，因此适配器必须检查实际访问范围，不能只信任 TypeScript 收窄。
 
@@ -739,6 +743,11 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 观察适配器、工具注册、领域实现、内部任务/子委派与 Job/Workflow 来源按对应 owner 的真实消费点扩展。本包没有剩余空占位，也不按目录完整度推导运行时已完成；后续接口变更继续补正文、消费者、窄导出和记录。
 
 ## 变更记录
+
+- 2026-12-02 增加产品工具和启动恢复共用的委派结算点查端口。公开协议与事件版本沿用 1。
+
+- 2026-12-02 增加可选的 `PresetReference` 和三个消费端共用的配置字段校验。协议、事件、投影和 SQLite 版本沿用原值。 [原接纳联调](../storage/tests/integration/preset-sqlite.test.ts)
+- 2026-12-03 严格配置校验接受 ACP 的可选 Preset 版本，并沿用已有 ACP Agent 引用。 [ACP 联调](../storage/tests/integration/acp-driver-sqlite.test.ts)
 
 - 2026-11-30 增加 Native Loop 的可选技能版本绑定与共享校验，ACP 和确定性工具任务继续使用各自配置。
 

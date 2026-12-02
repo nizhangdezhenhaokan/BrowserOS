@@ -36,7 +36,10 @@ import type {
   HarnessEventEnvelope,
   ThreadEventCursor,
 } from '@browseros/harness-protocol/events/envelope'
-import type { HarnessLifecycleEvent } from '@browseros/harness-protocol/events/lifecycle'
+import type {
+  DelegationSettledEvent,
+  HarnessLifecycleEvent,
+} from '@browseros/harness-protocol/events/lifecycle'
 import type { TurnConfigurationSnapshot } from '../configuration'
 import type {
   ExecutionBudgetLimits,
@@ -73,6 +76,10 @@ export interface PersistedLocalDelegation {
 }
 
 export interface LocalDelegationReader {
+  /** 按原父调用查询已提交的子结算事实。 */
+  readonly settlement?: (
+    edge: PersistedLocalDelegation,
+  ) => Promise<ReadonlyData<DelegationSettledEvent> | null>
   readonly find: (
     parentThreadId: string,
     parentInvocationId: string,

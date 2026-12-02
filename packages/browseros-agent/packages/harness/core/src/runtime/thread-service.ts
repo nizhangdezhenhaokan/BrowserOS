@@ -1,4 +1,5 @@
 /** Thread 创建与受控查询；不创建 Turn、恢复资源或启动 Driver。 */
+import type { TurnConfigurationSnapshot } from '@browseros/harness-core-api/configuration'
 import type {
   CallerContext,
   ExecutionPrincipal,
@@ -71,7 +72,15 @@ export interface ThreadBinding {
 export type ThreadBindingRequest = Readonly<
   Pick<PersistenceScope, 'hostEpoch' | 'principal'>
 > &
-  Readonly<Pick<ThreadCreateParams, 'agentDefinitionId'>>
+  Readonly<Pick<ThreadCreateParams, 'agentDefinitionId'>> &
+  (
+    | { readonly source: 'root' }
+    | {
+        readonly source: 'delegation'
+        /** Controller 从活跃父 owner 借用已接纳的不可变配置。 */
+        readonly parentConfiguration: TurnConfigurationSnapshot
+      }
+  )
 
 /** 必需的可信解析委托，只解析已有绑定，不取得资源、写库或触发模型/工具/Driver。 */
 export type ThreadBindingResolver = (
@@ -224,6 +233,7 @@ export function createThreadService(
       const selection = freeze({
         hostEpoch,
         principal: scope.principal,
+        source: 'root' as const,
         ...(request.params.agentDefinitionId === undefined
           ? {}
           : { agentDefinitionId: request.params.agentDefinitionId }),

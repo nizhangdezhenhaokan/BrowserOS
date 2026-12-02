@@ -29,7 +29,10 @@ import {
   type SqliteCheckpointProjector,
   storeSqliteCheckpoint,
 } from './repositories/checkpoint-repository'
-import { readSqliteLocalDelegation } from './repositories/delegation-repository'
+import {
+  readSqliteDelegationSettlement,
+  readSqliteLocalDelegation,
+} from './repositories/delegation-repository'
 import { findItem, readSqliteItems } from './repositories/item-repository'
 import { readSqliteThreadSnapshot } from './repositories/thread-repository'
 import { readSqliteToolInvocation } from './repositories/tool-invocation-repository'
@@ -487,6 +490,7 @@ export function createSqliteCommitValidator(
     // 新增私有边必须有本批父事件和卡片更新，也必须有独立的子接纳。
     const matched = new Set<string>()
     for (const fact of events) {
+      if (fact.type === 'delegation/settled') validateDelegationSettlement(fact)
       if (fact.type !== 'delegation/created') continue
       const { invocationId, delegation } = fact.payload
       const edge = delegations.get(invocationId)
@@ -524,6 +528,42 @@ export function createSqliteCommitValidator(
       throw new Error('SQLite 委派边缺少同批事件')
     // 保留跨 Thread 的实际追加顺序，供协调器确认提交后返回。
     return events
+  }
+
+  /** 父结果只能引用原子流已存在的终态，不能用模型声明替代。 */
+  function validateDelegationSettlement(
+    fact: Extract<StoredFact, { type: 'delegation/settled' }>,
+  ) {
+    const edge = readSqliteLocalDelegation(
+      db,
+      scope,
+      fact.threadId,
+      fact.payload.invocationId,
+    )
+    if (
+      !edge ||
+      !isDeepStrictEqual(readSqliteDelegationSettlement(db, scope, edge), fact)
+    )
+      throw new Error('SQLite 结算缺少唯一的原委派关联')
+    const seq = fact.payload.childThroughSeq
+    const child = readSqliteEventPage(
+      db,
+      scope,
+      {
+        threadId: edge.child.threadId,
+        afterSeq: seq - 1,
+        throughSeq: seq,
+        limit: 1,
+      },
+      1,
+    ).events[0]
+    if (
+      child?.type !== 'turn/settled' ||
+      child.turnId !== edge.child.turnId ||
+      child.payload.turn.status !== fact.payload.status ||
+      !isDeepStrictEqual(child.payload.turn.error, fact.payload.error)
+    )
+      throw new Error('SQLite 委派结果缺少真实子终态')
   }
 
   return Object.freeze({

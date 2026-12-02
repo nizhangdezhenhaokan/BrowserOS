@@ -1,0 +1,19 @@
+{
+  "name": "@browseros/harness-acp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "exports": {
+    "./driver": "./src/driver.ts"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "1.4.0",
+    "@browseros/harness-core": "workspace:*",
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-subprocess": "workspace:*"
+  }
+}

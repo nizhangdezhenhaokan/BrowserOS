@@ -9,6 +9,7 @@ import {
   type HarnessCoreDependencies,
   type HarnessCoreStartupContext,
 } from '@browseros/harness-core/create-harness-core'
+import type { NativeLoopDriverDependencies } from '@browseros/harness-core/drivers/native-loop-driver'
 import {
   CORE_PROJECTOR_VERSION,
   projectEvent,
@@ -20,10 +21,12 @@ import {
   type ToolExecutionLedgerDependencies,
 } from '@browseros/harness-core/persistence/tool-execution-ledger'
 import { createPolicyService } from '@browseros/harness-core/policy/policy-service'
+import type { DelegateAgentOptions } from '@browseros/harness-core/tools/delegate-agent'
 import {
   createToolExecutor,
   type ToolExecutorDependencies,
 } from '@browseros/harness-core/tools/tool-executor'
+import type { ToolRegistry } from '@browseros/harness-core/tools/tool-registry'
 import type {
   Observability,
   ObservabilityController,
@@ -49,6 +52,7 @@ import {
   createDiagnosticExportStore,
   type DiagnosticExportStoreOptions,
 } from '@browseros/harness-observability/diagnostics/export-store'
+import type { PresetRegistry } from '@browseros/harness-preset/registry'
 import { ApprovalRespondParamsSchema } from '@browseros/harness-protocol/app/approval'
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import type { SandboxService } from '@browseros/harness-sandbox/api'
@@ -59,10 +63,17 @@ import type {
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import type { SubprocessService } from '@browseros/harness-subprocess/api'
 import type { PluginCatalog } from './catalog/plugin-catalog'
+import { type AcpOptions, bindAcpDriver } from './factories/acp'
 import {
   type ArtifactDownload,
   combineArtifactDownloads,
 } from './factories/artifact-export'
+import { type BrowserOptions, bindBrowser } from './factories/browser'
+import {
+  bindDelegateAgent,
+  isDelegateRegistry,
+  type RegisterDelegateAgent,
+} from './factories/delegate-agent'
 import { bindDiagnosticsExport } from './factories/diagnostics-export'
 import { bindDiagnosticsRead } from './factories/diagnostics-read'
 import type { bindExpertCatalog } from './factories/expert-catalog'
@@ -80,6 +91,7 @@ import {
   type CatalogPlanResolver,
 } from './factories/model-catalog'
 import { bindPluginSnapshot } from './factories/plugin-snapshot'
+import { bindPresetRegistry } from './factories/preset'
 import {
   createResolveToolPolicy,
   type ResolveToolPolicyDependencies,
@@ -117,7 +129,10 @@ export type CoreBootstrapTools = {
     | 'waitForApproval'
     | 'hooks'
     | 'observability'
-  >
+  > & {
+    readonly registry: ToolExecutorDependencies['registry'] &
+      Partial<ToolRegistry>
+  }
   /** Driver 借用同一 SQLite 持久化端口与 Executor，收尾纳入 DriverRun.finished。 */
   readonly createDrivers: (
     executor: ToolExecutor,
@@ -129,6 +144,7 @@ export type CoreBootstrapTools = {
       'assembleContext' | 'prepareModelRequest'
     >,
     bindExpertTaskSetup?: BindExpertTaskSetup,
+    resolvePreset?: NativeLoopDriverDependencies['resolvePreset'],
   ) => Drivers
 } & (
   | {
@@ -149,12 +165,21 @@ export type CoreBootstrapOptions = {
   /** 可选的 Host 租约 owner。静态和 Cordis 工具借用这一实例。 */
   readonly sandbox?: Pick<SandboxService, 'stop' | 'drain'>
   /** 可选的 Host 进程 owner。装配闭包中的工具借用这一实例。 */
-  readonly subprocess?: Pick<SubprocessService, 'stop' | 'drain'>
+  readonly subprocess?: Pick<SubprocessService, 'stop' | 'drain'> &
+    Partial<Pick<SubprocessService, 'openStdio'>>
+  /** 可选的单轮 ACP Driver 借用同一受控进程服务。 */
+  readonly acp?: AcpOptions
   /** 可选技能绑定，Native Loop 与 ToolExecutor 借用同一工具装配。 */
   readonly skills?: Pick<
     ReturnType<typeof bindSkillCatalog>,
     'hostEpoch' | 'bindAdmission'
   >
+  /** Profile Preset 的发布权由可信 Host 持有。 */
+  readonly presets?: PresetRegistry
+  /** 显式配置前台 Browser 委派及其子额度。 */
+  readonly delegateAgent?: DelegateAgentOptions
+  /** 前台 Browser 懒实例与只读 Tab 授予，静态和 Cordis 共享。 */
+  readonly browser?: BrowserOptions
   /** 出站 MCP 由同一 Host 管理接纳、派发和物理 I/O 收尾。 */
   readonly outboundMcp?: ReturnType<typeof createOutboundMcpTools>
   /** 可选的只读专家目录及原工具作用域。 */
@@ -253,6 +278,9 @@ function composeTools(
   outboundMcp: CoreBootstrapOptions['outboundMcp'],
   experts: CoreBootstrapOptions['experts'],
   expertTasks: ReturnType<typeof bindExpertTasks> | undefined,
+  resolvePreset: NativeLoopDriverDependencies['resolvePreset'],
+  delegateAgent: ReturnType<typeof bindDelegateAgent> | undefined,
+  browser: ReturnType<typeof bindBrowser> | undefined,
 ) {
   const access = tools.ledger
   const external = tools.externalMcp
@@ -280,7 +308,9 @@ function composeTools(
       readCurrent: (request) =>
         request.binding.origin.source === 'external-mcp'
           ? (external?.readCurrent(request) ?? Promise.resolve(null))
-          : tools.readCurrent(request),
+          : browser
+            ? browser.readCurrent(request)
+            : tools.readCurrent(request),
     }),
   })
   const { waitForApproval, approvals } = tools.notifyApproval
@@ -305,16 +335,29 @@ function composeTools(
     ledger,
     policy,
     scheduleDeadline,
-    resolveScope: (...args) =>
-      outboundMcp?.resolveScope(...args) ??
-      experts?.resolveScope(...args) ??
-      expertTasks?.resolveScope(...args) ??
-      executor.resolveScope(...args),
-    resolveAction: (...args) =>
-      outboundMcp?.resolveAction(...args) ??
-      experts?.resolveAction(...args) ??
-      expertTasks?.resolveAction(...args) ??
-      executor.resolveAction(...args),
+    resolveScope: (...args) => {
+      if (browser?.matches(args[2])) return browser.resolveScope(...args)
+      if (delegateAgent?.matches(args[2]))
+        return delegateAgent.resolveScope(...args)
+      return (
+        outboundMcp?.resolveScope(...args) ??
+        experts?.resolveScope(...args) ??
+        expertTasks?.resolveScope(...args) ??
+        executor.resolveScope(...args)
+      )
+    },
+    resolveAction: (...args) => {
+      const { reference } = args[0]
+      if (browser?.matches(reference)) return browser.resolveAction(...args)
+      if (delegateAgent?.matches(reference))
+        return delegateAgent.resolveAction(...args)
+      return (
+        outboundMcp?.resolveAction(...args) ??
+        experts?.resolveAction(...args) ??
+        expertTasks?.resolveAction(...args) ??
+        executor.resolveAction(...args)
+      )
+    },
     waitForApproval,
     observability,
     ...(hooks ? { hooks } : {}),
@@ -325,6 +368,8 @@ function composeTools(
       ? {}
       : { onSettled: executor.onSettled.bind(executor) }),
   })
+  const delegatedPreset =
+    delegateAgent?.resolvePreset(resolvePreset) ?? resolvePreset
   return {
     mcp: external
       ? createExternalMcpToolAccess(
@@ -343,6 +388,7 @@ function composeTools(
         prepareModelRequest: hooks.prepareModelRequest.bind(hooks),
       },
       expertTasks?.bindTurnSetup,
+      browser?.bindPreset(delegatedPreset) ?? delegatedPreset,
     ),
     approvals,
   }
@@ -374,15 +420,110 @@ function validateCapabilityOwners(options: CoreBootstrapOptions) {
     throw new Error('技能目录需要同一 Host 的工具装配')
 }
 
+/** Preset 接纳和 Driver 借用同一个 Host 的实际模型与工具装配。 */
+function configurePresets(
+  { presets, hostEpoch, core, tools }: CoreBootstrapOptions,
+  acp?: ReturnType<typeof bindAcpDriver>,
+) {
+  if (!presets)
+    return {
+      bindThread: () => core.resolveBinding.bind(core),
+      bindPlan: undefined,
+      resolvePreset: undefined,
+    }
+  const registry = tools?.executor.registry
+  if (
+    presets.hostEpoch !== hostEpoch ||
+    core.modelCatalog?.hostEpoch !== hostEpoch ||
+    !registry?.describe
+  )
+    throw new Error('Preset 需要同一 Host 的模型目录与实际工具注册表')
+  return bindPresetRegistry(presets, registry.describe.bind(registry), acp)
+}
+
+/** ACP 只在配置了当前 Host 的精确 Preset 与受控双向进程时注册。 */
+function configureAcp({
+  acp,
+  presets,
+  subprocess,
+  hostEpoch,
+  core,
+}: CoreBootstrapOptions) {
+  if (!acp) return
+  if (presets?.hostEpoch !== hostEpoch || !subprocess?.openStdio)
+    throw new Error('ACP 需要当前 Host 的 Preset 和受控 stdio 进程')
+  return bindAcpDriver(
+    acp,
+    presets,
+    { openStdio: subprocess.openStdio.bind(subprocess) },
+    core.ids.nextItemId.bind(core.ids),
+    core.limits.maxAssistantTextLength,
+  )
+}
+
+/** 注册晚于 SQLite 建立，构造失败仍由同一 Boot 回收。 */
+function configureDelegateAgent(
+  { delegateAgent, presets, tools }: CoreBootstrapOptions,
+  register?: RegisterDelegateAgent,
+) {
+  if (!delegateAgent) return
+  const registry = tools?.executor.registry
+  if (!presets || !isDelegateRegistry(registry))
+    throw new Error('前台委派需要同一 Host 的 Preset 和完整工具注册表')
+  const registerTool = register ?? registry.register.bind(registry)
+  return {
+    registerTool,
+    bind: () => bindDelegateAgent(presets, delegateAgent, registerTool),
+  }
+}
+
+/** Browser 与前台委派借用同一 Host 的注册器与真实资源作用域。 */
+function configureBrowser(
+  { browser, core, hostEpoch, tools }: CoreBootstrapOptions,
+  delegation: ReturnType<typeof configureDelegateAgent>,
+) {
+  if (!browser) return
+  if (
+    !delegation ||
+    !tools ||
+    browser.service.hostEpoch !== hostEpoch ||
+    browser.service.scopes !== core.scopeRegistry
+  )
+    throw new Error('Browser 需要同一 Host 的前台委派和 ScopeRegistry')
+  const readCurrent = tools.readCurrent.bind(tools)
+  return (
+    delegate: ReturnType<typeof bindDelegateAgent> | undefined,
+    now: () => number,
+  ) => {
+    if (!delegate) throw new Error('缺少已登记的前台委派工具')
+    return bindBrowser(
+      browser,
+      delegate,
+      delegation.registerTool,
+      readCurrent,
+      now,
+    )
+  }
+}
+
 /** 只在 Host 装配处持有 SQLite 的关闭权。运行依赖借用同一持久化实例。 */
 export async function createCoreBootstrap(
   options: CoreBootstrapOptions,
   /** 插件装配在 Core 排空后撤销注册，SQLite 随后释放。 */
   beforeStorageClose?: () => Promise<void>,
+  registerDelegateAgent?: RegisterDelegateAgent,
 ): Promise<CoreBootstrap> {
   const { hostEpoch, core, sandbox, subprocess, storage: settings } = options
   const { outboundMcp, experts, skills, pluginCatalog } = options
+  const browserService = options.browser?.service
   validateCapabilityOwners(options)
+  const acp = configureAcp(options)
+  const preset = configurePresets(options, acp)
+  const prepareDelegateAgent = configureDelegateAgent(
+    options,
+    registerDelegateAgent,
+  )
+  const prepareBrowser = configureBrowser(options, prepareDelegateAgent)
   const readPlugins = pluginCatalog
     ? bindPluginSnapshot(pluginCatalog, core.callerAccess)
     : null
@@ -410,7 +551,11 @@ export async function createCoreBootstrap(
     | ReturnType<typeof createDiagnosticExportStore>
     | undefined
   let expertTasks: ReturnType<typeof bindExpertTasks> | undefined
+  let delegateAgent: ReturnType<typeof bindDelegateAgent> | undefined
+  let browser: ReturnType<typeof bindBrowser> | undefined
   try {
+    delegateAgent = prepareDelegateAgent?.bind()
+    browser = prepareBrowser?.(delegateAgent, clock.now)
     const diagnostics = createObservabilityController(
       options.observability,
       clock.now,
@@ -452,7 +597,11 @@ export async function createCoreBootstrap(
         now: clock.now,
       })
     const remoteTasks = expertTasks
-    const { drivers, approvals, mcp } = options.tools
+    const {
+      drivers: baseDrivers,
+      approvals,
+      mcp,
+    } = options.tools
       ? composeTools(
           options.tools,
           hostEpoch,
@@ -464,8 +613,14 @@ export async function createCoreBootstrap(
           outboundMcp,
           experts,
           remoteTasks,
+          preset.resolvePreset,
+          delegateAgent,
+          browser,
         )
       : { drivers: options.drivers, approvals: null, mcp: null }
+    const drivers = baseDrivers.concat(
+      [acp].filter((driver) => driver !== undefined),
+    )
     const checkStartup = core.checkStartup.bind(core)
     const approvalSignal = new AbortController().signal
     const respondApproval: CoreBootstrap['respondApproval'] = approvals
@@ -512,6 +667,7 @@ export async function createCoreBootstrap(
           modelCatalog,
           core.callerAccess,
           core.resolveAdmissionPlan.bind(core),
+          preset.bindPlan,
         )
       : {
           listModels: null,
@@ -524,6 +680,8 @@ export async function createCoreBootstrap(
       experts?.bindAdmission(baseAdmission) ?? baseAdmission
     const taskAdmission =
       remoteTasks?.bindAdmission(expertAdmission) ?? expertAdmission
+    const toolAdmission =
+      outboundMcp?.bindAdmission(taskAdmission) ?? taskAdmission
     const runtime = createHarnessCore({
       ...runtimeCore,
       observability: diagnostics.observability,
@@ -532,9 +690,9 @@ export async function createCoreBootstrap(
       persistence,
       drivers,
       scheduleDeadline,
-      resolveBinding: core.resolveBinding.bind(core),
+      resolveBinding: preset.bindThread(drivers),
       resolveAdmissionPlan:
-        outboundMcp?.bindAdmission(taskAdmission) ?? taskAdmission,
+        browser?.bindAdmission(toolAdmission) ?? toolAdmission,
       resolveOwnerScope: core.resolveOwnerScope.bind(core),
       authorizeDispatch: core.authorizeDispatch.bind(core),
       verifySettlement: core.verifySettlement.bind(core),
@@ -553,26 +711,35 @@ export async function createCoreBootstrap(
           throw new Error('启动检查后仍有非终态 Turn 待恢复')
       },
     })
-    const closePlugins =
-      beforeStorageClose ||
-      core.hooks ||
-      mcp ||
-      outboundMcp ||
-      experts ||
-      sandbox ||
-      subprocess
-        ? createShutdownTask(async () => {
-            // 观察者独立于 Turn 结算，但必须在插件及 SQLite 释放前确认退出。
-            await mcp?.drain()
-            await outboundMcp?.drain()
-            await experts?.drain()
-            await remoteTasks?.drain()
-            await core.hooks?.drain()
-            await sandbox?.drain()
-            await subprocess?.drain()
-            await beforeStorageClose?.()
-          }, clock.now)
-        : null
+    delegateAgent?.attach(runtime.owner)
+    const closePlugins = [
+      beforeStorageClose,
+      delegateAgent,
+      browserService,
+      core.hooks,
+      mcp,
+      outboundMcp,
+      experts,
+      sandbox,
+      subprocess,
+      acp,
+    ].some(Boolean)
+      ? createShutdownTask(async () => {
+          // 观察者独立于 Turn 结算，但必须在插件及 SQLite 释放前确认退出。
+          await mcp?.drain()
+          await outboundMcp?.drain()
+          await experts?.drain()
+          await remoteTasks?.drain()
+          await core.hooks?.drain()
+          await sandbox?.drain()
+          await acp?.dispose()
+          await subprocess?.drain()
+          await browserService?.drain()
+          browser?.dispose()
+          delegateAgent?.dispose()
+          await beforeStorageClose?.()
+        }, clock.now)
+      : null
     return Object.freeze<CoreBootstrap>({
       admitLocalDelegation: runtime.owner.admitLocalDelegation,
       reconcileLocalDelegation: runtime.owner.reconcileLocalDelegation,
@@ -607,6 +774,7 @@ export async function createCoreBootstrap(
         experts?.stop()
         sandbox?.stop()
         subprocess?.stop()
+        browserService?.stop()
         runtime.owner.stop()
       },
       async shutdown(shutdownOptions) {
@@ -619,6 +787,7 @@ export async function createCoreBootstrap(
         experts?.stop()
         sandbox?.stop()
         subprocess?.stop()
+        browserService?.stop()
         const result = await runtime.owner.shutdown(shutdownOptions)
         if (result.status === 'stopped') {
           if (closePlugins) {
@@ -643,6 +812,8 @@ export async function createCoreBootstrap(
       },
     })
   } catch (cause) {
+    browser?.dispose()
+    delegateAgent?.dispose()
     rolloutExport?.stop()
     diagnosticExports?.stop()
     // 构造阶段还未启动 Core。已取得的 SQLite 资格在这里回收。
@@ -651,6 +822,7 @@ export async function createCoreBootstrap(
       outboundMcp?.stop()
       expertTasks?.stop()
       experts?.stop()
+      browserService?.stop()
       try {
         // 构造失败时没有已接纳 Turn，连接清理故障不占留 SQLite。
         await storage.owner.close()
@@ -659,6 +831,8 @@ export async function createCoreBootstrap(
           outboundMcp?.drain(),
           experts?.drain(),
           expertTasks?.drain(),
+          browserService?.drain(),
+          acp?.dispose(),
         ])
       }
     } catch (cleanup) {

@@ -38,6 +38,15 @@ export interface SandboxService {
     signal: AbortSignal,
     grantSignal: AbortSignal,
   ) => SandboxAdmission
+  /** 可信 Driver 从真实 Turn 取得执行租约。 */
+  readonly acquireTurn: (
+    context: TurnExecutionContext,
+    requirement: SandboxRequirement,
+    signal: AbortSignal,
+    grantSignal: AbortSignal,
+  ) => SandboxAdmission
   readonly stop: () => void
   readonly drain: () => Promise<void>
 }
+
+import type { TurnExecutionContext } from '@browseros/harness-core-api/execution-context'

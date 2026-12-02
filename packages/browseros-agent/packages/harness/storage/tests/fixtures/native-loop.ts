@@ -91,11 +91,20 @@ export function modelFixture(
     readonly onFirstText?: () => void
     readonly firstTextGate?: Promise<void>
     readonly lastText?: string
-    readonly argumentsText?: (step: number) => string
+    readonly finalText?: (request: ModelPrepareRequest) => string | undefined
+    readonly argumentsText?: (
+      step: number,
+      request: ModelPrepareRequest,
+    ) => string
     // Windows 独立 Host 以同一模型夹具验证原生与出站工具。
-    readonly toolName?: string | ((step: number) => string)
-    readonly finalStep?: number
-    readonly beforeStep?: (step: number) => Promise<void> | undefined
+    readonly toolName?:
+      | string
+      | ((step: number, request: ModelPrepareRequest) => string)
+    readonly finalStep?: number | ((request: ModelPrepareRequest) => number)
+    readonly beforeStep?: (
+      step: number,
+      request: ModelPrepareRequest,
+    ) => Promise<void> | undefined
   } = {},
 ) {
   const requests: ModelRequestSnapshot[] = []
@@ -107,28 +116,39 @@ export function modelFixture(
       if (purpose.type !== 'step') throw new Error('测试期待普通模型步骤')
       const base = reply(
         purpose.step,
-        options.argumentsText?.(purpose.step),
+        options.argumentsText?.(purpose.step, request),
         typeof options.toolName === 'function'
-          ? options.toolName(purpose.step)
+          ? options.toolName(purpose.step, request)
           : options.toolName,
-        options.finalStep,
+        typeof options.finalStep === 'function'
+          ? options.finalStep(request)
+          : options.finalStep,
       )
+      const finalText = options.finalText?.(request)
       const result =
-        options.lastText && purpose.step === 3
-          ? ({
+        finalText !== undefined
+          ? {
               ...base,
               response: {
-                role: 'assistant',
-                content: [
-                  { type: 'text', text: options.lastText.slice(0, 2) },
-                  { type: 'text', text: options.lastText.slice(2) },
-                ],
+                role: 'assistant' as const,
+                content: [{ type: 'text' as const, text: finalText }],
               },
-            } as const)
-          : base
+            }
+          : options.lastText && purpose.step === 3
+            ? ({
+                ...base,
+                response: {
+                  role: 'assistant',
+                  content: [
+                    { type: 'text', text: options.lastText.slice(0, 2) },
+                    { type: 'text', text: options.lastText.slice(2) },
+                  ],
+                },
+              } as const)
+            : base
       return {
         events: (async function* (): AsyncGenerator<ModelEvent> {
-          await options.beforeStep?.(purpose.step)
+          await options.beforeStep?.(purpose.step, request)
           for (const [index, part] of result.response.content.entries()) {
             if (
               options.firstTextGate &&
@@ -383,6 +403,7 @@ export function loopFixture(
         observability,
         stepHooks,
         bindExpertTaskSetup,
+        resolvePreset,
       ) {
         registered = registry.find(
           toolDefinition.scopeId,
@@ -402,6 +423,7 @@ export function loopFixture(
           // 使用 Boot 给出的同一观察面连接模型账本。
           observability,
           ...(stepHooks ? { stepHooks } : {}),
+          ...(resolvePreset ? { resolvePreset } : {}),
           executor,
           persistence,
           model,
@@ -455,7 +477,7 @@ export function loopFixture(
                   maxInputBytes: 8192,
                   maxMessages: 16,
                   maxTools: 1,
-                  maxInstructionParts: 0,
+                  maxInstructionParts: resolvePreset ? 1 : 0,
                   maxMetadataBytes: 8192,
                 },
               },

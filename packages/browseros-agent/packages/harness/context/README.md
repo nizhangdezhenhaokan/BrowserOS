@@ -33,6 +33,8 @@ Native Loop 可在请求中携带接纳时固定的出站 MCP 注册引用。Con
 
 Skill 与 A2A 专家共用 `catalogDescription()` 的摘要规范化和限长。专家工具反馈继续按原模型输出界限处理，Native Loop 的专家绑定由共有配置解析器校验。 [数据校验](src/data.ts)
 
+Preset Turn 需要一条与已接纳 Agent 定义身份和版本一致的指令贡献。Boot 按原指令顺序以换行连接原文并提供现有摘要，Context 校验来源、内容和完整请求的计量。 [贡献装配](../boot/src/factories/preset.ts)
+
 ## 结果与退出
 
 - `ready` 提供冻结的 `ContextSnapshot` 和可验证 token 上界，交给 Core 记录并派发。
@@ -46,6 +48,8 @@ Skill 与 A2A 专家共用 `catalogDescription()` 的摘要规范化和限长。
 直接复用 `core-api/ports/model-data` 的模型引用、配置、消息和内容块校验，以及 protocol 的 JSON 和 Driver 描述 Schema。Core 与本包共用内部历史投影版本。Codex `turn.rs` 在采样前捕获上下文，`history.rs` 汇总基础指令及历史 token 并保持工具配对。其实现使用 Rust Session 和专用 ResponseItem。DeepSeek Harness 的 `Agent.buildRequest()` 固定请求，`tool-pairing.ts` 检查 Session 表面切点，`estimate.ts` 提供字符密度估计。这里沿用固定请求与安全切点的做法，按实际调用身份校验已物化单元，并让适配器注入可保证的 token 上界。v1 摘要沿用对原文做内容寻址的做法，使用 SHA-256 及完整规范 JSON。 [Codex 请求上下文](../../../../../../codex/codex-rs/core/src/session/turn.rs#L529) · [Codex 历史计量](../../../../../../codex/codex-rs/core/src/context_manager/history.rs#L702) · [DeepSeek 请求固定](../../../../../../deepseek-harness/packages/core/agent-loop/src/agent.ts#L486) · [DeepSeek 配对](../../../../../../deepseek-harness/packages/compaction/compaction/src/tool-pairing.ts) · [估算](../../../../../../deepseek-harness/packages/llm/token-meter/src/estimate.ts) · [摘要](../../../../../../deepseek-harness/packages/context/agent-instructions/src/digest.ts)
 
 ## 验证与变更
+
+- 2026-12-02 接受可选 Preset 引用并验证固定 Agent 指令贡献。真实 SSE 核对模型系统消息、工具列表及其 SQLite 原请求。 [联调](../storage/tests/integration/preset-sqlite.test.ts)
 
 - 2026-11-30 接受已接纳的可选 Skill 绑定，双装配核对首步目录摘要和后续工具正文反馈。
 

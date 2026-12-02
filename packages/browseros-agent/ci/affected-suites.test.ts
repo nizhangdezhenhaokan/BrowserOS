@@ -64,16 +64,19 @@ describe('computeAffectedSuites', () => {
 
   it('runs the Harness integration suite for its workspace packages', () => {
     for (const name of [
+      'acp',
       'storage',
       'core',
       'core-api',
       'protocol',
       'context',
+      'preset',
       'cordis',
       'compaction',
       'observability',
       'app-server',
       'boot',
+      'browser',
       'bundle',
       'credentials',
       'mcp',

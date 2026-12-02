@@ -371,6 +371,7 @@ describe('root Thread 同事务创建', () => {
       hostEpoch: 'host-1',
       principal: { profileId: 'profile-1', subjectId: 'subject-1' },
       agentDefinitionId: 'agent-1',
+      source: 'root',
     })
     expect(h.state.snapshot).toEqual(result.value)
     expect(h.state.events).toHaveLength(1)
@@ -390,6 +391,7 @@ describe('root Thread 同事务创建', () => {
     const result = await h.service().createThread(caller(), {})
     expect(result.ok && result.value.thread.title).toBe('')
     expect(h.resolveBinding.mock.calls[0]?.[0]).toEqual({
+      source: 'root',
       hostEpoch: 'host-1',
       principal: { profileId: 'profile-1', subjectId: 'subject-1' },
     })

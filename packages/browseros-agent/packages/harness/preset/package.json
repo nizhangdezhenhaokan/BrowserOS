@@ -1,0 +1,22 @@
+{
+  "name": "@browseros/harness-preset",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "dependencies": {
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-protocol": "workspace:*",
+    "zod": "4.5.2"
+  },
+  "exports": {
+    "./schema": "./src/schema.ts",
+    "./registry": "./src/registry.ts",
+    "./resolver": "./src/resolver.ts",
+    "./agents/orchestrator": "./src/agents/orchestrator.ts",
+    "./agents/browser": "./src/agents/browser.ts"
+  }
+}

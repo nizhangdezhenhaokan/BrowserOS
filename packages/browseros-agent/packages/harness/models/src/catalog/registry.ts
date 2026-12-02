@@ -247,8 +247,9 @@ export function createModelCatalog({
         }
       return { catalogRevision: profile?.revision ?? 0, models }
     },
-    select(principal: ExecutionPrincipal) {
-      const selected = profiles.get(principal.profileId)?.selected
+    /** 精确选择与默认选择共用原 Profile 权限和路由，失效的精确版本不回退。 */
+    select(principal: ExecutionPrincipal, exact?: ModelSelectionReference) {
+      const selected = exact ?? profiles.get(principal.profileId)?.selected
       return selected ? resolve(principal, selected)?.model : undefined
     },
     serviceFor(principal: ExecutionPrincipal, model: ModelSelectionReference) {

@@ -34,6 +34,10 @@ import {
   readLifecycleBatch,
   saveTurnProjection,
 } from '../persistence/projection-transaction'
+import {
+  DELEGATE_AGENT,
+  missingDelegationResults,
+} from '../runtime/local-delegation-result'
 import type { TurnAdmissionPending } from '../runtime/turn-admission'
 import { planTurnSettlement } from '../runtime/turn-settlement'
 
@@ -422,25 +426,40 @@ export function createStartupRecovery(
             thread.activeTurnId !== original?.turnId
           )
             throw new Error('恢复原 Turn 与事务投影不一致')
-          // 不伪造 Driver 退出报告；null 表示没有本轮监督结果，只使用既有中断事实规划。
+          const delegated = before.items.some(
+            ({ payload }) =>
+              payload.type === 'tool_call' &&
+              payload.toolName === DELEGATE_AGENT &&
+              payload.delegation,
+          )
+            ? await missingDelegationResults(
+                tx,
+                admission.proposedExecution,
+                () => signal.throwIfAborted(),
+              )
+            : []
+          // 先补原子结果，原中断计划随后使用同批新的父流水位。
           const plan = planTurnSettlement({
             scope: {
               profileId: thread.thread.profileId,
               threadId: thread.thread.threadId,
             },
-            snapshot: evidence.turn,
+            snapshot: {
+              ...evidence.turn,
+              throughSeq: evidence.turn.throughSeq + delegated.length,
+            },
             items: before.items,
             report: null,
             cancelRequested: false,
             faulted: true,
           })
-          if (plan.facts.length > maxFacts) {
+          if (plan.facts.length + delegated.length > maxFacts) {
             action = 'rollback'
             captured = blocked(admission, 'fact-limit')
             return { action, value: captured }
           }
           let state = before
-          for (const fact of plan.facts) {
+          for (const fact of [...delegated, ...plan.facts]) {
             signal.throwIfAborted()
             const event = await appendLifecycleFact(
               tx,

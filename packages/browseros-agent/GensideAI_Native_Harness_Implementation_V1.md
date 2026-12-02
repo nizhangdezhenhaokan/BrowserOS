@@ -940,6 +940,8 @@ Orchestrator 与 Browser Agent 都是内置 AgentDefinition，使用各自的 Na
 
 ### 14.2 注册定义与装配
 
+2026-12-02 已实现按 Profile 原子发布的随包 Orchestrator 和 Browser 定义。公开根创建使用显式默认值或已授权根定义。Browser 经可信父 Turn 已接纳的委派目标进入原子子接纳。Native Loop 通过已提交的 Preset、Agent 和模型引用组装原指令，并按已装配工具、定义与 Preset 的交集提供工具。 [Preset 契约](packages/harness/preset/README.md) · [双装配](packages/harness/storage/tests/integration/preset-sqlite.test.ts)
+
 以下是拟议接口示意，字段由实施时的 AgentDefinition Schema 固定，不是现有可直接调用的 SDK：
 
 ```ts
@@ -1020,6 +1022,8 @@ const result = await localDelegations.execute({
 ```
 
 首期工具等待子执行完成后返回结果；子进度由事件投影展示，无需 Orchestrator 在模型循环中反复查询。内部实例工厂不作为可任意调用的公共 HTTP spawn 接口开放。
+
+2026-12-02 已接入产品前台委派。Host 显式提供子预算及工具期限。原执行身份从 ToolExecutor 的排他派发取得，期望字段作为子任务提示。父流按原调用记录真实子终态，返回有界工具结果供父模型继续推理。 [工具实现](packages/harness/core/src/tools/delegate-agent.ts)
 
 ### 14.4 实例化与父子执行关联
 
@@ -2062,7 +2066,7 @@ P4 基础插件装配通过。可信 Base 声明固定必装 Core 插件入口�
 | PR-08 插件装配 / CordisReady | boot 工厂/薄插件、bundle、服务/Hook/scope 桥接 | 同一 Core 契约双装配通过，实例和生命周期唯一 |
 | PR-09 环境与凭据服务 | sandbox/subprocess/fs/credentials 的实际服务与后端接口 | 范围、撤权、取消、输出限制和清理通过；真实 OS 隔离另于 PR-15 验收 |
 | PR-10 模型与能力连接 | 模型目录、Skill、MCP、A2A experts、贡献目录及诊断导出 | 统一 Executor/上下文/凭据，动态目录、脱敏/限额和故障隔离通过 |
-| PR-11 Preset 与 Subagent | Preset 解析、两份 Agent 定义、LocalDelegationService/ACP | 单层串行、懒实例、父子预算/授权/审批/取消与恢复通过 |
+| PR-11 Preset 与 Subagent | Preset 解析、两份 Agent 定义、LocalDelegationService/ACP | 单层串行、懒实例、父子预算/授权/审批/取消与恢复通过。 [Preset 首片实测](#pr-11-preset-acceptance) · [产品委派实测](#pr-11-delegate-agent-acceptance) · [Browser 懒实例与 Tab 租约实测](#pr-11-browser-lease-acceptance) · [ACP 单轮实测](#pr-11-acp-stdio-acceptance) |
 | PR-12 Jobs 与 Workflow | 持久任务队列、handler、Workflow/Node 模型、Agent/ToolTask 节点 | 幂等/变量/条件/检查点、槽位不死锁、未知副作用不重试通过 |
 | PR-13 Goal / Plan / Interaction | 目标、版本计划、用户提问/回答、确认后任务提交 | 成功条件/预算、真实进度、revision/授权、重连/取消通过 |
 | PR-14 宿主 IPC | Chromium manager/launcher 接新 Host、私有握手和通道 | 新二进制双向通信/退出、stdout 协议纯净、句柄回收通过 |
@@ -2180,6 +2184,48 @@ Windows x64 / Bun 1.4.2 执行 `bun run test:harness`，20 个包通过类型检
 正式 Client 与真实 HTTP 双装配覆盖已授权的多页事件，与独立 SQLite 连接逐条核对事件和原接纳版本。测试在导出固定水位后提交新 Turn，验证历史水位、撤权、跨 Profile／主体、过期、超额、取消、缺页和零新增持久事件。 [双装配联调](packages/harness/storage/tests/integration/rollout-export-sqlite.test.ts)
 
 Windows x64 / Bun 1.4.2 执行 `bun run test:harness`，20 个包完成类型检查，126 个测试文件中的 3,717 项测试全部通过。`bun run test:harness:composition:windows` 通过。两个独立 Host 都通过正式 Client 取得引用并真实下载诊断 JSON 和日志 JSONL，两种正文分别通过原公开协议校验。静态产物 309 个模块，其中 Cordis 为 0。Cordis 产物 332 个模块，其中 Cordis 为 8。两种产物退出后均能重绑端口并交接 SQLite owner。 [独立 Host 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+<a id="pr-11-preset-acceptance"></a>
+
+#### 2026-12-02 PR-11 首片 Profile Preset 与 Turn 版本绑定
+
+可信 Host 按 Profile 原子发布 Preset 和 Orchestrator／Browser 定义。公开 `thread/create` 保留原字段并要求根定义。内部 Browser 子接纳复用已提交的父工具派发证明及共享预算事务。可选 Preset 引用与 Agent、模型版本同入原接纳 JSON。Native Loop 消费原指令及工具交集，继续使用原 Policy、审批和 ToolExecutor。产品 `delegate_agent`、Browser 实例及资源租约、ACP 留给后续切片。 [模块](packages/harness/preset/README.md)
+
+正式 Client 在静态和 Cordis 两种源码装配中运行 Orchestrator。独立 SQLite 连接核对已提交的版本、有效预算和模型请求，与本地真实 SSE 收到的系统指令及工具比较。覆盖整批发布失败后保留原版本、跨 Profile 与公开 Browser 根创建拒绝、换版后新旧 Turn 使用各自绑定、原精确模型失效且不回退默认模型。首次 HTTP 前撤销 Preset 时保留已提交接纳与 attempt，模型 HTTP 和工具派发均为零。可信内部联调还核对 Browser 子接纳的原父关联、只读约束和共享预算。 [联调](packages/harness/storage/tests/integration/preset-sqlite.test.ts)
+
+Windows x64 / Bun 1.4.2 执行 `bun run test:harness`，21 个包完成类型检查，129 个文件的 3,726 项测试全部通过。CI 受影响套件映射的 18 项测试也通过。
+
+`bun run test:harness:composition:windows` 通过。静态产物 328 个模块，其中 Cordis 为 0。Cordis 产物 351 个模块，其中 Cordis 为 8。两个独立 Host 都通过正式 Client 创建 Orchestrator，并用可控模型服务接收八步请求，与独立 SQLite 连接读出的接纳和请求逐步比对。两个产物退出后均能重绑端口并完成 SQLite owner 交接。协议、事件和投影版本均为 1，SQLite 迁移为 12。 [独立 Host 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+<a id="pr-11-delegate-agent-acceptance"></a>
+
+#### 2026-12-02 PR-11 产品 `delegate_agent` 前台委派
+
+正式 Client 在静态和 Cordis 装配中运行 Orchestrator。原工具经审批和排他派发接纳一个 Browser 子 Turn，等待真实退出，以独立 SQLite 连接核对父调用、子终态和父模型下一步收到的工具结果。覆盖父取消、实际工具期限、子预算拒绝、策略拒绝、子失败、结果字节上限、SQLite 结算提交确认丢失，以及独立旧 Host 硬退出后的原子终态补记。真实 Chromium 网关、Browser 资源租约和 ACP 属于后续切片。 [双装配与恢复测试](packages/harness/storage/tests/integration/delegate-agent-sqlite.test.ts) · [上游提取与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+专项 19 项通过。Windows x64 / Bun 1.4.2 执行 `bun run test:harness`，21 个包完成类型检查，131 个文件的 3,745 项测试全部通过。
+
+`bun run test:harness:composition:windows` 的现有独立 C6 验收通过，静态产物 331 个模块且 Cordis 为 0，Cordis 产物 355 个模块且 Cordis 为 8。两个进程退出后均可重绑端口并完成 SQLite owner 交接。协议、事件和投影版本均为 1，SQLite 迁移为 12。 [独立 Host 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+<a id="pr-11-browser-lease-acceptance"></a>
+
+#### 2026-12-02 PR-11 Browser AgentInstance 懒实例与 Tab 租约
+
+正式 Client 在静态与 Cordis 运行 Orchestrator，经原 `delegate_agent` 审批和子接纳取得一个 Tab 租约，子模型只获得 `snapshot`。从独立 SQLite 连接核对父子工具的相同资源引用、独立子作用域、实际占用与父结算，并比对下一次子模型请求里的有界页面证据。专项覆盖跨 Profile、伪造 page 参数、接纳确认前零租约、撤权后零新增派发、取消等待真实读取退出和关闭、同名作用域重登记、授予换代和旧 Host 硬退出后的零重派。 [Browser 模块](packages/harness/browser/README.md) · [SQLite 实测](packages/harness/storage/tests/integration/browser-delegation-sqlite.test.ts) · [上游来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+Browser 专项使用可控 Tab 后端，22 项通过，含基础策略显式撤权的零接纳回归。Windows 编译回归通过现有 C6 验收，静态产物 336 个模块且 Cordis 为 0，Cordis 产物 360 个模块且 Cordis 为 8。两个进程退出后均完成端口重绑及 SQLite owner 交接。协议、事件和投影版本为 1，SQLite 迁移为 12。真实 Chromium IPC 和 Gateway、原生授权与导航竞态分别在 PR‑14 和 PR‑15 验收。ACP 仍是独立切片。
+
+`bun run test:harness` 完成 22 个包的类型检查，133 个测试文件的 3,765 项用例通过。随后新增的两项显式撤权用例在最终 Browser 专项中通过。
+
+<a id="pr-11-acp-stdio-acceptance"></a>
+
+#### 2026-12-03 PR-11 ACP 单 Turn 驱动与 stdio 收尾
+
+静态与 Cordis 共用 Profile ACP Preset 选择、实际 Driver 和受管 stdio 进程。正式 Client 创建 ACP 根 Thread，独立 SQLite 连接核对精确 ACP/Preset 引用、助手 Item、单一终态和零本地模型调用。双装配真实子进程证明跨 Profile、撤权和要求隔离时零启动，握手中断时零 prompt，已提交 prompt 后断管时零重发。中断的原 `session/cancel`、stdin EOF、进程退出及 Turn 结算各自核对。 [模块](packages/harness/acp/README.md) · [双装配实测](packages/harness/storage/tests/integration/acp-driver-sqlite.test.ts) · [源码与哈希](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows 独立验收从临时部署目录使用各自 exe 启动真实 ACP 测试进程，核对退出及 SQLite owner 交接。静态 356 个模块且 Cordis 为 0，Cordis 380 个模块且 Cordis 为 8。协议、事件、投影为 1，SQLite 迁移为 12。ACP 使用 `trusted-local` 直接子进程，持久会话、审批桥、工具观测与 Windows 进程树隔离随后分别验收。 [独立产物验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+`bun run test:harness` 通过 23 个包的类型检查、135 个测试文件和 3,792 项用例。最终专项复验 ACP 与 subprocess 共 30 项，Windows 独立双装配复验通过。
 
 <a id="chapter-17"></a>
 

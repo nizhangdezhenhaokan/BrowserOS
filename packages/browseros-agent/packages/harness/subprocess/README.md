@@ -8,6 +8,8 @@
 
 在固定命令授予通过后，进程服务经 Host 注入的 Sandbox 取得原调用租约。租约取消信号参与原进程终止，任务和双管道真正关闭后释放。隔离要求使用同一 Sandbox 能力判定。 [Sandbox 租约](../sandbox/README.md)
 
+`openStdio` 从可信根 Driver 的实际执行身份取得同一 Sandbox 租约。对应命令需单独以 `mode: 'stdio'` 授予。活 stdin 和 stdout 供协议适配器借用，stderr 继续由进程服务限量排空。正常收尾先关闭 stdin，超过宽限期请求停止直接子进程，原 `close` 后释放容量与租约。 [ACP 使用方](../acp/README.md)
+
 ## 上游来源与适配
 
 - DeepSeek Harness `47f943859b` 的 `spawnSubprocess()` 提供显式 argv、双管道数据监听、取消监听清理和 `close` 收尾。此处提取对应路径，适配为固定环境、无 spill 的直接子进程和脱敏失败结果。上游 Windows 路径以直接进程状态作为可观测边界，完整包另依赖 Cordis、node-pty 和平台 helper。[spawn.ts](../../../../../../deepseek-harness/packages/subprocess/subprocess-local/src/spawn.ts#L326)
@@ -18,3 +20,4 @@
 
 - 2026-11-29 接入受管固定命令和单次退出观察。本地后端用真实进程验证两路大输出、UTF-8、argv、环境、非零退出、启动失败、超时、运行中撤销和容量回收。静态与 Cordis 使用真实 Executor 和 SQLite，验证核销先于派发、越权和隔离拒绝、Turn 取消与限时 shutdown 重试。[本地测试](tests/local.test.ts) · [SQLite 双装配](../storage/tests/integration/subprocess-sqlite.test.ts)
 - 2026-11-29 接入共享 Sandbox 租约。双装配验收确认 `required` 零启动，原进程完成后在途租约仍可独立阻止 Boot 释放插件和 SQLite。 [验收用例](../storage/tests/integration/subprocess-sqlite.test.ts)
+- 2026-12-03 支持单轮 ACP 的双向受管管道。实际子进程证明取消通知、stdin EOF、进程退出和 Turn 结算的独立边界。 [ACP 双装配](../storage/tests/integration/acp-driver-sqlite.test.ts)

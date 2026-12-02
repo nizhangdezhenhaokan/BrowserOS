@@ -6,6 +6,7 @@ import {
   type CoreBootstrapOptions,
   createCoreBootstrap,
 } from '../core-bootstrap'
+import { registerCordisDelegateAgent } from './delegate-agent'
 
 export const CORE_PLUGIN_ID = baseBundle.core.id
 export const CORE_SERVICE = 'harnessCore'
@@ -45,10 +46,14 @@ export function createCorePlugin(
       let drained = false
       let current: CoreBootstrap | undefined
       await ctx.effect(async () => {
-        const boot = await createCoreBootstrap(options, async () => {
-          drained = true
-          await owner.beforeStorageClose()
-        })
+        const boot = await createCoreBootstrap(
+          options,
+          async () => {
+            drained = true
+            await owner.beforeStorageClose()
+          },
+          options.delegateAgent ? registerCordisDelegateAgent(ctx) : undefined,
+        )
         current = boot
         // 构造成功即移交清理。发布服务失败仍能回收原实例。
         return async () => {

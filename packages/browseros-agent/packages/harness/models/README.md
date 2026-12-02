@@ -12,6 +12,8 @@ Host 以 `createModelCatalog({ hostEpoch, isAllowed, resolveCredential })` 创�
 
 `selected` 是宿主为新 Native Loop Turn 指定的精确引用，可设为 `null` 停止新接纳。多个 Provider 版本可同时列入同一批次。宿主保留旧版时，旧 Turn 的下一步继续使用原版本；撤下旧版会封闭该服务的准备和 HTTP 派发。恢复相同定义后，之前已准备的句柄仍然失效。Driver 使用 `createCatalogModelService(catalog)`。读取、接纳和派发都按原主体调用当前的 `isAllowed`。凭据仅在原 DeepSeek 调用链内解析。 [模型路由](src/catalog/model-service.ts) · [双装配 SQLite 验收](../storage/tests/integration/model-catalog-sqlite.test.ts)
 
+Preset 接纳可向 `select(principal, exact)` 提供精确模型引用，仍经同一 Profile 路由和当前主体策略。引用失效时明确拒绝，即使该 Profile 的默认模型仍可用。 [Boot 接线](../boot/src/factories/model-catalog.ts) · [SSE 验收](../storage/tests/integration/preset-sqlite.test.ts)
+
 ## 源码复用
 
 - DeepSeek Harness `47f943859b` 的 `resolveModels()` 与 `registerConfigurableProviders()` 提供模型去重、正容量、元数据复制和整批替换逻辑。这里按 Profile 分区，并为可执行 Provider 增加版本身份和新的接纳选择。Codex `67f0994b53` 的 Rust 实现用于核对刷新与原执行独立、热目录读取复核政策的语义。本地执行沿用 TypeScript 模型、作用域与凭据端口。 [源码提取及测试映射](../../../vendor/deepseek-harness/UPSTREAM.json) · [Codex 目录生命周期](../../../../../../codex/codex-rs/app-server/src/model_catalog.rs)
@@ -35,6 +37,8 @@ bun --no-env-file ./packages/harness/storage/tests/acceptance/deepseek-provider-
 2026-11-29 在 Windows x64 / Bun 1.4.2 用官方端点的 `deepseek-flash` 通过上述两种源码装配。每种装配各收到两个模型响应，执行一次只读计数工具并回传反馈，SQLite 保存文本增量与完成终态。两次运行均退出 0。
 
 ## 变更记录
+
+- 2026-12-02 原模型目录允许按已选 Preset 授权精确版本，保留 Profile 默认模型的既有接纳路径。
 
 - 2026-11-30 增加按 Profile 原子发布、精确路由和派发前目录撤权复核。正式 Client 双装配验证换版、撤权及 HTTP 与持久 attempt 的引用一致。
 

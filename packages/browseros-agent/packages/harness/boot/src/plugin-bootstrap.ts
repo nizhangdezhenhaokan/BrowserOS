@@ -9,6 +9,7 @@ import {
 } from '@browseros/harness-cordis/plugin-manager/plugin-runtime'
 import type { ToolRegistry } from '@browseros/harness-core/tools/tool-registry'
 import type { CoreBootstrap, CoreBootstrapOptions } from './core-bootstrap'
+import { isDelegateRegistry } from './factories/delegate-agent'
 import { CORE_SERVICE, createCorePlugin } from './plugins/core-plugin'
 
 export interface PluginBootstrapExtensions {
@@ -34,6 +35,12 @@ export async function createPluginBootstrap(
   )
     throw new Error('插件与 Core 必须使用同一 ToolRegistry')
   let current: CoreBootstrap | undefined
+  const registry = options.tools?.executor.registry
+  const toolRegistry =
+    extensions?.toolRegistry ??
+    (options.delegateAgent && isDelegateRegistry(registry)
+      ? registry
+      : undefined)
   let plugins: PluginRuntime | undefined
   const core = createCorePlugin(options, {
     created(boot) {
@@ -45,9 +52,7 @@ export async function createPluginBootstrap(
   })
   plugins = await startPluginRuntime({
     ...(options.core.hooks ? { hookRegistry: options.core.hooks } : {}),
-    ...(extensions?.toolRegistry
-      ? { toolRegistry: extensions.toolRegistry }
-      : {}),
+    ...(toolRegistry ? { toolRegistry } : {}),
     ...(extensions?.scopedServices
       ? { scopedServices: extensions.scopedServices }
       : {}),

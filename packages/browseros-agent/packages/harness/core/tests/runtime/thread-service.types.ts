@@ -29,7 +29,7 @@ export type ThreadServiceCoverage = [
   Assert<
     Same<
       keyof ThreadBindingRequest,
-      'hostEpoch' | 'principal' | 'agentDefinitionId'
+      'hostEpoch' | 'principal' | 'agentDefinitionId' | 'source'
     >
   >,
 ]

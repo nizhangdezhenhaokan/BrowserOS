@@ -2,6 +2,207 @@
   "verificationScope": "Local HTTP/SSE and SQLite regressions. Official deepseek-flash smoke passed in both static and Cordis source compositions.",
   "entries": [
     {
+      "id": "acp-single-turn-stdio",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/subagent/subagent-acp/src/run.ts",
+        "packages/subagent/subagent-acp/tests/mock-acp-server.ts",
+        "packages/subagent/subagent-acp/tests/subagent-acp.spec.ts"
+      ],
+      "sourceSha256": {
+        "packages/subagent/subagent-acp/src/run.ts": "88dbcf58d49211d47ce1cebb9ef78fc15652cdf203a0ade02412ee2757a82b55",
+        "packages/subagent/subagent-acp/tests/mock-acp-server.ts": "024294f48f1139c7ea03387c862bdc7acf8032e0bda0534d33cb026647d2dedf",
+        "packages/subagent/subagent-acp/tests/subagent-acp.spec.ts": "d775c68fcb76fdde104410e69999adce8706a460bbd4dda27ad4b6eb4d16d5da"
+      },
+      "symbols": [
+        "acpContentText (direct extraction)",
+        "startAcpRun, disposeAcpChild and acpStopReason (behavior adapted to DriverRun)",
+        "makeAgent protocol callbacks (test fixture extraction)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "67f0994b532b8740f14b5b738af7b7b2a915b1d6",
+        "sourceSha256": {
+          "codex-rs/rmcp-client/src/bounded_stdio_transport.rs": "5c6637a9a80f2ade158a9d49ea6bc5b366bfface557056c0f269a61177a52192",
+          "codex-rs/rmcp-client/src/local_stdio_transport.rs": "a5d685c33fb73d79656426cb8ab45c061740b4971031eb60e5de11b2efb8b5bd",
+          "codex-rs/app-server/src/request_processors/turn_processor.rs": "63293d7e2073442d9d5df8c2c146041b28f8ab363c28a4304057ded7c179afb5"
+        },
+        "symbols": ["BoundedStdioTransport::receive_message", "StdioTransport close", "turn_interrupt_inner"]
+      },
+      "targetFiles": [
+        "packages/harness/acp/src/client.ts",
+        "packages/harness/acp/src/stdio.ts",
+        "packages/harness/acp/src/driver.ts",
+        "packages/harness/subprocess/src/backends/local.ts",
+        "packages/harness/storage/tests/fixtures/stdio-acp-agent.ts"
+      ],
+      "localChanges": "Call the workspace-pinned ACP SDK 1.4.0 directly for ACP v1, with a frame and turn limit before SDK decode and an authority check at actual stdin writes. Reuse the Harness Preset, progress, ScopeRegistry, managed subprocess owner and SQLite. Use the exact child close as exit evidence and close stdin before bounded escalation. Adapt the DeepSeek protocol fixture to Bun, independent trace files and compiled self-launch. The DeepSeek Cordis/SubagentRun API, allow permission mode and whole-tree exit are separate contracts. The Codex Rust/Tokio MCP transport is a behavior reference.",
+      "runtimeDependencies": [
+        "@agentclientprotocol/sdk 1.4.0",
+        "existing Harness Preset, DriverRun, Sandbox and SubprocessService"
+      ],
+      "testMapping": [
+        "ACP wire frames and output bounds -> packages/harness/acp/tests/client.test.ts",
+        "startup cancel, exact session cancel, EOF and child crash -> packages/harness/storage/tests/integration/acp-driver-sqlite.test.ts",
+        "static and Cordis deployed executables spawning a real protocol child -> packages/harness/storage/tests/acceptance/verify-host.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "browser-agent-tab-lease",
+      "decision": "A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/core/scope/src/store.ts",
+        "packages/subagent/subagent-in-process-driver/src/index.ts",
+        "packages/subagent/subagent-in-process-driver/tests/subagent-in-process-driver.spec.ts",
+        "packages/subagent/subagent/src/child-agent.ts"
+      ],
+      "sourceSha256": {
+        "packages/core/scope/src/store.ts": "e2f6c98e271cbae483393ccd1e5212a255def165a8a591d308efbd827af67278",
+        "packages/subagent/subagent-in-process-driver/src/index.ts": "2aadb343b2d189e9ccf17e365669a82c0dd85724465b056ab18d3425b66d9f99",
+        "packages/subagent/subagent-in-process-driver/tests/subagent-in-process-driver.spec.ts": "1d78132f1700dabb905e61ec6c98abb12d59285b7c03a1ab6bdb684f59d8d185",
+        "packages/subagent/subagent/src/child-agent.ts": "ea7b6f6fc209175d9a83154ef9f60ccb34ab3a87e966d34c908c5b7215612877"
+      },
+      "symbols": [
+        "NamedEntries.insert (reuse via existing ScopeRegistry adaptation)",
+        "drivePublishedRun and applyChildComposition (behavior and tests)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "67f0994b532b8740f14b5b738af7b7b2a915b1d6",
+        "sourceSha256": {
+          "codex-rs/core/src/agent/control/spawn.rs": "5e1ee008a227c0923ff8f69337e76823d73e40a8e402425c34e883bc7f3368e3",
+          "codex-rs/core/src/agent/control/runtime.rs": "dedbf81ba3ba9e230223dceb6802402aa204c51baee97845065fedba8c09c9c5",
+          "codex-rs/core/src/agent/control/runtime_tests.rs": "0c8a31b76904e9297c9e0046a43ced456aae16b8095a90df85abb61e976ed128"
+        },
+        "symbols": ["intersect_effective_permission_profiles", "AgentTreeShutdownState::wait_detailed"]
+      },
+      "targetFiles": [
+        "packages/harness/browser/src/service.ts",
+        "packages/harness/browser/src/tools/snapshot.ts",
+        "packages/harness/boot/src/factories/browser-policy.ts",
+        "packages/harness/boot/src/factories/browser.ts",
+        "packages/harness/core/src/drivers/native-loop-driver.ts"
+      ],
+      "localChanges": "Reuse ScopeRegistry directly. Reuse wrapUntrusted from packages/browser-mcp/src/tools/trust-boundary.ts (BrowserOS eb3aac3f1, SHA-256 cc1d6cbcc3f893b3c2c890c0aa950fed46cdd9c4c9a6aa1976b1de376cabf6f6). Keep the original dispatch claim, approval, Native Loop and SQLite delegation ownership. Add a Host-local Tab grant bound to one child scope and a bounded read-only snapshot adapter. DeepSeek Cordis Session ownership and Codex Rust/Tokio permission and shutdown types serve as behavior references.",
+      "runtimeDependencies": [
+        "existing Harness ScopeRegistry, Preset, ToolExecutor and SQLite",
+        "BrowserOS page-text fencing",
+        "Host-provided BrowserTabBackend"
+      ],
+      "testMapping": [
+        "generation-bound scope, late open, exit and exact cleanup -> packages/harness/browser/tests/service.test.ts",
+        "original approval, allowed child tools, permission narrowing and physical exit -> packages/harness/storage/tests/integration/browser-delegation-sqlite.test.ts",
+        "unconfirmed child admission and hard exit at real snapshot dispatch -> packages/harness/storage/tests/integration/browser-delegation-sqlite.test.ts"
+      ],
+      "status": "verified with controllable Tab backend"
+    },
+    {
+      "id": "foreground-local-delegate-agent",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/subagent/tool-subagent/src/index.ts",
+        "packages/subagent/tool-subagent/tests/tool-subagent.spec.ts",
+        "packages/subagent/subagent-in-process-driver/src/index.ts",
+        "packages/subagent/subagent/src/assistant-output.ts",
+        "packages/subagent/subagent/src/child-agent.ts"
+      ],
+      "sourceSha256": {
+        "packages/subagent/tool-subagent/src/index.ts": "871b7fcfb9d000052f3257789941d6108dd3c90bef5e4c4729ffd25393690140",
+        "packages/subagent/tool-subagent/tests/tool-subagent.spec.ts": "682238950172c7983dcb7e689bfc764fa04b1d6a1c775e5158926fa3197a9fa6",
+        "packages/subagent/subagent-in-process-driver/src/index.ts": "2aadb343b2d189e9ccf17e365669a82c0dd85724465b056ab18d3425b66d9f99",
+        "packages/subagent/subagent/src/assistant-output.ts": "48d325cdf066d6d9ea17583a24b7284a320540954141c28fe2166b9fe86b9139",
+        "packages/subagent/subagent/src/child-agent.ts": "ea7b6f6fc209175d9a83154ef9f60ccb34ab3a87e966d34c908c5b7215612877"
+      },
+      "symbols": [
+        "outputValueText (text-block filter and join extracted)",
+        "settleForegroundRun, drivePublishedRun and finalAssistantOutput (behavior reference)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "67f0994b532b8740f14b5b738af7b7b2a915b1d6",
+        "sourceSha256": {
+          "codex-rs/core/src/tools/handlers/multi_agents/wait.rs": "51f07a8ce45180d5e7efc8b92a924969d9948350c7780326b70ab3f81b191221",
+          "codex-rs/core/src/agent/control/spawn_guard.rs": "184d302e8507153c48eaee0b0ef52582180b692577f3bb7df444d833beb119d4",
+          "codex-rs/core/src/agent/control/spawn_publication_tests.rs": "163fa3d3c799bdb037e7cf01b12d7e9e1df73032270aaa265966f0b82a6f1912",
+          "codex-rs/core/src/tools/handlers/multi_agents_tests.rs": "fe161c426947e9ec8b652250f24cb564c2b36c3ff0c4535ab4420d94ae6a3b12"
+        },
+        "symbols": ["wait_for_final_status", "PendingSpawn::wait_for_edge", "failed_spawn_edge_publication_cleanup"]
+      },
+      "targetFiles": [
+        "packages/harness/core/src/runtime/local-delegation-result.ts",
+        "packages/harness/core/src/tools/delegate-agent.ts",
+        "packages/harness/boot/src/factories/delegate-agent.ts"
+      ],
+      "localChanges": "Adapt the dependency-free selection of text blocks to readonly local model results. Select from bounded committed child attempts and take status from the original persisted child Turn. Reuse the local executor claim, controller owner, two-sided read authorization, policy and approval chain. Persist a single parent settlement reference and reconcile lost acknowledgements against its exact committed fact. The upstream Cordis Session, SubagentRun and approval=never policy and Codex Rust/Tokio ownership are behavior sources.",
+      "runtimeDependencies": [
+        "none for the extracted text block filter",
+        "existing Harness ToolExecutor, Preset, TurnController and SQLite"
+      ],
+      "testMapping": [
+        "foreground result and signal forwarding -> packages/harness/storage/tests/integration/delegate-agent-sqlite.test.ts",
+        "wait for exact terminal and lost publication acknowledgement -> packages/harness/storage/tests/integration/delegate-agent-sqlite.test.ts",
+        "tool boundary identity and argument shape -> packages/harness/core/tests/tools/delegate-agent.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "profile-preset-and-agent-binding",
+      "decision": "E+A",
+      "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",
+      "sourceFiles": [
+        "packages/preset/agent-presets/src/preset.ts",
+        "packages/preset/agent-presets/src/index.ts",
+        "packages/preset/agent-presets/src/discovery.ts",
+        "packages/preset/agent-presets/src/metadata.ts",
+        "packages/preset/agent-presets/src/mount.ts",
+        "packages/preset/agent-presets/tests/mount.spec.ts"
+      ],
+      "sourceSha256": {
+        "packages/preset/agent-presets/src/preset.ts": "7bc8d47ff845003564ca5ea7b34bc8104f8194722b6ed7d6bd1bd765836a0d43",
+        "packages/preset/agent-presets/src/index.ts": "ba626865ce6ddb1e8816aada0404388664715c46e2c206eabfa45941603a029f",
+        "packages/preset/agent-presets/src/discovery.ts": "ecb53481c8f6ec6cb7a469f12b92cdd187546b2467655d6f5406cc7a77b02018",
+        "packages/preset/agent-presets/src/metadata.ts": "b05e02d7def17305c93704d7281a1d6f008b95392fde2325589d131b5452926f",
+        "packages/preset/agent-presets/src/mount.ts": "78eab1f8ba2356bd53f67e010d93cd22830ce3549478ff05f38c36366d67d5f3",
+        "packages/preset/agent-presets/tests/mount.spec.ts": "f0d154bf8cfae137592a04b00f507a01d243ea160497609c4652c07af037c9e2"
+      },
+      "symbols": [
+        "PRESET_ID (verbatim extraction)",
+        "AgentPresets.resolve (explicit/default selection adapted)",
+        "AgentPresets.ensureStanding and version-change regression (behavior reference)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "67f0994b532b8740f14b5b738af7b7b2a915b1d6",
+        "sourceSha256": {
+          "codex-rs/core/src/agent/role.rs": "7430d319584c0f6ace5a99e7e7a4074f9899e678ddfbc4665fcb215007063914",
+          "codex-rs/core/src/agent/role_tests.rs": "5e88b1aa0635f264a2b4101fbea0d83eddbffdd12ad7ba741a33071378ef0205"
+        },
+        "symbols": ["apply_role_to_config", "apply_role_cannot_expand_parent_authority"]
+      },
+      "targetFiles": [
+        "packages/harness/core-api/src/preset-data.ts",
+        "packages/harness/preset/src/schema.ts",
+        "packages/harness/preset/src/registry.ts",
+        "packages/harness/preset/src/resolver.ts",
+        "packages/harness/boot/src/factories/preset.ts"
+      ],
+      "localChanges": "Keep the dependency-free ID pattern and add a length bound. Select from a trusted Profile publication and require an explicit root default. Replace standing YAML/Cordis mount generations with an atomic publication, a retained exact Turn reference and revocation propagated through the execution lifetime. Use strict data, the original ToolRegistry and Policy, and minimum budget caps. Codex Rust TOML and ConfigLayerStack are behavior references for the field whitelist and authority narrowing.",
+      "runtimeDependencies": [
+        "none for PRESET_ID",
+        "existing Harness Core API, protocol validation, model catalog, Context, ToolRegistry and SQLite admission"
+      ],
+      "testMapping": [
+        "resolve and ensureStanding version changes -> packages/harness/preset/tests/registry.test.ts and packages/harness/storage/tests/integration/preset-sqlite.test.ts",
+        "apply_role_cannot_expand_parent_authority -> packages/harness/preset/tests/resolver.test.ts and packages/harness/storage/tests/integration/preset-sqlite.test.ts",
+        "compiled static and Cordis -> packages/harness/storage/tests/acceptance/verify-host.ts"
+      ],
+      "status": "verified"
+    },
+    {
       "id": "profile-local-skill-catalog-and-load",
       "decision": "E+A",
       "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",

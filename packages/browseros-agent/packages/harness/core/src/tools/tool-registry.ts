@@ -77,6 +77,10 @@ export interface ToolRegistry {
     scopeId: ToolDescriptor['scopeId'],
     reference: ToolRegistrationReference,
   ) => RegisteredTool | undefined
+  /** 按精确注册读取装配描述，执行仍必须由原 scope 和 Policy 授权。 */
+  readonly describe: (
+    reference: ToolRegistrationReference,
+  ) => ToolDescriptor | undefined
 }
 
 const toolEffects = new Set<ToolEffect>([
@@ -186,6 +190,7 @@ export function assertToolDescriptor(
 /** 同一 scope 的工具名称唯一。查找与释放只操作本注册表内的条目。 */
 export function createToolRegistry(): ToolRegistry {
   const scopes = new Map<string, Map<string, RegisteredTool>>()
+  const descriptors = new Map<string, ToolDescriptor>()
 
   return Object.freeze<ToolRegistry>({
     register(definition, implementation) {
@@ -217,11 +222,13 @@ export function createToolRegistry(): ToolRegistry {
       })
       entries.set(toolName, tool)
       scopes.set(scopeId, entries)
+      descriptors.set(descriptor.reference.registrationId, descriptor)
       return Object.freeze({
         descriptor,
         dispose() {
           if (lifetime.signal.aborted) return
           entries.delete(toolName)
+          descriptors.delete(descriptor.reference.registrationId)
           if (entries.size === 0) scopes.delete(scopeId)
           lifetime.abort()
         },
@@ -229,6 +236,15 @@ export function createToolRegistry(): ToolRegistry {
     },
     find(scopeId, toolName) {
       return scopes.get(scopeId)?.get(toolName)?.descriptor
+    },
+    describe(reference) {
+      const descriptor = descriptors.get(reference.registrationId)
+      if (
+        descriptor?.reference.toolName === reference.toolName &&
+        descriptor.reference.revision === reference.revision
+      )
+        return descriptor
+      return undefined
     },
     resolve(scopeId, reference) {
       if (

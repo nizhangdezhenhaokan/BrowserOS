@@ -5,6 +5,7 @@ import type {
   PersistenceTransaction,
 } from '@browseros/harness-core-api/ports/persistence'
 import { DelegationReferenceSchema } from '@browseros/harness-protocol/app/item'
+import { DelegationSettledEventSchema } from '@browseros/harness-protocol/events/lifecycle'
 import { JsonValueSchema } from '@browseros/harness-protocol/rpc/schema'
 import { type SqliteAccessScope, sqliteIdentity } from '../access-scope'
 import type { LeasedDatabase } from '../connection-lease'
@@ -111,6 +112,8 @@ export function createSqliteDelegationReader(
   context: SqliteTransactionContext,
 ): LocalDelegationReader {
   return {
+    settlement: (edge) =>
+      context.run(() => readSqliteDelegationSettlement(db, scope, edge)),
     find: (threadId, invocationId) =>
       context.run(() =>
         readSqliteLocalDelegation(db, scope, threadId, invocationId),
@@ -153,6 +156,41 @@ export function createSqliteDelegationReader(
           .map((row) => decode(scope, row))
       }),
   }
+}
+
+/** 在同一 SQLite 快照中按原父调用找终态，重复事实直接拒绝。 */
+export function readSqliteDelegationSettlement(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  edge: Edge,
+) {
+  const { parent, child, reference, parentInvocationId, parentItemId } = edge
+  scope.whereThread(parent.threadId)
+  scope.whereThread(child.threadId)
+  const { profileId } = scope.scope.principal
+  const rows = db
+    .query<{ event_json: string }, [string, string, number, string]>(`
+    SELECT event_json FROM harness_events
+    WHERE profile_id = ? AND thread_id = ? AND seq > ?
+      AND json_extract(event_json, '$.type') = 'delegation/settled'
+      AND json_extract(event_json, '$.payload.invocationId') = ?
+    LIMIT 2
+  `)
+    .all(profileId, parent.threadId, edge.parentSeq, parentInvocationId)
+  if (rows.length > 1) throw new Error('SQLite 委派结算重复')
+  const row = rows[0]
+  if (!row) return null
+  const event = DelegationSettledEventSchema.parse(JSON.parse(row.event_json))
+  if (
+    event.profileId !== profileId ||
+    event.threadId !== parent.threadId ||
+    event.turnId !== parent.turnId ||
+    event.itemId !== parentItemId ||
+    event.payload.invocationId !== parentInvocationId ||
+    !isDeepStrictEqual(event.payload.delegation, reference)
+  )
+    throw new Error('SQLite 委派结算与原接纳不一致')
+  return event
 }
 
 /** 在 SQLite 写锁内核对同一父活跃槽、授权占用、串行限制和预算。 */

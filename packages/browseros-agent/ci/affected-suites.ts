@@ -164,7 +164,9 @@ const PACKAGE_SUITES: Record<string, string[]> = {
   '@browseros/app-onboard': ['app-onboard'],
   // CoreReady 验收共用整套 Harness 类型与运行时测试。
   '@browseros/harness-app-server': ['harness-storage'],
+  '@browseros/harness-acp': ['harness-storage'],
   '@browseros/harness-boot': ['harness-storage'],
+  '@browseros/harness-browser': ['harness-storage'],
   '@browseros/harness-bundle': ['harness-storage'],
   '@browseros/harness-compaction': ['harness-storage'],
   '@browseros/harness-context': ['harness-storage'],
@@ -178,6 +180,7 @@ const PACKAGE_SUITES: Record<string, string[]> = {
   '@browseros/harness-mcp': ['harness-storage'],
   '@browseros/harness-models': ['harness-storage'],
   '@browseros/harness-observability': ['harness-storage'],
+  '@browseros/harness-preset': ['harness-storage'],
   '@browseros/harness-protocol': ['harness-storage'],
   '@browseros/harness-sandbox': ['harness-storage'],
   '@browseros/harness-skill': ['harness-storage'],

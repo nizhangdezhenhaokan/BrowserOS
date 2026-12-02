@@ -19,6 +19,12 @@ export interface AgentDefinitionReference {
   readonly revision: string
 }
 
+/** 仅保存 Profile 内精确的 Preset 身份和不可变版本。 */
+export interface PresetReference {
+  readonly presetId: string
+  readonly revision: string
+}
+
 /** 内置 Loop 的模型选择引用；模型参数与请求格式由后续模型端口定义。 */
 export interface ModelSelectionReference {
   /** 模型服务中已解析的 Provider 配置身份，不是 SDK 厂商枚举或凭据。 */
@@ -124,6 +130,8 @@ export interface TurnConfigurationSnapshot {
   readonly profileId: ExecutionPrincipal['profileId']
   /** 本轮绑定的 Agent 定义与版本，客户端参数不能覆盖已接纳绑定。 */
   readonly agent: AgentDefinitionReference
+  /** Native Loop 和 ACP 可固定已接纳的 Preset，旧记录可省略。 */
+  readonly preset?: PresetReference
   /** 唯一驱动、实际能力和相应选择，不表示驱动当前仍然可派发。 */
   readonly driver: DriverConfigurationSnapshot
 }
