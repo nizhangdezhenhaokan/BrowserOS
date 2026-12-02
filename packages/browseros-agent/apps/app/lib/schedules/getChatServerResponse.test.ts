@@ -1,14 +1,8 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { buildScheduledTaskMessage } from './buildScheduledTaskMessage'
 
-const context = {
-  value: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' as string | undefined,
-}
 mock.module('@/lib/browseros/helpers', () => ({
   getAgentServerUrl: async () => 'http://127.0.0.1:9999',
-}))
-mock.module('@/lib/browseros/temporary-credentials', () => ({
-  getTemporaryCredentialContext: async () => context.value,
 }))
 mock.module('@/lib/mcp/mcpServerStorage', () => ({
   mcpServerStorage: { getValue: async () => [] },
@@ -23,7 +17,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch
 })
 
-describe('scheduled chat credentials', () => {
+describe('scheduled chat requests', () => {
   it('sends the same selected-skill instruction in both chat message fields', async () => {
     let body: Record<string, unknown> = {}
     globalThis.fetch = mock(async (_url: unknown, init: RequestInit) => {
@@ -41,7 +35,7 @@ describe('scheduled chat credentials', () => {
     expect(body.isScheduledTask).toBe(true)
   })
 
-  it('reads the current browser context on each run and sends no secret', async () => {
+  it('uses a fresh conversation for each run', async () => {
     const bodies: Record<string, unknown>[] = []
     globalThis.fetch = mock(async (_url: unknown, init: RequestInit) => {
       bodies.push(JSON.parse(String(init.body)))
@@ -51,36 +45,27 @@ describe('scheduled chat credentials', () => {
       })
     }) as never
 
-    await getChatServerResponse({ message: '运行财务技能' })
-    context.value = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
-    await getChatServerResponse({ message: '运行财务技能' })
-    context.value = undefined
     await getChatServerResponse({ message: '普通任务' })
-
-    expect(bodies.map((body) => body.credentialContextId)).toEqual([
-      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-      undefined,
-    ])
+    await getChatServerResponse({ message: '普通任务' })
+    expect(bodies).toHaveLength(2)
     expect(bodies.every((body) => body.isScheduledTask === true)).toBe(true)
     expect(bodies[0].conversationId).not.toBe(bodies[1].conversationId)
-    expect(JSON.stringify(bodies)).not.toContain('password')
   })
 
-  it('retains credential tool errors when the agent returns a normal final message', async () => {
+  it('retains tool errors when the agent returns a normal final message', async () => {
     const events = [
       {
         type: 'tool-input-available',
         toolCallId: 'call-1',
-        toolName: 'request_credentials',
-        input: { skill_id: 'trigger-finance-audit' },
+        toolName: 'run_python',
+        input: { skill_id: 'report', script_path: 'scripts/report.py' },
       },
       {
         type: 'tool-output-error',
         toolCallId: 'call-1',
-        errorText: '定时任务没有可用凭据',
+        errorText: '脚本执行失败',
       },
-      { type: 'text-delta', id: 'text', delta: '请先输入凭据。' },
+      { type: 'text-delta', id: 'text', delta: '报表生成失败。' },
       { type: 'finish', finishReason: 'stop' },
     ]
     globalThis.fetch = mock(
@@ -90,12 +75,12 @@ describe('scheduled chat credentials', () => {
           { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
         ),
     ) as never
-    const result = await getChatServerResponse({ message: '运行财务技能' })
-    expect(result.finalResult).toBe('请先输入凭据。')
+    const result = await getChatServerResponse({ message: '生成报表' })
+    expect(result.finalResult).toBe('报表生成失败。')
     expect(result.toolCalls).toMatchObject([
       {
-        name: 'request_credentials',
-        error: '定时任务没有可用凭据',
+        name: 'run_python',
+        error: '脚本执行失败',
       },
     ])
   })

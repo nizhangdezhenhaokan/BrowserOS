@@ -40,7 +40,6 @@ export interface ChatRequestBrowserContext {
 
 export interface ChatRequestBodyParams {
   conversationId: string
-  credentialContextId?: string
   /**
    * The provider config, when the caller already holds it. Only the id is sent;
    * the rest is used to describe what the chosen model can do, which comes from
@@ -71,7 +70,6 @@ export interface ChatRequestBodyParams {
 
 export const buildChatRequestBody = ({
   conversationId,
-  credentialContextId,
   provider,
   providerId,
   message = '',
@@ -103,7 +101,6 @@ export const buildChatRequestBody = ({
   ...(attachments?.length ? { attachments } : {}),
   conversationId,
   mode,
-  ...(credentialContextId && { credentialContextId }),
   browserContext,
   userSystemPrompt,
   userWorkingDir,

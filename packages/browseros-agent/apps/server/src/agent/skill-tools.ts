@@ -5,10 +5,6 @@ import { logger } from '../lib/logger'
 import { createRecordedReplayTool } from '../lib/skills/recorded-replay'
 import { readSkill } from '../lib/skills/registry'
 import { recordSkillUsage } from '../lib/skills/usage'
-import {
-  createRequestCredentialsTool,
-  type SkillCredentialContext,
-} from '../tools/python/request-credentials'
 import { createRunPythonTool, type PythonCdp } from '../tools/python/run-python'
 
 export function buildSkillToolSet(
@@ -16,7 +12,8 @@ export function buildSkillToolSet(
   options: {
     pythonCdp?: PythonCdp
     readOnly?: boolean
-  } & SkillCredentialContext = {},
+    isScheduledTask?: boolean
+  } = {},
 ): ToolSet {
   const enabledSkillIds = new Set(
     skills.filter((skill) => skill.enabled).map((skill) => skill.id),
@@ -51,18 +48,7 @@ export function buildSkillToolSet(
       cdp: options.pythonCdp,
       enabledSkillIds,
       loadedSkillIds,
-      conversationId: options.conversationId,
-      credentialContextRef: options.credentialContextRef,
     })
-    if (enabledSkillIds.has('trigger-finance-audit'))
-      tools.request_credentials = createRequestCredentialsTool({
-        cdp: options.pythonCdp,
-        enabledSkillIds,
-        loadedSkillIds,
-        conversationId: options.conversationId,
-        credentialContextRef: options.credentialContextRef,
-        isScheduledTask: options.isScheduledTask,
-      })
   }
   return tools
 }

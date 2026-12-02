@@ -147,7 +147,6 @@ export const Chat = () => {
       {isIncognito && <IncognitoNotice />}
 
       <ChatFooter
-        conversationId={conversationId}
         className="finance-sidebar-footer"
         mode={mode}
         input={input}

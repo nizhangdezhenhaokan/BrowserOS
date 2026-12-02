@@ -12,7 +12,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildSystemPrompt } from '../../src/agent/prompt'
 import { createSkillsRoutes } from '../../src/api/routes/skills'
-import { BUNDLED_SKILLS } from '../../src/lib/skills/bundled'
 import {
   configureSkillsDirectory,
   deleteSkill,
@@ -142,37 +141,11 @@ describe('local skill registry', () => {
 })
 
 describe('bundled skills', () => {
-  it('installs complete enabled packages and registers them for the agent', async () => {
+  it('no longer auto-installs the retired finance skill', async () => {
     await installBundledSkills()
     const catalog = await scanSkills()
     expect(catalog.errors).toEqual([])
-    expect(catalog.skills.map((skill) => skill.id)).toEqual([
-      'trigger-finance-audit',
-    ])
-    expect(catalog.skills.every((skill) => skill.enabled)).toBe(true)
-    expect(buildSystemPrompt({ skills: catalog.skills })).toContain(
-      '<id>trigger-finance-audit</id>',
-    )
-    for (const [id, files] of Object.entries(BUNDLED_SKILLS)) {
-      for (const [path, expected] of Object.entries(files)) {
-        expect(
-          await readFile(join(directory, '.skills', id, path), 'utf8'),
-        ).toBe(expected)
-      }
-    }
-    // Native credential injection checks script bytes, including line endings.
-    expect(
-      await readFile(
-        join(directory, '.skills/trigger-finance-audit/scripts/trigger.py'),
-      ),
-    ).toEqual(
-      await readFile(
-        new URL(
-          '../../../../resources/skills/trigger-finance-audit/scripts/trigger.py',
-          import.meta.url,
-        ),
-      ),
-    )
+    expect(catalog.skills).toEqual([])
   })
 
   it('preserves existing packages, edits and disabled state on startup', async () => {
@@ -181,28 +154,19 @@ describe('bundled skills', () => {
     await installBundledSkills()
     expect((await readSkill('custom-skill')).content).toBe(content)
     expect((await readSkill('custom-skill')).enabled).toBe(false)
-    await saveSkill('trigger-finance-audit', content)
-    await installBundledSkills()
-    expect((await readSkill('trigger-finance-audit')).content).toBe(content)
     expect(await readdir(join(directory, '.skills/custom-skill'))).toEqual([
       '.disabled',
       'SKILL.md',
     ])
   })
 
-  it('keeps deletions across restarts and installs missing bundled skills independently', async () => {
-    // An existing receipt must not prevent a later bundle addition from installing.
-    await mkdir(join(directory, '.skills/.bundled'), { recursive: true })
-    await writeFile(join(directory, '.skills/.bundled/retired-skill'), '')
+  it('keeps the previous finance package on disk but disables it after upgrade', async () => {
+    const id = 'trigger-finance-audit'
+    const existing = await saveSkill(id, content, true)
     await installBundledSkills()
-    expect((await scanSkills()).skills.map((skill) => skill.id)).toEqual([
-      'trigger-finance-audit',
-    ])
-    await deleteSkill('trigger-finance-audit')
-    configureSkillsDirectory(directory)
-    await installBundledSkills()
-    expect((await scanSkills()).skills).toEqual([])
-    expect((await scanSkills()).errors).toEqual([])
+    expect((await scanSkills()).skills).toMatchObject([{ id, enabled: false }])
+    await expect(setSkillEnabled(id, true)).rejects.toThrow('无法重新启用')
+    expect(await readFile(existing.path, 'utf8')).toBe(content)
   })
 
   it('rejects a linked receipt directory before writing outside the skill root', async () => {

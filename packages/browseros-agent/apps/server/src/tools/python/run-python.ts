@@ -15,7 +15,6 @@ import { type Tool, tool } from 'ai'
 import { z } from 'zod/v4'
 import { logger } from '../../lib/logger'
 import { readSkill } from '../../lib/skills/registry'
-import type { SkillCredentialContext } from './request-credentials'
 
 export interface PythonCdp {
   cdp(method: string, params?: Record<string, unknown>): Promise<unknown>
@@ -58,17 +57,6 @@ const inputSchema = z
       .max(256)
       .default([])
       .describe('逐项传递的参数，不需要 Shell 引号'),
-    credential_ref: z
-      .string()
-      .uuid()
-      .optional()
-      .describe('request_credentials 返回的临时凭据引用，不传账号密码'),
-    input_json: z
-      .record(z.string(), z.string())
-      .optional()
-      .describe(
-        '需要凭据的技能的业务参数；仅包含 scenario、cert_no、unit_name，不包含账号密码。由浏览器合并凭据后通过 stdin 交给脚本',
-      ),
     working_directory: z
       .string()
       .min(1)
@@ -97,44 +85,11 @@ async function resolveInside(root: string, path: string): Promise<string> {
   return resolved
 }
 
-function validateCredentialInput(
-  input: z.infer<typeof inputSchema>,
-  options: SkillCredentialContext,
-): void {
-  if (input.skill_id === 'trigger-finance-audit' && !input.credential_ref)
-    throw new Error(
-      '财务取数技能必须先调用 request_credentials，通过扩展表单获取 credential_ref；不要在聊天或 arguments 中传账号密码。',
-    )
-  if (
-    input.credential_ref &&
-    (input.skill_id !== 'trigger-finance-audit' ||
-      input.script_path !== 'scripts/trigger.py' ||
-      input.arguments.length ||
-      !input.input_json ||
-      !options.conversationId ||
-      !options.credentialContextRef?.current)
-  )
-    throw new Error(
-      '临时凭据必须绑定当前对话的财务技能入口，使用 input_json 业务参数且不传 arguments',
-    )
-  if (
-    input.input_json &&
-    Object.keys(input.input_json).some(
-      (key) => !['scenario', 'cert_no', 'unit_name'].includes(key),
-    )
-  )
-    throw new Error('input_json 不允许账号、密码或未支持的字段')
-  if (input.input_json && !input.credential_ref)
-    throw new Error('input_json 必须配合 credential_ref 使用')
-}
-
-export function createRunPythonTool(
-  options: SkillCredentialContext & {
-    cdp: PythonCdp
-    enabledSkillIds: ReadonlySet<string>
-    loadedSkillIds: ReadonlySet<string>
-  },
-): Tool {
+export function createRunPythonTool(options: {
+  cdp: PythonCdp
+  enabledSkillIds: ReadonlySet<string>
+  loadedSkillIds: ReadonlySet<string>
+}): Tool {
   return tool({
     description:
       '使用智慧小财神内置 Python 3.12.6 执行已加载技能中的 Python 脚本，可使用内置第三方包。先调用 load_skill；脚本和工作目录使用相对于该技能目录的路径。脚本业务文件的读写仅限该技能目录，由 Windows 进程权限约束。返回标准输出、标准错误、退出码、超时状态和截断标记；任务取消时终止进程。不调用宿主机 Python、pip 或 Shell。',
@@ -149,7 +104,6 @@ export function createRunPythonTool(
       }
       const skill = await readSkill(input.skill_id)
       if (!skill.enabled) throw new Error('技能已停用')
-      validateCredentialInput(input, options)
       const root = await realpath(dirname(skill.path))
       const scriptPath = await resolveInside(root, input.script_path)
       if (
@@ -181,12 +135,6 @@ export function createRunPythonTool(
             workingDirectory,
             timeoutMs: input.timeout_ms,
             maxOutputBytes: 65_536,
-            ...(input.credential_ref && {
-              credentialContextId: options.credentialContextRef?.current,
-              conversationId: options.conversationId,
-              credentialRef: input.credential_ref,
-              inputJson: JSON.stringify(input.input_json),
-            }),
           }),
           signal,
         )

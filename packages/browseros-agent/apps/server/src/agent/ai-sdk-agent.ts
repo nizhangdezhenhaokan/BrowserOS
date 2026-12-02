@@ -140,19 +140,11 @@ export class AiSdkAgent {
     private conversationId: string,
     private _toolNames: Set<string>,
     private executionLogRef: ExecutionLogRef,
-    private credentialContextRef: { current?: string },
     readonly enabledSkillIds: ReadonlySet<string>,
   ) {}
 
   set executionLog(log: AgentExecutionLog) {
     this.executionLogRef.current = log
-  }
-
-  get credentialContextId(): string | undefined {
-    return this.credentialContextRef.current
-  }
-  set credentialContextId(value: string | undefined) {
-    this.credentialContextRef.current = value
   }
 
   /** Tool names registered on this agent — used to sanitize messages during session rebuilds. */
@@ -173,9 +165,6 @@ export class AiSdkAgent {
       rawModel.specificationVersion === 'v4'
 
     const executionLogRef: ExecutionLogRef = {}
-    const credentialContextRef = {
-      current: config.resolvedConfig.credentialContextId,
-    }
     // wrapLanguageModel adapts v2/v3 providers too; logging works in compiled production builds.
     let model =
       typeof rawModel === 'object'
@@ -216,7 +205,6 @@ export class AiSdkAgent {
       reservedInternalToolNames.add('load_skill')
       reservedInternalToolNames.add('run_python')
       reservedInternalToolNames.add('run_recorded_replay')
-      reservedInternalToolNames.add('request_credentials')
       for (const name of RETIRED_SCHEDULE_TOOL_NAMES) {
         reservedInternalToolNames.add(name)
       }
@@ -307,8 +295,6 @@ export class AiSdkAgent {
       const skillTools = buildSkillToolSet(enabledSkills, {
         pythonCdp: config.pythonCdp,
         readOnly: config.resolvedConfig.chatMode,
-        conversationId: config.resolvedConfig.conversationId,
-        credentialContextRef,
         isScheduledTask: config.resolvedConfig.isScheduledTask,
       })
       const tools: ToolSet = {
@@ -386,7 +372,6 @@ export class AiSdkAgent {
         config.resolvedConfig.conversationId,
         new Set(Object.keys(tools)),
         executionLogRef,
-        credentialContextRef,
         new Set(enabledSkills.map(({ id }) => id)),
       )
       clientsTransferred = true

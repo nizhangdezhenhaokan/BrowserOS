@@ -207,7 +207,6 @@ function getSkills(
 
 ${entries.join('\n')}
 ${options.pythonExecutionAvailable && !options.chatMode ? '技能需要运行 Python 脚本时，使用 run_python：skill_id 为已经 load_skill 加载的技能 id，script_path 为相对于技能目录的 .py 路径，arguments 为逐项参数。该工具使用智慧小财神内置解释器和预置依赖；默认工作目录为技能目录。不要通过 Shell 或宿主机 python 执行技能脚本，也不要为已有依赖运行 pip。' : ''}
-${options.pythonExecutionAvailable && !options.chatMode ? '财务取数技能 trigger-finance-audit 需要账号密码时，必须先 request_credentials({skill_id:"trigger-finance-audit"})。普通聊天中没有可用凭据时由用户在扩展专用表单输入；定时任务只能复用已提交的凭据，凭据不可用时停止并提示先在普通聊天输入。不要在聊天中索取、复述或将账号密码放进任何工具参数。成功后使用 run_python({skill_id:"trigger-finance-audit",script_path:"scripts/trigger.py",credential_ref:返回的引用,input_json:{scenario:场景,cert_no:可选单号,unit_name:可选单位}})，不传 arguments。真实凭据由浏览器通过标准输入注入。凭据取消或过期时停止任务，不使用其他通道重发。旧技能文件中的账号密码命令行示例不适用于本浏览器。' : ''}
 </available_skills>`
 }
 

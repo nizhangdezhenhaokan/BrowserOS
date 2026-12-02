@@ -1,7 +1,6 @@
 import { ChevronDown, Folder, Layers, PlugZap } from 'lucide-react'
 import type { FC, FormEvent, ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { TemporaryCredentialsPrompt } from '@/components/chat/TemporaryCredentialsPrompt'
 import { AppSelector } from '@/components/elements/AppSelector'
 import { WorkspaceSelector } from '@/components/elements/workspace-selector'
 import { useMcpServers } from '@/lib/mcp/mcpServerStorage'
@@ -24,7 +23,6 @@ const SHOW_CONTEXT_CONTROLS = false
 export interface ChatFooterProps {
   /** 页面传入共用输入框时，保留页脚的上下文提示和凭据表单。 */
   composer?: ReactNode
-  conversationId: string
   className?: string
   brandName?: string
   mode: ChatMode
@@ -42,7 +40,6 @@ export interface ChatFooterProps {
 
 export const ChatFooter: FC<ChatFooterProps> = ({
   composer,
-  conversationId,
   className,
   brandName,
   mode,
@@ -225,10 +222,6 @@ export const ChatFooter: FC<ChatFooterProps> = ({
           </div>
         ) : null}
         <div className={cn('@container', !composer && 'mt-2')}>
-          <TemporaryCredentialsPrompt
-            conversationId={conversationId}
-            active={status === 'streaming' || status === 'submitted'}
-          />
           {composer ?? (
             <ChatInput
               brandName={brandName}

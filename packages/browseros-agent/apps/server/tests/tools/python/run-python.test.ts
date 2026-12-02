@@ -90,7 +90,7 @@ describe('run_python skill tool', () => {
       ),
     ).toEqual(['load_skill'])
     expect(Object.keys(buildSkillToolSet(catalog, { pythonCdp: cdp }))).toEqual(
-      ['load_skill', 'run_python'],
+      ['load_skill', 'run_recorded_replay', 'run_python'],
     )
   })
 

@@ -286,7 +286,6 @@ export const NewTabChat: FC = () => {
               placeholder="向智慧小财神发送指令或问答"
             />
           }
-          conversationId={conversationId}
           brandName="智慧小财神"
           mode={mode}
           onModeChange={handleModeChange}

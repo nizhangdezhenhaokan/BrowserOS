@@ -18,6 +18,8 @@ export const MAX_SKILL_PACKAGE_BYTES = 20 * 1024 * 1024
 export const MAX_SKILL_PACKAGE_FILES = 500
 let skillsDirectory = resolve('.skills')
 const manifestWrites = new Map<string, Promise<Skill>>()
+// Existing installations may still contain this retired bundled skill.
+const retiredSkillIds = new Set(['trigger-finance-audit'])
 
 export function configureSkillsDirectory(installationDir: string): string {
   skillsDirectory = resolve(installationDir, '.skills')
@@ -159,7 +161,9 @@ export async function readSkill(id: string): Promise<Skill> {
   const directory = await skillDirectory(id)
   const path = await skillFile(directory)
   const content = await readFile(path, 'utf8')
-  const enabled = !(await lstat(join(directory, '.disabled')).catch(() => null))
+  const enabled =
+    !retiredSkillIds.has(id.toLowerCase()) &&
+    !(await lstat(join(directory, '.disabled')).catch(() => null))
   return { id, ...parseSkill(content), enabled, path, content }
 }
 
@@ -379,6 +383,8 @@ export async function setSkillEnabled(
   enabled: boolean,
 ): Promise<Skill> {
   await readSkill(id)
+  if (enabled && retiredSkillIds.has(id.toLowerCase()))
+    throw new SkillError('此内置技能已停用，无法重新启用', 409)
   const marker = join(await skillDirectory(id), '.disabled')
   if (enabled)
     await unlink(marker).catch((error: NodeJS.ErrnoException) => {

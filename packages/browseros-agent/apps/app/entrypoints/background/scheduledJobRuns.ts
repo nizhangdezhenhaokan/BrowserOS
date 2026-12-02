@@ -176,21 +176,14 @@ export const scheduledJobRuns = async () => {
       const response = await runAgentWithRetries(job, message, signal, retryLog)
       signal.throwIfAborted()
 
-      // A model can report a tool failure as a normal final message. Preserve
-      // the execution log but mark an unrecovered credential error as failed.
-      const credentialError = response.toolCalls
-        .filter((call) => call.name === 'request_credentials')
-        .at(-1)?.error
-
       outcome = {
-        status: credentialError ? 'failed' : 'completed',
-        result: response.text || credentialError,
+        status: 'completed',
+        result: response.text,
         finalResult: response.finalResult,
         executionLog: [...retryLog, response.executionLog]
           .filter(Boolean)
           .join('\n\n'),
         toolCalls: response.toolCalls,
-        error: credentialError,
       }
     } catch (error) {
       const failure = signal.aborted ? 'Cancelled by user' : errorText(error)

@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { AttachmentViewerLayout } from '@/components/chat/AttachmentViewer'
 import { Feature } from '@/lib/browseros/capabilities'
-import { prepareFinanceDraft } from '@/lib/browseros/inline-finance-credentials'
 import { createBrowserOSAction } from '@/lib/chat-actions/types'
 import { openSidePanelWithSearch } from '@/lib/messaging/sidepanel/openSidepanelWithSearch'
 import { useCapabilities } from '@/modules/browseros/capabilities.hooks'
@@ -116,18 +115,6 @@ export const AgentCommandHome: FC = () => {
     const isCurrentHome = () =>
       homeMounted.current && window.location.hash === sourceHash
 
-    try {
-      // 财务凭据须先交给本地安全通道处理，避免随消息进入 URL 或聊天记录。
-      if (target.kind === 'llm')
-        input = { ...input, ...(await prepareFinanceDraft(input)) }
-    } catch {
-      if (!isCurrentHome()) return
-      toast.error(
-        '无法安全接收登录凭据，请更新浏览器，或仅发送取数指令后通过专用表单输入。',
-      )
-      return
-    }
-    if (!isCurrentHome()) return
     await selectChatTarget(target)
     if (!isCurrentHome()) return
     if (target.kind === 'llm' && llmRoutingMode === 'sidepanel') {
