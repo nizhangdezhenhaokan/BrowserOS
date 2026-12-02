@@ -21,6 +21,11 @@ import {
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
+import { Button } from './button'
+import {
+  markdownEditorIcon,
+  translateMarkdownEditor,
+} from './markdown-editor-zh-cn'
 
 interface MarkdownEditorProps {
   value: string
@@ -85,15 +90,17 @@ function CopyMarkdownButton({
   }
 
   return (
-    <button
+    <Button
       type="button"
+      variant="outline"
+      size="sm"
       onClick={handleCopy}
-      className="mdx-copy-button"
+      className="pointer-events-auto h-[30px] rounded-lg border-slate-200 bg-white text-slate-600 text-xs hover:bg-slate-50 hover:text-slate-700 focus-visible:border-blue-500 focus-visible:ring-blue-500/40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
       title="复制原始 Markdown"
     >
       {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
       <span>{copied ? '已复制' : '复制 Markdown'}</span>
-    </button>
+    </Button>
   )
 }
 
@@ -150,6 +157,8 @@ export const MarkdownEditor = ({
           plugins={plugins}
           autoFocus={autoFocus}
           readOnly={readOnly}
+          translation={translateMarkdownEditor}
+          iconComponentFor={markdownEditorIcon}
           contentEditableClassName="mdx-content-editable prose prose-sm max-w-none dark:prose-invert"
         />
       </div>

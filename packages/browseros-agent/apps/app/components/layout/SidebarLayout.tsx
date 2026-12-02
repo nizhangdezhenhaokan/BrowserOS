@@ -82,7 +82,7 @@ const SidebarLayoutContent: FC = () => {
               size="icon"
               className="-ml-1 size-7"
               onClick={() => setMobileOpen(true)}
-              aria-label="Open navigation"
+              aria-label="打开导航"
             >
               <Menu className="size-4" />
             </Button>
@@ -92,7 +92,7 @@ const SidebarLayoutContent: FC = () => {
             className={
               isFullHeightPage
                 ? 'relative min-h-0 flex-1 overflow-hidden'
-                : 'flex-1 overflow-y-auto'
+                : 'relative flex-1 overflow-y-auto'
             }
           >
             <div

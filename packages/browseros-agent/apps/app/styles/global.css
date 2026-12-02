@@ -414,19 +414,23 @@
   --baseSolidHover: var(--foreground);
   --baseText: var(--muted-foreground);
   --baseTextContrast: var(--foreground);
-  --accentBase: var(--accent-orange);
-  --accentBgSubtle: oklch(from var(--accent-orange) l c h / 0.08);
-  --accentBg: oklch(from var(--accent-orange) l c h / 0.12);
-  --accentBgActive: oklch(from var(--accent-orange) l c h / 0.18);
-  --accentLine: oklch(from var(--accent-orange) l c h / 0.3);
-  --accentSolid: var(--accent-orange);
-  --accentText: var(--accent-orange);
+  --accentSolid: #2563eb;
+  --accentText: var(--color-blue-700);
+  --accentBase: var(--accentSolid);
+  --accentBgSubtle: oklch(from var(--accentSolid) l c h / 0.08);
+  --accentBg: oklch(from var(--accentSolid) l c h / 0.12);
+  --accentBgActive: oklch(from var(--accentSolid) l c h / 0.18);
+  --accentLine: oklch(from var(--accentSolid) l c h / 0.3);
   --font-body: var(--font-sans);
   --font-mono: var(--font-mono);
   border: none;
   border-radius: 0;
   background: transparent;
   color: var(--foreground);
+}
+
+.dark .mdx-editor-themed .mdxeditor {
+  --accentText: var(--color-blue-300);
 }
 
 .mdx-editor-themed .mdxeditor [role="textbox"]:focus {
@@ -471,28 +475,6 @@
   z-index: 3;
 }
 
-.mdx-copy-button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  font-size: 0.75rem;
-  color: var(--muted-foreground);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  cursor: pointer;
-  pointer-events: auto;
-  transition:
-    color 0.15s,
-    border-color 0.15s;
-}
-
-.mdx-copy-button:hover {
-  color: var(--foreground);
-  border-color: var(--foreground);
-}
-
 /* ── Toolbar ── */
 .mdx-editor-themed .mdxeditor [role="toolbar"] {
   position: sticky;
@@ -529,7 +511,7 @@
 /* Toolbar buttons — active / toggled on */
 .mdx-editor-themed .mdxeditor [role="toolbar"] button[data-state="on"],
 .mdx-editor-themed .mdxeditor [role="toolbar"] [role="radio"][data-state="on"] {
-  background: var(--accent-orange);
+  background: var(--accentSolid);
   color: white;
 }
 
@@ -587,8 +569,8 @@
 
 .mdx-editor-themed .mdxeditor [class*="selectItem"][data-state="checked"],
 .mdx-editor-themed .mdxeditor [class*="SelectItem"][data-state="checked"] {
-  background: oklch(from var(--accent-orange) l c h / 0.1);
-  color: var(--accent-orange);
+  background: var(--accentBg);
+  color: var(--accentText);
 }
 
 /* ── Link dialog ── */
@@ -609,9 +591,9 @@
 }
 
 .mdx-editor-themed .mdxeditor [class*="linkDialogPopover"] input:focus {
-  border-color: var(--accent-orange);
+  border-color: var(--accentSolid);
   outline: none;
-  box-shadow: 0 0 0 2px oklch(from var(--accent-orange) l c h / 0.15);
+  box-shadow: 0 0 0 2px var(--accentBgActive);
 }
 
 .mdx-editor-themed .mdxeditor [class*="linkDialogPopover"] button {
