@@ -459,6 +459,7 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
               }),
       }),
       agentJobs: {
+        reconcileAdmissions: turns.owner.agentJobs.reconcileAdmissions,
         start: (input) =>
           gate === 'running'
             ? turns.owner.agentJobs.start(input)

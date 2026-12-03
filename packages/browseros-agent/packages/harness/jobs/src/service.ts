@@ -75,6 +75,7 @@ export function createJobsService(dependencies: JobsDependencies) {
   let pendingAdmissionSettlement:
     | { claim: JobClaim; failureCode?: string }
     | undefined
+  let afterDenied: JobOwnerTarget | undefined
 
   function report(cause: unknown) {
     dependencies.onWorkerError?.(cause)
@@ -259,9 +260,16 @@ export function createJobsService(dependencies: JobsDependencies) {
 
   async function cycle() {
     const { signal } = lifetime
-    const target = await selectJob(now(), true)
+    execution.reconcileAdmissions()
+    const target = await selectJob(now(), true, afterDenied)
+    afterDenied = undefined
     if (!target || signal.aborted) return
-    const scope = await ownerScope(target, signal)
+    const scope = await ownerScope(target, signal).catch((cause: unknown) => {
+      // 仅让后续排队项取得一次机会，Storage 始终优先返回已有认领。
+      if (cause instanceof JobFailure && cause.code === 'PERMISSION_DENIED')
+        afterDenied = target
+      throw cause
+    })
     const job = await read(
       scope,
       (reader) => reader.read(projectionTarget(target)),

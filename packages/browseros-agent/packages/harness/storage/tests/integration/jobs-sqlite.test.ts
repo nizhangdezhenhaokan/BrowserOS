@@ -17,6 +17,7 @@ import { createBootStartupRecovery } from '../../../boot/src/lifecycle/startup-r
 import { createPluginBootstrap } from '../../../boot/src/plugin-bootstrap'
 import {
   caller,
+  loseSqliteCommitAcknowledgement,
   requireSuccess,
   scope,
   withSqliteFile,
@@ -171,11 +172,19 @@ describe.each(['static', 'cordis'] as const)('%s Jobs', (composition) => {
         const { thread } = requireSuccess(
           await boot.facade.createThread(who, {}),
         )
-        const input = request(thread.threadId)
+        const input = {
+          ...request(thread.threadId),
+          priority: -0,
+          budget: { maxArtifactBytes: -0 },
+        }
         const [left, right] = (
           await Promise.all([
             jobs.submit(who, input),
-            jobs.submit(who, { ...input, priority: 0 }),
+            jobs.submit(who, {
+              ...input,
+              priority: 0,
+              budget: { maxArtifactBytes: 0 },
+            }),
           ])
         ).map(requireSuccess)
         expect(left).toEqual(right)
@@ -243,6 +252,152 @@ describe.each(['static', 'cordis'] as const)('%s Jobs', (composition) => {
       }
     })
   })
+
+  test('原接纳回执丢失时结算原 Turn，后续 Job 仍能派发', () =>
+    withSqliteFile(async (path) => {
+      const host = 'job-live-admission-loss'
+      const model = modelFixture({ finalStep: 1 })
+      const { options } = loopFixture(path, model, false, undefined, host)
+      const boot = await bootstrap({ ...options, jobs: jobOptions(host) })
+      try {
+        await boot.start()
+        const who = caller(host)
+        const jobs = service(boot)
+        const first = requireSuccess(await boot.facade.createThread(who, {}))
+        const next = requireSuccess(await boot.facade.createThread(who, {}))
+        using commit = loseSqliteCommitAcknowledgement(
+          "SELECT 1 FROM harness_jobs WHERE status = 'running'",
+        )
+        const original = requireSuccess(
+          await jobs.submit(who, request(first.thread.threadId, 'lost')),
+        )
+        const later = requireSuccess(
+          await jobs.submit(who, request(next.thread.threadId, 'later')),
+        )
+        const interrupted = await waitFor(boot, host, original, 'interrupted')
+        await waitFor(boot, host, later, 'completed')
+        expect(commit.lost()).toBe(true)
+        expect(model.requests).toHaveLength(1)
+        expect(
+          dbRead(path, (db) =>
+            db
+              .query(
+                'SELECT turn_id, status FROM harness_turns WHERE thread_id = ?',
+              )
+              .all(original.threadId),
+          ),
+        ).toEqual([{ turn_id: interrupted.turnId, status: 'interrupted' }])
+      } finally {
+        await close(boot)
+      }
+    }))
+
+  test('已知未接纳的准备异常释放认领，之后沿原 Job 重试', () =>
+    withSqliteFile(async (path) => {
+      const host = 'job-preparation-failure'
+      const model = modelFixture({ finalStep: 1 })
+      const { options } = loopFixture(path, model, false, undefined, host)
+      let failedThread: string | undefined
+      let failed = false
+      const boot = await bootstrap({
+        ...options,
+        jobs: jobOptions(host),
+        core: {
+          ...options.core,
+          async resolveAdmissionPlan(input, signal) {
+            if (!failed && input.thread.thread.threadId === failedThread) {
+              failed = true
+              throw new Error('模拟接纳准备失败')
+            }
+            return options.core.resolveAdmissionPlan(input, signal)
+          },
+        },
+      })
+      try {
+        await boot.start()
+        const who = caller(host)
+        const jobs = service(boot)
+        const first = requireSuccess(await boot.facade.createThread(who, {}))
+        const next = requireSuccess(await boot.facade.createThread(who, {}))
+        failedThread = first.thread.threadId
+        const original = requireSuccess(
+          await jobs.submit(who, request(failedThread, 'failed-prepare')),
+        )
+        const later = requireSuccess(
+          await jobs.submit(who, request(next.thread.threadId, 'later')),
+        )
+        await waitFor(boot, host, later, 'completed')
+        await waitFor(boot, host, original, 'completed')
+        const { jobId, threadId } = original
+        const events = requireSuccess(
+          await jobs.readEvents(who, { jobId, threadId }, 0, 10),
+        )
+        expect(events.map(({ snapshot }) => snapshot.status)).toEqual([
+          'queued',
+          'claimed',
+          'queued',
+          'claimed',
+          'running',
+          'completed',
+        ])
+        expect(model.requests).toHaveLength(2)
+      } finally {
+        await close(boot)
+      }
+    }))
+
+  test('维护被拒的队首任务让位，授权恢复后可再次取得认领', () =>
+    withSqliteFile(async (path) => {
+      const host = 'job-maintenance-denied'
+      const model = modelFixture({ finalStep: 1 })
+      const { options } = loopFixture(path, model, false, undefined, host)
+      const setup = jobOptions(host)
+      let deniedThread: string | undefined
+      const boot = await bootstrap({
+        ...options,
+        jobs: {
+          ...setup,
+          async resolveScope(input, signal) {
+            if (
+              input.threadId === deniedThread &&
+              input.operation === 'maintain'
+            )
+              return null
+            return setup.resolveScope(input, signal)
+          },
+        },
+      })
+      try {
+        await boot.start()
+        const who = caller(host)
+        const jobs = service(boot)
+        const first = requireSuccess(await boot.facade.createThread(who, {}))
+        const next = requireSuccess(await boot.facade.createThread(who, {}))
+        deniedThread = first.thread.threadId
+        const denied = requireSuccess(
+          await jobs.submit(who, {
+            ...request(deniedThread, 'denied'),
+            priority: 100,
+          }),
+        )
+        const later = requireSuccess(
+          await jobs.submit(who, request(next.thread.threadId, 'later')),
+        )
+        await waitFor(boot, host, later, 'completed')
+        const { jobId, threadId } = denied
+        expect(
+          requireSuccess(await jobs.read(who, { jobId, threadId })),
+        ).toMatchObject({
+          status: 'queued',
+          turnId: null,
+        })
+        deniedThread = undefined
+        await waitFor(boot, host, denied, 'completed')
+        expect(model.requests).toHaveLength(2)
+      } finally {
+        await close(boot)
+      }
+    }))
 
   test('认领期间取消先提交时，原 Job 不创建 Turn', async () => {
     await withSqliteFile(async (path) => {

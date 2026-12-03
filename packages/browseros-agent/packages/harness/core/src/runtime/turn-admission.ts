@@ -79,10 +79,17 @@ export type TurnAdmissionOutcome =
       readonly status: 'unconfirmed'
       readonly error: RuntimeFailure
       readonly pending: TurnAdmissionPending
+      /** 原回调生成的候选仅供当前 Controller 核对并收尾。 */
+      readonly settlement?: {
+        readonly admission: PersistedTurnAdmission
+        readonly context: TurnExecutionContext
+        readonly createdFact: TurnCreatedEvent
+      }
     }
 
 /** Controller 的内部接纳面；signal 必须来自执行 owner，不能传连接/查询取消。 */
 export interface TurnAdmission {
+  /** 可能已提交时返回 unconfirmed。拒绝 Promise 表示未尝试提交或已确认回滚。 */
   readonly admit: (
     caller: CallerContext,
     params: ReadonlyData<TurnStartParams>,
@@ -771,18 +778,32 @@ export function createTurnAdmission(
         proposedExecution: execution,
       })
       let decision: PersistenceDecision<StoredOutcome> | undefined
+      let callbacks = 0
       /** 任何无法信任的确认都保留原定位，不把异常解释成已回滚。 */
-      const unconfirmed = (): TurnAdmissionOutcome =>
-        Object.freeze({
+      const unconfirmed = (): TurnAdmissionOutcome => {
+        const candidate = decision?.value
+        const settlement =
+          (job || toolTask) &&
+          callbacks === 1 &&
+          decision?.action === 'commit' &&
+          candidate?.status === 'accepted'
+            ? {
+                admission: candidate.admission,
+                context: prepared.context,
+                createdFact: candidate.createdFact,
+              }
+            : undefined
+        return Object.freeze({
           status: 'unconfirmed',
           pending,
+          ...(settlement && { settlement }),
           error: reject(
             HARNESS_ERROR_CODES.RESULT_INDETERMINATE,
             'Turn 接纳提交尚未确认，须核对原请求',
             params.threadId,
           ).error,
         })
-      let callbacks = 0
+      }
       let result: PersistenceWriteResult<StoredOutcome>
       try {
         result = await write(

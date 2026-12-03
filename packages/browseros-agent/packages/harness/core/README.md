@@ -657,7 +657,7 @@ readThread/listThreads 每次授权后各进入一个 persistence.read 快照。
 
 在原日志头追加 turn/created，再追加包含原始输入的 user_message Item；复用 projectEvent 连续生成投影。同事务插入 created Turn、公共 Item、完整 PersistedTurnAdmission，按旧投影水位保存 Thread。SQLite 在提交时依事件间隔生成完整检查点。receipt.acceptedSeq 指向 turn/created，最终 Thread.throughSeq 还包含之后的 Item；两者不能混用。写工厂/事务回调都禁止重跑，分配位置及 append 回传事实须原样一致；提交前复核执行取消和固定期限，不能延长准备时算出的 deadline。
 
-**明确区分提交与执行。** accepted 只在确认 committed 后返回不可变接纳记录和当前上下文，不携带 DriverRun；replayed 仅返回原凭据；rejected 携带明确业务错误。confirmed failed 抛出原 cause 供未来入口隔离；indeterminate 或写端口意外 reject 返回 unconfirmed、RESULT_INDETERMINATE、retryable=false 和核对定位，不提供执行上下文、不假定回滚、不自动重做。拟分配 Turn ID 不是胜出证明，owner 须按完整原幂等键核对实际记录；一次查询 null 也不能自行证明旧事务已最终回滚。已新增下节的只读核对服务，但 TurnAdmission 本身只返回定位，没有自动调用它；Controller 已持有本进程未决定位并提供显式核对；跨进程接续与恢复 owner 尚未实现。
+确认新接纳已提交后，`accepted` 返回不可变接纳记录和当前上下文。`replayed` 返回原凭据，`rejected` 携带业务错误。明确未提交的事务保留原异常。提交未知返回 `RESULT_INDETERMINATE` 和原核对定位。Controller 按完整原幂等键查验持久事实，一次空读取仍保留未决记录。 [编排 Turn 的接纳收尾](#编排-turn-的接纳收尾) · [启动恢复](#给定可信-root-目标的启动恢复)
 
 signal 只作用于本次尚未接纳的准备/事务，调用方必须持有独立执行 owner；本文件不接受连接/查询选项，也不能单靠 AbortSignal 类型证明来源。提交后才到达的取消不能抹去已确认接纳，仍返回 accepted，由 Controller 阻止新派发、监督退出并保存终态或未知事实。后续必要结算须另用可信收尾写范围及期限，不沿用已取消的本轮信号。Controller 已实现移交后的资格/期限复核、退出监督与终态事务，具体后端仍待验证；持久接纳记录剥离 signal/resources，不复活历史授权或资源所有权。
 
@@ -1185,7 +1185,17 @@ Clock/IDs 的基础类型和窄构造接线已有实现，具体唯一 ID/时钟
 
 文本块选择提取自 DeepSeek Harness `outputValueText()`。前台取消交接及 Codex 指定子执行等待和提交丢失用例用于行为参考。 [工具实现](src/tools/delegate-agent.ts) · [结算](src/runtime/local-delegation-result.ts) · [复用记录](../../../vendor/deepseek-harness/UPSTREAM.json)
 
+## 编排 Turn 的接纳收尾
+
+Agent Job、独立 ToolTask 和 Workflow 工具节点复用 [Turn 接纳](src/runtime/turn-admission.ts)。接纳明确未提交的异常由内部入口返回 `HOST_UNAVAILABLE`，供原调度器重试。接纳结果未知时，只有原回调已经形成接纳候选，Controller 才能按原定位使用 [提交核对](src/persistence/commit-reconciliation.ts) 查验凭据。匹配已提交且仍为 `created` 的 Turn 交给本 Controller 的结算路径，以 `interrupted` 持久化。Driver 派发和资源登记次数均为零。
+
+结算确认丢失时继续核对原事件批次。读取不到接纳记录时保留原未决，停机等待仍检查该记录。ToolTask 摘要由关闭报告和提交核对共同校验。 [Controller](src/runtime/turn-controller.ts) · [Core owner](src/core-owner.ts)
+
+结算复用现有 `reconcileAdmission`、`reconcileCommit`、控制邮箱及 Turn 终态事务。DeepSeek Session 修复的上游逻辑补齐其自身 transcript，Codex 记忆队列可按租期重领。本项目使用自身的执行身份、事件水位和显式提交证据完成原 Turn 收尾。 [DeepSeek Session 修复](../../../../../../deepseek-harness/packages/core/session/src/repair.ts) · [Codex 作业认领](../../../../../../codex/codex-rs/state/src/runtime/memories.rs)
+
 ## 变更记录
+
+- 2026-12-03 补齐编排接纳的明确失败和提交未知收尾。真实 SQLite 双装配验证原 Agent Job 结算后派发下一项、ToolTask 接纳和结算回执均丢失时工具零派发，以及带工具任务摘要的关闭报告。 [Jobs 联调](../storage/tests/integration/jobs-sqlite.test.ts) · [ToolTask 联调](../storage/tests/integration/tool-workflow-sqlite.test.ts)
 
 - 2026-12-02 接入产品 Browser 前台委派。真实双装配验证工具白名单、审批、提交确认、预算、父取消、工具期限和硬退出恢复。 [联调](../storage/tests/integration/delegate-agent-sqlite.test.ts)
 

@@ -49,6 +49,8 @@ if (result.ok) {
 
 同一 Profile 下，相同请求键和内容返回原凭据。请求键或定义版本冲突时事务回滚。以 Agent 开始的工作流在提交事务写入定义、运行、节点、第一节点的 Job 及其首条事件。仓储核对同事务入队的 Job 输入和归属。SQLite 迁移 18 保留原 Turn 绑定及检查点，并为混合节点保存条件结果。 [迁移 18](../storage/src/migrations/0018-workflow-conditions.sql) · [Workflow 仓储](../storage/src/sqlite/repositories/workflow-repository.ts)
 
+Workflow 定义和节点 Job 按同一份持久 JSON 比较。优先级、预算和工具参数中的 `-0` 保存及核对时统一为 `0`。 [定义 Schema](../protocol/src/domain/workflow.ts)
+
 顺序双 Agent 的第一节点成功结算后，推进器按原主体重新核对第二节点的提交权限。它读取第一节点原 Turn 最后一条已完成的公开助手文本，并将 `{ sourceNodeId, assistantText }` 的 JSON 文本追加到第二节点输入。原 Job 序号、Turn ID 和助手 Item 水位构成 `inputCheckpoint`，与第二节点的 Job 入队同事务提交。没有可绑定文本时，第二节点记录 `WORKFLOW_INPUT_MISSING`。 [顺序推进](src/continuations.ts) · [状态投影](src/run-snapshot.ts)
 
 第二节点等候依赖时显示 `waiting`，第一节点失败、取消或以未知结果中断时显示 `skipped`。已关联节点读取原 Job 检查点，`claimed` 显示为 `running`。两个 Agent Job 共用 Jobs 的唯一派发槽。已开始的节点通过原 Turn 中断，实际退出与结算后显示终态。 [Jobs 生命周期](../jobs/README.md#持久化与恢复)
@@ -60,6 +62,8 @@ if (result.ok) {
 使用 `definition.node`，提供 `nodeId`、`kind: 'tool-task'`、精确注册引用 `tool`、JSON `arguments` 和可选 `budget`。提交先保存待执行节点，推进前按原主体重新授权。Core 接纳事务核对原定义与取消状态，并同时写入 Turn 接纳和节点的 `turnId`。运行状态取自原 Turn，工具结果保存在统一工具账本。 [推进](src/tool-node.ts) · [Core 接纳](../core/src/runtime/turn-admission.ts)
 
 接纳前取消会关闭节点的接纳资格。接纳后的取消会沿原 Turn 传播，并等待原工具退出。硬退出后，已绑定节点继续读取原 Turn 和工具账本中保留的派发证据。若节点尚未接纳，恢复会按保存的精确注册引用继续推进。原注册失效时，节点以 `tool-unavailable` 失败，同名新注册不会取得派发权。 [联调测试](../storage/tests/integration/tool-workflow-sqlite.test.ts)
+
+原 Host 仍运行且接纳确认丢失时，Core 核对原 Turn、接纳凭据和工具任务摘要。确认后将未派发的原 Turn 中断，节点沿用该终态。结算确认也丢失时，Core 读取原结算事件批次确认。 [同一 Host 联调](../storage/tests/integration/tool-workflow-sqlite.test.ts)
 
 ### 顺序 Agent → ToolTask
 
@@ -89,6 +93,7 @@ if (result.ok) {
 - Codex `c9750d7f50` 的 Thread Goal 提供在同一事务维护主记录及后续执行定位、更新前核对身份和版本的参考。当前实现共用 Jobs 的事务接纳，并用固定定义版本和复合外键绑定节点。 [来源与 SHA-256](../../../vendor/deepseek-harness/UPSTREAM.json)
 - 2026-12-03 接入 PR-12 单 Agent 节点闭环。静态和 Cordis 的 SQLite 联调覆盖唯一槽、版本升级、幂等、回滚、容量、取消和三个硬退出边界。Windows 编译夹具验证单个持久节点关联一个完成的 Job 和 Turn。 [联调测试](../storage/tests/integration/workflow-sqlite.test.ts) · [验收记录](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-12-agent-workflow-acceptance)
 - 2026-12-03 接入顺序双节点，复用 Jobs 唤醒循环及 Core 的终态与 Item 投影。上游 DeepSeek Pipeline 提供结果传递和失败停止的行为参考，Codex 队列事务提供同一写事务复核原记录的参考。 [顺序联调](../storage/tests/integration/sequential-workflow-sqlite.test.ts) · [来源与 SHA-256](../../../vendor/deepseek-harness/UPSTREAM.json)
+- 2026-12-03 修复定义中的有符号零和 ToolTask 提交确认丢失后的结算。真实 SQLite 双装配验证直接 Workflow 首次提交与重试，以及工具零派发和 Host 正常关闭。 [Workflow 联调](../storage/tests/integration/workflow-sqlite.test.ts) · [ToolTask 联调](../storage/tests/integration/tool-workflow-sqlite.test.ts)
 
 在 `packages/browseros-agent` 目录运行专项测试。
 

@@ -32,7 +32,11 @@ export const AgentJobRequestSchema = JsonValueSchema.pipe(
       .shape,
     threadId: jobIdentity,
   }),
-).transform((request) => ({ ...request, priority: request.priority ?? 0 }))
+).transform((request) => {
+  const normalized = { ...request, priority: request.priority ?? 0 }
+  // 与持久化后的输入比较，包括优先级和预算中的 -0。
+  return JSON.parse(JSON.stringify(normalized)) as typeof normalized
+})
 
 export type AgentJobRequest = z.infer<typeof AgentJobRequestSchema>
 

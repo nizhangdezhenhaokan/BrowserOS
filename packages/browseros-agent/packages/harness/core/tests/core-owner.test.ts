@@ -323,6 +323,13 @@ describe('未决保留与失败事实', () => {
       },
     ],
     ['接纳提交未确认', { ...drained(), admissions: [admission()] }],
+    [
+      '工具任务接纳提交未确认',
+      {
+        ...drained(),
+        admissions: [{ ...admission(), toolTaskFingerprint: 'a'.repeat(64) }],
+      },
+    ],
   ]
   test.each(reports)('%s 不能成为 stopped', async (_name, received) => {
     const h = harness(),
@@ -630,6 +637,13 @@ describe('可信接线与稳定报告', () => {
             },
           },
         ],
+      }),
+    ],
+    [
+      '工具任务摘要畸形',
+      () => ({
+        ...drained(),
+        admissions: [{ ...admission(), toolTaskFingerprint: 'invalid' }],
       }),
     ],
     [

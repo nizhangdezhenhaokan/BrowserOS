@@ -14,6 +14,7 @@ import { createBootStartupRecovery } from '../../../boot/src/lifecycle/startup-r
 import { createPluginBootstrap } from '../../../boot/src/plugin-bootstrap'
 import {
   caller,
+  loseSqliteCommitAcknowledgement,
   requireSuccess,
   scope,
   withSqliteFile,
@@ -110,6 +111,41 @@ describe.each(['static', 'cordis'] as const)(
   '%s 单 ToolTask Workflow',
   (composition) => {
     const bootstrap = compositions[composition]
+
+    test('同一 Host 核对丢失的接纳和结算确认，原工具零派发', () =>
+      withSqliteFile(async (path) => {
+        const fixture = toolTaskFixture(path, host)
+        const boot = await bootstrap({
+          ...fixture.options,
+          jobs: jobOptions(host),
+        })
+        try {
+          await boot.start()
+          const threadId = await createToolThread(boot, host)
+          using admission = loseSqliteCommitAcknowledgement(
+            'SELECT 1 FROM harness_workflow_nodes WHERE turn_id IS NOT NULL',
+          )
+          using settlement = loseSqliteCommitAcknowledgement(
+            "SELECT 1 FROM harness_turns WHERE status = 'interrupted'",
+          )
+          const receipt = requireSuccess(
+            await workflow(boot).submit(
+              who,
+              toolWorkflowRequest(threadId, fixture.toolReference),
+            ),
+          )
+          const result = await waitForWorkflow(boot, receipt, 'interrupted')
+          expect(admission.lost()).toBe(true)
+          expect(settlement.lost()).toBe(true)
+          expect(durable(path)).toMatchObject({
+            turns: [{ turn_id: result.node.turnId, status: 'interrupted' }],
+            tools: [],
+            models: [],
+          })
+        } finally {
+          expect(await close(boot)).toMatchObject({ status: 'stopped' })
+        }
+      }))
 
     test('并发提交只关联一个原 Turn，结果来自统一工具账本', () =>
       withSqliteFile(async (path) => {

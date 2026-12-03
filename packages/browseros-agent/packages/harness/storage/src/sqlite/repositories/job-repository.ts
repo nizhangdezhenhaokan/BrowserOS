@@ -67,6 +67,7 @@ export function selectSqliteJob(
   db: LeasedDatabase,
   now: number,
   includeQueued: boolean,
+  after?: JobOwnerTarget,
 ): JobOwnerTarget | null {
   let row = db
     .query<JobLocator, []>(`
@@ -76,15 +77,18 @@ export function selectSqliteJob(
     .get()
   if (!row && includeQueued)
     row = db
-      .query<JobLocator, [number]>(`
+      .query<JobLocator, [string | null, string | null, number]>(`
       SELECT job.profile_id, job.subject_id, job.thread_id, job.job_id
       FROM harness_jobs AS job
       JOIN harness_threads AS thread USING (profile_id, thread_id)
+      LEFT JOIN harness_jobs AS cursor ON cursor.profile_id = ? AND cursor.job_id = ?
       WHERE job.status = 'queued' AND job.eligible_at <= ?
         AND thread.active_turn_id IS NULL
+        AND (cursor.ordinal IS NULL OR job.priority < cursor.priority
+          OR (job.priority = cursor.priority AND job.ordinal > cursor.ordinal))
       ORDER BY job.priority DESC, job.ordinal LIMIT 1
     `)
-      .get(now)
+      .get(after?.principal.profileId ?? null, after?.jobId ?? null, now)
   return (
     row && {
       principal: { profileId: row.profile_id, subjectId: row.subject_id },

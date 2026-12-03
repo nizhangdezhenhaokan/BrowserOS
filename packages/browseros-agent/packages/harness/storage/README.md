@@ -125,7 +125,7 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 `await createSqliteStorage(options)` 完成打开、迁移和 Host 授予后返回两个句柄。
 
 - `persistence` 向 Core 提供 `HarnessPersistence.read/write`。
-- `owner` 由 boot 持有，只公开 `close(): Promise<void>`。
+- `owner` 由 boot 持有，负责关闭和内部工作定位。`selectJob` 优先返回原认领，随后按优先级和入队顺序返回可派发任务。维护授权被拒时，Jobs 提供原任务定位作为下一次排队选择的游标。该游标只影响排队候选，读取内容及修改状态仍走授权范围。 [Job 仓储](src/sqlite/repositories/job-repository.ts)
 
 `owner.close()` 立即停止接纳并拒绝排队请求，等待在途读写及其事务收尾后释放本代 Host 资格并关闭连接。并发和重复调用共用同一个 Promise，包括失败结果。释放失败仍尝试关闭连接。boot 须先协调 Core 退出，既有提交未知结果仍由原调用方核对。
 
@@ -497,6 +497,8 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 双装配诊断验收使用同一 NativeLoop、可控模型与真实 SQLite。每个场景对照完整事件与历史、Turn 终态、三笔模型用量、两笔工具结算及工具实际执行次数。单独在 `harness_events` 插入时中止事务，核对原错误传播、零接纳与零派发。[验收脚本](tests/integration/observability-composition.test.ts)
 
 ## 变更记录
+
+- 2026-12-03 Job 选择增加按既有顺序让位的游标。真实 SQLite 双装配验证原队首无维护权限时另一任务完成，权限恢复后原任务继续取得认领。迁移 16 统一行尾格式。 [联调](tests/integration/jobs-sqlite.test.ts)
 
 - 2026-12-02 接入前台委派原结果与幂等恢复，复用 SQLite 迁移 12。真实联调覆盖父模型读取子结果、提交确认丢失及独立进程硬退出。 [联调](tests/integration/delegate-agent-sqlite.test.ts)
 

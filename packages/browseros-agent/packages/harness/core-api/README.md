@@ -673,6 +673,10 @@ Core 只取得 Observability，不能 shutdown 整个观察后端；TraceSpan �
 
 本次只声明类型、编译消费者及 Host/Core 边界，没有实现 noop、隔离包装、采样器、队列、logger、OTel SDK、Collector/exporter、文件轮转、诊断读取/导出或 stdio 重定向。Exporter 由 Host 按明确配置注入，默认不因引用本包开启外发；无 Collector 时 Core 仍应正常执行。新 Host 的 stdout 仅供协议，应用/依赖日志进入 stderr 或文件；旧 logger 的 stdout 行为不能用来声称此项已经成立。本地 sink 已验证脱敏、字节与条数容量、失败隔离、缺口统计及限时收尾。双装配均覆盖关键 EventStore 失败传播。开启 span 的配对、外部 Collector 及二进制 stdio 另行验收。[运行时证据](../observability/README.md)
 
+## ports/job-execution.ts
+
+`AgentJobExecution` 由当前 Core owner 持有，为 Jobs 提供原认领的 Turn 接纳和精确中断。其 `reconcileAdmissions()` 请求 Core 核对当前 Host 持有的编排接纳或结算尝试。Core 保持原异步核对句柄，关闭等待收齐结果。端口只需触发核对，真正的事务检查及 Turn 终态由 Core 处理。 [端口](src/ports/job-execution.ts) · [Core](../core/README.md#编排-turn-的接纳收尾)
+
 ## 源码参考
 
 以下参考来自本地实际源码。Codex 当前 HEAD 为 `67f0994b53`，DeepSeek Harness 当前 HEAD 为 `47f943859b`；引用本地工作树用于职责核对，不保证其与任一上游版本兼容。
@@ -743,6 +747,8 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 观察适配器、工具注册、领域实现、内部任务/子委派与 Job/Workflow 来源按对应 owner 的真实消费点扩展。本包没有剩余空占位，也不按目录完整度推导运行时已完成；后续接口变更继续补正文、消费者、窄导出和记录。
 
 ## 变更记录
+
+- 2026-12-03 增加内部编排接纳核对入口。静态与 Cordis 通过 SQLite 同一 Host 的确认丢失回归。 [Jobs 联调](../storage/tests/integration/jobs-sqlite.test.ts)
 
 - 2026-12-02 增加产品工具和启动恢复共用的委派结算点查端口。公开协议与事件版本沿用 1。
 

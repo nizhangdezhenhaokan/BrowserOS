@@ -199,6 +199,8 @@ const readCurrent = createReadCurrentToolPolicy({
 - Codex `67f0994b53` 的 `tool_invocation()` 用当前 Turn 和调用关联检查 live owner，`ExecPolicyManager.current()` 每次取当前规则；文件与网络权限的交集以已物化的执行资源为前提。这里采用当前拥有者、版本和具体资源查验。上游依赖 Rust Session、CancellationToken、ArcSwap 及平台沙箱。 [调用定位](../../../../../../codex/codex-rs/core/src/agent/host/invocation.rs) · [当前策略](../../../../../../codex/codex-rs/core/src/exec_policy.rs) · [权限交集](../../../../../../codex/codex-rs/protocol/src/permission_profile_intersection.rs)
 - 旧 Server 的 `BrowserMcpModule` 按 conversation token 管理传输租约，浏览器只读守卫读工具注解。新装配需要 Harness 的 Profile、实际执行、委派及策略版本。这两个旧入口用于核对行为。 [浏览器租约](../../../apps/server/src/api/services/mcp/browser-mcp-module.ts) · [只读守卫](../../../apps/server/src/api/services/mcp/guards/read-only.ts)
 
+启用 Jobs 后，静态和 Cordis 使用同一个 Boot 工厂接入 Workflow，借用原 Core owner 核对本 Host 的编排接纳与结算。启动先核对上一 Host 的遗留 Turn，关闭等待当前 Core 收尾后再释放 SQLite。模型目录、有目录的 Preset 装配和默认接纳解析继续走原工厂。 [Jobs 装配](src/factories/jobs.ts) · [Core 装配](src/core-bootstrap.ts)
+
 ## 验证
 
 运行 `bun run --filter @browseros/harness-boot typecheck` 和 `bun run --filter @browseros/harness-boot test`。权威读面由测试控制。真实 SQLite 装配用例验证启动门禁、失败回收、关闭排空、换 Host 重开、越界资源与撤权和策略换版时工具零调用，以及审批决定的持久读取和一次性消费。
@@ -216,6 +218,8 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 同日工具 Hook 接线后，根 Harness 增至 3,391 项通过，10 个包类型检查通过。新增 19 项覆盖固定集合、作用域、顺序、取消/超时、变换后授权及审批、只读观察失败隔离、观察容量、历史读取和卸载/启动回滚；Windows 双装配独立 Host 验收再次通过。
 
 ## 变更记录
+
+- 2026-12-03 将模型目录配置移至独立装配函数。Jobs/Workflow 的确认丢失恢复复用 Core 的关闭与 SQLite ownership 约定。 [Core](../core/README.md#编排-turn-的接纳收尾)
 
 - 2026-12-02 接入显式启用的产品 `delegate_agent`。静态和 Cordis 共享前台执行、审批、子终态回传与恢复接线。
 

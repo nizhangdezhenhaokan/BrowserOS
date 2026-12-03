@@ -1864,6 +1864,14 @@ P1 表示接入真实调用前的必要实现门槛，不表示当前只有 DTO 
 
 本次仅收紧异常事件的校验，未新增字段、方法、依赖、公共导出或版本号。测试采用独立协议样例，不能证明整段历史迁移合法、外键真实存在、事件序号/身份全局唯一、事务提交先于广播或重放去重正确；这些行为需在后续 Core/Storage/Client 实现中验证。
 
+### Job、Workflow 与领域事件
+
+- [`domain/job.ts`](src/domain/job.ts) 定义可信 Host 的 Agent Job 和 Workflow Job 请求、凭据和快照。优先级为 0 至 100，默认 0。Agent Job 固定原 Turn 输入和预算，Workflow Job 固定单 Agent 或顺序双 Agent 定义。快照按 `kind` 分支，分别携带原 `turnId` 或 `workflowRunId`。
+- [`domain/workflow.ts`](src/domain/workflow.ts) 定义版本化工作流及节点快照，支持单 Agent、单 ToolTask、顺序双 Agent 和两种混合顺序。第二节点声明前序输入来源，Agent → ToolTask 可声明助手文本精确匹配条件。运行快照保留节点状态、原 Job 或 Turn，以及已提交的输入检查点。
+- [`events/domain.ts`](src/events/domain.ts) 定义 Job 领域事件，`aggregateType` 为 `job`，`seq` 按 Job 独立递增。事件必须与快照的 Job ID、Profile、序号和更新时间一致。Jobs 以独立事件页返回这些记录，Thread 事件继续使用 Thread 自己的水位。
+
+请求与定义以 SQLite 可持久化的 JSON 表示进行幂等比较。优先级、预算和工具参数中的 `-0` 统一为 `0`，显式字段与省略规则由各自的 Schema 固定。具体授权、入队和原执行关联见 [Jobs](../jobs/README.md) 与 [Workflow](../workflow/README.md)。这三个入口供内部 Host 与仓储消费。
+
 ### 包配置与验证
 
 包名为 `@browseros/harness-protocol`，当前 package 版本为 `0.1.0`；它与 Harness 协议版本 `1`、JSON-RPC 格式版本 `"2.0"`、事件格式版本 `1` 分别管理。五个 RPC 子入口为 `./rpc/types`、`./rpc/version`、`./rpc/errors`、`./rpc/messages` 和 `./rpc/schema`；另提供 `./app/initialize`、`./app/capabilities`、`./app/health`、`./app/common`、`./app/thread`、`./app/turn`、`./app/approval`、`./app/item`、`./app/event-stream`、`./app/history`、`./app/methods`、`./app/schema`、`./events/envelope` 及 `./events/lifecycle`。
@@ -2080,6 +2088,8 @@ RPC 运行时校验已采用 Zod `4.5.2`；后续应用与事件 Schema 随对�
 协议模块通过上述验证后进入 `core-api` 建设；运行互斥、事务、审批执行和恢复等行为在后续对应模块验收。
 
 ## 变更记录
+
+- 2026-12-03 同步 PR-12 的 Job、Workflow 与领域事件契约，统一有符号零的持久 JSON 表示。Agent Job 和直接提交的 Agent Workflow 在静态、Cordis 两种真实 SQLite 装配中通过同请求重试验证。 [Jobs 联调](../storage/tests/integration/jobs-sqlite.test.ts) · [Workflow 联调](../storage/tests/integration/workflow-sqlite.test.ts)
 
 - 2026-11-25 `app/schema.ts` 显式检查动态方法索引。线程及执行级事件通过严格对象拒绝各自不允许的关联字段，供 App Server 在产品 Host 的 TypeScript 配置下直接消费。协议版本和 JSON 格式保持一致。 [事件 Schema](src/events/lifecycle.ts) · [App Server](../app-server/README.md)
 

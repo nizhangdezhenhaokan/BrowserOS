@@ -58,6 +58,14 @@ const bootstrap =
   composition === 'static' ? createCoreBootstrap : createPluginBootstrap
 const boot = await bootstrap({
   ...fixture.options,
+  core: {
+    ...fixture.options.core,
+    async resolveOwnerScope(target) {
+      // 固定硬退出窗口，留给新 Host 核对已接纳的原工具任务。
+      if (confirmationLost) await held
+      return fixture.options.core.resolveOwnerScope(target)
+    },
+  },
   jobs: {
     ...setup,
     resolveScope(request, signal) {

@@ -84,6 +84,11 @@ const boot = await bootstrap({
   },
   core: {
     ...setup.options.core,
+    async resolveOwnerScope(target) {
+      // 两种 ToolTask 接纳回执丢失均在原 Host 核对前退出。
+      if (bindingLost && confirmationLost) await held
+      return setup.options.core.resolveOwnerScope(target)
+    },
     async resolveAdmissionPlan(request, signal) {
       if (
         boundary === 'before-tool-admission' &&

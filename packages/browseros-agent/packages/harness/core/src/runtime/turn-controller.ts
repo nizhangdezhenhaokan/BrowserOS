@@ -82,7 +82,11 @@ import {
 } from './local-delegation-result'
 import { observeTurnFact } from './observations'
 import { captureToolTask, type ToolTaskExecution } from './tool-task'
-import type { TurnAdmission, TurnAdmissionPending } from './turn-admission'
+import type {
+  TurnAdmission,
+  TurnAdmissionOutcome,
+  TurnAdmissionPending,
+} from './turn-admission'
 import { planTurnSettlement } from './turn-settlement'
 
 /** 接纳后的当前派发检查；不能只沿用接纳时的授权版本。 */
@@ -240,6 +244,16 @@ interface OwnedTurn {
   launchEnded: boolean
   blocked: boolean
   pending: PendingWrite | null
+}
+
+type UndispatchedAdmission = {
+  readonly pending: TurnAdmissionPending
+  readonly candidate: NonNullable<
+    Extract<TurnAdmissionOutcome, { status: 'unconfirmed' }>['settlement']
+  >
+  readonly abort: AbortController
+  entry?: OwnedTurn
+  work?: Promise<void> | undefined
 }
 
 /** 只冻结自有 JSON，不冻结 signal、Promise、Driver 或异常。 */
@@ -483,6 +497,7 @@ export function createTurnController(
   const replaying = new Set<AbortController>()
   const preparations = new Set<Promise<unknown>>()
   const admissions = new Map<string, TurnAdmissionPending>()
+  const undispatched = new Map<string, UndispatchedAdmission>()
   const delegationTasks = new Map<
     string,
     { parent: OwnedTurn | undefined; task: Promise<LocalDelegationOutcome> }
@@ -1334,18 +1349,22 @@ export function createTurnController(
     entry.work = Promise.resolve().then(() => launch(entry))
   }
 
-  /** 根和子接纳都只在明确提交后交给同一执行 owner。 */
+  /** 根和子接纳共用 owner；核对后接管的未派发记录只取得结算资格。 */
   function transfer(
     input: PersistedTurnAdmission,
     context: TurnExecutionContext,
     abort: AbortController,
     hooks: ReturnType<HookRegistry['captureTurn']> | undefined,
-    parent?: OwnedTurn,
-    toolSignal?: AbortSignal,
-    job?: JobClaim,
-    task?: ReturnType<typeof captureToolTask>,
-    workflow?: WorkflowRunTarget,
+    source: {
+      parent?: OwnedTurn
+      toolSignal?: AbortSignal
+      job?: JobClaim | undefined
+      task?: ReturnType<typeof captureToolTask> | undefined
+      workflow?: WorkflowRunTarget | undefined
+      settlementOnly?: boolean
+    } = {},
   ) {
+    const { parent, toolSignal, job, task, workflow, settlementOnly } = source
     const accepted = copy(input)
     const target = copy({
       hostEpoch: context.hostEpoch,
@@ -1353,7 +1372,7 @@ export function createTurnController(
       execution: context.execution,
     })
     assertAdmissionTransfer(accepted, context, target, hostEpoch, abort.signal)
-    if (accepted.toolTaskFingerprint !== task?.fingerprint)
+    if (!settlementOnly && accepted.toolTaskFingerprint !== task?.fingerprint)
       throw new Error('Controller 工具任务接纳摘要不一致')
     if (owned.has(key(target))) throw new Error('Controller 接纳移交身份不一致')
     const entry: OwnedTurn = {
@@ -1389,6 +1408,12 @@ export function createTurnController(
       pending: null,
     }
     owned.set(key(target), entry)
+    if (settlementOnly) {
+      entry.faulted = true
+      entry.launchEnded = true
+      abort.abort()
+      return entry
+    }
     if (parent && toolSignal) {
       const stop = () => halt(entry, true)
       parent.abort.signal.addEventListener('abort', stop, { once: true })
@@ -1400,7 +1425,68 @@ export function createTurnController(
       if (!currentParent(parent) || toolSignal.aborted) stop()
     }
     launchAccepted(entry, hooks)
-    return accepted
+    return entry
+  }
+
+  /** 核对原提交后只结算原 Turn。仍未观察到的接纳和结算均保留原定位。 */
+  async function settleUndispatched(
+    id: string,
+    recovery: UndispatchedAdmission,
+  ) {
+    if (!recovery.entry) {
+      const { pending, candidate, abort } = recovery
+      const observed = await owner.reconcileAdmission(pending)
+      if (
+        observed.status !== 'confirmed' ||
+        observed.attempt !== 'matched' ||
+        !same(observed.evidence.receipt, candidate.admission.receipt)
+      )
+        return
+      const { status } = observed.evidence.turn.turn
+      if (isTerminalTurnStatus(status)) {
+        admissions.delete(id)
+        undispatched.delete(id)
+        return
+      }
+      if (status !== 'created') return
+      recovery.entry = transfer(
+        candidate.admission,
+        candidate.context,
+        abort,
+        undefined,
+        { settlementOnly: true },
+      )
+      admissions.delete(id)
+      observeTurnFact(
+        dependencies.observability,
+        candidate.context,
+        candidate.createdFact,
+      )
+    }
+    const { entry } = recovery
+    const targetKey = key(entry.target)
+    if (owned.get(targetKey) === entry) {
+      if (entry.pending) await owner.reconcileCommit(entry.target)
+      else await settle(entry)
+    }
+    if (owned.get(targetKey) !== entry) undispatched.delete(id)
+  }
+
+  function reconcileUndispatched(id: string, recovery: UndispatchedAdmission) {
+    recovery.work ??= Promise.resolve()
+      .then(() => settleUndispatched(id, recovery))
+      .catch(() => {
+        // 端口异常时保留原 owner，后续继续核对原尝试。
+      })
+      .finally(() => {
+        recovery.work = undefined
+      })
+    return recovery.work
+  }
+
+  function reconcileOrchestration() {
+    for (const [id, recovery] of undispatched)
+      void reconcileUndispatched(id, recovery)
   }
 
   function startTurn(
@@ -1434,18 +1520,33 @@ export function createTurnController(
           'Hook 注册正在释放或无法固定接纳集合',
         )
       }
-      const outcome = await admission.admit(
-        copy(caller),
-        copy(TurnStartParamsSchema.parse(params)),
-        abort.signal,
-        replayOnly ? 'replay-only' : undefined,
-        job,
-        toolTask?.fingerprint,
-        workflow,
-      )
+      let outcome: TurnAdmissionOutcome
+      try {
+        outcome = await admission.admit(
+          copy(caller),
+          copy(TurnStartParamsSchema.parse(params)),
+          abort.signal,
+          replayOnly ? 'replay-only' : undefined,
+          job,
+          toolTask?.fingerprint,
+          workflow,
+        )
+      } catch (cause) {
+        if (!job && !toolTask) throw cause
+        // 接纳端口用独立的 unconfirmed 结果保留可能提交的尝试。
+        return unavailable('HOST_UNAVAILABLE', '编排 Turn 接纳未提交')
+      }
       if (outcome.status === 'rejected' || outcome.status === 'unconfirmed') {
-        if (outcome.status === 'unconfirmed')
-          admissions.set(admissionKey(outcome.pending), copy(outcome.pending))
+        if (outcome.status === 'unconfirmed') {
+          const pending = copy(outcome.pending)
+          const id = admissionKey(pending)
+          admissions.set(id, pending)
+          if (outcome.settlement) {
+            const recovery = { pending, candidate: outcome.settlement, abort }
+            undispatched.set(id, recovery)
+            void reconcileUndispatched(id, recovery)
+          }
+        }
         return freeze({ ok: false as const, error: outcome.error })
       }
       if (outcome.status === 'replayed')
@@ -1455,14 +1556,10 @@ export function createTurnController(
         outcome.context,
         abort,
         hooks,
-        undefined,
-        undefined,
-        job,
-        toolTask,
-        workflow,
+        { job, task: toolTask, workflow },
       )
       transferred = true
-      return freeze({ ok: true as const, value: accepted.receipt })
+      return freeze({ ok: true as const, value: accepted.admission.receipt })
     })().finally(() => {
       if (!transferred) hooks?.dispose()
     })
@@ -1645,6 +1742,7 @@ export function createTurnController(
       },
     }),
     agentJobs: {
+      reconcileAdmissions: reconcileOrchestration,
       start: ({ principal, params, claim }) =>
         startTurn(
           { type: 'internal', hostEpoch, principal },
@@ -1731,14 +1829,10 @@ export function createTurnController(
         }
         if (outcome.status !== 'accepted') return outcome
         if (!parent) throw new Error('新委派缺少父 owner')
-        transfer(
-          outcome.admission,
-          outcome.context,
-          abort,
-          hooks,
+        transfer(outcome.admission, outcome.context, abort, hooks, {
           parent,
-          proof.signal,
-        )
+          toolSignal: proof.signal,
+        })
         transferred = true
         return freeze({
           status: outcome.status,
@@ -1776,6 +1870,10 @@ export function createTurnController(
       options?.signal?.throwIfAborted()
       const work = (async () => {
         await Promise.allSettled([...preparations])
+        reconcileOrchestration()
+        await Promise.allSettled(
+          [...undispatched.values()].map((recovery) => recovery.work),
+        )
         await Promise.allSettled(
           [...owned.values()].map(async (entry) => {
             await entry.work

@@ -24,6 +24,8 @@ SQLite 迁移 13 建立 Job 仓储和按 Job 独立编号的领域事件。入�
 
 取消先于 Turn 接纳提交时，Job 直接进入 `cancelled`。已经关联 Turn 的 Job 通过原 Turn 的中断流程停止，保持占槽直到实际退出及终态提交。Host 重启先恢复 Core，再核对旧认领和原 Turn。已关联任务按原终态收尾。确认尚无 Turn 接纳的认领可重新排队，未知的接纳或工具结果保留原执行证据。 [恢复](src/lifecycle/recovery.ts) · [Core 控制器](../core/src/runtime/turn-controller.ts)
 
+运行期间，明确未提交的接纳异常会释放原认领，并给原 Job 设置重试间隔。接纳确认丢失时，Core 按原身份核对已提交的 Turn，确认原尝试仍处于未派发状态后将其结算为 `interrupted`。Jobs 观察到该终态后释放唯一派发槽。排队项的维护授权被拒时，当前轮次让位给排序靠后的候选，下一轮继续核对授权。已有认领仍优先核对。 [派发和收尾](src/service.ts) · [真实 SQLite 联调](../storage/tests/integration/jobs-sqlite.test.ts)
+
 可信编排可以借用 `AgentJobComposition` 在自己的短事务中入队。单节点 Workflow 用它把执行关联和 Agent Job 一起持久化，提交后唤醒同一个 Jobs worker。 [编排端口](src/api.ts) · [Workflow](../workflow/README.md)
 
 ## Workflow Job
@@ -39,6 +41,7 @@ SQLite 迁移 13 建立 Job 仓储和按 Job 独立编号的领域事件。入�
 - DeepSeek Harness `ce7073d512` 的 `LocalJobRegistry` 提供取消占槽、终态投影及结算的行为参考。当前实现把认领、状态和事件写入 SQLite，按原 Core Turn 的退出与终态结算。 [来源与测试映射](../../../vendor/deepseek-harness/UPSTREAM.json)
 - Codex `c9750d7f50` 的记忆作业提供事务内容量检查、条件认领和所有权核对的 SQL 模式。当前实现结合 Host 写入资格、原认领身份和 Core 恢复证据判断是否可重新排队。 [来源与 SHA-256](../../../vendor/deepseek-harness/UPSTREAM.json)
 - 2026-12-03 接入 PR-12 Agent Job 首片。静态和 Cordis 通过 SQLite 联调，覆盖幂等、优先级、权限、取消、提交确认丢失和硬退出恢复。Windows 编译夹具验证原 Job 关联的 Turn 完成。 [联调测试](../storage/tests/integration/jobs-sqlite.test.ts) · [验收记录](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-12-agent-job-acceptance)
+- 2026-12-03 修复在同一 Host 内的接纳异常和队首授权阻塞。复用现有认领退避、SQLite 排序及 Core 结算，覆盖准备异常、确认丢失、维护授权恢复和有符号零重试。 [联调测试](../storage/tests/integration/jobs-sqlite.test.ts)
 
 在 `packages/browseros-agent` 目录运行专项测试。
 

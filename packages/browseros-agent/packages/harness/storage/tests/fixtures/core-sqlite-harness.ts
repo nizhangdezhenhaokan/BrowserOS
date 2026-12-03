@@ -1,4 +1,5 @@
 /** 两套集成测试共用真实 Core/Storage 接线；授权、模型配置与驱动由用例控制。 */
+import { Database } from 'bun:sqlite'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -261,6 +262,36 @@ export async function withSqliteFile<T>(run: (path: string) => Promise<T>) {
     return await run(join(dir, 'harness.sqlite'))
   } finally {
     await rm(dir, { force: true, recursive: true })
+  }
+}
+
+/** 在选中的 SQLite 事务实际提交后丢失一次确认，随后恢复原驱动方法。 */
+export function loseSqliteCommitAcknowledgement(select: string) {
+  const query = Database.prototype.query
+  let lost = false
+  Database.prototype.query = function (this: Database, sql: string) {
+    const statement = query.call(this, sql)
+    if (
+      sql === 'COMMIT' &&
+      !lost &&
+      this.inTransaction &&
+      query.call(this, select).get()
+    ) {
+      const original = statement.run
+      statement.run = (...args) => {
+        statement.run = original
+        original.apply(statement, args)
+        lost = true
+        throw new Error('模拟 SQLite 已提交但确认丢失')
+      }
+    }
+    return statement
+  } as typeof query
+  return {
+    lost: () => lost,
+    [Symbol.dispose]() {
+      Database.prototype.query = query
+    },
   }
 }
 

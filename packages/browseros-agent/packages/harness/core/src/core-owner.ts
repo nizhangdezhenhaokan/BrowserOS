@@ -206,12 +206,24 @@ function captureReport(
     record.indeterminateInvocationIds.forEach(identity)
   }
   for (const entry of value.admissions) {
+    const toolTask =
+      entry !== null &&
+      typeof entry === 'object' &&
+      Object.hasOwn(entry, 'toolTaskFingerprint')
     const record = fields(entry, [
       'hostEpoch',
       'principal',
       'request',
       'proposedExecution',
+      ...(toolTask ? ['toolTaskFingerprint'] : []),
     ])
+    // 私有摘要参与未决接纳核对，保持与 Controller 报告形状一致。
+    if (
+      toolTask &&
+      (typeof record.toolTaskFingerprint !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(record.toolTaskFingerprint))
+    )
+      throw new Error('工具任务接纳摘要无效')
     const execution = target(
       {
         hostEpoch: record.hostEpoch,

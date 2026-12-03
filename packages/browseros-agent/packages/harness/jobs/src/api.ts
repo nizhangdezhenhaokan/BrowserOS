@@ -95,6 +95,7 @@ export interface JobsDependencies extends JobsOptions {
   readonly selectJob: (
     now: number,
     includeQueued: boolean,
+    after?: JobOwnerTarget,
   ) => Promise<JobOwnerTarget | null>
 }
 

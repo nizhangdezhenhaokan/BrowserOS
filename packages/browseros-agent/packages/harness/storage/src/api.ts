@@ -160,6 +160,7 @@ export interface StorageOwner {
   readonly selectJob: (
     now: number,
     includeQueued: boolean,
+    after?: JobOwnerTarget,
   ) => Promise<JobOwnerTarget | null>
   /** 依赖已获得的 Host 资格，跨 Profile 只返回定位键。 */
   readonly scanStartupTurns: ScanStartupTurns

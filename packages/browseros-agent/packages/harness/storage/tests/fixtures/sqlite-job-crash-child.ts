@@ -71,6 +71,11 @@ const boot = await bootstrap({
   },
   core: {
     ...fixture.options.core,
+    async resolveOwnerScope(target) {
+      // 将旧 Host 留在确认丢失处，冷启动用例由新 Host 收尾。
+      if (confirmationLost) await held
+      return fixture.options.core.resolveOwnerScope(target)
+    },
     async resolveAdmissionPlan(...args) {
       if (boundary === 'claimed') {
         entered.resolve()

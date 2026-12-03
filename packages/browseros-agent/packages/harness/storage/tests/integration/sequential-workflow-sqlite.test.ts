@@ -389,7 +389,7 @@ describe.each(['static', 'cordis'] as const)(
         await withSqliteFile(async (path) => {
           await killSqliteHostAt(child, boundary, path, composition)
           const [firstBefore, nextBefore] = durableLinks(path)
-        if (!firstBefore?.turnId || !firstBefore.jobId || !nextBefore)
+          if (!firstBefore?.turnId || !firstBefore.jobId || !nextBefore)
             throw new Error('缺少旧 Workflow 节点')
           const host = 'sequential-recovery'
           const model = modelFixture({ finalStep: 1 })

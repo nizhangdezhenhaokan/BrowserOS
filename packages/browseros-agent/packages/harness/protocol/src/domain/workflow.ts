@@ -112,32 +112,11 @@ export const WorkflowDefinitionSchema = JsonValueSchema.pipe(
           next.inputFrom.nodeId === first.nodeId,
         { path: ['nodes'], message: '第二节点必须引用不同身份的第一节点' },
       )
-      .transform(({ nodes: [first, next], ...definition }, context) => {
-        try {
-          const tool = JSON.parse(JSON.stringify(first)) as typeof first
-          return { ...definition, nodes: [tool, withPriority(next)] as const }
-        } catch {
-          context.addIssue({
-            code: 'custom',
-            message: '工具节点定义无法持久化为 JSON',
-          })
-          return z.NEVER
-        }
-      }),
-    z
-      .strictObject({ ...definitionIdentity, node: toolNode })
-      .transform((definition, context) => {
-        try {
-          // 按 SQLite JSON 表示核对同一请求，包括 -0 和无原型 JSON 对象。
-          return JSON.parse(JSON.stringify(definition)) as typeof definition
-        } catch {
-          context.addIssue({
-            code: 'custom',
-            message: '工具节点定义无法持久化为 JSON',
-          })
-          return z.NEVER
-        }
-      }),
+      .transform(({ nodes: [first, next], ...definition }) => ({
+        ...definition,
+        nodes: [first, withPriority(next)] as const,
+      })),
+    z.strictObject({ ...definitionIdentity, node: toolNode }),
     WorkflowSingleAgentDefinitionSchema,
     WorkflowSequentialAgentDefinitionSchema,
     z
@@ -151,20 +130,23 @@ export const WorkflowDefinitionSchema = JsonValueSchema.pipe(
           next.inputFrom.nodeId === first.nodeId,
         { path: ['nodes'], message: '第二节点必须引用不同身份的第一节点' },
       )
-      .transform(({ nodes: [first, next], ...definition }, context) => {
-        try {
-          const tail = JSON.parse(JSON.stringify(next)) as typeof next
-          return { ...definition, nodes: [withPriority(first), tail] as const }
-        } catch {
-          context.addIssue({
-            code: 'custom',
-            message: '工具节点定义无法持久化为 JSON',
-          })
-          return z.NEVER
-        }
-      }),
+      .transform(({ nodes: [first, next], ...definition }) => ({
+        ...definition,
+        nodes: [withPriority(first), next] as const,
+      })),
   ]),
-)
+).transform((definition, context) => {
+  try {
+    // 定义与派生 Job 共用 SQLite 的 JSON 表示，包括所有节点的有符号零。
+    return JSON.parse(JSON.stringify(definition)) as typeof definition
+  } catch {
+    context.addIssue({
+      code: 'custom',
+      message: 'Workflow 定义无法持久化为 JSON',
+    })
+    return z.NEVER
+  }
+})
 
 export const WorkflowRunTargetSchema = JsonValueSchema.pipe(
   z.strictObject({

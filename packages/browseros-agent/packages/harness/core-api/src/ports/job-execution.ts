@@ -33,6 +33,8 @@ export interface AgentJobAdmission {
 }
 
 export interface AgentJobExecution {
+  /** 当前 Host 只核对已尝试接纳或结算的编排 Turn。 */
+  readonly reconcileAdmissions: () => void
   readonly start: (
     input: AgentJobAdmission,
   ) => Promise<RuntimeResult<TurnStartResult>>

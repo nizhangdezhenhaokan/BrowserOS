@@ -195,11 +195,31 @@ describe.each(['static', 'cordis'] as const)('%s Workflow', (composition) => {
         const { thread } = requireSuccess(
           await boot.facade.createThread(who, {}),
         )
-        const input = workflowRequest(thread.threadId)
+        const baseline = workflowRequest(thread.threadId)
+        const input = {
+          ...baseline,
+          definition: {
+            ...baseline.definition,
+            node: {
+              ...baseline.definition.node,
+              priority: -0,
+              budget: { maxArtifactBytes: -0 },
+            },
+          },
+        }
         const service = workflows(boot)
         const [left, right] = await Promise.all([
           service.submit(who, input),
-          service.submit(who, input),
+          service.submit(who, {
+            ...baseline,
+            definition: {
+              ...baseline.definition,
+              node: {
+                ...baseline.definition.node,
+                budget: { maxArtifactBytes: 0 },
+              },
+            },
+          }),
         ])
         const receipt = requireSuccess(left)
         expect(requireSuccess(right)).toEqual(receipt)

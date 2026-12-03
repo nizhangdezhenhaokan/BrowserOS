@@ -464,6 +464,24 @@ function configurePresets(
   return bindPresetRegistry(presets, registry.describe.bind(registry), acp)
 }
 
+/** 模型目录与默认解析共用同一个 Core 接纳入口。 */
+function configureModels(
+  core: CoreBootstrapOptions['core'],
+  bindPlan: Parameters<typeof bindModelCatalog>[3],
+) {
+  return core.modelCatalog
+    ? bindModelCatalog(
+        core.modelCatalog,
+        core.callerAccess,
+        core.resolveAdmissionPlan.bind(core),
+        bindPlan,
+      )
+    : {
+        listModels: null,
+        resolveAdmissionPlan: core.resolveAdmissionPlan.bind(core),
+      }
+}
+
 /** ACP 只在配置了当前 Host 的精确 Preset 与受控双向进程时注册。 */
 function configureAcp({
   acp,
@@ -703,18 +721,8 @@ export async function createCoreBootstrap(
           }
         }
       : null
-    const { modelCatalog, ...runtimeCore } = core
-    const resolve = modelCatalog
-      ? bindModelCatalog(
-          modelCatalog,
-          core.callerAccess,
-          core.resolveAdmissionPlan.bind(core),
-          preset.bindPlan,
-        )
-      : {
-          listModels: null,
-          resolveAdmissionPlan: core.resolveAdmissionPlan.bind(core),
-        }
+    const { modelCatalog: _modelCatalog, ...runtimeCore } = core
+    const resolve = configureModels(core, preset.bindPlan)
     const baseAdmission = skills
       ? skills.bindAdmission(resolve.resolveAdmissionPlan)
       : resolve.resolveAdmissionPlan

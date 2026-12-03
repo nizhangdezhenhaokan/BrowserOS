@@ -144,8 +144,8 @@ export async function createSqliteStorage(
         lease.run((db) => selectSqliteWorkflowContinuation(db, after)),
       selectWorkflowToolNode: (after) =>
         lease.run((db) => selectSqliteWorkflowToolNode(db, after)),
-      selectJob: (now, includeQueued) =>
-        lease.run((db) => selectSqliteJob(db, now, includeQueued)),
+      selectJob: (now, includeQueued, after) =>
+        lease.run((db) => selectSqliteJob(db, now, includeQueued, after)),
       async scanStartupTurns({ after, limit }, options) {
         const pageSize = Math.min(
           PaginationLimitSchema.parse(limit),
