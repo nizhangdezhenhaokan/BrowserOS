@@ -199,7 +199,9 @@ const readCurrent = createReadCurrentToolPolicy({
 - Codex `67f0994b53` 的 `tool_invocation()` 用当前 Turn 和调用关联检查 live owner，`ExecPolicyManager.current()` 每次取当前规则；文件与网络权限的交集以已物化的执行资源为前提。这里采用当前拥有者、版本和具体资源查验。上游依赖 Rust Session、CancellationToken、ArcSwap 及平台沙箱。 [调用定位](../../../../../../codex/codex-rs/core/src/agent/host/invocation.rs) · [当前策略](../../../../../../codex/codex-rs/core/src/exec_policy.rs) · [权限交集](../../../../../../codex/codex-rs/protocol/src/permission_profile_intersection.rs)
 - 旧 Server 的 `BrowserMcpModule` 按 conversation token 管理传输租约，浏览器只读守卫读工具注解。新装配需要 Harness 的 Profile、实际执行、委派及策略版本。这两个旧入口用于核对行为。 [浏览器租约](../../../apps/server/src/api/services/mcp/browser-mcp-module.ts) · [只读守卫](../../../apps/server/src/api/services/mcp/guards/read-only.ts)
 
-启用 Jobs 后，静态和 Cordis 使用同一个 Boot 工厂接入 Workflow，借用原 Core owner 核对本 Host 的编排接纳与结算。启动先核对上一 Host 的遗留 Turn，关闭等待当前 Core 收尾后再释放 SQLite。模型目录、有目录的 Preset 装配和默认接纳解析继续走原工厂。 [Jobs 装配](src/factories/jobs.ts) · [Core 装配](src/core-bootstrap.ts)
+启用 Jobs 后，静态和 Cordis 使用同一个 Boot 工厂接入 Workflow 和 Goal。`HostLifecycle.goals` 只在就绪期向可信 Host 开放，关闭时与 Jobs 一同收齐在途操作。`HostLifecycle.plans` 在同一屏障内发布，确认时借用 Workflow 的事务入口和原 Jobs 编排端口。两种装配借用原 Core owner 核对本 Host 的编排接纳与结算。启动先核对上一 Host 的遗留 Turn，关闭等待当前 Core 收尾后再释放 SQLite。模型目录、有目录的 Preset 装配和默认接纳解析继续走原工厂。 [Jobs 装配](src/factories/jobs.ts) · [Core 装配](src/core-bootstrap.ts)
+
+启用 `bootstrap.interaction` 时，Host 提供与 Core 共用的执行作用域注册表、根 Native Loop 提问授权和读答访问解析器。Boot 复用实际工具注册、派发核销和原 Turn 装配。`HostLifecycle.interaction` 只在就绪期接受可信调用，关闭时中止等待并排空在途调用。 [工厂](src/factories/interaction.ts) · [Interaction](../interaction/README.md)
 
 ## 验证
 
@@ -218,6 +220,10 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 同日工具 Hook 接线后，根 Harness 增至 3,391 项通过，10 个包类型检查通过。新增 19 项覆盖固定集合、作用域、顺序、取消/超时、变换后授权及审批、只读观察失败隔离、观察容量、历史读取和卸载/启动回滚；Windows 双装配独立 Host 验收再次通过。
 
 ## 变更记录
+
+- 2026-12-03 可信 Host 发布 Plan 草稿、版本确认与取消。确认复用原 Workflow/Agent Job，关闭等待 Plan 请求排空。 [Plan](../plan/README.md)
+
+- 2026-12-03 可信 Host 就绪后发布 Goal。Windows 静态与 Cordis exe 从该入口驱动原 Agent Job 并由独立连接核对判定与 SQLite owner 释放。 [Goal](../goal/README.md)
 
 - 2026-12-03 将模型目录配置移至独立装配函数。Jobs/Workflow 的确认丢失恢复复用 Core 的关闭与 SQLite ownership 约定。 [Core](../core/README.md#编排-turn-的接纳收尾)
 

@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { copyFile } from 'node:fs/promises'
@@ -12,6 +12,11 @@ import { EXPERT_TASK_TOOLS } from '@browseros/harness-experts/tools/expert-tasks
 import { DiagnosticsExportPackageSchema } from '@browseros/harness-protocol/app/diagnostics'
 import { RolloutManifestSchema } from '@browseros/harness-protocol/app/rollout'
 import { isTerminalTurnStatus } from '@browseros/harness-protocol/app/turn'
+import {
+  GoalEventSchema,
+  PlanEventSchema,
+  QuestionEventSchema,
+} from '@browseros/harness-protocol/events/domain'
 import { HARNESS_EVENT_SCHEMA_VERSION } from '@browseros/harness-protocol/events/envelope'
 import type {
   ApprovalRequestedEvent,
@@ -32,6 +37,7 @@ import {
   readExpertTaskBindings,
   readExpertTools,
 } from '../fixtures/expert-catalog'
+import { goalText } from '../fixtures/goal-request'
 import { normalizeTranscript } from '../fixtures/normalize-transcript'
 import {
   createMcpFixtureServer,
@@ -64,6 +70,119 @@ if (cordisArtifact) {
   console.log(
     'CordisReady PASS: 两种 exe 的审批、派发、持久事实、投影和观察回执一致',
   )
+}
+
+/** 编排探针退出后，以独立连接核对证据、外键和 owner 释放。 */
+function verifyCompiledOrchestration(
+  executable: string,
+  directory: string,
+  domain: 'goal' | 'plan' | 'interaction',
+  verify: (db: Database) => void,
+) {
+  const path = join(directory, `${domain}.sqlite`)
+  const child = spawnSync(executable, [`--${domain}`, path], {
+    cwd: directory,
+    encoding: 'utf8',
+    timeout: 20_000,
+  })
+  assert.ifError(child.error)
+  assert.equal(child.status, 0, child.stderr)
+  using db = new Database(path, { readonly: true })
+  verify(db)
+  assert.deepEqual(
+    db.query('SELECT host_epoch FROM harness_host_ownership').get(),
+    { host_epoch: null },
+  )
+  assert.deepEqual(db.query('PRAGMA foreign_key_check').all(), [])
+}
+
+function verifyCompiledGoal(db: Database) {
+  const rows = db
+    .query<{ event_json: string; text: string }, []>(`
+    SELECT e.event_json, json_extract(i.item_json, '$.payload.text') AS text
+    FROM harness_goals AS g
+    JOIN harness_goal_events AS e ON e.profile_id = g.profile_id AND e.goal_id = g.goal_id AND e.seq = g.revision
+    JOIN harness_jobs AS j ON j.profile_id = g.profile_id AND j.thread_id = g.thread_id
+      AND j.job_id = g.job_id AND j.seq = g.job_seq AND j.turn_id = g.turn_id
+    JOIN harness_turns AS t ON t.profile_id = g.profile_id AND t.thread_id = g.thread_id
+      AND t.turn_id = g.turn_id AND t.client_request_id = j.turn_request_id
+    JOIN harness_items AS i ON i.profile_id = g.profile_id AND i.thread_id = g.thread_id
+      AND i.turn_id = t.turn_id AND i.item_id = g.item_id AND i.last_seq = g.item_seq
+    WHERE j.status = 'completed' AND t.status = 'completed'
+  `)
+    .all()
+  assert.equal(rows.length, 1)
+  const [row] = rows
+  assert(row)
+  const event = GoalEventSchema.parse(JSON.parse(row.event_json))
+  assert.equal(event.snapshot.status, 'succeeded')
+  assert.equal(row.text, goalText)
+}
+
+function verifyCompiledInteraction(db: Database) {
+  const row = db
+    .query<{ event_json: string }, []>(`
+    SELECT e.event_json
+    FROM harness_questions q
+    JOIN harness_question_events e ON e.profile_id = q.profile_id AND e.question_id = q.question_id AND e.seq = q.revision
+    JOIN harness_turns t ON t.profile_id = q.profile_id AND t.thread_id = q.thread_id AND t.turn_id = q.turn_id
+    JOIN harness_tool_invocations i ON i.profile_id = t.profile_id AND i.thread_id = t.thread_id
+      AND i.turn_id = t.turn_id AND i.invocation_id = q.invocation_id
+      AND i.claimed_revision = json_extract(q.binding_json, '$.claimRevision')
+    JOIN harness_items item ON item.profile_id = t.profile_id AND item.thread_id = t.thread_id
+      AND item.turn_id = t.turn_id AND item.item_id = json_extract(q.binding_json, '$.snapshot.itemId')
+    WHERE q.status = 'answered' AND i.dispatch_claimed = 1 AND t.status = 'completed'
+  `)
+    .get()
+  assert(row)
+  const { snapshot } = QuestionEventSchema.parse(JSON.parse(row.event_json))
+  assert.equal(snapshot.answer?.optionId, 'report')
+  assert.equal(snapshot.revision, 2)
+  assert.deepEqual(
+    db.query('SELECT seq FROM harness_question_events ORDER BY seq').all(),
+    [{ seq: 1 }, { seq: 2 }],
+  )
+  assert.deepEqual(
+    db.query('SELECT turn_id AS turnId FROM harness_model_attempts').all(),
+    [{ turnId: snapshot.turnId }, { turnId: snapshot.turnId }],
+  )
+}
+
+function verifyCompiledPlan(db: Database) {
+  const rows = db
+    .query<
+      {
+        event_json: string
+        revision: string
+        input: string
+        runId: string
+        jobId: string
+      },
+      []
+    >(`
+    SELECT e.event_json, w.revision, w.run_id AS runId, j.job_id AS jobId,
+           json_extract(a.admission_json, '$.request.input[0].text') AS input
+    FROM harness_plans p
+    JOIN harness_plan_events e ON e.profile_id = p.profile_id AND e.plan_id = p.plan_id AND e.seq = p.seq
+    JOIN harness_workflow_runs w ON w.profile_id = p.profile_id AND w.thread_id = p.thread_id AND w.run_id = p.workflow_run_id
+    JOIN harness_workflow_nodes n ON n.profile_id = w.profile_id AND n.run_id = w.run_id
+    JOIN harness_jobs j ON j.profile_id = n.profile_id AND j.job_id = n.job_id AND j.thread_id = p.thread_id
+    JOIN harness_turns t ON t.profile_id = j.profile_id AND t.thread_id = j.thread_id
+      AND t.turn_id = j.turn_id AND t.client_request_id = j.turn_request_id
+    JOIN harness_admissions a ON a.profile_id = t.profile_id AND a.thread_id = t.thread_id AND a.client_request_id = t.client_request_id
+    WHERE j.status = 'completed' AND t.status = 'completed'
+  `)
+    .all()
+  assert.equal(rows.length, 1)
+  const [row] = rows
+  assert(row)
+  const { snapshot } = PlanEventSchema.parse(JSON.parse(row.event_json))
+  assert.equal(snapshot.revision, 2)
+  assert.equal(row.revision, '2')
+  assert.equal(row.input, '编译产物执行第二版')
+  assert.equal(snapshot.phase.status, 'submitted')
+  assert.equal(snapshot.phase.confirmation.workflowRunId, row.runId)
+  assert.equal(snapshot.phase.confirmation.jobId, row.jobId)
 }
 
 /** 通过正式 Client 和独立连接验证部署目录里实际启动并回收的 ACP 子进程。 */
@@ -656,8 +775,26 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       const closed = once(listener, 'close')
       listener.close()
       await closed
+      verifyCompiledOrchestration(
+        executable,
+        directory,
+        'goal',
+        verifyCompiledGoal,
+      )
+      verifyCompiledOrchestration(
+        executable,
+        directory,
+        'plan',
+        verifyCompiledPlan,
+      )
+      verifyCompiledOrchestration(
+        executable,
+        directory,
+        'interaction',
+        verifyCompiledInteraction,
+      )
       console.log(
-        `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, Orchestrator Preset and committed model input, ACP stdio Turn and child exit, plugin and Thread diagnostics snapshots, authorized diagnostics and JSONL rollout downloads, approval, outbound MCP, HTTPS expert discovery and task send/get/cancel, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
+        `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, Orchestrator Preset and committed model input, ACP stdio Turn and child exit, Goal with original Job/Turn/Item evidence, Plan confirmation and original Workflow/Job/Turn, durable Interaction answer on original Turn, plugin and Thread diagnostics snapshots, authorized diagnostics and JSONL rollout downloads, approval, outbound MCP, HTTPS expert discovery and task send/get/cancel, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
       )
       return normalizeTranscript(
         {

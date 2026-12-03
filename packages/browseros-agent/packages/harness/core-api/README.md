@@ -677,6 +677,16 @@ Core 只取得 Observability，不能 shutdown 整个观察后端；TraceSpan �
 
 `AgentJobExecution` 由当前 Core owner 持有，为 Jobs 提供原认领的 Turn 接纳和精确中断。其 `reconcileAdmissions()` 请求 Core 核对当前 Host 持有的编排接纳或结算尝试。Core 保持原异步核对句柄，关闭等待收齐结果。端口只需触发核对，真正的事务检查及 Turn 终态由 Core 处理。 [端口](src/ports/job-execution.ts) · [Core](../core/README.md#编排-turn-的接纳收尾)
 
+## ports/goal.ts
+
+`GoalReader` 按授权范围读原请求、目标快照和指定版本。`GoalWriter.insert` 绑定同事务入队的原 Agent Job。Goal 的状态写入由 SQLite 的原 Job 事务触发，端口不接收调用方传入的终态或判定。 [端口](src/ports/goal.ts)
+
+## ports/plan.ts
+
+`PlanReader` 按授权范围读取草稿及确认关联。`PlanWriter` 负责基于预期 revision 的编辑、确认和草稿取消。确认只能绑定同事务新接纳的原 Workflow，节点内容复用现有协议 Schema。 [端口](src/ports/plan.ts)
+
+`QuestionReader` 按授权范围查询原 Turn 的待答问题或指定原问题。`QuestionWriter` 绑定原工具派发与执行实例，使用预期 revision 提交答复，并为原 Turn 终态事务关闭待答项。 [端口](src/ports/interaction.ts)
+
 ## 源码参考
 
 以下参考来自本地实际源码。Codex 当前 HEAD 为 `67f0994b53`，DeepSeek Harness 当前 HEAD 为 `47f943859b`；引用本地工作树用于职责核对，不保证其与任一上游版本兼容。
@@ -747,6 +757,10 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 观察适配器、工具注册、领域实现、内部任务/子委派与 Job/Workflow 来源按对应 owner 的真实消费点扩展。本包没有剩余空占位，也不按目录完整度推导运行时已完成；后续接口变更继续补正文、消费者、窄导出和记录。
 
 ## 变更记录
+
+- 2026-12-03 增加 Plan 持久化视图及确认关联契约。 [Plan](../plan/README.md)
+
+- 2026-12-03 增加 Goal 授权视图、同事务接纳与原版本读取。 [Goal](../goal/README.md)
 
 - 2026-12-03 增加内部编排接纳核对入口。静态与 Cordis 通过 SQLite 同一 Host 的确认丢失回归。 [Jobs 联调](../storage/tests/integration/jobs-sqlite.test.ts)
 

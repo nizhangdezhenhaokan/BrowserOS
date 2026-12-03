@@ -1,0 +1,17 @@
+{
+  "name": "@browseros/harness-interaction",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-protocol": "workspace:*"
+  },
+  "exports": {
+    "./api": "./src/api.ts",
+    "./service": "./src/service.ts"
+  }
+}

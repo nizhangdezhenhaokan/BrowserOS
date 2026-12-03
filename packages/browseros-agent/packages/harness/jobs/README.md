@@ -26,7 +26,7 @@ SQLite 迁移 13 建立 Job 仓储和按 Job 独立编号的领域事件。入�
 
 运行期间，明确未提交的接纳异常会释放原认领，并给原 Job 设置重试间隔。接纳确认丢失时，Core 按原身份核对已提交的 Turn，确认原尝试仍处于未派发状态后将其结算为 `interrupted`。Jobs 观察到该终态后释放唯一派发槽。排队项的维护授权被拒时，当前轮次让位给排序靠后的候选，下一轮继续核对授权。已有认领仍优先核对。 [派发和收尾](src/service.ts) · [真实 SQLite 联调](../storage/tests/integration/jobs-sqlite.test.ts)
 
-可信编排可以借用 `AgentJobComposition` 在自己的短事务中入队。单节点 Workflow 用它把执行关联和 Agent Job 一起持久化，提交后唤醒同一个 Jobs worker。 [编排端口](src/api.ts) · [Workflow](../workflow/README.md)
+可信编排可以借用 `AgentJobComposition` 在自己的短事务中入队。单节点 Workflow 与 Goal 用它把执行关联和 Agent Job 一起持久化，提交后唤醒同一个 Jobs worker。Agent Job 可随原请求固定绝对期限。过期队列项取得维护机会时结算为失败，Core 接纳事务和派发继续遵守原期限。 [编排端口](src/api.ts) · [Workflow](../workflow/README.md)
 
 ## Workflow Job
 
@@ -37,6 +37,8 @@ SQLite 迁移 13 建立 Job 仓储和按 Job 独立编号的领域事件。入�
 两节点间取消会关闭第二节点的待接纳资格。第二 Job 已关联时，取消沿原关联传给该节点。重启后按原 Workflow 水位继续推进，已入队的第二 Job 沿用原身份及检查点。缺少原助手文本时记为失败，前序工具效果未知时记为中断。 [顺序双 Agent Workflow Job 联调](../storage/tests/integration/sequential-workflow-job-sqlite.test.ts) · [恢复](src/lifecycle/recovery.ts)
 
 ## 源码复用与变更记录
+
+- 2026-12-03 Goal 复用 Agent Job 接纳与取消交接。已绑定的 Job 事件在同一 SQLite 事务推进 Goal。 [Goal](../goal/README.md)
 
 - DeepSeek Harness `ce7073d512` 的 `LocalJobRegistry` 提供取消占槽、终态投影及结算的行为参考。当前实现把认领、状态和事件写入 SQLite，按原 Core Turn 的退出与终态结算。 [来源与测试映射](../../../vendor/deepseek-harness/UPSTREAM.json)
 - Codex `c9750d7f50` 的记忆作业提供事务内容量检查、条件认领和所有权核对的 SQL 模式。当前实现结合 Host 写入资格、原认领身份和 Core 恢复证据判断是否可重新排队。 [来源与 SHA-256](../../../vendor/deepseek-harness/UPSTREAM.json)

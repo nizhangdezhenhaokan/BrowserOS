@@ -1,0 +1,19 @@
+{
+  "name": "@browseros/harness-plan",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-jobs": "workspace:*",
+    "@browseros/harness-protocol": "workspace:*",
+    "@browseros/harness-workflow": "workspace:*"
+  },
+  "exports": {
+    "./api": "./src/api.ts",
+    "./service": "./src/service.ts"
+  }
+}

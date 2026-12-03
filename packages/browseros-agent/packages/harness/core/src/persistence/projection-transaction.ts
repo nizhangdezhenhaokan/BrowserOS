@@ -12,7 +12,11 @@ import {
   type ThreadSnapshot,
   ThreadSnapshotSchema,
 } from '@browseros/harness-protocol/app/thread'
-import { type Turn, TurnSchema } from '@browseros/harness-protocol/app/turn'
+import {
+  isTerminalTurnStatus,
+  type Turn,
+  TurnSchema,
+} from '@browseros/harness-protocol/app/turn'
 import {
   type HarnessLifecycleEvent,
   HarnessLifecycleEventSchema,
@@ -258,7 +262,15 @@ export async function saveTurnProjection(
   updated: Readonly<Turn>,
   events: readonly ReadonlyData<HarnessLifecycleEvent>[],
 ) {
-  if (!same(original, updated)) await tx.turns.save(updated, original.status)
+  if (!same(original, updated)) {
+    await tx.turns.save(updated, original.status)
+    // 正常退出和旧 Host 恢复使用同一终态事务关闭遗留待答项。
+    if (isTerminalTurnStatus(updated.status))
+      await tx.writeQuestions?.closeForTurn(
+        { threadId: updated.threadId, turnId: updated.turnId },
+        updated.status === 'cancelled' ? 'cancelled' : 'interrupted',
+      )
+  }
   // 同一 Item 可在批次内多次变动，只写入一次最终投影。
   const changed = new Set(
     events.flatMap((event) =>

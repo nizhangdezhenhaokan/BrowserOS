@@ -40,6 +40,10 @@ import toolAgentWorkflows from './0019-tool-agent-workflows.sql' with {
 }
 import workflowJobs from './0020-workflow-jobs.sql' with { type: 'text' }
 
+import goals from './0021-goals.sql' with { type: 'text' }
+import plans from './0022-plans.sql' with { type: 'text' }
+import questions from './0023-questions.sql' with { type: 'text' }
+
 /** Bun 将 SQL 内联到构建产物。数组位置从 1 起对应 user_version，只在末尾增加迁移。 */
 export const harnessMigrations = Object.freeze([
   initialSchema,
@@ -62,4 +66,7 @@ export const harnessMigrations = Object.freeze([
   workflowConditions,
   toolAgentWorkflows,
   workflowJobs,
+  goals,
+  plans,
+  questions,
 ])

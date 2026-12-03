@@ -350,9 +350,17 @@ Native Loop 通过 Controller 将正文分段提交。真实文件库与 WebSock
 
 回复按 `createdSeq` 升序分段，后续页从上一页末项之后开始。续页位置已不可读时明确失败。每页以 `maxPageSize` 为上限，允许在续页时调整。读写视图共享实例内的 `createSqliteHistoryCursor()`，HMAC-SHA256 绑定查询类型、Thread、当前 Host/主体、授权引用和策略版本、实际解析范围及投影版本，正文保存游标版本、有效期、固定 `throughSeq` 和末项创建序号。续读重新解析当前授权并沿用首屏起 15 分钟有效期。重开实例后由首屏签发新游标。
 
+## Goal 仓储
+
+同一写事务接纳 Goal、首条 Goal 事件和唯一 Agent Job。原 Job 事件推进时按 Goal ID、预期 revision 与相邻 Job 水位更新快照和 Goal 事件。已完成的原 Turn 复用 Workflow 的助手 Item 查询与工具效果核对。版本化记录同时保存原 Job 事件、Turn 与 Item 水位。 [Goal 仓储](src/sqlite/repositories/goal-repository.ts)
+
+## Plan 仓储
+
+Plan 保存原创建请求、当前草稿和独立领域事件。确认时核对同一授权范围内的预期 revision、新接纳的单节点 Workflow 和原节点输入。确认键与原 WorkflowRun 外键固定执行关联。运行中进度从原 Job 与 Turn 读取。 [Plan 仓储](src/sqlite/repositories/plan-repository.ts)
+
 ## 版本与迁移
 
-数据库迁移版本、事件 schemaVersion、Core projectorVersion 和分页游标版本分别管理。`manifest.ts` 将版本 1 至 10 的 SQL 作为文本内联到 Bun 构建产物。清单从 1 起按顺序对应 `user_version`，新版本追加在末尾。SQL 用 `--> statement-breakpoint` 分隔语句，每段包含一条 SQL。事务控制和文件标记由迁移器统一执行。
+数据库迁移版本、事件 schemaVersion、Core projectorVersion 和分页游标版本分别管理。`manifest.ts` 将版本 1 至 23 的 SQL 作为文本内联到 Bun 构建产物。清单从 1 起按顺序对应 `user_version`，新版本追加在末尾。SQL 用 `--> statement-breakpoint` 分隔语句，每段包含一条 SQL。事务控制和文件标记由迁移器统一执行。
 
 `migrateSqliteStorage` 要求连接已启用外键且没有活动事务。它先以 `BEGIN IMMEDIATE` 取得写锁，再检查文件头。版本 0 只接受应用标记为 0 且没有 Schema 对象的数据库。已建库要求 `application_id` 等于 `0x47485354`，当前版本直接通过，超出支持范围的版本明确失败。待应用的 SQL、首次应用标记和目标版本在同一事务提交。执行或提交失败时回滚仍活动的迁移事务，若回滚也失败，则一并抛出两种异常。连接由调用方持有，迁移失败的连接不能发布到 Core。
 
@@ -369,6 +377,12 @@ Native Loop 通过 Controller 将正文分段提交。真实文件库与 WebSock
 版本 7 追加 `harness_context_compactions` STRICT 表。复合外键绑定原事件水位，两个唯一键保护原检查点身份及已使用的来源版本。按提交事务内的写入序号读取，支持同一公开水位下的连续压缩。升级保留原模型账本和历史事实。 [迁移 7](src/migrations/0007-context-compactions.sql)
 
 版本 8 在原模型尝试表增加可空的输入上界，并按 Profile 和预算账户索引原接纳记录。已有模型请求和结算继续用于预算查询。 [迁移 8](src/migrations/0008-model-attempt-budget.sql)
+
+版本 21 增加 `harness_goals` 和 `harness_goal_events`。复合外键固定归属、原 Job、事件水位和 Turn。原 v20 Job 与 Workflow 记录保留。 [迁移 21](src/migrations/0021-goals.sql)
+
+版本 22 增加 `harness_plans` 和 `harness_plan_events`，以复合外键固定确认使用的原 Workflow。 [迁移 22](src/migrations/0022-plans.sql)
+
+版本 23 增加 `harness_questions` 和 `harness_question_events`，以复合外键固定原工具调用。待答与终态事实各自和对应的事件同事务提交。冷启动结算通过原 Turn 关闭待答项，已答复的记录保留原凭据。 [迁移 23](src/migrations/0023-questions.sql) · [问答仓储](src/sqlite/repositories/question-repository.ts)
 
 事件存储和各仓储复用已有 DTO、Schema 和持久记录契约，分别校验 SQL 行、持久格式及索引一致性。不得序列化 AbortSignal、事务句柄、服务对象、活动资源或原生 grants，也不借通用 JSON 字段绕过类型化仓储。
 
@@ -497,6 +511,10 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 双装配诊断验收使用同一 NativeLoop、可控模型与真实 SQLite。每个场景对照完整事件与历史、Turn 终态、三笔模型用量、两笔工具结算及工具实际执行次数。单独在 `harness_events` 插入时中止事务，核对原错误传播、零接纳与零派发。[验收脚本](tests/integration/observability-composition.test.ts)
 
 ## 变更记录
+
+- 2026-12-03 迁移 22 接入 Plan 草稿和确认事件，并验证 v21 升级保留原 Goal、Workflow 和 Job 关联。 [Plan 联调](tests/integration/plan-sqlite.test.ts)
+
+- 2026-12-03 迁移 21 接入持久 Goal，基于原 Job 事务推进，跨重启沿用该 Job 结算路径核对原 Turn 与 Item。 [双装配联调](tests/integration/goal-sqlite.test.ts)
 
 - 2026-12-03 Job 选择增加按既有顺序让位的游标。真实 SQLite 双装配验证原队首无维护权限时另一任务完成，权限恢复后原任务继续取得认领。迁移 16 统一行尾格式。 [联调](tests/integration/jobs-sqlite.test.ts)
 

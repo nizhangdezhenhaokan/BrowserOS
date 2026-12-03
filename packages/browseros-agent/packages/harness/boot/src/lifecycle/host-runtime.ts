@@ -70,6 +70,10 @@ export interface HostLifecycle {
   /** 只供持有 Host 生命周期的可信调用方借用。 */
   readonly jobs: CoreBootstrap['jobs']
   readonly workflows: CoreBootstrap['workflows']
+  readonly goals: CoreBootstrap['goals']
+  readonly plans: CoreBootstrap['plans']
+  /** 问答入口只交给持有 Host 生命周期的可信调用方。 */
+  readonly interaction: CoreBootstrap['interaction']
   readonly toolTasks: CoreBootstrap['toolTasks']
   readonly phase: () => HostPhase
   readonly start: () => Promise<void>
@@ -197,6 +201,17 @@ export async function createHostRuntime(
   return Object.freeze({
     get jobs() {
       return phase === 'ready' ? boot.jobs : null
+    },
+    // 与其他可信编排入口使用相同的就绪屏障。
+    get goals() {
+      return phase === 'ready' ? boot.goals : null
+    },
+    // 就绪及关闭屏障与已有编排入口共用。
+    get plans() {
+      return phase === 'ready' ? boot.plans : null
+    },
+    get interaction() {
+      return phase === 'ready' ? boot.interaction : null
     },
     get workflows() {
       return phase === 'ready' ? boot.workflows : null

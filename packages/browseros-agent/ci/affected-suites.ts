@@ -176,6 +176,10 @@ const PACKAGE_SUITES: Record<string, string[]> = {
   '@browseros/harness-credentials': ['harness-storage'],
   '@browseros/a2a-wire': ['harness-storage', 'server-api'],
   '@browseros/harness-experts': ['harness-storage', 'server-api'],
+  // Goal 端到端验收由真实 SQLite Harness 套件运行。
+  '@browseros/harness-interaction': ['harness-storage'],
+  '@browseros/harness-plan': ['harness-storage'],
+  '@browseros/harness-goal': ['harness-storage'],
   '@browseros/harness-jobs': ['harness-storage'],
   '@browseros/harness-workflow': ['harness-storage'],
   '@browseros/harness-fs': ['harness-storage'],

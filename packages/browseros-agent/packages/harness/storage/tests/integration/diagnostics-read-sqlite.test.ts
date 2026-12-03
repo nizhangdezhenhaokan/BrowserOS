@@ -229,7 +229,7 @@ for (const composition of ['static', 'cordis'] as const) {
               .get(threadId, turnId, tool),
           ).toEqual({ invocation_id: tool })
           expect(db.query('PRAGMA user_version').get()).toEqual({
-            user_version: 20,
+            user_version: 23,
           })
           if (composition === 'cordis') expect(writes).toBeGreaterThan(0)
 

@@ -3,6 +3,8 @@ import type { JobsOptions } from '@browseros/harness-jobs/api'
 import { createJobsService } from '@browseros/harness-jobs/service'
 import type { SqliteStorage } from '@browseros/harness-storage/api'
 import { createWorkflowService } from '@browseros/harness-workflow/service'
+import { bindGoal } from './goal'
+import { bindPlan } from './plan'
 
 export function bindJobs(
   options: JobsOptions | undefined,
@@ -12,7 +14,14 @@ export function bindJobs(
   core: HarnessCore,
   enableToolNodes: boolean,
 ) {
-  if (!options) return { jobs: null, workflows: null, owner: undefined }
+  if (!options)
+    return {
+      jobs: null,
+      workflows: null,
+      goals: null,
+      plans: null,
+      owner: undefined,
+    }
   const toolTasks = enableToolNodes ? core.owner.toolTasks : undefined
   const jobs = createJobsService({
     ...options,
@@ -49,7 +58,11 @@ export function bindJobs(
         }),
     },
   )
+  const goals = bindGoal(storage, jobs.composition, now)
+  const plans = bindPlan(storage, jobs.composition, workflows)
   return {
+    goals: goals.service,
+    plans: plans.service,
     jobs: jobs.service,
     workflows: workflows.service,
     owner: {
@@ -57,12 +70,18 @@ export function bindJobs(
       start() {
         jobs.start()
         workflows.start()
+        goals.start()
+        plans.start()
       },
       stop() {
+        plans.stop()
+        goals.stop()
         workflows.stop()
         jobs.stop()
       },
       async drain() {
+        await plans.drain()
+        await goals.drain()
         await workflows.drain()
         await jobs.drain()
       },

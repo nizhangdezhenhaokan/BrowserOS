@@ -31,6 +31,8 @@ export const AgentJobRequestSchema = JsonValueSchema.pipe(
     ...TurnStartParamsSchema.out.omit({ clientRequestId: true, threadId: true })
       .shape,
     threadId: jobIdentity,
+    // 可选绝对期限覆盖排队期，随原 Agent Job 请求持久化。
+    deadlineAt: z.int().positive().exactOptional(),
   }),
 ).transform((request) => {
   const normalized = { ...request, priority: request.priority ?? 0 }

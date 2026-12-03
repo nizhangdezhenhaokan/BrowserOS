@@ -1872,6 +1872,12 @@ P1 表示接入真实调用前的必要实现门槛，不表示当前只有 DTO 
 
 请求与定义以 SQLite 可持久化的 JSON 表示进行幂等比较。优先级、预算和工具参数中的 `-0` 统一为 `0`，显式字段与省略规则由各自的 Schema 固定。具体授权、入队和原执行关联见 [Jobs](../jobs/README.md) 与 [Workflow](../workflow/README.md)。这三个入口供内部 Host 与仓储消费。
 
+`domain/goal.ts` 定义可信 Host 的持久创建输入、原执行关联、revision、绝对期限、预算与文本判定证据。`GoalEventSchema` 采用独立 Goal 序号，当前序号等于该次快照的 revision。`AgentJobRequestSchema` 增加可选绝对期限，既有请求继续有效。公共 RPC 与 Thread 事件类型保持现有版本。 [Goal Schema](src/domain/goal.ts) · [领域事件](src/events/domain.ts)
+
+`domain/plan.ts` 定义可信 Host 的单 Agent 草稿输入、内容 revision、确认凭据与运行快照。`PlanEventSchema` 使用独立的 seq，确认事件持久化被固定的内容版本。 [Plan Schema](src/domain/plan.ts) · [领域事件](src/events/domain.ts)
+
+`domain/question.ts` 定义单选提问、稳定选项 ID、原 Turn 定位和答复凭据。`QuestionEventSchema` 以独立 seq 记录从待答到终态的快照，并核对聚合身份和 revision。 [问答契约](src/domain/question.ts) · [领域事件](src/events/domain.ts)
+
 ### 包配置与验证
 
 包名为 `@browseros/harness-protocol`，当前 package 版本为 `0.1.0`；它与 Harness 协议版本 `1`、JSON-RPC 格式版本 `"2.0"`、事件格式版本 `1` 分别管理。五个 RPC 子入口为 `./rpc/types`、`./rpc/version`、`./rpc/errors`、`./rpc/messages` 和 `./rpc/schema`；另提供 `./app/initialize`、`./app/capabilities`、`./app/health`、`./app/common`、`./app/thread`、`./app/turn`、`./app/approval`、`./app/item`、`./app/event-stream`、`./app/history`、`./app/methods`、`./app/schema`、`./events/envelope` 及 `./events/lifecycle`。
@@ -2088,6 +2094,10 @@ RPC 运行时校验已采用 Zod `4.5.2`；后续应用与事件 Schema 随对�
 协议模块通过上述验证后进入 `core-api` 建设；运行互斥、事务、审批执行和恢复等行为在后续对应模块验收。
 
 ## 变更记录
+
+- 2026-12-03 增加 Plan 草稿、确认和独立领域事件契约。节点复用单 Agent Workflow 定义。 [Plan](../plan/README.md)
+
+- 2026-12-03 新增内部 Goal 请求、快照与领域事件，Agent Job 的可选绝对期限随原请求持久化。 [Goal](../goal/README.md)
 
 - 2026-12-03 同步 PR-12 的 Job、Workflow 与领域事件契约，统一有符号零的持久 JSON 表示。Agent Job 和直接提交的 Agent Workflow 在静态、Cordis 两种真实 SQLite 装配中通过同请求重试验证。 [Jobs 联调](../storage/tests/integration/jobs-sqlite.test.ts) · [Workflow 联调](../storage/tests/integration/workflow-sqlite.test.ts)
 

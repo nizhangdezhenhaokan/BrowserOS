@@ -11,7 +11,10 @@ import {
 import type { SqliteAccessScope } from '../access-scope'
 import type { LeasedDatabase } from '../connection-lease'
 import type { SqliteTransactionContext } from '../transaction-context'
-import { readSqliteToolInvocation } from './tool-invocation-repository'
+import {
+  readSqliteClaimedRevision,
+  readSqliteToolInvocation,
+} from './tool-invocation-repository'
 
 export function createSqliteExpertTaskReader(
   db: LeasedDatabase,
@@ -68,14 +71,9 @@ export function createSqliteExpertTaskRepository(
           scope,
           binding.invocationId,
         )
-        const claim = db
-          .query<{ claimed_revision: string | null }, [string, string, string]>(
-            `SELECT claimed_revision FROM harness_tool_invocations
-           WHERE profile_id = ? AND subject_id = ? AND invocation_id = ? AND dispatch_claimed = 1`,
-          )
-          .get(binding.profileId, binding.subjectId, binding.invocationId)
         if (
-          claim?.claimed_revision !== binding.claimRevision ||
+          readSqliteClaimedRevision(db, scope, binding.invocationId) !==
+            binding.claimRevision ||
           snapshot?.status !== 'authorized' ||
           snapshot.origin.source !== 'model' ||
           snapshot.tool.toolName !== EXPERT_TASK_TOOL_NAME.send ||

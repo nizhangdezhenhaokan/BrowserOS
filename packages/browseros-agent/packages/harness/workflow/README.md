@@ -45,6 +45,8 @@ if (result.ok) {
 }
 ```
 
+Plan 通过内部 `WorkflowComposition` 在确认事务中创建运行和首节点，读取和取消仍沿用同一授权视图与原 Workflow。 [编排端口](src/api.ts) · [Plan](../plan/README.md)
+
 ## 持久化与恢复
 
 同一 Profile 下，相同请求键和内容返回原凭据。请求键或定义版本冲突时事务回滚。以 Agent 开始的工作流在提交事务写入定义、运行、节点、第一节点的 Job 及其首条事件。仓储核对同事务入队的 Job 输入和归属。SQLite 迁移 18 保留原 Turn 绑定及检查点，并为混合节点保存条件结果。 [迁移 18](../storage/src/migrations/0018-workflow-conditions.sql) · [Workflow 仓储](../storage/src/sqlite/repositories/workflow-repository.ts)
@@ -88,6 +90,10 @@ Workflow 定义和节点 Job 按同一份持久 JSON 比较。优先级、预算
 匹配时，接纳事务同时保存 `conditionResult: 'matched'`、输入检查点和目标 `turnId`。不匹配时，事务重新核对检查点与取消状态，保存 `conditionResult: 'not_matched'` 及检查点。此时第二节点为 `skipped`，Workflow 为 `completed`，目标 Thread 不创建 Turn。重复提交和恢复沿用已提交的判定。 [条件联调](../storage/tests/integration/workflow-conditions-sqlite.test.ts)
 
 ## 源码复用与变更记录
+
+- 2026-12-03 Plan 复用事务内接纳、快照读取与取消交接。 [Plan SQLite 联调](../storage/tests/integration/plan-sqlite.test.ts)
+
+- 2026-12-03 原 Turn 的助手 Item 查询和未知工具效果判断与 Goal 共用。Workflow 继续按各自原节点和父 Job 约束消费证据。 [Goal](../goal/README.md)
 
 - DeepSeek Harness `ce7073d512` 的 WorkflowRun 和 PTC 子运行提供执行身份、子结果和取消等待的行为参考。当前实现以声明式定义、SQLite 节点关联和原 Job 检查点表达单节点运行。 [来源与测试映射](../../../vendor/deepseek-harness/UPSTREAM.json)
 - Codex `c9750d7f50` 的 Thread Goal 提供在同一事务维护主记录及后续执行定位、更新前核对身份和版本的参考。当前实现共用 Jobs 的事务接纳，并用固定定义版本和复合外键绑定节点。 [来源与 SHA-256](../../../vendor/deepseek-harness/UPSTREAM.json)

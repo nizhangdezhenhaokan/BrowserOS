@@ -1193,7 +1193,13 @@ Agent Job、独立 ToolTask 和 Workflow 工具节点复用 [Turn 接纳](src/ru
 
 结算复用现有 `reconcileAdmission`、`reconcileCommit`、控制邮箱及 Turn 终态事务。DeepSeek Session 修复的上游逻辑补齐其自身 transcript，Codex 记忆队列可按租期重领。本项目使用自身的执行身份、事件水位和显式提交证据完成原 Turn 收尾。 [DeepSeek Session 修复](../../../../../../deepseek-harness/packages/core/session/src/repair.ts) · [Codex 作业认领](../../../../../../codex/codex-rs/state/src/runtime/memories.rs)
 
+Agent Job 的绝对期限从原认领读取，和 Core 解析出的预算期限取最小值。创建事实时复核期限，接纳成功后沿用 Controller 的期限与实际退出监督。请求预算继续和当前授权预算求交。 [Turn 接纳](src/runtime/turn-admission.ts)
+
 ## 变更记录
+
+- 2026-12-03 Interaction 复用原工具取消信号与工具结果。正常结算和启动恢复使用同一投影事务关闭原 Turn 的遗留待答记录，已提交答复保留原凭据。 [投影事务](src/persistence/projection-transaction.ts) · [Interaction](../interaction/README.md)
+
+- 2026-12-03 Agent Job 接纳继承绝对期限。Goal 的状态仍由持久 Job 与原 Turn 证据推进。 [Goal SQLite 联调](../storage/tests/integration/goal-sqlite.test.ts)
 
 - 2026-12-03 补齐编排接纳的明确失败和提交未知收尾。真实 SQLite 双装配验证原 Agent Job 结算后派发下一项、ToolTask 接纳和结算回执均丢失时工具零派发，以及带工具任务摘要的关闭报告。 [Jobs 联调](../storage/tests/integration/jobs-sqlite.test.ts) · [ToolTask 联调](../storage/tests/integration/tool-workflow-sqlite.test.ts)
 

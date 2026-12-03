@@ -443,10 +443,13 @@
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-credentials": "workspace:*",
         "@browseros/harness-experts": "workspace:*",
+        "@browseros/harness-goal": "workspace:*",
+        "@browseros/harness-interaction": "workspace:*",
         "@browseros/harness-jobs": "workspace:*",
         "@browseros/harness-mcp": "workspace:*",
         "@browseros/harness-models": "workspace:*",
         "@browseros/harness-observability": "workspace:*",
+        "@browseros/harness-plan": "workspace:*",
         "@browseros/harness-preset": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
         "@browseros/harness-sandbox": "workspace:*",
@@ -541,6 +544,23 @@
         "@browseros/harness-sandbox": "workspace:*",
       },
     },
+    "packages/harness/goal": {
+      "name": "@browseros/harness-goal",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-jobs": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
+      },
+    },
+    "packages/harness/interaction": {
+      "name": "@browseros/harness-interaction",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
+      },
+    },
     "packages/harness/jobs": {
       "name": "@browseros/harness-jobs",
       "version": "0.1.0",
@@ -574,6 +594,16 @@
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
         "zod": "4.5.2",
+      },
+    },
+    "packages/harness/plan": {
+      "name": "@browseros/harness-plan",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-jobs": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
+        "@browseros/harness-workflow": "workspace:*",
       },
     },
     "packages/harness/preset": {
@@ -988,7 +1018,11 @@
 
     "@browseros/harness-fs": ["@browseros/harness-fs@workspace:packages/harness/fs"],
 
+    "@browseros/harness-goal": ["@browseros/harness-goal@workspace:packages/harness/goal"],
+
     "@browseros/harness-integrations-rust": ["@browseros/harness-integrations-rust@workspace:crates/harness-integrations"],
+
+    "@browseros/harness-interaction": ["@browseros/harness-interaction@workspace:packages/harness/interaction"],
 
     "@browseros/harness-jobs": ["@browseros/harness-jobs@workspace:packages/harness/jobs"],
 
@@ -997,6 +1031,8 @@
     "@browseros/harness-models": ["@browseros/harness-models@workspace:packages/harness/models"],
 
     "@browseros/harness-observability": ["@browseros/harness-observability@workspace:packages/harness/observability"],
+
+    "@browseros/harness-plan": ["@browseros/harness-plan@workspace:packages/harness/plan"],
 
     "@browseros/harness-preset": ["@browseros/harness-preset@workspace:packages/harness/preset"],
 

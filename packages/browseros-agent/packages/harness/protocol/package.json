@@ -37,6 +37,9 @@
     "./events/envelope": "./src/events/envelope.ts",
     "./events/lifecycle": "./src/events/lifecycle.ts",
     "./events/domain": "./src/events/domain.ts",
+    "./domain/goal": "./src/domain/goal.ts",
+    "./domain/question": "./src/domain/question.ts",
+    "./domain/plan": "./src/domain/plan.ts",
     "./domain/job": "./src/domain/job.ts",
     "./domain/workflow": "./src/domain/workflow.ts"
   }

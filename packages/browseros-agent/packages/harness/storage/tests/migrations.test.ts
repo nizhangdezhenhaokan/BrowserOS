@@ -43,7 +43,7 @@ const memory = {
   journalMode: 'wal',
   busyTimeoutMs: 0,
 } as const
-const latestVersion = 20n
+const latestVersion = 23n
 
 function readHeader({ db }: SqliteConnection) {
   return {
@@ -81,11 +81,17 @@ test('首次建库后重开，业务数据和版本均保留', async () => {
         ['harness_delegations'],
         ['harness_events'],
         ['harness_expert_tasks'],
+        ['harness_goal_events'],
+        ['harness_goals'],
         ['harness_host_ownership'],
         ['harness_items'],
         ['harness_job_events'],
         ['harness_jobs'],
         ['harness_model_attempts'],
+        ['harness_plan_events'],
+        ['harness_plans'],
+        ['harness_question_events'],
+        ['harness_questions'],
         ['harness_threads'],
         ['harness_tool_approvals'],
         ['harness_tool_invocations'],
@@ -454,7 +460,8 @@ test('迁移 v13 时保留 Agent Job 原检查点并建立 Workflow 仓储', asy
   }
 })
 
-test.each([14, 19] as const)(
+// v21 升级增加 Plan 表，同时保留原 Job、Workflow 及 Goal。
+test.each([14, 19, 20, 21, 22] as const)(
   '迁移 v%s 保留单节点运行、Job 认领及原事件水位',
   async (version) => {
     const connection = await openSqliteConnection(memory)
@@ -470,14 +477,34 @@ test.each([14, 19] as const)(
       INSERT INTO harness_threads VALUES ('p', 't', 0, 'root', 0, 0, NULL, '{}');
       INSERT INTO harness_jobs
         (profile_id, subject_id, job_id, job_request_id, thread_id, turn_request_id,
-         request_json, priority, status, claim_token, eligible_at, seq, created_at, updated_at)
-      VALUES ('p', 's', 'job', 'workflow:run:head', 't', 'turn-key', '{}', 0, 'claimed', 'original-claim', 0, 1, 'now', 'now');
+         request_json, priority, status, claim_token, eligible_at, seq, created_at, updated_at${version >= 20 ? ', kind' : ''})
+      VALUES ('p', 's', 'job', 'workflow:run:head', 't', 'turn-key', '{}', 0, 'claimed', 'original-claim', 0, 1, 'now', 'now'${version >= 20 ? ", 'agent'" : ''});
       INSERT INTO harness_job_events VALUES ('p', 'job', 1, 'job-event', '{}');
       INSERT INTO harness_workflow_definitions VALUES ('p', 's', 'flow', 'r1', '{}');
       INSERT INTO harness_workflow_runs (profile_id, subject_id, thread_id, run_id, request_id, workflow_id, revision, node_id, created_at)
       VALUES ('p', 's', 't', 'run', 'request', 'flow', 'r1', 'head', 'now');
-      INSERT INTO harness_workflow_nodes (profile_id, subject_id, thread_id, run_id, node_id, job_id, job_request_id${version === 19 ? ', job_thread_id' : ''})
-      VALUES ('p', 's', 't', 'run', 'head', 'job', 'workflow:run:head'${version === 19 ? ", 't'" : ''});
+      INSERT INTO harness_workflow_nodes (profile_id, subject_id, thread_id, run_id, node_id, job_id, job_request_id${version >= 19 ? ', job_thread_id' : ''})
+      VALUES ('p', 's', 't', 'run', 'head', 'job', 'workflow:run:head'${version >= 19 ? ", 't'" : ''});
+      ${
+        version >= 21
+          ? `
+        INSERT INTO harness_goals (profile_id, subject_id, thread_id, goal_id, request_id, job_id,
+          job_request_id, revision, job_seq, request_json, snapshot_json)
+        VALUES ('p', 's', 't', 'goal', 'original', 'job', 'workflow:run:head', 1, 1, '{}', '{}');
+        INSERT INTO harness_goal_events VALUES ('p', 'goal', 1, 'goal-event', '{}');
+      `
+          : ''
+      }
+      ${
+        version >= 22
+          ? `
+        INSERT INTO harness_plans (profile_id, subject_id, thread_id, plan_id, request_id, revision,
+          seq, status, confirmation_id, workflow_run_id, original_json, state_json)
+        VALUES ('p', 's', 't', 'plan', 'plan-request', 1, 2, 'submitted', 'confirmation', 'run', '{}', '{}');
+        INSERT INTO harness_plan_events VALUES ('p', 'plan', 1, 'plan-created', '{}'), ('p', 'plan', 2, 'plan-confirmed', '{}');
+      `
+          : ''
+      }
       COMMIT;
     `)
       migrateSqliteStorage(connection)
@@ -512,6 +539,22 @@ test.each([14, 19] as const)(
         turn_request_id: 'turn-key',
         workflow_run_id: null,
       })
+      if (version >= 21)
+        expect(
+          db
+            .query('SELECT goal_id, job_id, job_seq FROM harness_goals')
+            .values(),
+        ).toEqual([['goal', 'job', 1n]])
+      expect(
+        db
+          .query(
+            'SELECT plan_id, workflow_run_id, confirmation_id, seq FROM harness_plans',
+          )
+          .values(),
+      ).toEqual(version >= 22 ? [['plan', 'run', 'confirmation', 2n]] : [])
+      expect(
+        db.query('SELECT question_id FROM harness_questions').all(),
+      ).toEqual([])
       expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
     } finally {
       connection.close()

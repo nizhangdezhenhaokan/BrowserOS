@@ -97,7 +97,7 @@ export function readSqliteItems(
     .map(decodeItem)
 }
 
-/** 输入绑定取指定 Turn 最后一次已完成的公开助手文本。 */
+/** 编排证据取指定 Turn 最后一条已完成的公开助手文本。 */
 export function readLastAssistantMessage(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
@@ -119,7 +119,7 @@ export function readLastAssistantMessage(
     item.payload.type !== 'assistant_message' ||
     item.payload.status !== 'completed'
   )
-    throw new Error('Workflow 助手消息投影无效')
+    throw new Error('助手消息投影无效')
   return { itemId: item.itemId, itemSeq: item.lastSeq, text: item.payload.text }
 }
 

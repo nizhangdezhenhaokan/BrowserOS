@@ -28,6 +28,26 @@ import {
 } from './delegation-budget'
 import { readSqliteTurn } from './turn-repository'
 
+/** 核对原 Turn 是否留下结果未知、或已认领但尚未结算的工具效果。 */
+export function hasUnknownTurnToolEffect(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  threadId: string,
+  turnId: string,
+) {
+  const filter = scope.whereThread(threadId)
+  return (
+    db
+      .query(`
+    SELECT 1 FROM harness_tool_invocations WHERE ${filter.sql} AND turn_id = ?
+      AND (json_extract(snapshot_json, '$.status') = 'indeterminate' OR
+        (dispatch_claimed = 1 AND json_extract(snapshot_json, '$.status') IN ('authorized', 'dispatched')))
+    LIMIT 1
+  `)
+      .get(...filter.bindings, sqliteIdentity(turnId)) !== null
+  )
+}
+
 /** 严格限制私有记录字段，防止把活动句柄或额外参数带入接纳快照。 */
 function fields<Key extends string>(
   value: JsonValue,
@@ -288,6 +308,24 @@ function decodeRow(
   )
     throw new Error('SQLite 工具快照与调用或 Turn 索引不一致')
   return snapshot
+}
+
+/** 专家任务和人机提问复核同一条权威派发核销。 */
+export function readSqliteClaimedRevision(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  invocationId: string,
+) {
+  const { profileId, subjectId } = scope.scope.principal
+  return (
+    db
+      .query<{ claimed_revision: string | null }, [string, string, string]>(`
+    SELECT claimed_revision FROM harness_tool_invocations
+    WHERE profile_id = ? AND subject_id = ? AND invocation_id = ? AND dispatch_claimed = 1
+  `)
+      .get(profileId, subjectId, sqliteIdentity(invocationId))
+      ?.claimed_revision ?? null
+  )
 }
 
 /** 提交检查和读视图共用授权点查与索引核对。 */

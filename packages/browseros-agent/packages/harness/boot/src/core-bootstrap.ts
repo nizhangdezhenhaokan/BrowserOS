@@ -47,6 +47,8 @@ import type {
   RuntimeFacade,
 } from '@browseros/harness-core-api/runtime-facade'
 import type { ExpertTaskClientOptions } from '@browseros/harness-experts/a2a-client/task'
+import type { GoalService } from '@browseros/harness-goal/api'
+import type { InteractionService } from '@browseros/harness-interaction/api'
 import type { JobsOptions, JobsService } from '@browseros/harness-jobs/api'
 import type { ModelCatalog } from '@browseros/harness-models/catalog/registry'
 import {
@@ -57,6 +59,7 @@ import {
   createDiagnosticExportStore,
   type DiagnosticExportStoreOptions,
 } from '@browseros/harness-observability/diagnostics/export-store'
+import type { PlanService } from '@browseros/harness-plan/api'
 import type { PresetRegistry } from '@browseros/harness-preset/registry'
 import { ApprovalRespondParamsSchema } from '@browseros/harness-protocol/app/approval'
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
@@ -91,6 +94,10 @@ import {
   createExternalMcpToolAccess,
   type ExternalMcpAuthority,
 } from './factories/external-mcp-tool-access'
+import {
+  bindInteraction,
+  type InteractionOptions,
+} from './factories/interaction'
 import { bindJobs } from './factories/jobs'
 import type { createOutboundMcpTools } from './factories/mcp-tools'
 import {
@@ -173,6 +180,8 @@ export type CoreBootstrapTools = {
 export type CoreBootstrapOptions = {
   /** 可信 Host 的内部 Agent Job 接纳与维护授权。 */
   readonly jobs?: JobsOptions
+  /** 显式装配可信 Host 的单选问答工具及访问授权。 */
+  readonly interaction?: InteractionOptions
   /** 可选的 Host 租约 owner。静态和 Cordis 工具借用这一实例。 */
   readonly sandbox?: Pick<SandboxService, 'stop' | 'drain'>
   /** 可选的 Host 进程 owner。装配闭包中的工具借用这一实例。 */
@@ -249,6 +258,11 @@ export interface CoreBootstrap {
   /** 仅可信 Host 借用。公开 App Server 不发布此入口。 */
   readonly jobs: JobsService | null
   readonly workflows: WorkflowService | null
+  /** 与 Jobs 一同装配的可信 Host Goal 入口。 */
+  readonly goals: GoalService | null
+  /** 可信 Host 通过现有 Workflow 和 Jobs 确认计划。 */
+  readonly plans: PlanService | null
+  readonly interaction: InteractionService | null
   readonly toolTasks: HarnessCore['owner']['toolTasks'] | null
   /** 仅由可信工具装配及 Host 查询借用。 */
   readonly admitLocalDelegation: HarnessCore['owner']['admitLocalDelegation']
@@ -297,6 +311,7 @@ function composeTools(
   resolvePreset: NativeLoopDriverDependencies['resolvePreset'],
   delegateAgent: ReturnType<typeof bindDelegateAgent> | undefined,
   browser: ReturnType<typeof bindBrowser> | undefined,
+  interaction: ReturnType<typeof bindInteraction> | undefined,
 ) {
   const access = tools.ledger
   const external = tools.externalMcp
@@ -352,6 +367,8 @@ function composeTools(
     policy,
     scheduleDeadline,
     resolveScope: (...args) => {
+      if (interaction?.matches(args[2]))
+        return interaction.resolveScope(args[0], args[1])
       if (browser?.matches(args[2])) return browser.resolveScope(...args)
       if (delegateAgent?.matches(args[2]))
         return delegateAgent.resolveScope(...args)
@@ -364,6 +381,8 @@ function composeTools(
     },
     resolveAction: (...args) => {
       const { reference } = args[0]
+      if (interaction?.matches(reference))
+        return interaction.resolveAction(...args)
       if (browser?.matches(reference)) return browser.resolveAction(...args)
       if (delegateAgent?.matches(reference))
         return delegateAgent.resolveAction(...args)
@@ -410,7 +429,10 @@ function composeTools(
         assembleContext: hooks.assembleContext.bind(hooks),
         prepareModelRequest: hooks.prepareModelRequest.bind(hooks),
       },
-      expertTasks?.bindTurnSetup,
+      interaction
+        ? (base) =>
+            interaction.bindTurnSetup(expertTasks?.bindTurnSetup(base) ?? base)
+        : expertTasks?.bindTurnSetup,
       browser?.bindPreset(delegatedPreset) ?? delegatedPreset,
     ),
     approvals,
@@ -547,6 +569,27 @@ function configureBrowser(
   }
 }
 
+function configureInteraction(
+  { interaction, core, hostEpoch, tools }: CoreBootstrapOptions,
+  now: () => number,
+  scheduleDeadline: HarnessCoreDependencies['scheduleDeadline'],
+) {
+  if (!interaction) return
+  const registry = tools?.executor.registry
+  if (!registry?.register) throw new Error('Interaction 需要实际工具注册表')
+  if (interaction.scopes !== core.scopeRegistry)
+    throw new Error('Interaction 必须与 Core 共用执行作用域注册表')
+  const register = registry.register.bind(registry)
+  return (persistence: HarnessPersistence) =>
+    bindInteraction(interaction, {
+      hostEpoch,
+      persistence,
+      registry: { register },
+      now,
+      scheduleDeadline,
+    })
+}
+
 /** Job 启动恢复依赖 Core 已结算所有遗留 Turn。 */
 async function assertTurnsRecovered(
   scanStartupTurns: ScanStartupTurns,
@@ -581,6 +624,11 @@ export async function createCoreBootstrap(
     : null
   const clock = { now: core.clock.now.bind(core.clock) }
   const scheduleDeadline = core.scheduleDeadline.bind(core)
+  const prepareInteraction = configureInteraction(
+    options,
+    clock.now,
+    scheduleDeadline,
+  )
   const storage = await createSqliteStorage({
     ...settings,
     hostEpoch,
@@ -602,6 +650,7 @@ export async function createCoreBootstrap(
   let diagnosticExports:
     | ReturnType<typeof createDiagnosticExportStore>
     | undefined
+  let interaction: ReturnType<typeof bindInteraction> | undefined
   let expertTasks: ReturnType<typeof bindExpertTasks> | undefined
   let delegateAgent: ReturnType<typeof bindDelegateAgent> | undefined
   let browser: ReturnType<typeof bindBrowser> | undefined
@@ -649,6 +698,7 @@ export async function createCoreBootstrap(
         client: options.expertTasks,
         now: clock.now,
       })
+    interaction = prepareInteraction?.(persistence)
     const remoteTasks = expertTasks
     const {
       drivers: baseDrivers,
@@ -671,6 +721,7 @@ export async function createCoreBootstrap(
           preset.resolvePreset,
           delegateAgent,
           browser,
+          interaction,
         )
       : {
           drivers: options.drivers,
@@ -778,9 +829,11 @@ export async function createCoreBootstrap(
       subprocess,
       acp,
       jobs,
+      interaction,
     ].some(Boolean)
       ? createShutdownTask(async () => {
           await jobs?.drain()
+          await interaction?.drain()
           // 观察者独立于 Turn 结算，但必须在插件及 SQLite 释放前确认退出。
           await mcp?.drain()
           await outboundMcp?.drain()
@@ -799,6 +852,9 @@ export async function createCoreBootstrap(
     return Object.freeze<CoreBootstrap>({
       jobs: orchestration.jobs,
       workflows: orchestration.workflows,
+      goals: orchestration.goals,
+      plans: orchestration.plans,
+      interaction: interaction?.service ?? null,
       toolTasks: toolTask ? runtime.owner.toolTasks : null,
       admitLocalDelegation: runtime.owner.admitLocalDelegation,
       reconcileLocalDelegation: runtime.owner.reconcileLocalDelegation,
@@ -819,6 +875,7 @@ export async function createCoreBootstrap(
         void task.then(
           () => {
             jobs?.start()
+            interaction?.start()
             mcp?.start()
           },
           () => {},
@@ -827,6 +884,7 @@ export async function createCoreBootstrap(
       },
       stop() {
         jobs?.stop()
+        interaction?.stop()
         rolloutExport?.stop()
         diagnosticExports?.stop()
         pluginCatalog?.stop()
@@ -841,6 +899,7 @@ export async function createCoreBootstrap(
       },
       async shutdown(shutdownOptions) {
         jobs?.stop()
+        interaction?.stop()
         rolloutExport?.stop()
         diagnosticExports?.stop()
         pluginCatalog?.stop()
@@ -876,6 +935,7 @@ export async function createCoreBootstrap(
     })
   } catch (cause) {
     jobs?.stop()
+    interaction?.stop()
     browser?.dispose()
     delegateAgent?.dispose()
     rolloutExport?.stop()

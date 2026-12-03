@@ -485,13 +485,28 @@ function verifyRootSource(
   return null
 }
 
+const expiredJobAdmission = new Error('Agent Job 在接纳事务中到期')
+
+function jobDeadlineRejected(threadId: string) {
+  return reject(
+    HARNESS_ERROR_CODES.RESOURCE_EXHAUSTED,
+    'Agent Job 的绝对期限已过',
+    threadId,
+  )
+}
+
 function confirmedAdmission(
   result: PersistenceWriteResult<StoredOutcome>,
   callbacks: number,
   decision: PersistenceDecision<StoredOutcome> | undefined,
+  threadId: string,
 ) {
   const confirmation = captureWriteConfirmation(result)
-  if (confirmation?.status === 'failed') throw confirmation.cause
+  if (confirmation?.status === 'failed') {
+    if (confirmation.cause === expiredJobAdmission)
+      return jobDeadlineRejected(threadId)
+    throw confirmation.cause
+  }
   if (!confirmation || confirmation.status === 'indeterminate') return undefined
   if (
     callbacks !== 1 ||
@@ -532,22 +547,86 @@ async function findExistingAdmission(
     : replay(original, params, principal, toolTaskFingerprint)
 }
 
-async function jobClaimIsCurrent(
-  transaction: PersistenceTransaction,
+async function readCurrentJobClaim(
+  view: PersistenceReadView,
   job: JobClaim,
   clientRequestId: string,
 ) {
-  if (!transaction.writeJobs) return false
-  const record = await transaction.jobs?.read({
+  const record = await view.jobs?.read({
     threadId: job.threadId,
     jobId: job.jobId,
   })
-  return (
-    record?.kind === 'agent' &&
+  return record?.kind === 'agent' &&
     record.snapshot.status === 'claimed' &&
     record.claimToken === job.token &&
     record.turnRequestId === clientRequestId
+    ? record
+    : null
+}
+
+/** 去重先于容量和配置准备，Job 的限制从同一授权快照固定。 */
+async function readInitialAdmission(
+  view: PersistenceReadView,
+  params: ReadonlyData<TurnStartParams>,
+  principal: ExecutionPrincipal,
+  mode: 'replay-only' | undefined,
+  job: JobClaim | undefined,
+  toolTaskFingerprint: string | undefined,
+  workflow: WorkflowRunTarget | undefined,
+) {
+  const existing = await findExistingAdmission(
+    view,
+    params,
+    principal,
+    job,
+    toolTaskFingerprint,
+    workflow,
   )
+  if (existing !== null) return { outcome: existing }
+  if (mode === 'replay-only')
+    return {
+      outcome: reject(
+        HARNESS_ERROR_CODES.HOST_UNAVAILABLE,
+        'Controller 新接纳容量已满',
+        params.threadId,
+      ),
+    }
+  if (view.projectorVersion !== CORE_PROJECTOR_VERSION)
+    throw new Error('不支持当前接纳投影版本')
+  const found = await view.threads.read(params.threadId)
+  if (!found)
+    return {
+      outcome: reject(
+        HARNESS_ERROR_CODES.STALE_RESOURCE,
+        'Thread 不存在或已失效',
+        params.threadId,
+      ),
+    }
+  const thread = captureThread(found, principal, params.threadId)
+  const outcome = available(thread, job, toolTaskFingerprint !== undefined)
+  if (outcome !== null) return { outcome }
+  if (!job) return { thread }
+  const record = await readCurrentJobClaim(view, job, params.clientRequestId)
+  if (!record) return { outcome: staleJob(params.threadId) }
+  return { thread, jobDeadline: record.request.deadlineAt }
+}
+
+/** 排队与准备都消耗绝对期限，执行时仍与既有预算期限取较小值。 */
+function restrictJobDeadline(
+  prepared: ResolvedAdmission,
+  jobDeadline: number | undefined,
+): ResolvedAdmission {
+  if (jobDeadline === undefined) return prepared
+  return {
+    ...prepared,
+    context: Object.freeze({
+      ...prepared.context,
+      deadlineAt: Math.min(
+        jobDeadline,
+        prepared.context.deadlineAt ?? Infinity,
+      ),
+    }),
+  }
 }
 
 async function checkWorkflowTool(
@@ -590,7 +669,11 @@ async function checkSource(
     request,
     context: { principal },
   } = prepared
-  if (job && !(await jobClaimIsCurrent(tx, job, request.clientRequestId)))
+  if (
+    job &&
+    (!tx.writeJobs ||
+      !(await readCurrentJobClaim(tx, job, request.clientRequestId)))
+  )
     return staleJob(request.threadId)
   return workflow
     ? checkWorkflowTool(tx, workflow, principal, request, fingerprint)
@@ -690,45 +773,21 @@ export function createTurnAdmission(
       const scope = captureScope(access.value.scope, hostEpoch, principal)
       const initial = await read(
         scope,
-        async (view) => {
-          const existing = await findExistingAdmission(
+        (view) =>
+          readInitialAdmission(
             view,
             params,
             principal,
+            mode,
             job,
             toolTaskFingerprint,
             workflow,
-          )
-          if (existing !== null) return { outcome: existing }
-          // 去重先于新执行容量；只读重放查询不进入后续 Thread/配置准备或写事务。
-          if (mode === 'replay-only')
-            return {
-              outcome: reject(
-                HARNESS_ERROR_CODES.HOST_UNAVAILABLE,
-                'Controller 新接纳容量已满',
-                params.threadId,
-              ),
-            }
-          if (view.projectorVersion !== CORE_PROJECTOR_VERSION)
-            throw new Error('不支持当前接纳投影版本')
-          const found = await view.threads.read(params.threadId)
-          if (found === null)
-            return {
-              outcome: reject(
-                HARNESS_ERROR_CODES.STALE_RESOURCE,
-                'Thread 不存在或已失效',
-                params.threadId,
-              ),
-            }
-          const thread = captureThread(found, principal, params.threadId)
-          const outcome = available(thread, job, toolTask)
-          return outcome === null ? { thread } : { outcome }
-        },
+          ),
         { signal },
       )
       signal.throwIfAborted()
       if (initial.outcome !== undefined) return initial.outcome
-      const thread = initial.thread
+      const { thread, jobDeadline } = initial
       const execution = freeze({
         threadId: params.threadId,
         turnId: identity(nextTurnId()),
@@ -760,7 +819,7 @@ export function createTurnAdmission(
       signal.throwIfAborted()
       if (!resolved.ok)
         return Object.freeze({ status: 'rejected', error: resolved.error })
-      const prepared = resolved.value
+      const prepared = restrictJobDeadline(resolved.value, jobDeadline)
       const selected = resolveDriver(
         prepared.configuration.driver.kind,
         prepared.configuration.driver.capabilities,
@@ -854,6 +913,8 @@ export function createTurnAdmission(
             /** 只取消尚未接纳的本次事务，不把取消当作退出或提交确认。 */
             function checkOwner() {
               signal.throwIfAborted()
+              if (jobDeadline !== undefined && timestamp(now()) >= jobDeadline)
+                throw expiredJobAdmission
               if (
                 prepared.context.deadlineAt !== null &&
                 timestamp(now()) >= prepared.context.deadlineAt
@@ -891,7 +952,12 @@ export function createTurnAdmission(
         return unconfirmed()
       }
       // 延续启动恢复的描述符捕获：不执行 status/cause/value getter，不遍历不透明异常。
-      const observed = confirmedAdmission(result, callbacks, decision)
+      const observed = confirmedAdmission(
+        result,
+        callbacks,
+        decision,
+        params.threadId,
+      )
       if (!observed) return unconfirmed()
       if (observed.status !== 'accepted') return observed
       const { status, admission, createdFact } = observed

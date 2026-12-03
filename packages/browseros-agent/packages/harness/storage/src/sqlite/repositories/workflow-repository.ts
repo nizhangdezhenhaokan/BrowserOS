@@ -33,7 +33,10 @@ import {
 } from './admission-repository'
 import { readLastAssistantMessage } from './item-repository'
 import { readSqliteThreadSnapshot } from './thread-repository'
-import { readSqliteTaskInvocations } from './tool-invocation-repository'
+import {
+  hasUnknownTurnToolEffect,
+  readSqliteTaskInvocations,
+} from './tool-invocation-repository'
 import { readSqliteTurn } from './turn-repository'
 
 interface WorkflowRow {
@@ -340,27 +343,14 @@ function completedAgentInput(
   )
     throw new Error('Workflow 缺少第一节点已完成的 Turn')
   if (
-    db
-      .query(`
-      SELECT 1 FROM harness_tool_invocations AS invocation
-       WHERE invocation.profile_id = ? AND invocation.thread_id = ? AND invocation.turn_id = ?
-         AND (json_extract(invocation.snapshot_json, '$.status') = 'indeterminate' OR
-           (invocation.dispatch_claimed = 1 AND json_extract(invocation.snapshot_json, '$.status') IN ('authorized', 'dispatched')))
-         AND (? = 1 OR EXISTS (
-           SELECT 1 FROM harness_jobs AS parent
-           WHERE parent.profile_id = invocation.profile_id AND parent.thread_id = invocation.thread_id
-             AND parent.subject_id = ? AND parent.workflow_run_id = ?
-         ))
-       LIMIT 1
+    hasUnknownTurnToolEffect(db, scope, threadId, turnId) &&
+    (record.tool ||
+      db
+        .query(`
+      SELECT 1 FROM harness_jobs
+      WHERE profile_id = ? AND thread_id = ? AND subject_id = ? AND workflow_run_id = ?
     `)
-      .get(
-        profileId,
-        threadId,
-        turnId,
-        record.tool ? 1 : 0,
-        subjectId,
-        record.receipt.workflowRunId,
-      )
+        .get(profileId, threadId, subjectId, record.receipt.workflowRunId))
   )
     return { status: 'blocked', code: 'WORKFLOW_INPUT_INDETERMINATE' } as const
   const message = readLastAssistantMessage(db, scope, threadId, turnId)

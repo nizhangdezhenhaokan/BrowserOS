@@ -276,6 +276,11 @@ export interface ThreadProjectionCheckpoint {
  */
 export interface PersistenceReadView {
   readonly jobs?: import('./job-execution').JobReader
+  /** 可信 Host 范围下的独立 Goal 投影。 */
+  readonly goals?: import('./goal').GoalReader
+  /** 可信 Host 的计划草稿与确认关联。 */
+  readonly questions?: import('./interaction').QuestionReader
+  readonly plans?: import('./plan').PlanReader
   readonly workflows?: import('./workflow').WorkflowReader
   readonly expertTasks?: RemoteTaskReader
   /** 只按当前授权读取，涉及父子两条 Thread。 */
@@ -411,6 +416,10 @@ export interface PersistenceReadView {
  */
 export interface PersistenceTransaction extends PersistenceReadView {
   readonly writeJobs?: import('./job-execution').JobWriter
+  readonly writeGoals?: import('./goal').GoalWriter
+  /** 在同一 Turn 终态事务关闭遗留问答。 */
+  readonly writeQuestions?: import('./interaction').QuestionWriter
+  readonly writePlans?: import('./plan').PlanWriter
   readonly writeWorkflows?: import('./workflow').WorkflowWriter
   readonly writeExpertTasks?: RemoteTaskRepository
   /** 检查原授权占用、父子生存性与账户余额，再在同一事务预留并保存边。 */

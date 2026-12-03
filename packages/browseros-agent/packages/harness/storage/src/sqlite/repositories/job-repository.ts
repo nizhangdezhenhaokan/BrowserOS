@@ -4,6 +4,7 @@ import type {
   JobOwnerTarget,
   JobReader,
   JobWriter,
+  PersistedAgentJob,
   PersistedJob,
 } from '@browseros/harness-core-api/ports/job-execution'
 import { workflowJobRunRequest } from '@browseros/harness-core-api/ports/job-execution'
@@ -77,18 +78,18 @@ export function selectSqliteJob(
     .get()
   if (!row && includeQueued)
     row = db
-      .query<JobLocator, [string | null, string | null, number]>(`
+      .query<JobLocator, [string | null, string | null, number, number]>(`
       SELECT job.profile_id, job.subject_id, job.thread_id, job.job_id
       FROM harness_jobs AS job
       JOIN harness_threads AS thread USING (profile_id, thread_id)
       LEFT JOIN harness_jobs AS cursor ON cursor.profile_id = ? AND cursor.job_id = ?
       WHERE job.status = 'queued' AND job.eligible_at <= ?
-        AND thread.active_turn_id IS NULL
+        AND (thread.active_turn_id IS NULL OR json_extract(job.request_json, '$.deadlineAt') <= ?)
         AND (cursor.ordinal IS NULL OR job.priority < cursor.priority
           OR (job.priority = cursor.priority AND job.ordinal > cursor.ordinal))
       ORDER BY job.priority DESC, job.ordinal LIMIT 1
     `)
-      .get(after?.principal.profileId ?? null, after?.jobId ?? null, now)
+      .get(after?.principal.profileId ?? null, after?.jobId ?? null, now, now)
   return (
     row && {
       principal: { profileId: row.profile_id, subjectId: row.subject_id },
@@ -241,6 +242,7 @@ export function createSqliteJobWriter(
     workflowRunId: string,
     request: WorkflowRequest,
   ) => void,
+  advanceGoal: (job: PersistedAgentJob) => void,
 ) {
   const { principal } = scope.scope
 
@@ -259,7 +261,8 @@ export function createSqliteJobWriter(
   }
 
   function append(row: JobRow) {
-    const { snapshot } = capture(row)
+    const job = capture(row)
+    const { snapshot } = job
     const event = JobEventSchema.parse({
       schemaVersion: 1,
       aggregateType: 'job',
@@ -280,7 +283,7 @@ export function createSqliteJobWriter(
       event.eventId,
       JSON.stringify(event),
     )
-    return snapshot
+    return job
   }
 
   function move(
@@ -334,7 +337,8 @@ export function createSqliteJobWriter(
         row.claim_token,
       )
     if (!next) throw new Error('Job 已变更，未能比较更新')
-    append(next)
+    const job = append(next)
+    if (job.kind === 'agent') advanceGoal(job)
     if (
       row.kind === 'agent' &&
       (status === 'completed' ||
@@ -506,6 +510,16 @@ export function createSqliteJobWriter(
           db.query(`SELECT 1 FROM harness_jobs WHERE ${activeJobs}`).get()
         )
           return null
+        const job = capture(row)
+        if (
+          job.kind === 'agent' &&
+          job.request.deadlineAt !== undefined &&
+          at >= job.request.deadlineAt
+        ) {
+          // 排队期限失效时直接结算原 Job，从未取得执行槽。
+          move(row, 'failed', { failure_code: 'GOAL_DEADLINE_EXCEEDED' })
+          return null
+        }
         const thread = readSqliteThreadSnapshot(db, scope, row.thread_id)
         if (thread?.activeTurnId) return null
         return capture(
@@ -558,7 +572,13 @@ export function createSqliteJobWriter(
           throw new Error('Job 关联必须在原 Turn 创建事务中写入')
         const job = capture(row)
         if (job.kind !== 'agent') throw new Error('Turn 只能绑定 Agent Job')
-        const { input, budget } = job.request
+        const { input, budget, deadlineAt } = job.request
+        if (
+          deadlineAt !== undefined &&
+          (admission.context.deadlineAt === null ||
+            admission.context.deadlineAt > deadlineAt)
+        )
+          throw new Error('Turn 的有效期限不能超过原 Job')
         if (
           !isDeepStrictEqual(admission.request.input, input) ||
           !isDeepStrictEqual(admission.request.budget, budget)

@@ -11,20 +11,15 @@ import {
   type JobCaller,
   JobCommandError,
 } from '@browseros/harness-jobs/api'
-import type {
-  JobSnapshot,
-  JobTarget,
-} from '@browseros/harness-protocol/domain/job'
 import {
   type WorkflowReceipt,
   type WorkflowRequest,
-  type WorkflowRunSnapshot,
   type WorkflowRunTarget,
   WorkflowRunTargetSchema,
   WorkflowSubmitSchema,
   workflowNodes,
 } from '@browseros/harness-protocol/domain/workflow'
-import type { WorkflowService } from './api'
+import type { StagedWorkflowCancellation, WorkflowService } from './api'
 import {
   createWorkflowContinuations,
   type WorkflowContinuationOptions,
@@ -43,16 +38,10 @@ function conflict() {
   )
 }
 
-interface StagedCancellation {
-  readonly job?: { snapshot: JobSnapshot; target: JobTarget }
-  readonly toolTurnId?: string
-  readonly snapshot: WorkflowRunSnapshot
-}
-
 async function stageCancellation(
   tx: PersistenceTransaction,
   target: WorkflowRunTarget,
-): Promise<StagedCancellation> {
+): Promise<StagedWorkflowCancellation> {
   if (!tx.writeWorkflows) throw unavailable()
   const record = await readWorkflowRecord(tx, target)
   await tx.writeWorkflows.cancelPending(target)
@@ -328,6 +317,8 @@ export function createWorkflowService(
     service,
     stageRun,
     stageCancellation,
+    // Plan 在自己的授权快照中读取原节点水位。
+    readSnapshot: readWorkflowSnapshot,
     start() {
       if (accepting || lifetime.signal.aborted) return
       accepting = true

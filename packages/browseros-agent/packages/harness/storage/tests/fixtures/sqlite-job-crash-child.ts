@@ -3,10 +3,13 @@ import assert from 'node:assert/strict'
 import { createCoreBootstrap } from '../../../boot/src/core-bootstrap'
 import { createPluginBootstrap } from '../../../boot/src/plugin-bootstrap'
 import { caller, requireSuccess } from './core-sqlite-harness'
+import { goalRequest, goalText } from './goal-request'
 import { jobOptions } from './job-options'
 import { loopFixture, modelFixture } from './native-loop'
+import { planRequest } from './plan-request'
 
-const [boundary, path, composition] = process.argv.slice(2)
+// Goal 和 Plan 复用同一硬退出边界，保留持久的原执行关联。
+const [boundary, path, composition, mode] = process.argv.slice(2)
 assert(path && (composition === 'static' || composition === 'cordis'))
 assert(
   boundary === 'claimed' ||
@@ -19,7 +22,9 @@ const entered = Promise.withResolvers<void>()
 const held = new Promise<never>(() => {})
 let deferJobSettlement = false
 const model = modelFixture({
-  finalStep: boundary === 'turn-settled' ? 1 : 2,
+  finalStep: boundary === 'turn-settled' || mode === 'plan' ? 1 : 2,
+  ...(mode === 'goal' &&
+    boundary === 'turn-settled' && { finalText: () => goalText }),
   onExecute() {
     if (boundary !== 'turn-settled') return
     deferJobSettlement = true
@@ -85,17 +90,43 @@ const boot = await bootstrap({
     },
   },
 })
-assert(boot.jobs)
+assert(boot.jobs && boot.goals)
 await boot.start()
 const who = caller(host)
 const { thread } = requireSuccess(await boot.facade.createThread(who, {}))
-const job = requireSuccess(
-  await boot.jobs.submit(who, {
-    threadId: thread.threadId,
-    jobRequestId: 'original',
-    input: [{ type: 'text', text: '检查 Job 重启' }],
-  }),
-)
+async function submitPlan() {
+  assert(boot.plans)
+  const { planId, threadId, revision } = requireSuccess(
+    await boot.plans.create(who, planRequest(thread.threadId)),
+  )
+  return requireSuccess(
+    await boot.plans.confirm(who, {
+      planId,
+      threadId,
+      expectedRevision: revision,
+      requestId: 'confirm',
+    }),
+  )
+}
+const job =
+  mode === 'plan'
+    ? await submitPlan()
+    : mode === 'goal'
+      ? requireSuccess(
+          await boot.goals.create(who, {
+            ...goalRequest(thread.threadId),
+            ...(boundary === 'tool-dispatched' && {
+              budget: { maxModelAttempts: 2, maxToolCalls: 1 },
+            }),
+          }),
+        )
+      : requireSuccess(
+          await boot.jobs.submit(who, {
+            threadId: thread.threadId,
+            jobRequestId: 'original',
+            input: [{ type: 'text', text: '检查 Job 重启' }],
+          }),
+        )
 await entered.promise
 const db = new Database(path, { readonly: true })
 if (boundary === 'turn-settled') {

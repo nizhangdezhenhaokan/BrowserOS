@@ -33,6 +33,10 @@ import {
   createSqliteExpertTaskRepository,
 } from './repositories/expert-task-repository'
 import {
+  createSqliteGoalReader,
+  createSqliteGoalWriter,
+} from './repositories/goal-repository'
+import {
   createSqliteItemReader,
   createSqliteItemRepository,
   readSqliteItems,
@@ -45,6 +49,14 @@ import {
   createSqliteModelAttemptReader,
   createSqliteModelAttemptRepository,
 } from './repositories/model-attempt-repository'
+import {
+  createSqlitePlanReader,
+  createSqlitePlanWriter,
+} from './repositories/plan-repository'
+import {
+  createSqliteQuestionReader,
+  createSqliteQuestionWriter,
+} from './repositories/question-repository'
 import {
   createSqliteThreadReader,
   createSqliteThreadRepository,
@@ -95,6 +107,9 @@ export function createSqliteRepositoryViews(
   }
   return {
     createReadView: (db, scope, context) => ({
+      questions: createSqliteQuestionReader(db, scope, context),
+      plans: createSqlitePlanReader(db, scope, context),
+      goals: createSqliteGoalReader(db, scope, context),
       jobs: createSqliteJobReader(db, scope, context, maxPageSize),
       workflows: createSqliteWorkflowReader(db, scope, context),
       projectorVersion: projector.version,
@@ -137,6 +152,15 @@ export function createSqliteRepositoryViews(
         writeContext,
         eventOptions,
       )
+      const jobs = createSqliteJobReader(db, scope, writeContext, maxPageSize)
+      const goals = createSqliteGoalWriter(
+        db,
+        scope,
+        writeContext,
+        nextEventId,
+        jobs,
+        (jobId) => newJobs.has(jobId),
+      )
       const { writer: writeJobs, syncWorkflowJob } = createSqliteJobWriter(
         db,
         scope,
@@ -149,6 +173,7 @@ export function createSqliteRepositoryViews(
         },
         (runId, request) =>
           workflowBindings.set(runId, structuredClone(request)),
+        goals.advanceFromJob,
       )
       return {
         transaction: {
@@ -167,7 +192,25 @@ export function createSqliteRepositoryViews(
               }
             }),
           projectorVersion: projector.version,
-          jobs: createSqliteJobReader(db, scope, writeContext, maxPageSize),
+          jobs,
+          goals: createSqliteGoalReader(db, scope, writeContext),
+          writeGoals: goals.writer,
+          questions: createSqliteQuestionReader(db, scope, writeContext),
+          writeQuestions: createSqliteQuestionWriter(
+            db,
+            scope,
+            writeContext,
+            () => Date.parse(now()),
+            nextEventId,
+          ),
+          plans: createSqlitePlanReader(db, scope, writeContext),
+          writePlans: createSqlitePlanWriter(
+            db,
+            scope,
+            writeContext,
+            eventOptions,
+            (runId) => newWorkflows.has(runId),
+          ),
           workflows: createSqliteWorkflowReader(db, scope, writeContext),
           writeWorkflows: createSqliteWorkflowWriter(
             db,
