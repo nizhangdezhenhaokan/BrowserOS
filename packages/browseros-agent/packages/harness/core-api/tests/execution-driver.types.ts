@@ -78,10 +78,14 @@ export const turnInput: DriverTurnInput = {
   input: [{ type: 'text', text: '读取当前页面标题' }],
 }
 
-/** 确定性任务仅包含工具名称和 JSON 参数，实际 invocationId 由 Executor 管理。 */
+/** 确定性任务包含固定注册引用和 JSON 参数，实际 invocationId 由 Core 分配。 */
 export const toolInput: DriverToolTaskInput = {
   type: 'tool-task',
-  toolName: 'tabs',
+  tool: {
+    toolName: 'tabs',
+    registrationId: 'tabs-registration',
+    revision: '1',
+  },
   arguments: { operation: 'list', filters: { visible: true }, indexes: [0, 1] },
 }
 
@@ -242,7 +246,7 @@ export function dispatchDriver(
       return driver.execute(request)
     case 'tool-task':
       if (driver.kind !== 'tool-task') return null
-      void request.input.toolName
+      void request.input.tool.registrationId
       return driver.execute(request)
   }
 }

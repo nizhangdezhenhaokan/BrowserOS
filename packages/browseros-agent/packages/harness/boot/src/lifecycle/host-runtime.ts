@@ -67,6 +67,10 @@ export type HostShutdownResult =
   | ControlPlaneIncomplete
 
 export interface HostLifecycle {
+  /** 只供持有 Host 生命周期的可信调用方借用。 */
+  readonly jobs: CoreBootstrap['jobs']
+  readonly workflows: CoreBootstrap['workflows']
+  readonly toolTasks: CoreBootstrap['toolTasks']
   readonly phase: () => HostPhase
   readonly start: () => Promise<void>
   readonly shutdown: (
@@ -190,5 +194,18 @@ export async function createHostRuntime(
     return startTask
   }
 
-  return Object.freeze({ phase: () => phase, start, shutdown })
+  return Object.freeze({
+    get jobs() {
+      return phase === 'ready' ? boot.jobs : null
+    },
+    get workflows() {
+      return phase === 'ready' ? boot.workflows : null
+    },
+    get toolTasks() {
+      return phase === 'ready' ? boot.toolTasks : null
+    },
+    phase: () => phase,
+    start,
+    shutdown,
+  })
 }

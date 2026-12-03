@@ -43,7 +43,7 @@ const memory = {
   journalMode: 'wal',
   busyTimeoutMs: 0,
 } as const
-const latestVersion = 12n
+const latestVersion = 20n
 
 function readHeader({ db }: SqliteConnection) {
   return {
@@ -83,12 +83,17 @@ test('首次建库后重开，业务数据和版本均保留', async () => {
         ['harness_expert_tasks'],
         ['harness_host_ownership'],
         ['harness_items'],
+        ['harness_job_events'],
+        ['harness_jobs'],
         ['harness_model_attempts'],
         ['harness_threads'],
         ['harness_tool_approvals'],
         ['harness_tool_invocations'],
         ['harness_tool_observations'],
         ['harness_turns'],
+        ['harness_workflow_definitions'],
+        ['harness_workflow_nodes'],
+        ['harness_workflow_runs'],
       ])
       first.db.exec(
         `INSERT INTO harness_threads VALUES ('p', 't', 0, 'root', 0, 0, NULL, '{}')`,
@@ -388,6 +393,354 @@ test('版本 8 升级逐 Thread 和投影版本轮转旧检查点，所有原事
     connection.close()
   }
 })
+
+test('迁移 v12 数据库时保留原 Thread 并追加 Job 表', async () => {
+  const connection = await openSqliteConnection(memory)
+  try {
+    const { db } = connection
+    for (const migration of harnessMigrations.slice(0, 12))
+      for (const statement of migration.split('--> statement-breakpoint'))
+        db.query(statement).run()
+    db.exec('PRAGMA application_id = 0x47485354; PRAGMA user_version = 12')
+    db.exec(`
+      INSERT INTO harness_threads
+        (profile_id, thread_id, archived, origin_kind, updated_at, through_seq, thread_json)
+      VALUES ('p', 'existing', 0, 'root', 0, 0, '{}')
+    `)
+    migrateSqliteStorage(connection)
+    expect(readHeader(connection).user_version).toBe(latestVersion)
+    expect(
+      db.query('SELECT profile_id, thread_id FROM harness_threads').values(),
+    ).toEqual([['p', 'existing']])
+    expect(db.query('SELECT * FROM harness_jobs').all()).toEqual([])
+    expect(db.query('SELECT * FROM harness_job_events').all()).toEqual([])
+    expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+  } finally {
+    connection.close()
+  }
+})
+
+test('迁移 v13 时保留 Agent Job 原检查点并建立 Workflow 仓储', async () => {
+  const connection = await openSqliteConnection(memory)
+  try {
+    const { db } = connection
+    for (const migration of harnessMigrations.slice(0, 13))
+      for (const statement of migration.split('--> statement-breakpoint'))
+        db.query(statement).run()
+    db.exec(`
+      PRAGMA application_id = 0x47485354;
+      PRAGMA user_version = 13;
+      BEGIN;
+      INSERT INTO harness_threads VALUES ('p', 't', 0, 'root', 0, 0, NULL, '{}');
+      INSERT INTO harness_jobs
+        (profile_id, subject_id, job_id, job_request_id, thread_id, turn_request_id,
+         request_json, priority, status, eligible_at, seq, created_at, updated_at)
+      VALUES ('p', 's', 'job', 'request', 't', 'turn-key', '{}', 0, 'queued', 0, 1, 'now', 'now');
+      INSERT INTO harness_job_events VALUES ('p', 'job', 1, 'job-event', '{}');
+      COMMIT;
+    `)
+    migrateSqliteStorage(connection)
+    expect(readHeader(connection).user_version).toBe(latestVersion)
+    expect(
+      db.query('SELECT job_id, status FROM harness_jobs').values(),
+    ).toEqual([['job', 'queued']])
+    expect(
+      db.query('SELECT event_id FROM harness_job_events').values(),
+    ).toEqual([['job-event']])
+    expect(db.query('SELECT * FROM harness_workflow_runs').all()).toEqual([])
+    expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+  } finally {
+    connection.close()
+  }
+})
+
+test.each([14, 19] as const)(
+  '迁移 v%s 保留单节点运行、Job 认领及原事件水位',
+  async (version) => {
+    const connection = await openSqliteConnection(memory)
+    try {
+      const { db } = connection
+      for (const migration of harnessMigrations.slice(0, version))
+        for (const statement of migration.split('--> statement-breakpoint'))
+          db.query(statement).run()
+      db.exec(`
+      PRAGMA application_id = 0x47485354;
+      PRAGMA user_version = ${version};
+      BEGIN;
+      INSERT INTO harness_threads VALUES ('p', 't', 0, 'root', 0, 0, NULL, '{}');
+      INSERT INTO harness_jobs
+        (profile_id, subject_id, job_id, job_request_id, thread_id, turn_request_id,
+         request_json, priority, status, claim_token, eligible_at, seq, created_at, updated_at)
+      VALUES ('p', 's', 'job', 'workflow:run:head', 't', 'turn-key', '{}', 0, 'claimed', 'original-claim', 0, 1, 'now', 'now');
+      INSERT INTO harness_job_events VALUES ('p', 'job', 1, 'job-event', '{}');
+      INSERT INTO harness_workflow_definitions VALUES ('p', 's', 'flow', 'r1', '{}');
+      INSERT INTO harness_workflow_runs (profile_id, subject_id, thread_id, run_id, request_id, workflow_id, revision, node_id, created_at)
+      VALUES ('p', 's', 't', 'run', 'request', 'flow', 'r1', 'head', 'now');
+      INSERT INTO harness_workflow_nodes (profile_id, subject_id, thread_id, run_id, node_id, job_id, job_request_id${version === 19 ? ', job_thread_id' : ''})
+      VALUES ('p', 's', 't', 'run', 'head', 'job', 'workflow:run:head'${version === 19 ? ", 't'" : ''});
+      COMMIT;
+    `)
+      migrateSqliteStorage(connection)
+      expect(readHeader(connection).user_version).toBe(latestVersion)
+      expect(
+        db
+          .query(
+            'SELECT run_id, request_id, revision, node_id FROM harness_workflow_runs',
+          )
+          .values(),
+      ).toEqual([['run', 'request', 'r1', 'head']])
+      expect(
+        db
+          .query(
+            'SELECT position, job_id, source_item_id FROM harness_workflow_nodes',
+          )
+          .all(),
+      ).toEqual([{ position: 0n, job_id: 'job', source_item_id: null }])
+      expect(
+        db.query('SELECT job_id, seq FROM harness_job_events').values(),
+      ).toEqual([['job', 1n]])
+      expect(
+        db
+          .query(
+            'SELECT kind, status, claim_token, turn_request_id, workflow_run_id FROM harness_jobs',
+          )
+          .get(),
+      ).toEqual({
+        kind: 'agent',
+        status: 'claimed',
+        claim_token: 'original-claim',
+        turn_request_id: 'turn-key',
+        workflow_run_id: null,
+      })
+      expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+    } finally {
+      connection.close()
+    }
+  },
+)
+
+test('迁移 v15 保留顺序 Workflow 的取消标记和第二节点输入检查点', async () => {
+  const connection = await openSqliteConnection(memory)
+  try {
+    const { db } = connection
+    for (const migration of harnessMigrations.slice(0, 15))
+      for (const statement of migration.split('--> statement-breakpoint'))
+        db.query(statement).run()
+    db.exec(`
+      PRAGMA application_id = 0x47485354;
+      PRAGMA user_version = 15;
+      BEGIN;
+      INSERT INTO harness_threads VALUES ('p', 't', 0, 'root', 0, 0, NULL, '{}');
+      INSERT INTO harness_events VALUES ('p','t',1,'turn-created',1,'{}'),('p','t',2,'item-completed',1,'{}');
+      INSERT INTO harness_turns VALUES ('p','t','first-turn','first-request',1,'completed','{}');
+      INSERT INTO harness_items
+        (profile_id, thread_id, item_id, turn_id, created_seq, last_seq, item_json)
+      VALUES ('p','t','first-item','first-turn',2,2,'{}');
+      INSERT INTO harness_jobs
+        (profile_id, subject_id, job_id, job_request_id, thread_id, turn_request_id,
+         turn_id, request_json, priority, status, eligible_at, seq, created_at, updated_at)
+      VALUES
+        ('p','s','first-job','workflow:run:head','t','first-request','first-turn','{}',0,'completed',0,3,'now','now'),
+        ('p','s','next-job','workflow:run:tail','t','next-request',NULL,'{}',0,'cancelled',0,1,'now','now');
+      INSERT INTO harness_job_events VALUES
+        ('p','first-job',3,'first-job-event','{}'),('p','next-job',1,'next-job-event','{}');
+      INSERT INTO harness_workflow_definitions VALUES ('p','s','flow','r1','{}');
+      INSERT INTO harness_workflow_runs VALUES ('p','s','t','run','request','flow','r1','head','now',1);
+      INSERT INTO harness_workflow_nodes
+        (profile_id,subject_id,thread_id,run_id,node_id,position,job_id,job_request_id,
+         source_job_seq,source_turn_id,source_item_id,source_item_seq)
+      VALUES
+        ('p','s','t','run','head',0,'first-job','workflow:run:head',NULL,NULL,NULL,NULL),
+        ('p','s','t','run','tail',1,'next-job','workflow:run:tail',3,'first-turn','first-item',2);
+      COMMIT;
+    `)
+    migrateSqliteStorage(connection)
+    expect(readHeader(connection).user_version).toBe(latestVersion)
+    expect(
+      db.query('SELECT cancel_requested FROM harness_workflow_runs').values(),
+    ).toEqual([[1n]])
+    expect(
+      db
+        .query<
+          {
+            kind: string
+            job_id: string
+            turn_id: string | null
+            turn_request_id: string | null
+            source_job_seq: bigint | null
+            source_turn_id: string | null
+            source_item_id: string | null
+            source_item_seq: bigint | null
+          },
+          []
+        >(`
+      SELECT kind,job_id,turn_id,turn_request_id,source_job_seq,source_turn_id,source_item_id,source_item_seq
+      FROM harness_workflow_nodes ORDER BY position
+    `)
+        .all(),
+    ).toEqual([
+      {
+        kind: 'agent',
+        job_id: 'first-job',
+        turn_id: null,
+        turn_request_id: null,
+        source_job_seq: null,
+        source_turn_id: null,
+        source_item_id: null,
+        source_item_seq: null,
+      },
+      {
+        kind: 'agent',
+        job_id: 'next-job',
+        turn_id: null,
+        turn_request_id: null,
+        source_job_seq: 3n,
+        source_turn_id: 'first-turn',
+        source_item_id: 'first-item',
+        source_item_seq: 2n,
+      },
+    ])
+    expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+  } finally {
+    connection.close()
+  }
+})
+
+test('迁移 v16 为原单工具节点保留实际 Thread 和 Turn', async () => {
+  const connection = await openSqliteConnection(memory)
+  try {
+    const { db } = connection
+    for (const migration of harnessMigrations.slice(0, 16))
+      for (const statement of migration.split('--> statement-breakpoint'))
+        db.query(statement).run()
+    db.exec(`
+      PRAGMA application_id = 0x47485354;
+      PRAGMA user_version = 16;
+      BEGIN;
+      INSERT INTO harness_threads VALUES ('p','t',0,'root',0,0,NULL,'{}');
+      INSERT INTO harness_events VALUES ('p','t',1,'tool-created',1,'{}');
+      INSERT INTO harness_turns VALUES ('p','t','tool-turn','workflow-tool:run:tool',1,'completed','{}');
+      INSERT INTO harness_workflow_definitions VALUES ('p','s','flow','r1','{}');
+      INSERT INTO harness_workflow_runs VALUES ('p','s','t','run','request','flow','r1','tool','now',1);
+      INSERT INTO harness_workflow_nodes
+        (profile_id,subject_id,thread_id,run_id,node_id,position,kind,turn_id,turn_request_id)
+      VALUES ('p','s','t','run','tool',0,'tool-task','tool-turn','workflow-tool:run:tool');
+      COMMIT;
+    `)
+    migrateSqliteStorage(connection)
+    expect(readHeader(connection).user_version).toBe(latestVersion)
+    expect(
+      db
+        .query(`
+      SELECT thread_id, tool_thread_id, turn_id, turn_request_id
+      FROM harness_workflow_nodes WHERE kind = 'tool-task'
+    `)
+        .values(),
+    ).toEqual([['t', 't', 'tool-turn', 'workflow-tool:run:tool']])
+    expect(
+      db.query('SELECT cancel_requested FROM harness_workflow_runs').values(),
+    ).toEqual([[1n]])
+    expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+  } finally {
+    connection.close()
+  }
+})
+
+test.each([null, 'matched', 'not_matched'] as const)(
+  '迁移 v17/v18 保留跨 Thread 工具关联、检查点与条件结果 %s',
+  async (condition) => {
+    const connection = await openSqliteConnection(memory)
+    try {
+      const { db } = connection
+      for (const migration of harnessMigrations.slice(0, 17))
+        for (const statement of migration.split('--> statement-breakpoint'))
+          db.query(statement).run()
+      db.exec(`
+      PRAGMA application_id = 0x47485354;
+      PRAGMA user_version = 17;
+      BEGIN;
+      INSERT INTO harness_threads VALUES ('p','source',0,'root',0,0,NULL,'{}'),('p','tool',0,'root',0,0,NULL,'{}');
+      INSERT INTO harness_events VALUES
+        ('p','source',1,'agent-created',1,'{}'),
+        ('p','source',2,'agent-output',1,'{}'),
+        ('p','tool',1,'tool-created',1,'{}');
+      INSERT INTO harness_turns VALUES
+        ('p','source','agent-turn','agent-request',1,'completed','{}'),
+        ('p','tool','tool-turn','workflow-tool:run:tail',1,'completed','{}');
+      INSERT INTO harness_items
+        (profile_id,thread_id,item_id,turn_id,created_seq,last_seq,item_json)
+      VALUES ('p','source','agent-item','agent-turn',2,2,'{}');
+      INSERT INTO harness_jobs
+        (profile_id,subject_id,job_id,job_request_id,thread_id,turn_request_id,
+         turn_id,request_json,priority,status,eligible_at,seq,created_at,updated_at)
+      VALUES ('p','s','agent-job','workflow:run:head','source','agent-request',
+        'agent-turn','{}',0,'completed',0,3,'now','now');
+      INSERT INTO harness_job_events VALUES ('p','agent-job',3,'agent-job-event','{}');
+      INSERT INTO harness_workflow_definitions VALUES ('p','s','flow','r1','{}');
+      INSERT INTO harness_workflow_runs VALUES ('p','s','source','run','request','flow','r1','head','now',0);
+      INSERT INTO harness_workflow_nodes
+        (profile_id,subject_id,thread_id,run_id,node_id,position,job_id,job_request_id,kind,
+         tool_thread_id,turn_id,turn_request_id,source_job_seq,source_turn_id,source_item_id,source_item_seq)
+      VALUES
+        ('p','s','source','run','head',0,'agent-job','workflow:run:head','agent',NULL,NULL,NULL,NULL,NULL,NULL,NULL),
+        ('p','s','source','run','tail',1,NULL,NULL,'tool-task','tool','tool-turn','workflow-tool:run:tail',
+         3,'agent-turn','agent-item',2);
+      COMMIT;
+    `)
+      if (condition) {
+        const migration = harnessMigrations[17]
+        if (!migration) throw new Error('缺少 v18 迁移')
+        db.exec('BEGIN')
+        for (const statement of migration.split('--> statement-breakpoint'))
+          db.query(statement).run()
+        db.query(`
+        UPDATE harness_workflow_nodes SET condition_result = ?, turn_id = ? WHERE position = 1
+      `).run(condition, condition === 'matched' ? 'tool-turn' : null)
+        db.exec('PRAGMA user_version = 18; COMMIT')
+      }
+      migrateSqliteStorage(connection)
+      expect(readHeader(connection).user_version).toBe(latestVersion)
+      const tool = db.query(`
+      SELECT thread_id, tool_thread_id, turn_id, condition_result, source_job_seq, source_turn_id, source_item_id, source_item_seq
+        FROM harness_workflow_nodes WHERE position = 1
+    `)
+      expect(tool.get()).toEqual({
+        thread_id: 'source',
+        tool_thread_id: 'tool',
+        turn_id: condition === 'not_matched' ? null : 'tool-turn',
+        condition_result: condition,
+        source_job_seq: 3n,
+        source_turn_id: 'agent-turn',
+        source_item_id: 'agent-item',
+        source_item_seq: 2n,
+      })
+      expect(() =>
+        db
+          .query(
+            'UPDATE harness_workflow_nodes SET condition_result = ? WHERE position = 1',
+          )
+          .run(condition === 'not_matched' ? 'matched' : 'not_matched'),
+      ).toThrow()
+      expect(
+        db
+          .query(
+            'SELECT job_thread_id, job_id FROM harness_workflow_nodes WHERE position = 0',
+          )
+          .get(),
+      ).toEqual({ job_thread_id: 'source', job_id: 'agent-job' })
+      expect(() =>
+        db
+          .query(
+            "UPDATE harness_workflow_nodes SET condition_result = 'matched' WHERE position = 0",
+          )
+          .run(),
+      ).toThrow()
+      expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+    } finally {
+      connection.close()
+    }
+  },
+)
 
 test('v9 工具、原审批、占用与逐版本效果外键随来源迁移，非法来源整批回滚', async () => {
   await withSqliteFile(async (path) => {

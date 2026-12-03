@@ -2067,7 +2067,7 @@ P4 基础插件装配通过。可信 Base 声明固定必装 Core 插件入口�
 | PR-09 环境与凭据服务 | sandbox/subprocess/fs/credentials 的实际服务与后端接口 | 范围、撤权、取消、输出限制和清理通过；真实 OS 隔离另于 PR-15 验收 |
 | PR-10 模型与能力连接 | 模型目录、Skill、MCP、A2A experts、贡献目录及诊断导出 | 统一 Executor/上下文/凭据，动态目录、脱敏/限额和故障隔离通过 |
 | PR-11 Preset 与 Subagent | Preset 解析、两份 Agent 定义、LocalDelegationService/ACP | 单层串行、懒实例、父子预算/授权/审批/取消与恢复通过。 [Preset 首片实测](#pr-11-preset-acceptance) · [产品委派实测](#pr-11-delegate-agent-acceptance) · [Browser 懒实例与 Tab 租约实测](#pr-11-browser-lease-acceptance) · [ACP 单轮实测](#pr-11-acp-stdio-acceptance) |
-| PR-12 Jobs 与 Workflow | 持久任务队列、handler、Workflow/Node 模型、Agent/ToolTask 节点 | 幂等/变量/条件/检查点、槽位不死锁、未知副作用不重试通过 |
+| PR-12 Jobs 与 Workflow | 持久任务队列、handler、Workflow/Node 模型、Agent/ToolTask 节点 | 幂等/变量/条件/检查点、槽位不死锁、未知副作用不重试通过。 [Jobs 首个切片设计](#pr-12-agent-job-design) · [Agent Job 实测](#pr-12-agent-job-acceptance) · [单节点 Workflow 实测](#pr-12-agent-workflow-acceptance) · [顺序双节点实测](#pr-12-sequential-workflow-acceptance) · [单工具 Turn 实测](#pr-12-tool-task-acceptance) · [单 ToolTask Workflow 实测](#pr-12-tool-workflow-acceptance) · [Agent → ToolTask 实测](#pr-12-mixed-workflow-acceptance) · [单条件推进实测](#pr-12-workflow-condition-acceptance) · [ToolTask → Agent 实测](#pr-12-tool-agent-workflow-acceptance) · [单 Agent Workflow Job 实测](#pr-12-workflow-job-acceptance) · [顺序双 Agent Workflow Job 实测](#pr-12-sequential-workflow-job-acceptance) |
 | PR-13 Goal / Plan / Interaction | 目标、版本计划、用户提问/回答、确认后任务提交 | 成功条件/预算、真实进度、revision/授权、重连/取消通过 |
 | PR-14 宿主 IPC | Chromium manager/launcher 接新 Host、私有握手和通道 | 新二进制双向通信/退出、stdout 协议纯净、句柄回收通过 |
 | PR-15 Native / OS 隔离 | Gateway、Profile grants、真实 sandbox/进程/文件后端 | Windows Browser 任务、实际隔离/撤权/导航竞态、旁路收口通过 |
@@ -2226,6 +2226,167 @@ Browser 专项使用可控 Tab 后端，22 项通过，含基础策略显式撤�
 Windows 独立验收从临时部署目录使用各自 exe 启动真实 ACP 测试进程，核对退出及 SQLite owner 交接。静态 356 个模块且 Cordis 为 0，Cordis 380 个模块且 Cordis 为 8。协议、事件、投影为 1，SQLite 迁移为 12。ACP 使用 `trusted-local` 直接子进程，持久会话、审批桥、工具观测与 Windows 进程树隔离随后分别验收。 [独立产物验收](packages/harness/storage/tests/acceptance/verify-host.ts)
 
 `bun run test:harness` 通过 23 个包的类型检查、135 个测试文件和 3,792 项用例。最终专项复验 ACP 与 subprocess 共 30 项，Windows 独立双装配复验通过。
+
+<a id="pr-12-agent-job-design"></a>
+
+#### PR-12 首个切片设计：持久 Agent Job 驱动一个 Core Turn
+
+以本仓库 `9222b91c` 为核对基线。当前 Harness 已有 Profile 授权、Preset 与模型版本绑定、Turn 幂等接纳、执行退出监督以及 SQLite 启动恢复。PR-12 先交付 Jobs 的最小可运行链路。可信 Host 对同 Profile 内已存在且可启动的 Native Loop 根 Thread 提交一个 Agent Job。首片选择单派发槽和明确的 Profile 排队上限，提供内部提交、读取和取消入口。公开 Jobs RPC、Workflow、ToolTask 和 Schedule 另列切片。 [Core 接线](packages/harness/core/src/create-harness-core.ts) · [现有 Turn 接纳](packages/harness/core/src/runtime/turn-admission.ts)
+
+每次提交按 `(profileId, jobRequestId)` 去重，复核调用者及目标访问授权。同一请求返回原 Job 凭据，变更规范输入则冲突。队列按优先级及稳定入队次序选取当前可派发记录，认领事务同时核对状态、容量和 Host owner。给每个 Job 固定一个内部 Turn 请求键。Core 在原接纳事务中确认当前认领、取消状态和授权，暂存 Turn 接纳，再写入同 Profile 的 Job 与 Thread/Turn 关联及 Job 领域事件。提交确认后由同一 TurnController 执行。Job 存储其业务状态及结果引用，Turn 的终态和副作用结果继续从 Core 持久事实读取。 [接纳事实](packages/harness/core/src/persistence/admission-facts.ts) · [SQLite 事务](packages/harness/storage/src/sqlite/unit-of-work.ts)
+
+先提交取消的未接纳 Job 可以直接收尾。已经接纳的 Job 通过原 Turn 的中断流程停止，确认退出和持久终态后释放槽位。等待方超时只解除观察。提交确认丢失时按原 Job/认领/Turn 请求身份读取核对。启动顺序为确认旧 Host 已退出、完成 Core 恢复、核对旧认领与关联，最后开放派发。有正面证据表明未接纳且无取消的认领才可重新排队。已关联 Turn 的 Job 从原终态收尾，提交或副作用仍未知时保留待核对状态。 [Core 恢复](packages/harness/core/src/recovery/startup-recovery.ts) · [提交核对](packages/harness/core/src/persistence/commit-reconciliation.ts)
+
+##### 拟新增 TS
+
+下列路径相对于 `packages/harness/`，文件名是实施建议。
+
+| 路径 | 职责 |
+| --- | --- |
+| `protocol/src/domain/job.ts`、`protocol/src/events/domain.ts` | 定义 Job 请求、凭据、投影和独立领域事件的 DTO/Schema。Job 事件按 `profileId + aggregateType + aggregateId` 分配 seq。 |
+| `jobs/src/api.ts`、`jobs/src/service.ts` | 定义可信 Host 使用的 Jobs API 和注入端口。执行提交校验、幂等查重、授权读取、取消及 Job 终态映射。 |
+| `jobs/src/queue/dispatch.ts` | 在有界槽位下认领已提交 Job，调用受信 handler，监督在途任务和唤醒。目标 Thread 暂忙时有界等待，释放本次派发占用。 |
+| `jobs/src/registry/agent-handler.ts` | 注册唯一首片任务类型，将已认领任务交给 Core 内部接纳，按确切 Turn 身份读取结算或请求中断。 |
+| `jobs/src/lifecycle/recovery.ts` | 核对原认领、接纳凭据和 Turn 结算，以已有事实恢复 Job 投影。 |
+| `core-api/src/ports/job-execution.ts` | 约定窄的内部 Job→Turn 接纳输入与凭据，携带 jobId、认领身份和稳定请求键。Jobs 与 Core 通过注入连接。 |
+| `storage/src/sqlite/repositories/job-repository.ts` | 按 Profile/授权存取任务与独立领域事件，使用条件写认领、取消、绑定和结算。同步追加领域事件与更新 Job 投影。 |
+| `boot/src/factories/jobs.ts` | 构造共享 Jobs 实例，注册 Agent handler，注入授权、仓储和 Core 内部接纳端口。 |
+| `storage/tests/integration/jobs-sqlite.test.ts` | 用现有静态/Cordis 和 SQLite 测试设施覆盖正常路径、竞态、提交确认丢失及重启。 |
+
+##### 现有 TS 接线
+
+| 路径 | 复用或改动 |
+| --- | --- |
+| [`core-api/src/ports/persistence.ts`](packages/harness/core-api/src/ports/persistence.ts) | 加入 Job 读写和关联所需的窄事务端口。领域事件通过独立读取端口消费，复用同一工作单元。 |
+| [`core/src/runtime/turn-admission.ts`](packages/harness/core/src/runtime/turn-admission.ts) · [`core/src/runtime/turn-controller.ts`](packages/harness/core/src/runtime/turn-controller.ts) · [`core/src/create-harness-core.ts`](packages/harness/core/src/create-harness-core.ts) | 接入可信 Job 入口。复用授权及配置解析、接纳事务、唯一 Turn owner、派发前检查与退出监督。将内部能力从 Core owner 提供给 boot。 |
+| [`core/src/persistence/admission-facts.ts`](packages/harness/core/src/persistence/admission-facts.ts) · [`core/src/persistence/commit-reconciliation.ts`](packages/harness/core/src/persistence/commit-reconciliation.ts) | 复用原子暂存与只读核对逻辑。Job 路径的核对含原请求凭据及真实 Job/Turn 关联。 |
+| [`storage/src/sqlite/repository-views.ts`](packages/harness/storage/src/sqlite/repository-views.ts) · [`storage/src/sqlite/validate-commit.ts`](packages/harness/storage/src/sqlite/validate-commit.ts) · [`storage/src/migrations/manifest.ts`](packages/harness/storage/src/migrations/manifest.ts) | 装配仓储，核对授权、绑定及事实一致性，追加 SQLite 迁移 13。迁移新增 Job/领域事件表和幂等约束、同 Profile 复合外键及认领索引。 |
+| [`boot/src/core-bootstrap.ts`](packages/harness/boot/src/core-bootstrap.ts) | 在共同装配中接入 Jobs 的启动、停止接纳、Core 中断及 Job 收尾，关闭 SQLite 前确认排空。 |
+| [`storage/tests/migrations.test.ts`](packages/harness/storage/tests/migrations.test.ts) · [`storage/tests/integration/diagnostics-read-sqlite.test.ts`](packages/harness/storage/tests/integration/diagnostics-read-sqlite.test.ts) · [`storage/tests/integration/plugin-catalog-sqlite.test.ts`](packages/harness/storage/tests/integration/plugin-catalog-sqlite.test.ts) | 验证迁移 12→13 并保留原记录。后两项当前硬编码版本 12，随迁移更新断言。 |
+
+直接复用 RuntimeFacade 的读 Turn/中断入口、Thread 提交通知、Core 启动恢复、Native Loop、ToolExecutor 和 Cordis 共用装配。公开 `turn/start` 的 Schema 只有 Thread、幂等键、输入和预算，因此 Job 来源通过可信内部参数和持久关联表达。 [RuntimeFacade](packages/harness/core-api/src/runtime-facade.ts) · [Thread 通知](packages/harness/core/src/runtime/thread-service.ts) · [启动恢复](packages/harness/boot/src/lifecycle/startup-recovery.ts) · [Native Loop](packages/harness/core/src/drivers/native-loop-driver.ts) · [ToolExecutor](packages/harness/core/src/tools/tool-executor.ts) · [Cordis 装配](packages/harness/boot/src/plugin-bootstrap.ts)
+
+可控进程退出及事务失败注入沿用 SQLite 故障测试设施。新包加入受影响套件映射及对应测试。 [故障测试设施](packages/harness/storage/tests/fixtures/sqlite-crash-process.ts) · [`ci/affected-suites.ts`](ci/affected-suites.ts) · [`ci/affected-suites.test.ts`](ci/affected-suites.test.ts)
+
+##### 上游复用与差异
+
+审阅的本地 HEAD 为 DeepSeek Harness `ce7073d51254c26cd63b22a60835b8f948deb447` 和 Codex `c9750d7f50052b29f53def02b5cf2160ae49a3d9`。
+
+| 上游源码 | 拟复用 | 差异 |
+| --- | --- | --- |
+| DeepSeek `packages/jobs/jobs-local/src/index.ts` 中的 `activeJobCount`、`killJob`、`waitJob`、`settle`，以及 `packages/jobs/jobs/src/types.ts`、`view.ts` | R+E。参考状态投影，提取适用的取消占槽、等待者清理、终态只结算一次的逻辑与测试意图。对应 `jobs/src/service.ts` 和 `queue/dispatch.ts`。 | 上游 `start` 先调用生产者，再登记到内存 Map，授权与销毁绑定 Session/Agent。目标先提交 SQLite 记录，再派发已注册 handler。等待和取消借用 Core 的持久终态与退出语义，结果可按授权反复读。 |
+| DeepSeek `packages/jobs/jobs-local/src/events.ts`、`pump.ts`、`ring.ts` 和 `packages/jobs/tool-jobs/src/index.ts` | 保留为输出、工具交互和通知的后续候选，首片结果由 Core Item/Turn 引用提供。 | 上游提供作用域事件、输出环及模型侧 `job_*` 控制。本切片的最小事件是可恢复的 Job 领域事实。 |
+| Codex `codex-rs/state/src/runtime/memories.rs` 中的 `try_claim_stage1_job`、`mark_stage1_job_succeeded`，以及 `codex-rs/state/memory_migrations/0001_memories.sql` | E+A。将事务内容量判断、条件认领、按状态和 owner token 结算的 SQL 模式适配到 `job-repository.ts`。复用 BrowserOS 自有工作单元管理事务。 | 上游是记忆处理作业，允许按租约过期、输入水位和重试预算重新认领。目标使用 Host owner 与原认领身份，经 Core 核对后恢复。时间经过本身不足以重派可能有副作用的 Job。 |
+
+验收迁移 DeepSeek `packages/jobs/jobs-local/tests/jobs.spec.ts` 中取消仍占槽、观察超时保留运行、完成/取消竞态等用例，以及 Codex `memories.rs` 中同任务并发认领和容量保护场景。补充同键同请求/变更冲突、跨 Profile、撤权零派发、认领后未接纳、已接纳未回执、运行中硬退出、Turn 已结算但 Job 未投影，以及未知工具副作用零重派。实际提取源码时按 15.9 节登记基线、文件散列、符号、依赖、差异和测试映射。
+
+<a id="pr-12-agent-job-acceptance"></a>
+
+#### 2026-12-03 PR-12 持久 Agent Job 首片
+
+可信 Host 通过 `CoreBootstrapOptions.jobs` 显式配置授权及容量。就绪后从 `HostLifecycle.jobs` 取得 `submit`、`read`、`readEvents`、`cancel`。一个 Host 派发槽驱动同 Profile 已有 Native Loop 根 Thread。Job 与 Turn 接纳在同一 SQLite 事务提交，领域事件使用独立序号。Worker 在提交后唤醒，轮询持久快照并按原 Turn 的终态收尾。维护访问按原主体和 Thread 复核，执行继续由 Core 独立检查实际派发授权。 [Jobs 服务](packages/harness/jobs/src/service.ts) · [Host 入口](packages/harness/boot/src/lifecycle/host-runtime.ts) · [SQLite 迁移 13](packages/harness/storage/src/migrations/0013-agent-jobs.sql)
+
+静态和 Cordis 的 20 项联调覆盖并发幂等、优先级、撤权零派发、取消前零 Turn、取消后按原执行退出以及四个硬退出边界。独立 SQLite 连接验证认领后无接纳的任务可恢复，原接纳确认丢失和工具已派发的任务保留原执行且零重派，已结算 Turn 可补记原 Job 投影。Windows 两种独立 Host 通过 C6 回归。另将 Jobs 故障夹具编译为 Windows exe，两种装配均在新 SQLite 文件里验证已持久关联的原 Turn 完成。 [双装配联调](packages/harness/storage/tests/integration/jobs-sqlite.test.ts) · [上游符号、哈希与差异](vendor/deepseek-harness/UPSTREAM.json)
+
+`bun run test:harness` 完成 24 个包的类型检查，136 个文件的 3,813 项用例全部通过。受影响套件映射的 18 项用例通过。
+
+<a id="pr-12-agent-workflow-acceptance"></a>
+
+#### 2026-12-03 PR-12 单 Agent 节点 Workflow
+
+启用 Jobs 的可信 Host 就绪后，从 `HostLifecycle.workflows` 取得 `submit`、`read`、`cancel`。首片提交一份单 Agent 节点的声明式定义，并引用同 Profile 下已有的 Native Loop 根 Thread。定义版本在 Profile 和主体内固定。SQLite 迁移 14 保存定义、WorkflowRun 和 NodeRun 关联。提交在同一事务写入原 Job、Job 事件及 Workflow 记录，复合外键和事务内的 Job 输入校验固定目标。相同请求返回原凭据，变更请求或占用定义版本时整笔回滚。 [Workflow 服务](packages/harness/workflow/src/service.ts) · [Workflow 仓储](packages/harness/storage/src/sqlite/repositories/workflow-repository.ts) · [迁移 14](packages/harness/storage/src/migrations/0014-agent-workflows.sql)
+
+单节点投影读取原 Job 的持久检查点 `jobSeq` 和 `turnId`。Workflow 通过已有 Jobs 授权与队列接纳 Agent Job，由现有 Core 执行。Job 单独取得唯一派发槽。取消沿原关联传递给 Jobs，运行节点等原 Turn 退出后反映终态。启动先恢复 Core 和 Jobs，Workflow 继续引用同一个 Job 检查点。此切片的定义覆盖单 Agent 节点。 [双装配接线](packages/harness/boot/src/factories/jobs.ts)
+
+静态和 Cordis 的 12 项 Workflow 联调覆盖唯一槽、版本升级、幂等请求、事务回滚、容量和取消，以及三个硬退出边界。原提交确认丢失时恢复唯一排队 Job，工具效果未确认时保留原执行并零重派，已终结的节点在新 Host 直接读回原 Turn。Windows 独立 Host 通过 SQLite 14 的 C6 回归。另将 Workflow 夹具编译为 Windows exe，两种装配均验证一个持久节点关联一个已完成的 Job 和 Turn。DeepSeek PTC 的子运行身份、结果与取消行为以及 Codex 的事务组合和版本检查已记录到复用清单。 [联调测试](packages/harness/storage/tests/integration/workflow-sqlite.test.ts) · [上游哈希与差异](vendor/deepseek-harness/UPSTREAM.json)
+
+`bun run test:harness` 完成 25 个包的类型检查，137 个文件的 3,826 项用例全部通过。受影响套件映射的 18 项用例通过。
+
+<a id="pr-12-sequential-workflow-acceptance"></a>
+
+#### 2026-12-03 PR-12 顺序双 Agent 节点 Workflow
+
+可信 Host 可提交含两个 Agent 节点的顺序定义。两个节点使用同 Profile 下已有的 Native Loop 根 Thread。第一节点成功结算后，推进器按原主体重新核对第二节点的提交权限，读取原 Turn 最后一条已完成的公开助手文本，并以 `assistantText` 数据追加到第二节点输入。原 Job 序号、Turn ID 和助手 Item 水位与第二个 Job 同事务提交。两个 Agent Job 走现有唯一派发槽。 [使用契约](packages/harness/workflow/README.md) · [推进](packages/harness/workflow/src/continuations.ts) · [SQLite 仓储](packages/harness/storage/src/sqlite/repositories/workflow-repository.ts)
+
+第一节点失败、取消或以未知结果中断时，第二节点保持未入队。取消和第二节点接纳通过同一 SQLite 写事务裁决。第二节点已接纳时，取消沿其原 Job 和 Turn 传播。SQLite 迁移 15 保留既有单节点定义、运行、节点及原 Job 水位。 [迁移 15](packages/harness/storage/src/migrations/0015-sequential-workflows.sql) · [迁移测试](packages/harness/storage/tests/migrations.test.ts)
+
+静态和 Cordis 的 16 项顺序 Workflow 联调覆盖输入绑定、撤权、缺失文本、取消和三个硬退出边界。第一节点完成但第二节点未入队时，恢复从原 Item 继续推进。第二节点已提交且回执丢失时，恢复继续同一个 Job。第一节点工具结果未知时，保留原执行且第二节点零派发。Windows C6 回归通过 SQLite 15，独立编译夹具验证两种装配完成两个不同的 Turn，并正确保存第一节点的输入检查点。 [联调测试](packages/harness/storage/tests/integration/sequential-workflow-sqlite.test.ts) · [上游哈希与差异](vendor/deepseek-harness/UPSTREAM.json)
+
+`bun run test:harness` 完成 25 个包的类型检查，138 个文件的 3,843 项用例全部通过。受影响套件映射的 18 项用例通过。
+
+<a id="pr-12-tool-task-acceptance"></a>
+
+#### 2026-12-03 PR-12 ToolTaskDriver 单工具执行
+
+可信 Host 配置 `tools.toolTaskLimits`，并通过现有绑定与接纳计划为根 Thread 选择 `tool-task`。启动后可通过 `toolTasks.start` 传入主体、Thread、请求 ID、精确工具注册版本和 JSON 参数。Core 采用只读授权约束，启动一个 Turn，由统一 Executor 校验参数、记账、处理审批并核验当前派发权限。普通 `turn/start` 仍按文本驱动授权。Workflow 工具节点接线属于后续切片。 [Boot 装配](packages/harness/boot/src/core-bootstrap.ts) · [内部入口](packages/harness/core/src/runtime/tool-task.ts) · [Driver](packages/harness/core/src/drivers/tool-task-driver.ts)
+
+公开输入 Item 只展示工具名称。接纳记录保存规范 JSON 参数与精确注册引用的私有摘要，配合已持久化的请求预算核对重复提交。同一请求 ID 和内容返回原凭据，变更参数、注册版本或预算产生冲突。Host 重试应保留原始注册引用。取消沿原 Turn 和工具信号传播，待原工具退出后结算。硬退出后，启动恢复中断原 Turn 并保留已占用、观察未确认的账本证据。此切片沿用 SQLite 15。 [持久接纳](packages/harness/storage/src/sqlite/repositories/admission-repository.ts) · [启动恢复](packages/harness/boot/src/lifecycle/startup-recovery.ts)
+
+静态和 Cordis 的 12 项 SQLite 联调覆盖零模型请求、并发重复提交、审批拒绝及一次性批准、派发占用后的策略撤权、取消等待原工具退出，以及跨装配硬退出恢复。复用现有 Driver 监督与 ToolRun 收尾，并在复用清单记录 DeepSeek 工具管线和 Codex 任务及工具路由的适配差异。 [联调测试](packages/harness/storage/tests/integration/tool-task-sqlite.test.ts) · [上游哈希与差异](vendor/deepseek-harness/UPSTREAM.json)
+
+`bun run test:harness` 完成 25 个包的类型检查，139 个文件的 3,855 项用例全部通过。Windows C6 的静态和 Cordis 独立 Host 回归均通过。
+
+<a id="pr-12-tool-workflow-acceptance"></a>
+
+#### 2026-12-03 PR-12 持久 Workflow 单 ToolTask 节点
+
+可信 Host 可提交含一个 ToolTask 节点的版本化定义。在同 Profile 的 `tool-task` 根 Thread 上，节点按精确工具注册引用、JSON 参数及预算驱动一个只读 Core Turn。提交先持久化定义和待执行节点，推进器按原主体重新核对授权。Core 接纳事务检查原请求及取消状态，并同时写入接纳事实与节点的 `turnId`。节点直接投影原 Turn，结果由统一工具账本保存。 [Workflow 契约](packages/harness/workflow/README.md#tooltask-节点) · [推进](packages/harness/workflow/src/tool-node.ts) · [Core 接纳](packages/harness/core/src/runtime/turn-admission.ts)
+
+取消先提交时封闭原节点接纳。若接纳先提交，取消沿原 Turn 传播，结算等待实际工具退出。派发占用事务会核对持久取消标记。恢复已绑定节点时沿用原 Turn 和工具账本。接纳前失效的注册引用按 `tool-unavailable` 结算。迁移 16 保留原 Agent Workflow 的 Job 关联、取消标记及顺序检查点。 [SQLite 仓储](packages/harness/storage/src/sqlite/repositories/workflow-repository.ts) · [迁移 16](packages/harness/storage/src/migrations/0016-tool-workflows.sql)
+
+静态和 Cordis 的 14 项 SQLite 联调覆盖并发幂等、撤权、接纳前后取消，以及待接纳、Turn 提交回执丢失和派发已占用三个硬退出边界。Windows C6 的两种独立 Host 回归通过 SQLite 16。Codex 事务绑定与 DeepSeek 子运行释放的适配差异已登记。 [联调测试](packages/harness/storage/tests/integration/tool-workflow-sqlite.test.ts) · [上游哈希与差异](vendor/deepseek-harness/UPSTREAM.json)
+
+`bun run test:harness` 完成 25 个包的类型检查，140 个文件的 3,870 项用例全部通过。受影响套件映射的 18 项用例通过。
+
+<a id="pr-12-mixed-workflow-acceptance"></a>
+
+#### 2026-12-03 PR-12 顺序 Agent → ToolTask Workflow
+
+首 Agent 在 Native Loop 根 Thread 上产生结果。第二节点在同 Profile 的独立 `tool-task` 根 Thread 上运行，将原 Turn 最后一条已完成的助手文本注入固定 `assistantText` 参数。推进前复核源读取权和目标提交权，Core 接纳事务重新核对源 Job、Turn、Item 与取消标记，并同事务保存目标 `turnId` 和原输入检查点。首 Agent 的工具效果未知时，第二节点保持跳过，Workflow 投影为中断。 [Workflow 契约](packages/harness/workflow/README.md) · [仓储](packages/harness/storage/src/sqlite/repositories/workflow-repository.ts)
+
+SQLite 迁移 17 保留既有单工具绑定与 Agent 检查点。可信 Host 可使用稳定注册键在冷启动时恢复同一工具版本，工具仍按原作用域和当前策略进入统一 Executor。三处硬退出测试验证了第二节点未接纳时恢复原输出、回执丢失时定位原 Turn，以及工具已派发时保留原未确认结果。 [迁移 17](packages/harness/storage/src/migrations/0017-mixed-workflows.sql) · [稳定工具注册](packages/harness/core/src/tools/tool-registry.ts) · [联调测试](packages/harness/storage/tests/integration/mixed-workflow-sqlite.test.ts)
+
+静态和 Cordis 的 20 项混合 Workflow 联调全部通过。Windows C6 的双装配回归通过 SQLite 17。`bun run test:harness` 完成 25 个包的类型检查，141 个文件的 3,892 项用例全部通过。DeepSeek 顺序输出交接与 Codex 事务内身份复核的适配差异已登记。 [复用清单](vendor/deepseek-harness/UPSTREAM.json)
+
+<a id="pr-12-workflow-condition-acceptance"></a>
+
+#### 2026-12-03 PR-12 持久 Workflow 单条件推进
+
+顺序 `Agent → ToolTask` 的第二节点支持可选 `when`，将前序已完成的 `assistantText` 与固定值精确比较。匹配时沿用 Core 接纳事务，保存判定、输入检查点和目标 Turn。未匹配时在独立短事务重新核对检查点与取消状态，保存判定并跳过后续节点。Workflow 正常完成，目标 Thread 不创建 Turn。前序输入缺失或效果未知时沿用原失效语义。 [Workflow 契约](packages/harness/workflow/README.md) · [仓储](packages/harness/storage/src/sqlite/repositories/workflow-repository.ts)
+
+SQLite 18 保留原混合节点和检查点。16 项静态与 Cordis 联调覆盖匹配、未匹配、并发重复提交、取消抢先提交和冷启动恢复。硬退出测试验证未判定节点可从原 Item 继续、未匹配回执丢失可读回原判定，以及匹配回执丢失可定位原 Turn。Windows C6 双装配回归通过 SQLite 18。 [迁移 18](packages/harness/storage/src/migrations/0018-workflow-conditions.sql) · [联调测试](packages/harness/storage/tests/integration/workflow-conditions-sqlite.test.ts)
+
+`bun run test:harness` 完成 25 个包的类型检查，142 个文件的 3,909 项用例全部通过。受影响套件映射的 18 项用例通过。DeepSeek 顺序推进与 Codex 事务内复核的适配差异已登记。 [复用清单](vendor/deepseek-harness/UPSTREAM.json)
+
+<a id="pr-12-tool-agent-workflow-acceptance"></a>
+
+#### 2026-12-03 PR-12 顺序 ToolTask → Agent Workflow
+
+首节点复用 `tool-task` 根 Thread 上的单工具 Turn。推进器按原主体重查源 Thread 的读取权与目标 Thread 的提交权，从原工具调用账本读取已结算的 `modelContent`，并作为 JSON 文本追加到 Agent 输入。Agent Job 运行于同 Profile 的独立 Native Loop 根 Thread。SQLite 迁移 19 保留原条件结果与检查点，并让源 Turn、Invocation ID、Invocation Revision 和后续 Job 在同一事务提交。工具失败、取消或结果未知时，第二节点保持跳过。 [Workflow 契约](packages/harness/workflow/README.md#顺序-tooltask--agent) · [迁移 19](packages/harness/storage/src/migrations/0019-tool-agent-workflows.sql)
+
+复用现有 Jobs 入队、派发和恢复，参考 DeepSeek `WorkflowExecution.pipeline` 的顺序结果交接及 `agent` 的显式输入，参考 Codex `SqliteQueueStore::reorder` 在写事务内复核原记录身份。本地通过声明式节点、独立 Thread 授权与 SQLite 检查点表达这一过程。 [复用与差异清单](vendor/deepseek-harness/UPSTREAM.json) · [联调测试](packages/harness/storage/tests/integration/tool-agent-workflow-sqlite.test.ts)
+
+静态和 Cordis 的 22 项联调覆盖模型实际收到的输入、重复提交、权限撤销、取消以及三处硬退出边界。SQLite 18 升级用例验证匹配和未匹配判定及原检查点。`bun run test:harness` 通过 25 个包的类型检查和 143 个文件的 3,933 项测试。Windows C6 的双装配回归通过 SQLite 19。 [联调测试](packages/harness/storage/tests/integration/tool-agent-workflow-sqlite.test.ts) · [迁移测试](packages/harness/storage/tests/migrations.test.ts)
+
+<a id="pr-12-workflow-job-acceptance"></a>
+
+#### 2026-12-03 PR-12 持久 Workflow Job 单 Agent 节点
+
+可信 Host 通过 `Jobs.submit` 提交 `kind: 'workflow'` 的单 Agent 定义。父 Job 认领后重新核对原主体的提交权限，在同一 SQLite 事务中接纳 Workflow、写入父 Job 的 `workflowRunId`、释放父认领并入队节点的 Agent Job。父事件以原节点 Job 的持久终态结算，取消沿原关联传递到实际 Core Turn。迁移 20 保留原 Agent Job 认领、事件水位和 Workflow 关联。 [Jobs 契约](packages/harness/jobs/README.md#workflow-job) · [迁移 20](packages/harness/storage/src/migrations/0020-workflow-jobs.sql)
+
+复用现有 Jobs 队列、Workflow 接纳、Native Loop 和 Core 恢复。DeepSeek `startBackgroundRun` 提供父 Job 的结果映射及取消参考，Codex `mark_stage1_job_succeeded` 提供事务内核对认领并提交后续作业的参考。本地将父 Job 持久化后交接，子 Job 结算时同时提交父事件。 [来源与差异](vendor/deepseek-harness/UPSTREAM.json) · [联调测试](packages/harness/storage/tests/integration/workflow-job-sqlite.test.ts)
+
+静态和 Cordis 的 18 项联调覆盖容量为 1 的队列、重复提交、版本冲突、取消、撤权及四处硬退出边界。SQLite 19 升级用例验证原认领和事件水位。`bun run test:harness` 通过 25 个包的类型检查和 144 个文件的 3,952 项测试，Windows C6 双装配回归通过 SQLite 20。 [联调测试](packages/harness/storage/tests/integration/workflow-job-sqlite.test.ts) · [迁移测试](packages/harness/storage/tests/migrations.test.ts)
+
+<a id="pr-12-sequential-workflow-job-acceptance"></a>
+
+#### 2026-12-03 PR-12 持久 Workflow Job 顺序双 Agent 节点
+
+可信 Host 通过 `Jobs.submit` 提交 `kind: 'workflow'` 的现有顺序双 Agent 定义。父 Job 交接后，两个节点在同一 Native Loop 根 Thread 上先后取得唯一派发槽。第二节点沿用原助手 Item 与输入检查点。父 Job 等待整个 Workflow 的终态，父状态与决定该状态的节点结算、取消标记或推进失败同事务提交。沿用 SQLite 20 的关联与检查点。 [Jobs 契约](packages/harness/jobs/README.md#workflow-job) · [Job 仓储](packages/harness/storage/src/sqlite/repositories/job-repository.ts)
+
+两节点间取消会关闭第二节点的待接纳资格。第二 Job 已关联时，取消沿原关联传给第二 Turn 并等待退出。冷启动按已提交的首节点结果或原第二 Job 恢复，第二次入队回执丢失也沿用已提交的 Job 和检查点。复用现有 Agent 推进及恢复，参考 DeepSeek 的整次运行结算与顺序数据交接、Codex 的事务内核对与下游入队。 [复用与差异](vendor/deepseek-harness/UPSTREAM.json) · [联调测试](packages/harness/storage/tests/integration/sequential-workflow-job-sqlite.test.ts)
+
+静态和 Cordis 的 24 项联调覆盖唯一槽、两个取消入口、推进撤权、两个节点的失败、前序效果未知以及三处硬退出边界。`bun run test:harness` 通过 25 个包的类型检查和 145 个文件的 3,976 项测试。Windows C6 双装配回归通过 SQLite 20。 [联调测试](packages/harness/storage/tests/integration/sequential-workflow-job-sqlite.test.ts)
 
 <a id="chapter-17"></a>
 

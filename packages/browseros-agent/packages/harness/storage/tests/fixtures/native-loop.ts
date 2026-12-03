@@ -214,8 +214,10 @@ export function loopFixture(
   beforeHistory?: () => Promise<void>,
   host = 'native-loop-sqlite',
   toolRegistration: 'static' | 'plugin' = 'static',
-  tool?: ToolImplementation &
-    Pick<ToolRegistrationDefinition, 'inputSchema'> &
+  tool?: ToolImplementation & { readonly stableKey?: string } & Pick<
+      ToolRegistrationDefinition,
+      'inputSchema'
+    > &
     Partial<
       Pick<
         ToolRegistrationDefinition,
@@ -299,7 +301,7 @@ export function loopFixture(
     },
   }
   if (toolRegistration === 'static')
-    registry.register(toolDefinition, toolImplementation)
+    registry.register(toolDefinition, toolImplementation, tool?.stableKey)
   // 两种装配共享工具内容；插件注册由 Core 构造前的 Fiber 持有。
   let registered: ReturnType<typeof registry.find>
   function toolReference() {

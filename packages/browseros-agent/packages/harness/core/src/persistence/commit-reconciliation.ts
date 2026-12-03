@@ -128,7 +128,18 @@ function same(left: unknown, right: unknown): boolean {
 /** pending 只作定位，允许跨 Host 核对历史尝试，不恢复其权限或 Agent 实例。 */
 function capturePending(input: TurnAdmissionPending): TurnAdmissionPending {
   const value = copy(input)
-  keys(value, ['hostEpoch', 'principal', 'request', 'proposedExecution'])
+  keys(value, [
+    'hostEpoch',
+    'principal',
+    'request',
+    'proposedExecution',
+    ...(value.toolTaskFingerprint === undefined ? [] : ['toolTaskFingerprint']),
+  ])
+  if (
+    value.toolTaskFingerprint !== undefined &&
+    !/^[a-f0-9]{64}$/.test(value.toolTaskFingerprint)
+  )
+    throw new Error('工具任务核对摘要无效')
   keys(value.principal, ['profileId', 'subjectId'])
   keys(value.proposedExecution, ['threadId', 'turnId', 'agentInstanceId'])
   identity(value.hostEpoch)
@@ -195,7 +206,18 @@ function captureAdmission(
   pending: TurnAdmissionPending,
 ) {
   const value = copy(input)
-  keys(value, ['request', 'receipt', 'configuration', 'context'])
+  keys(value, [
+    'request',
+    'receipt',
+    'configuration',
+    'context',
+    ...(value.toolTaskFingerprint === undefined ? [] : ['toolTaskFingerprint']),
+  ])
+  if (
+    (value.configuration.driver.kind === 'tool-task') !==
+    (value.toolTaskFingerprint !== undefined)
+  )
+    throw new Error('工具任务接纳记录的来源无效')
   keys(value.context, [
     'hostEpoch',
     'principal',
@@ -261,7 +283,6 @@ async function evidence(
         thread.thread.origin.delegationId !== context.lineage.delegationId ||
         thread.thread.origin.parentThreadId !==
           context.lineage.parentThreadId)) ||
-    thread.thread.driver === 'tool-task' ||
     thread.throughSeq < receipt.acceptedSeq
   )
     throw new Error('接纳记录与当前 Thread 归属、配置或水位不一致')
@@ -483,7 +504,10 @@ export function createCommitReconciliation(
           const admission = captureAdmission(found, pending)
           const observed = await evidence(view, admission, checkQuery)
           await verifyAdmissionDelegations(view, admission, checkQuery)
-          if (!same(admission.request, pending.request))
+          if (
+            !same(admission.request, pending.request) ||
+            admission.toolTaskFingerprint !== pending.toolTaskFingerprint
+          )
             return complete({
               status: 'conflict',
               pending,

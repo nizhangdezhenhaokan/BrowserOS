@@ -201,7 +201,13 @@ function captureAdmission(
   hostEpoch: string,
 ): TurnAdmissionPending {
   const value = copy(input)
-  fields(value, ['hostEpoch', 'principal', 'request', 'proposedExecution'])
+  fields(value, [
+    'hostEpoch',
+    'principal',
+    'request',
+    'proposedExecution',
+    ...(value.toolTaskFingerprint === undefined ? [] : ['toolTaskFingerprint']),
+  ])
   fields(value.principal, ['profileId', 'subjectId'])
   fields(value.proposedExecution, ['threadId', 'turnId', 'agentInstanceId'])
   identity(value.hostEpoch)
@@ -222,6 +228,9 @@ function captureAdmission(
       subjectId: value.principal.subjectId,
     },
     request,
+    ...(value.toolTaskFingerprint === undefined
+      ? {}
+      : { toolTaskFingerprint: value.toolTaskFingerprint }),
     proposedExecution: {
       threadId: value.proposedExecution.threadId,
       turnId: value.proposedExecution.turnId,

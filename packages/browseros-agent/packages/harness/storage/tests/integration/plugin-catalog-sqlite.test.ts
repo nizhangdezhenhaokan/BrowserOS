@@ -250,7 +250,7 @@ for (const composition of ['static', 'cordis'] as const) {
             db.query('SELECT count(*) AS count FROM harness_events').get(),
           ).toEqual({ count: 0 })
           expect(db.query('PRAGMA user_version').get()).toEqual({
-            user_version: 12,
+            user_version: 20,
           })
         } finally {
           try {

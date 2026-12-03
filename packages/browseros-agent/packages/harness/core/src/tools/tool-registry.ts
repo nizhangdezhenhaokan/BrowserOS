@@ -23,6 +23,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import { createHash } from 'node:crypto'
 import type {
   ToolDescriptor,
   ToolEffect,
@@ -31,11 +32,11 @@ import type {
   ToolRegistrationReference,
 } from '@browseros/harness-core-api/ports/tool-executor'
 import { JsonValueSchema } from '@browseros/harness-protocol/rpc/schema'
-import { record } from '../access/execution-data'
+import { identity, record } from '../access/execution-data'
 import { readDependencyMember } from '../dependency-member'
 import { captureToolReference } from './tool-context'
 
-/** 装配方提供版本及元数据，注册表为每次注册生成独立身份。 */
+/** 装配方提供版本及元数据。 */
 export type ToolRegistrationDefinition = Omit<ToolDescriptor, 'reference'> &
   Pick<ToolRegistrationReference, 'toolName' | 'revision'>
 
@@ -68,6 +69,8 @@ export interface ToolRegistry {
   readonly register: (
     definition: ToolRegistrationDefinition,
     implementation: ToolImplementation,
+    /** 可信装配为可冷启动恢复的工具固定逻辑身份。实现或资源契约变化时须升级 revision。 */
+    stableKey?: string,
   ) => ToolRegistration
   readonly find: (
     scopeId: ToolDescriptor['scopeId'],
@@ -191,9 +194,10 @@ export function assertToolDescriptor(
 export function createToolRegistry(): ToolRegistry {
   const scopes = new Map<string, Map<string, RegisteredTool>>()
   const descriptors = new Map<string, ToolDescriptor>()
+  const issuedStableIds = new Set<string>()
 
   return Object.freeze<ToolRegistry>({
-    register(definition, implementation) {
+    register(definition, implementation, stableKey) {
       checkDefinition(definition)
       const { toolName, revision, ...data } = structuredClone(definition)
       const { scopeId } = data
@@ -201,12 +205,29 @@ export function createToolRegistry(): ToolRegistry {
       if (entries.has(toolName))
         throw new Error('同一 scope 的工具名称重复注册')
 
+      const registrationId =
+        stableKey === undefined
+          ? crypto.randomUUID()
+          : `stable-tool:${createHash('sha256')
+              .update(
+                JSON.stringify([
+                  identity(stableKey),
+                  data.namespace,
+                  data.ownerId,
+                  scopeId,
+                  toolName,
+                  revision,
+                ]),
+              )
+              .digest('hex')}`
+      if (issuedStableIds.has(registrationId))
+        throw new Error('同一注册表已签发该工具稳定版本')
       const execute = readDependencyMember(implementation, 'execute')
       const reportsDispatch = implementation.reportsDispatch === true
       if (typeof execute !== 'function') throw new Error('工具必须提供 execute')
       const descriptor = freezeDescriptor({
         ...data,
-        reference: { registrationId: crypto.randomUUID(), revision, toolName },
+        reference: { registrationId, revision, toolName },
       })
 
       // 改自 NamedEntries.insert。同步撤销同一插入，并让已借出的执行面同时失效。
@@ -223,6 +244,7 @@ export function createToolRegistry(): ToolRegistry {
       entries.set(toolName, tool)
       scopes.set(scopeId, entries)
       descriptors.set(descriptor.reference.registrationId, descriptor)
+      if (stableKey !== undefined) issuedStableIds.add(registrationId)
       return Object.freeze({
         descriptor,
         dispose() {

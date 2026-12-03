@@ -93,6 +93,8 @@ export type HarnessCoreFacade = CoreRuntimeFacade
 
 /** 未确认的 Thread 创建只有定位信息；核对时仍须重新解析当前可信访问范围。 */
 export interface HarnessCoreOwner extends CoreOwner {
+  readonly agentJobs: TurnControllerOwner['agentJobs']
+  readonly toolTasks: TurnControllerOwner['toolTasks']
   /** 工具和 Host 的内部委派命令，普通 RuntimeFacade 不暴露。 */
   readonly admitLocalDelegation: TurnControllerOwner['admitLocalDelegation']
   readonly collectLocalDelegation: TurnControllerOwner['collectLocalDelegation']
@@ -443,6 +445,32 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
     }
     const lifecycle = Object.freeze<HarnessCoreOwner>({
       ...owner,
+      toolTasks: Object.freeze<HarnessCoreOwner['toolTasks']>({
+        interruptWorkflow: turns.owner.toolTasks.interruptWorkflow,
+        start: (task, workflow) =>
+          gate === 'running'
+            ? turns.owner.toolTasks.start(task, workflow)
+            : Promise.resolve({
+                ok: false,
+                error: {
+                  message: 'Core 工具任务入口尚未开放',
+                  data: { code: 'HOST_UNAVAILABLE', retryable: true },
+                },
+              }),
+      }),
+      agentJobs: {
+        start: (input) =>
+          gate === 'running'
+            ? turns.owner.agentJobs.start(input)
+            : Promise.resolve({
+                ok: false,
+                error: {
+                  message: 'Core Job 入口尚未开放',
+                  data: { code: 'HOST_UNAVAILABLE', retryable: true },
+                },
+              }),
+        interrupt: turns.owner.agentJobs.interrupt,
+      },
       admitLocalDelegation: (intent, task) =>
         gate === 'running'
           ? turns.owner.admitLocalDelegation(intent, task)

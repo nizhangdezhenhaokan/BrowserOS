@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from 'node:util'
+import type { AgentJobRequest } from '@browseros/harness-protocol/domain/job'
+import type { WorkflowRequest } from '@browseros/harness-protocol/domain/workflow'
 import type { SqliteStorageOptions } from '../api'
 import { createSqliteEventReader, createSqliteEventStore } from './event-store'
 import {
@@ -35,6 +38,10 @@ import {
   readSqliteItems,
 } from './repositories/item-repository'
 import {
+  createSqliteJobReader,
+  createSqliteJobWriter,
+} from './repositories/job-repository'
+import {
   createSqliteModelAttemptReader,
   createSqliteModelAttemptRepository,
 } from './repositories/model-attempt-repository'
@@ -52,6 +59,10 @@ import {
   createSqliteTurnRepository,
   readSqliteTurn,
 } from './repositories/turn-repository'
+import {
+  createSqliteWorkflowReader,
+  createSqliteWorkflowWriter,
+} from './repositories/workflow-repository'
 import type { createSqliteUnitOfWork } from './unit-of-work'
 import type { createSqliteCommitValidator } from './validate-commit'
 
@@ -84,6 +95,8 @@ export function createSqliteRepositoryViews(
   }
   return {
     createReadView: (db, scope, context) => ({
+      jobs: createSqliteJobReader(db, scope, context, maxPageSize),
+      workflows: createSqliteWorkflowReader(db, scope, context),
       projectorVersion: projector.version,
       events: createSqliteEventReader(db, scope, context, maxPageSize),
       threads: createSqliteThreadReader(db, scope, context, threadOptions),
@@ -107,6 +120,9 @@ export function createSqliteRepositoryViews(
       checkpoints: createSqliteCheckpointReader(db, scope, context),
     }),
     createWriteView: (db, scope, context) => {
+      const newJobs = new Map<string, AgentJobRequest>()
+      const newWorkflows = new Map<string, WorkflowRequest>()
+      const workflowBindings = new Map<string, WorkflowRequest>()
       const validator = createValidator(
         db,
         scope,
@@ -120,6 +136,19 @@ export function createSqliteRepositoryViews(
         scope,
         writeContext,
         eventOptions,
+      )
+      const { writer: writeJobs, syncWorkflowJob } = createSqliteJobWriter(
+        db,
+        scope,
+        writeContext,
+        eventOptions,
+        appendedEvents,
+        (job) => {
+          if (job.kind === 'agent')
+            newJobs.set(job.snapshot.jobId, structuredClone(job.request))
+        },
+        (runId, request) =>
+          workflowBindings.set(runId, structuredClone(request)),
       )
       return {
         transaction: {
@@ -138,6 +167,20 @@ export function createSqliteRepositoryViews(
               }
             }),
           projectorVersion: projector.version,
+          jobs: createSqliteJobReader(db, scope, writeContext, maxPageSize),
+          workflows: createSqliteWorkflowReader(db, scope, writeContext),
+          writeWorkflows: createSqliteWorkflowWriter(
+            db,
+            scope,
+            writeContext,
+            now,
+            (jobId) => newJobs.get(jobId),
+            appendedEvents,
+            (runId, request) =>
+              newWorkflows.set(runId, structuredClone(request)),
+            syncWorkflowJob,
+          ),
+          writeJobs,
           events,
           threads: createSqliteThreadRepository(
             db,
@@ -206,7 +249,12 @@ export function createSqliteRepositoryViews(
             projector.version,
           ),
         },
-        validateCommit: () => validator.validateCommit(appendedEvents()),
+        validateCommit: () => {
+          for (const [runId, request] of workflowBindings)
+            if (!isDeepStrictEqual(newWorkflows.get(runId), request))
+              throw new Error('父 Job 必须绑定同事务接纳的原 Agent Workflow')
+          return validator.validateCommit(appendedEvents())
+        },
       }
     },
   }

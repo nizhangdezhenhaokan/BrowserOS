@@ -24,6 +24,7 @@ import type {
   TurnConfigurationSnapshot,
 } from './configuration'
 import type { TurnExecutionContext } from './execution-context'
+import type { ToolRegistrationReference } from './ports/tool-executor'
 
 /** 对本文件使用的 JSON 数据作递归只读映射，不复制、冻结或重新定义 JSON 格式。 */
 type ReadonlyJson<T> = T extends readonly (infer TItem)[]
@@ -47,8 +48,8 @@ export interface DriverTurnInput {
 export interface DriverToolTaskInput {
   /** 确定性任务仅进入统一 ToolExecutor，不再启动模型或 ACP 循环。 */
   readonly type: 'tool-task'
-  /** 待解析的注册工具名称，执行点仍须验证当前注册与权限。 */
-  readonly toolName: ToolCallItemPayload['toolName']
+  /** 可信 Host 按精确注册版本选定的工具，执行点仍须验证当前注册与权限。 */
+  readonly tool: ToolRegistrationReference
   /** 真实 JSON 参数，不以公共 Item 的 argumentsSummary 代替；Executor 仍须校验。 */
   readonly arguments: ReadonlyJson<JsonValue>
 }

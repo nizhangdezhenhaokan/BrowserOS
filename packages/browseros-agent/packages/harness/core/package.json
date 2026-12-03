@@ -25,6 +25,7 @@
     "./access/admission-resolver": "./src/access/admission-resolver.ts",
     "./drivers/driver-registry": "./src/drivers/driver-registry.ts",
     "./drivers/native-loop-driver": "./src/drivers/native-loop-driver.ts",
+    "./drivers/tool-task-driver": "./src/drivers/tool-task-driver.ts",
     "./drivers/text-progress": "./src/drivers/text-progress.ts",
     "./scopes/scope-registry": "./src/scopes/scope-registry.ts",
     "./tools/tool-schema": "./src/tools/tool-schema.ts",

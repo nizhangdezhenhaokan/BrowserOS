@@ -97,6 +97,32 @@ export function readSqliteItems(
     .map(decodeItem)
 }
 
+/** 输入绑定取指定 Turn 最后一次已完成的公开助手文本。 */
+export function readLastAssistantMessage(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  threadId: string,
+  turnId: string,
+) {
+  const filter = scope.whereThread(threadId)
+  const row = db
+    .query<ItemRow, string[]>(`
+    ${itemSelection} WHERE ${filter.sql} AND turn_id = ?
+      AND json_extract(item_json, '$.payload.type') = 'assistant_message'
+      AND json_extract(item_json, '$.payload.status') = 'completed'
+    ORDER BY created_seq DESC LIMIT 1
+  `)
+    .get(...filter.bindings, sqliteIdentity(turnId))
+  if (!row) return null
+  const item = decodeItem(row)
+  if (
+    item.payload.type !== 'assistant_message' ||
+    item.payload.status !== 'completed'
+  )
+    throw new Error('Workflow 助手消息投影无效')
+  return { itemId: item.itemId, itemSeq: item.lastSeq, text: item.payload.text }
+}
+
 /** 调用方先核验正常提交事实或同一写事务内的完整回放结果。 */
 export function insertSqliteItemRow(
   db: LeasedDatabase,

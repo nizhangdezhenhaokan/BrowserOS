@@ -85,7 +85,10 @@ function captureDriver(input: JsonValue): DriverConfigurationSnapshot {
       },
     }
   }
-  if (kind !== 'acp') throw new Error('SQLite 公共接纳仅支持文本驱动')
+  if (kind === 'tool-task') {
+    fields(input, ['kind', 'capabilities'])
+    return { kind, capabilities }
+  }
   const { acp } = fields(input, ['kind', 'capabilities', 'acp'])
   const { agentId, revision } = fields(acp, ['agentId', 'revision'])
   return {
@@ -205,16 +208,33 @@ function captureContext(input: JsonValue): PersistedTurnAdmission['context'] {
 
 /** 读写复用相同的记录校验，保留原请求的输入顺序和预算字段。 */
 function captureAdmission(input: unknown): PersistedTurnAdmission {
-  const value = fields(JsonValueSchema.parse(input), [
+  const data = JsonValueSchema.parse(input)
+  const hasToolTask =
+    data !== null &&
+    typeof data === 'object' &&
+    Object.hasOwn(data, 'toolTaskFingerprint')
+  const value = fields(data, [
     'request',
     'receipt',
     'configuration',
     'context',
+    ...(hasToolTask ? ['toolTaskFingerprint' as const] : []),
   ])
   const request = TurnStartParamsSchema.parse(value.request)
   const receipt = TurnStartResultSchema.parse(value.receipt)
   const configuration = captureConfiguration(value.configuration)
   const context = captureContext(value.context)
+  const toolTaskFingerprint = hasToolTask
+    ? reference(value.toolTaskFingerprint)
+    : undefined
+  if (
+    (configuration.driver.kind === 'tool-task') !== hasToolTask ||
+    (toolTaskFingerprint !== undefined &&
+      (!/^[a-f0-9]{64}$/.test(toolTaskFingerprint) ||
+        context.lineage.type !== 'root' ||
+        !context.authorization.readOnly))
+  )
+    throw new Error('SQLite 工具任务接纳来源或请求摘要无效')
   if (
     receipt.threadId !== request.threadId ||
     receipt.acceptedSeq < 2 ||
@@ -232,7 +252,13 @@ function captureAdmission(input: unknown): PersistedTurnAdmission {
     )
       throw new Error('SQLite 接纳有效预算超出请求上限')
   }
-  return { request, receipt, configuration, context }
+  return {
+    request,
+    receipt,
+    configuration,
+    context,
+    ...(toolTaskFingerprint === undefined ? {} : { toolTaskFingerprint }),
+  }
 }
 
 /** 只从此次追加的已校验事实核对接纳位置、原文和时限。 */

@@ -68,6 +68,8 @@ export interface AdmissionRequest {
   readonly execution: TurnExecutionIdentity
   /** 仅内部命令提供，绑定真实父 owner 与本次工具。 */
   readonly delegation?: AdmissionParent
+  /** 仅由内部 Turn 接纳入口设置。 */
+  readonly source?: 'tool-task'
 }
 
 /** 可信 owner 提供真实父上下文与工具 Item；公共摘要不能证明父执行仍存活。 */
@@ -438,7 +440,10 @@ function captureAdmissionRequest(input: AdmissionRequest) {
     'params',
     'execution',
     ...(value.delegation === undefined ? [] : ['delegation']),
+    ...(value.source === undefined ? [] : ['source']),
   ])
+  if (value.source !== undefined && value.source !== 'tool-task')
+    throw new Error('未知接纳来源')
   const parent =
     value.delegation === undefined ? null : captureParent(value.delegation)
   const request = freeze({
@@ -447,7 +452,21 @@ function captureAdmissionRequest(input: AdmissionRequest) {
     params: TurnStartParamsSchema.parse(value.params),
     execution: captureExecution(value.execution),
   })
-  return { request, parent }
+  return { request, parent, toolTask: value.source === 'tool-task' }
+}
+
+function matchesDriverSource(
+  { caller, thread }: Pick<AdmissionRequest, 'caller' | 'thread'>,
+  parent: AdmissionParent | null,
+  toolTask: boolean,
+) {
+  if (!toolTask) return thread.thread.driver !== 'tool-task'
+  return (
+    thread.thread.driver === 'tool-task' &&
+    thread.thread.origin.type === 'root' &&
+    caller.type === 'internal' &&
+    parent === null
+  )
 }
 
 /**
@@ -476,7 +495,7 @@ export function createAdmissionResolver(
       if (!(signal instanceof AbortSignal))
         throw new Error('接纳必须使用 owner 的原生执行 signal')
       signal.throwIfAborted()
-      const { request, parent } = captureAdmissionRequest(input)
+      const { request, parent, toolTask } = captureAdmissionRequest(input)
       const rawAccess = await resolveAccess(
         request.caller,
         { method: 'turn/start', params: request.params },
@@ -503,7 +522,7 @@ export function createAdmissionResolver(
       )
         throw new Error('接纳目标与已创建 Thread 的快照不一致')
       // 活跃槽位由幂等查询与同事务互斥决定，不能在这里提前拒绝重试请求。
-      if (request.thread.thread.driver === 'tool-task')
+      if (!matchesDriverSource(request, parent, toolTask))
         return refused(
           HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED,
           '文本接纳入口不支持确定性工具任务',
@@ -557,6 +576,7 @@ export function createAdmissionResolver(
         authorization: {
           ...plan.authorization,
           readOnly:
+            toolTask ||
             plan.authorization.readOnly ||
             (plan.parent?.context.authorization.readOnly ?? false),
         },

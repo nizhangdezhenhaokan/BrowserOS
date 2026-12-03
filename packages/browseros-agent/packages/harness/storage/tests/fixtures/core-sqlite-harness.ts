@@ -42,7 +42,9 @@ const capabilities = {
   contextInspection: 'full',
 } as const
 
-export function caller(hostEpoch: string): CallerContext {
+export function caller(
+  hostEpoch: string,
+): Extract<CallerContext, { type: 'internal' }> {
   return { type: 'internal', hostEpoch, principal }
 }
 
@@ -94,7 +96,10 @@ const admissionPlan: AdmissionPlan = {
   configuration: {
     revision: 'config-1',
     profileId: principal.profileId,
-    agent: { agentDefinitionId: fixtureAgentDefinitionId, revision: 'agent-v1' },
+    agent: {
+      agentDefinitionId: fixtureAgentDefinitionId,
+      revision: 'agent-v1',
+    },
     driver: {
       kind: 'native-loop',
       capabilities,

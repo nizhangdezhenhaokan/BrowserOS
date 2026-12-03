@@ -1,4 +1,5 @@
 /** Storage 的构造与生命周期契约；本文件只声明类型，不打开数据库或提供默认授权。 */
+import type { JobOwnerTarget } from '@browseros/harness-core-api/ports/job-execution'
 import type {
   HarnessPersistence,
   PersistenceEventPosition,
@@ -7,6 +8,10 @@ import type {
   PersistenceTransaction,
   ThreadProjectionCheckpoint,
 } from '@browseros/harness-core-api/ports/persistence'
+import type {
+  WorkflowContinuationTarget,
+  WorkflowOwnerTarget,
+} from '@browseros/harness-core-api/ports/workflow'
 import type { ThreadItem } from '@browseros/harness-protocol/app/item'
 import type { Thread } from '@browseros/harness-protocol/app/thread'
 import type { Turn } from '@browseros/harness-protocol/app/turn'
@@ -144,6 +149,18 @@ export type ScanStartupTurns = (
 
 /** 仅 boot 持有的关闭权；关闭数据库不承担停止 Core 或取消已接纳 Turn 的职责。 */
 export interface StorageOwner {
+  /** 发现可检查的后续节点定位，内容读取和接纳仍须重新解析授权。 */
+  readonly selectWorkflowContinuation: (
+    after?: WorkflowOwnerTarget,
+  ) => Promise<WorkflowContinuationTarget | null>
+  readonly selectWorkflowToolNode: (
+    after?: WorkflowOwnerTarget,
+  ) => Promise<WorkflowOwnerTarget | null>
+  /** 发现当前执行或下一个可认领的 Job。只供可信 Boot 借用。 */
+  readonly selectJob: (
+    now: number,
+    includeQueued: boolean,
+  ) => Promise<JobOwnerTarget | null>
   /** 依赖已获得的 Host 资格，跨 Profile 只返回定位键。 */
   readonly scanStartupTurns: ScanStartupTurns
   /**

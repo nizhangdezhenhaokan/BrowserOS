@@ -583,7 +583,8 @@ async function runInvocation(
         startedAt,
         descriptor?.timeoutMs ?? Infinity,
       )
-      owner.schedule(deadlineAt)
+      // 无 Turn 截止时间且固定注册不可用时，没有工具期限可调度。
+      if (deadlineAt !== Number.MAX_SAFE_INTEGER) owner.schedule(deadlineAt)
     }
   } catch {
     preparationUnavailable = true

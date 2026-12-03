@@ -443,6 +443,7 @@
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-credentials": "workspace:*",
         "@browseros/harness-experts": "workspace:*",
+        "@browseros/harness-jobs": "workspace:*",
         "@browseros/harness-mcp": "workspace:*",
         "@browseros/harness-models": "workspace:*",
         "@browseros/harness-observability": "workspace:*",
@@ -452,6 +453,7 @@
         "@browseros/harness-skill": "workspace:*",
         "@browseros/harness-storage": "workspace:*",
         "@browseros/harness-subprocess": "workspace:*",
+        "@browseros/harness-workflow": "workspace:*",
         "@deepseek-ai/cordis": "workspace:*",
       },
     },
@@ -537,6 +539,14 @@
       "dependencies": {
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-sandbox": "workspace:*",
+      },
+    },
+    "packages/harness/jobs": {
+      "name": "@browseros/harness-jobs",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
       },
     },
     "packages/harness/mcp": {
@@ -626,6 +636,15 @@
       "dependencies": {
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-sandbox": "workspace:*",
+      },
+    },
+    "packages/harness/workflow": {
+      "name": "@browseros/harness-workflow",
+      "version": "0.1.0",
+      "dependencies": {
+        "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-jobs": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
       },
     },
     "packages/onboarding-video": {
@@ -971,6 +990,8 @@
 
     "@browseros/harness-integrations-rust": ["@browseros/harness-integrations-rust@workspace:crates/harness-integrations"],
 
+    "@browseros/harness-jobs": ["@browseros/harness-jobs@workspace:packages/harness/jobs"],
+
     "@browseros/harness-mcp": ["@browseros/harness-mcp@workspace:packages/harness/mcp"],
 
     "@browseros/harness-models": ["@browseros/harness-models@workspace:packages/harness/models"],
@@ -988,6 +1009,8 @@
     "@browseros/harness-storage": ["@browseros/harness-storage@workspace:packages/harness/storage"],
 
     "@browseros/harness-subprocess": ["@browseros/harness-subprocess@workspace:packages/harness/subprocess"],
+
+    "@browseros/harness-workflow": ["@browseros/harness-workflow@workspace:packages/harness/workflow"],
 
     "@browseros/onboarding-video": ["@browseros/onboarding-video@workspace:packages/onboarding-video"],
 

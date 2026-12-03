@@ -25,6 +25,20 @@ import localDelegations from './0011-local-delegations.sql' with {
 }
 
 import expertTasks from './0012-expert-tasks.sql' with { type: 'text' }
+import agentJobs from './0013-agent-jobs.sql' with { type: 'text' }
+import agentWorkflows from './0014-agent-workflows.sql' with { type: 'text' }
+import sequentialWorkflows from './0015-sequential-workflows.sql' with {
+  type: 'text',
+}
+import toolWorkflows from './0016-tool-workflows.sql' with { type: 'text' }
+import mixedWorkflows from './0017-mixed-workflows.sql' with { type: 'text' }
+import workflowConditions from './0018-workflow-conditions.sql' with {
+  type: 'text',
+}
+import toolAgentWorkflows from './0019-tool-agent-workflows.sql' with {
+  type: 'text',
+}
+import workflowJobs from './0020-workflow-jobs.sql' with { type: 'text' }
 
 /** Bun 将 SQL 内联到构建产物。数组位置从 1 起对应 user_version，只在末尾增加迁移。 */
 export const harnessMigrations = Object.freeze([
@@ -40,4 +54,12 @@ export const harnessMigrations = Object.freeze([
   externalAudit,
   localDelegations,
   expertTasks,
+  agentJobs,
+  agentWorkflows,
+  sequentialWorkflows,
+  toolWorkflows,
+  mixedWorkflows,
+  workflowConditions,
+  toolAgentWorkflows,
+  workflowJobs,
 ])

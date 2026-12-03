@@ -146,10 +146,12 @@ export type PersistenceEventPosition = Readonly<
   >
 >
 
-/** 公共 turn/start 的不可变接纳记录；原请求用于比较幂等输入，凭据始终返回原值。 */
+/** 不可变的 Turn 接纳记录。重复提交按原请求核对并返回原凭据。 */
 export interface PersistedTurnAdmission {
-  /** 保存完整已解析请求，包括请求预算；不能只比较文本或重新解析最新默认值。 */
+  /** 保存已解析的 Turn 输入和请求预算。工具任务另保存私有摘要。 */
   readonly request: ReadonlyData<TurnStartParams>
+  /** 仅内部工具任务保存原注册与参数的摘要。历史文本接纳省略此字段。 */
+  readonly toolTaskFingerprint?: string
   /** 原 created 接纳凭据，不随当前 Turn 状态更新。 */
   readonly receipt: Readonly<TurnStartResult>
   /** 接纳时固定的非秘密配置引用。 */
@@ -273,6 +275,8 @@ export interface ThreadProjectionCheckpoint {
  * 句柄仅在回调期间有效；可返回已物化数据，不能让游标、事务或仓储逃逸后继续使用。
  */
 export interface PersistenceReadView {
+  readonly jobs?: import('./job-execution').JobReader
+  readonly workflows?: import('./workflow').WorkflowReader
   readonly expertTasks?: RemoteTaskReader
   /** 只按当前授权读取，涉及父子两条 Thread。 */
   readonly delegations?: LocalDelegationReader
@@ -406,6 +410,8 @@ export interface PersistenceReadView {
  * 回调内可见自己的暂存写入；只有提交前校验完成的投影才可对外发布。
  */
 export interface PersistenceTransaction extends PersistenceReadView {
+  readonly writeJobs?: import('./job-execution').JobWriter
+  readonly writeWorkflows?: import('./workflow').WorkflowWriter
   readonly writeExpertTasks?: RemoteTaskRepository
   /** 检查原授权占用、父子生存性与账户余额，再在同一事务预留并保存边。 */
   readonly insertLocalDelegation?: (

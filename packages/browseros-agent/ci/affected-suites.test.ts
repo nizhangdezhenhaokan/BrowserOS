@@ -71,6 +71,8 @@ describe('computeAffectedSuites', () => {
       'protocol',
       'context',
       'preset',
+      'jobs',
+      'workflow',
       'cordis',
       'compaction',
       'observability',

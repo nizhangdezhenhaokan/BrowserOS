@@ -195,6 +195,32 @@ describe('静态工具注册', () => {
     expect(independent.resolve(data.scopeId, reference)).toBeUndefined()
   })
 
+  test('稳定注册跨 Host 恢复精确版本，并拒绝本注册表重用已释放版本', () => {
+    const data = definition()
+    const key = 'durable-reader'
+    const before = createToolRegistry()
+    const first = before.register(data, fakeTool(), key)
+    const reference = first.descriptor.reference
+    first.dispose()
+    expect(() => before.register(data, fakeTool(), key)).toThrow('已签发')
+    const nextVersion = before.register(
+      { ...data, revision: 'new-version' },
+      fakeTool(),
+      key,
+    )
+    expect(nextVersion.descriptor.reference.registrationId).not.toBe(
+      reference.registrationId,
+    )
+    expect(before.resolve(data.scopeId, reference)).toBeUndefined()
+    const reopened = createToolRegistry()
+    const restored = reopened.register(data, fakeTool(), key)
+    expect(restored.descriptor.reference).toEqual(reference)
+    expect(reopened.resolve(data.scopeId, reference)?.descriptor).toBe(
+      restored.descriptor,
+    )
+    expect(reopened.resolve('other-scope', reference)).toBeUndefined()
+  })
+
   test.each(['counter-v1', 'counter-v2'])(
     '释放后同名重注册（%s）保留新身份，旧句柄重复释放无效',
     async (revision) => {

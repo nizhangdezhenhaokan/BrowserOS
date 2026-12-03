@@ -300,6 +300,31 @@ export function readSqliteToolInvocation(
   return row === null ? null : decodeRow(row, row.invocation_id)
 }
 
+/** 确定性 Turn 的交接要求恰好一条原调用。最多读取两条以检出歧义。 */
+export function readSqliteTaskInvocations(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  threadId: string,
+  turnId: string,
+) {
+  const filter = scope.whereThread(threadId, 'i')
+  const rows = db
+    .query<InvocationRow & { invocation_id: string }, string[]>(`
+      SELECT i.* FROM harness_tool_invocations AS i
+       WHERE ${filter.sql} AND i.subject_id = ? AND i.turn_id = ?
+       LIMIT 2
+    `)
+    .all(
+      ...filter.bindings,
+      scope.scope.principal.subjectId,
+      sqliteIdentity(turnId),
+    )
+  return rows.map((row) => ({
+    snapshot: decodeRow(row, row.invocation_id),
+    claimed: row.dispatch_claimed === 1n,
+  }))
+}
+
 /** 在内部历史读取的同一事务中借用原工具快照解码和主体隔离。 */
 export function readSqliteModelInvocations(
   db: LeasedDatabase,
@@ -591,6 +616,14 @@ export function createSqliteToolInvocationRepository(
              WHERE t.profile_id = harness_tool_invocations.profile_id
                AND t.thread_id = harness_tool_invocations.thread_id
                AND t.turn_id = harness_tool_invocations.turn_id AND t.status = 'running'
+           ))
+           AND (source <> 'tool-task' OR NOT EXISTS (
+             SELECT 1 FROM harness_workflow_nodes AS node
+             JOIN harness_workflow_runs AS run USING (profile_id, subject_id, thread_id, run_id)
+             WHERE node.profile_id = harness_tool_invocations.profile_id
+               AND node.tool_thread_id = harness_tool_invocations.thread_id
+               AND node.turn_id = harness_tool_invocations.turn_id
+               AND run.cancel_requested = 1
            ))`,
           )
           .run(

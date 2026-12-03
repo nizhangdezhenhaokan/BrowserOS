@@ -127,7 +127,13 @@ test('公共工厂强制校验提交，关闭排空后由新 Host 重开并读�
         'watchThreadCommits',
         'write',
       ])
-      expect(Object.keys(owner).sort()).toEqual(['close', 'scanStartupTurns'])
+      expect(Object.keys(owner).sort()).toEqual([
+        'close',
+        'scanStartupTurns',
+        'selectJob',
+        'selectWorkflowContinuation',
+        'selectWorkflowToolNode',
+      ])
       const invalid = await persistence.write(factoryScope, async (tx) => {
         await tx.threads.insert(thread)
         return { action: 'commit', value: null }

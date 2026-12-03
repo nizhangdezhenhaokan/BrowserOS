@@ -2,6 +2,450 @@
   "verificationScope": "Local HTTP/SSE and SQLite regressions. Official deepseek-flash smoke passed in both static and Cordis source compositions.",
   "entries": [
     {
+      "id": "persistent-sequential-agent-workflow-job",
+      "decision": "R",
+      "sourceCommit": "ce7073d51254c26cd63b22a60835b8f948deb447",
+      "sourceFiles": [
+        "packages/workflow/tool-workflow/src/index.ts",
+        "packages/workflow/workflow-ptc/src/runtime.ts"
+      ],
+      "sourceSha256": {
+        "packages/workflow/tool-workflow/src/index.ts": "2657ec35455d78b524f7e040a426baff5bc34ea4946b58bf7552c767b196cbb2",
+        "packages/workflow/workflow-ptc/src/runtime.ts": "5c809ca0765c74f7a05fa8e33579fd1b27a22ec44da1712af66ac8f694e686af"
+      },
+      "symbols": [
+        "startBackgroundRun (derive the enclosing Job outcome from the entire Workflow run and forward cancellation)",
+        "WorkflowExecution.pipeline (await stages in order and pass the previous result to the next stage)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "c9750d7f50052b29f53def02b5cf2160ae49a3d9",
+        "sourceSha256": {
+          "codex-rs/state/src/runtime/memories.rs": "2e0d5a739a5db0d427744af2eb43dd2364a81b55c94d01a4dce45aaf06cca37c"
+        },
+        "symbols": [
+          "StateRuntime::mark_stage1_job_succeeded (check the current ownership token and publish the downstream work in the write transaction)"
+        ]
+      },
+      "targetFiles": [
+        "packages/harness/protocol/src/domain/job.ts",
+        "packages/harness/core-api/src/ports/workflow.ts",
+        "packages/harness/jobs/src/registry/workflow-handler.ts",
+        "packages/harness/workflow/src/service.ts",
+        "packages/harness/storage/src/sqlite/repositories/job-repository.ts",
+        "packages/harness/storage/src/sqlite/repositories/workflow-repository.ts"
+      ],
+      "localChanges": "Reuse the existing Agent pair, its continuation checkpoint and the same dispatch slot. Compute the parent outcome from the original Workflow nodes and persist it in the transaction of the determining node, continuation failure or cancellation decision. Preserve the stored run and the exact downstream Job across restarts. DeepSeek script completion and Codex transactional publication are behavior references.",
+      "runtimeDependencies": [
+        "Existing Jobs queue, Workflow state projection and SQLite 20 unit of work",
+        "Existing Agent continuation, Native Loop and Host recovery"
+      ],
+      "testMapping": [
+        "Single slot for two nodes, Workflow-wide outcome and cancellation in each phase -> packages/harness/storage/tests/integration/sequential-workflow-job-sqlite.test.ts",
+        "Recovery before the second Job, after a lost continuation acknowledgement and after an unknown tool effect -> packages/harness/storage/tests/fixtures/sqlite-sequential-workflow-crash-child.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "persistent-single-agent-workflow-job",
+      "decision": "R",
+      "sourceCommit": "ce7073d51254c26cd63b22a60835b8f948deb447",
+      "sourceFiles": [
+        "packages/workflow/tool-workflow/src/index.ts",
+        "packages/workflow/tool-workflow/tests/tool-workflow.spec.ts"
+      ],
+      "sourceSha256": {
+        "packages/workflow/tool-workflow/src/index.ts": "2657ec35455d78b524f7e040a426baff5bc34ea4946b58bf7552c767b196cbb2",
+        "packages/workflow/tool-workflow/tests/tool-workflow.spec.ts": "dff5c034942c4f90dcdad9460faa830186c123ebedd32256438c300d22ec6b47"
+      },
+      "symbols": [
+        "startBackgroundRun (associate a Job with its Workflow and forward cancellation)",
+        "jobOutcomeOf (derive the enclosing Job result from the original Workflow)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "c9750d7f50052b29f53def02b5cf2160ae49a3d9",
+        "sourceSha256": {
+          "codex-rs/state/src/runtime/memories.rs": "2e0d5a739a5db0d427744af2eb43dd2364a81b55c94d01a4dce45aaf06cca37c"
+        },
+        "symbols": [
+          "StateRuntime::mark_stage1_job_succeeded (check the current ownership token and enqueue downstream work within the write transaction)"
+        ]
+      },
+      "targetFiles": [
+        "packages/harness/jobs/src/registry/workflow-handler.ts",
+        "packages/harness/workflow/src/service.ts",
+        "packages/harness/storage/src/sqlite/repositories/job-repository.ts",
+        "packages/harness/storage/src/migrations/0020-workflow-jobs.sql"
+      ],
+      "localChanges": "Use the existing validated single Agent Workflow definition and scoped SQLite Jobs queue. Persist the parent before dispatch. One transaction checks the original claim, binds the Workflow, enqueues the Agent Job and releases the parent slot. The original child Job transition records the parent outcome in the same transaction. The upstream script producer and memory stage completion are behavior references.",
+      "runtimeDependencies": [
+        "Existing Jobs queue, Workflow admission and SQLite unit of work",
+        "Existing Native Loop and Host recovery"
+      ],
+      "testMapping": [
+        "Background cancellation and settlement semantics -> packages/harness/storage/tests/integration/workflow-job-sqlite.test.ts",
+        "Single slot, lost handoff acknowledgement and recovery by original identity -> packages/harness/storage/tests/fixtures/sqlite-workflow-job-crash-child.ts",
+        "Retain existing v19 Workflow-to-Agent Job associations, original Agent claims and event heads -> packages/harness/storage/tests/migrations.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "persistent-tool-agent-workflow",
+      "decision": "R",
+      "sourceCommit": "ce7073d51254c26cd63b22a60835b8f948deb447",
+      "sourceFiles": [
+        "packages/workflow/workflow-ptc/src/runtime.ts"
+      ],
+      "sourceSha256": {
+        "packages/workflow/workflow-ptc/src/runtime.ts": "5c809ca0765c74f7a05fa8e33579fd1b27a22ec44da1712af66ac8f694e686af"
+      },
+      "symbols": [
+        "WorkflowExecution.pipeline (pass a completed stage value to the next stage)",
+        "WorkflowExecution.agent (start a child with explicit input and await its terminal result)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "c9750d7f50052b29f53def02b5cf2160ae49a3d9",
+        "sourceSha256": {
+          "codex-rs/state/src/runtime/queued_items.rs": "3296b37044ebc00e92f47f794b689af469498e8f15b0b8fcec94e4f5bd4761b6"
+        },
+        "symbols": [
+          "SqliteQueueStore::reorder (recheck the exact original identities within the write transaction)"
+        ]
+      },
+      "targetFiles": [
+        "packages/harness/protocol/src/domain/workflow.ts",
+        "packages/harness/workflow/src/continuations.ts",
+        "packages/harness/workflow/src/run-snapshot.ts",
+        "packages/harness/storage/src/sqlite/repositories/tool-invocation-repository.ts",
+        "packages/harness/storage/src/sqlite/repositories/workflow-repository.ts",
+        "packages/harness/storage/src/migrations/0019-tool-agent-workflows.sql"
+      ],
+      "localChanges": "Use a declarative ToolTask and Agent pair with separately authorized same-Profile root Threads. Read only the model-visible content from the exact committed ToolTask invocation and append it to the existing Agent Job input. Persist the original Turn and invocation revision together with the downstream Job in the existing enqueue transaction. DeepSeek script stages and Codex queue reordering are behavior references.",
+      "runtimeDependencies": [
+        "Existing Workflow continuation, Jobs enqueue transaction and scoped SQLite tool invocation ledger",
+        "Existing Core ToolTask, Native Loop and Host startup recovery"
+      ],
+      "testMapping": [
+        "Cross-thread binding, model input, denied continuation, cancellation and three crash boundaries -> packages/harness/storage/tests/integration/tool-agent-workflow-sqlite.test.ts",
+        "Preserve v18 condition results and original input checkpoints -> packages/harness/storage/tests/migrations.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "persistent-workflow-single-condition",
+      "decision": "R",
+      "sourceCommit": "ce7073d51254c26cd63b22a60835b8f948deb447",
+      "sourceFiles": [
+        "packages/workflow/workflow-ptc/src/runtime.ts"
+      ],
+      "sourceSha256": {
+        "packages/workflow/workflow-ptc/src/runtime.ts": "5c809ca0765c74f7a05fa8e33579fd1b27a22ec44da1712af66ac8f694e686af"
+      },
+      "symbols": [
+        "WorkflowExecution.pipeline (control whether the remaining ordered stages run)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "c9750d7f50052b29f53def02b5cf2160ae49a3d9",
+        "sourceSha256": {
+          "codex-rs/state/src/runtime/queued_items.rs": "3296b37044ebc00e92f47f794b689af469498e8f15b0b8fcec94e4f5bd4761b6"
+        },
+        "symbols": [
+          "SqliteQueueStore::reorder (check identity of the observed records again in the write transaction)"
+        ]
+      },
+      "targetFiles": [
+        "packages/harness/protocol/src/domain/workflow.ts",
+        "packages/harness/workflow/src/tool-node.ts",
+        "packages/harness/workflow/src/run-snapshot.ts",
+        "packages/harness/storage/src/sqlite/repositories/workflow-repository.ts",
+        "packages/harness/storage/src/migrations/0018-workflow-conditions.sql"
+      ],
+      "localChanges": "Apply the sequential control pattern to one declarative equality condition over a committed assistant Item. Reuse the existing authorized checkpoint lookup and ToolTask admission. Commit the matched decision with the Turn; commit a nonmatching decision with its original checkpoint after rechecking cancellation. Missing or indeterminate inputs retain their original outcome. Upstream script orchestration and queue reordering are behavior references.",
+      "runtimeDependencies": [
+        "Existing Workflow polling, Jobs scope authorization and SQLite unit of work",
+        "Existing Core ToolTask admission and startup recovery"
+      ],
+      "testMapping": [
+        "Matched and nonmatching decisions, exact input, and cancel precedence -> packages/harness/storage/tests/integration/workflow-conditions-sqlite.test.ts",
+        "Recover undecided nodes and both branches after lost acknowledgement -> packages/harness/storage/tests/fixtures/sqlite-mixed-workflow-crash-child.ts",
+        "Preserve v17 cross-thread links and constrain condition columns -> packages/harness/storage/tests/migrations.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "persistent-agent-tool-workflow",
+      "decision": "R",
+      "sourceCommit": "ce7073d51254c26cd63b22a60835b8f948deb447",
+      "sourceFiles": [
+        "packages/workflow/workflow-ptc/src/runtime.ts"
+      ],
+      "sourceSha256": {
+        "packages/workflow/workflow-ptc/src/runtime.ts": "5c809ca0765c74f7a05fa8e33579fd1b27a22ec44da1712af66ac8f694e686af"
+      },
+      "symbols": [
+        "WorkflowExecution.pipeline (ordered output handoff and stopping dependent stages after failure)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "c9750d7f50052b29f53def02b5cf2160ae49a3d9",
+        "sourceSha256": {
+          "codex-rs/state/src/runtime/queued_items.rs": "3296b37044ebc00e92f47f794b689af469498e8f15b0b8fcec94e4f5bd4761b6"
+        },
+        "symbols": [
+          "SqliteQueueStore::reorder (check the exact original identities in the same SQLite transaction as the write)"
+        ]
+      },
+      "targetFiles": [
+        "packages/harness/workflow/src/tool-node.ts",
+        "packages/harness/workflow/src/run-snapshot.ts",
+        "packages/harness/core/src/runtime/turn-admission.ts",
+        "packages/harness/core/src/tools/tool-registry.ts",
+        "packages/harness/storage/src/sqlite/repositories/workflow-repository.ts",
+        "packages/harness/storage/src/migrations/0017-mixed-workflows.sql"
+      ],
+      "localChanges": "Apply the sequential handoff to a declarative Agent and ToolTask pair. Reuse the existing committed assistant Item lookup, Jobs authorization and ToolTask worker. Verify both Threads and the original source again at admission, then bind the output checkpoint and exact Turn in the same transaction. An optional trusted stable registration key lets a replacement Host resolve the same scoped tool version. Upstream script orchestration and queue reordering are behavior references.",
+      "runtimeDependencies": [
+        "Existing Workflow polling, Jobs scope authorization and SQLite unit of work",
+        "Existing Core ToolTask admission, ToolRegistry, invocation ledger and startup recovery"
+      ],
+      "testMapping": [
+        "Ordered checkpoint binding, unknown source effects, cross-thread authorization and cancellation -> packages/harness/storage/tests/integration/mixed-workflow-sqlite.test.ts",
+        "Cold-start continuation and original Turn recovery -> packages/harness/storage/tests/fixtures/sqlite-mixed-workflow-crash-child.ts",
+        "Exact stable registration lifetime -> packages/harness/core/tests/tools/tool-registry.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "persistent-single-tool-workflow",
+      "decision": "R",
+      "sourceCommit": "ce7073d51254c26cd63b22a60835b8f948deb447",
+      "sourceFiles": [
+        "packages/workflow/workflow-ptc/src/runtime.ts"
+      ],
+      "sourceSha256": {
+        "packages/workflow/workflow-ptc/src/runtime.ts": "5c809ca0765c74f7a05fa8e33579fd1b27a22ec44da1712af66ac8f694e686af"
+      },
+      "symbols": [
+        "WorkflowExecution.agent (correlate one child result and await disposal before releasing the slot)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "c9750d7f50052b29f53def02b5cf2160ae49a3d9",
+        "sourceSha256": {
+          "codex-rs/state/src/runtime/goals.rs": "03ecc9fb926ba081e520c7781b02676a0b82ec1fe5356f99261863fee1817b61"
+        },
+        "symbols": [
+          "replace_thread_goal_snapshot (write identity and companion state in one SQLite transaction)"
+        ]
+      },
+      "targetFiles": [
+        "packages/harness/workflow/src/tool-node.ts",
+        "packages/harness/workflow/src/run-snapshot.ts",
+        "packages/harness/core/src/runtime/turn-admission.ts",
+        "packages/harness/storage/src/sqlite/repositories/workflow-repository.ts",
+        "packages/harness/storage/src/migrations/0016-tool-workflows.sql"
+      ],
+      "localChanges": "Apply the lifecycle and transaction patterns to one declarative ToolTask node. Bind the original Core Turn in its admission transaction and project node status from committed Turn state. Reuse Workflow authorization, the existing worker lifecycle and ToolTask execution. Recover the original association and preserve unobserved tool effects. DeepSeek script execution remains a behavior reference.",
+      "runtimeDependencies": [
+        "Existing Workflow polling, Jobs scope authorization and SQLite unit of work",
+        "Existing Core ToolTask admission, invocation ledger and startup recovery"
+      ],
+      "testMapping": [
+        "Submit replay, revocation and cancellation race -> packages/harness/storage/tests/integration/tool-workflow-sqlite.test.ts",
+        "Pending node, lost admission confirmation and dispatch claim -> packages/harness/storage/tests/fixtures/sqlite-tool-workflow-crash-child.ts",
+        "Preserve v15 sequential links and checkpoints -> packages/harness/storage/tests/migrations.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "single-tool-task-turn",
+      "decision": "R",
+      "sourceCommit": "ce7073d51254c26cd63b22a60835b8f948deb447",
+      "sourceFiles": [
+        "packages/core/tools/src/executor.ts",
+        "packages/core/tools/src/pipeline.ts"
+      ],
+      "sourceSha256": {
+        "packages/core/tools/src/executor.ts": "2204c7b2b38057fa8bd2ee5237bc80dd25ce5b730973c057ab54b80f87da897e",
+        "packages/core/tools/src/pipeline.ts": "07f0a7150b3ef190e0922189628764d1544e0cb2796fc6a6a5deb22b27da13c4"
+      },
+      "symbols": [
+        "ToolExecutor.execute (scoped execution outside a model response and draining started work)",
+        "ToolExecutionPipeline.dispatchToolBody (preserve the caller signal and distinguish cancellation before and after the body starts)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "c9750d7f50052b29f53def02b5cf2160ae49a3d9",
+        "sourceSha256": {
+          "codex-rs/core/src/tasks/mod.rs": "bcac37f56680229dcfc3925010bfa4f146ecab5c9f1cd7a00121d8bb5dcd670e",
+          "codex-rs/core/src/tools/parallel.rs": "3d32fcedc0818b2947a1fdf8fee03dc5d65177fa9a882fb2ad9e09019893a55a"
+        },
+        "symbols": [
+          "SessionTask::run, Session::start_task (cancellable task owned by a Turn)",
+          "ToolCallRuntime::handle_tool_call (one routed direct tool call with result correlation)"
+        ]
+      },
+      "targetFiles": [
+        "packages/harness/core/src/runtime/tool-task.ts",
+        "packages/harness/core/src/drivers/tool-task-driver.ts",
+        "packages/harness/core/src/tools/observe-tool-run.ts",
+        "packages/harness/storage/src/sqlite/repositories/admission-repository.ts"
+      ],
+      "localChanges": "Reuse BrowserOS Turn admission and the existing scoped ToolExecutor for one registered read-only tool. Share event and exit supervision with the Native Loop. Persist a private request fingerprint and the existing tool ledger evidence. Recovery reconciles the original Turn and leaves an unobserved operation unreplayed. Upstream batch results, model responses and in-memory task ownership are behavior references.",
+      "runtimeDependencies": [
+        "Existing Harness ToolExecutor, Policy, Approval and SQLite invocation ledger",
+        "Existing Core admission, startup recovery and DriverRun supervision"
+      ],
+      "testMapping": [
+        "Approval, dispatch revalidation, request replay and cancellation -> packages/harness/storage/tests/integration/tool-task-sqlite.test.ts",
+        "Hard exit after dispatch claim -> packages/harness/storage/tests/fixtures/sqlite-tool-task-crash-child.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "persistent-sequential-agent-workflow",
+      "decision": "R+E",
+      "sourceCommit": "ce7073d51254c26cd63b22a60835b8f948deb447",
+      "sourceFiles": [
+        "packages/workflow/workflow-ptc/src/runtime.ts"
+      ],
+      "sourceSha256": {
+        "packages/workflow/workflow-ptc/src/runtime.ts": "5c809ca0765c74f7a05fa8e33579fd1b27a22ec44da1712af66ac8f694e686af"
+      },
+      "symbols": [
+        "WorkflowExecution.pipeline (ordered result handoff and stopping dependent stages after failure)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "c9750d7f50052b29f53def02b5cf2160ae49a3d9",
+        "sourceSha256": {
+          "codex-rs/state/src/runtime/queued_items.rs": "3296b37044ebc00e92f47f794b689af469498e8f15b0b8fcec94e4f5bd4761b6"
+        },
+        "symbols": [
+          "SqliteQueueStore::reorder (recheck the original queue membership and write in the same transaction)"
+        ]
+      },
+      "targetFiles": [
+        "packages/harness/workflow/src/continuations.ts",
+        "packages/harness/workflow/src/run-snapshot.ts",
+        "packages/harness/storage/src/migrations/0015-sequential-workflows.sql",
+        "packages/harness/storage/src/sqlite/repositories/workflow-repository.ts",
+        "packages/harness/storage/tests/integration/sequential-workflow-sqlite.test.ts"
+      ],
+      "localChanges": "Apply the sequential result handoff to exactly two Agent nodes. Resolve the last completed assistant Item of the first node's successful Turn and persist its Job, Turn and Item checkpoint with the next Job. Recheck authorization and pending state before staging the next Job through the existing Jobs transaction. Reuse the same dispatcher loop and execution slot, and resume from durable Job state after Host replacement. The upstream script pipeline and queue reordering are behavior references.",
+      "runtimeDependencies": [
+        "Existing Harness Jobs dispatcher, auth and unit of work",
+        "Existing durable Core Turn and assistant Item projections"
+      ],
+      "testMapping": [
+        "Ordered output handoff and missing input -> packages/harness/storage/tests/integration/sequential-workflow-sqlite.test.ts",
+        "Atomic continuation and confirmed original identities -> packages/harness/storage/tests/fixtures/sqlite-sequential-workflow-crash-child.ts",
+        "v14 single-node workflow migration -> packages/harness/storage/tests/migrations.test.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "persistent-single-agent-workflow",
+      "decision": "R+E",
+      "sourceCommit": "ce7073d51254c26cd63b22a60835b8f948deb447",
+      "sourceFiles": [
+        "packages/workflow/workflow/src/runtime-types.ts",
+        "packages/workflow/workflow-ptc/src/host.ts",
+        "packages/workflow/workflow-ptc/tests/host.spec.ts"
+      ],
+      "sourceSha256": {
+        "packages/workflow/workflow/src/runtime-types.ts": "9bb5b2b01946ac9fc60a20f99a03f8e2bfcbc47f8a6142b8e9d0a6305e157448",
+        "packages/workflow/workflow-ptc/src/host.ts": "7a4a69551f422286558fbd48066c7b35009b88332b4a988d63e2a20a399b024f",
+        "packages/workflow/workflow-ptc/tests/host.spec.ts": "9ce31a5687874c02b8474322a475adceb81489e31a07de861bb690778d9191be"
+      },
+      "symbols": [
+        "WorkflowRun runtime identity and child result contract",
+        "PtcWorkflowRun.startChild, childResult and disposeChild (exact child identity and cancellation behavior)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "c9750d7f50052b29f53def02b5cf2160ae49a3d9",
+        "sourceSha256": {
+          "codex-rs/state/src/runtime/goals.rs": "03ecc9fb926ba081e520c7781b02676a0b82ec1fe5356f99261863fee1817b61"
+        },
+        "symbols": [
+          "replace_thread_goal_snapshot (persist the primary object and companion scheduling state in one transaction)",
+          "update_thread_goal_ignores_replaced_goal_version (identity and revision verification)"
+        ]
+      },
+      "targetFiles": [
+        "packages/harness/workflow/src/service.ts",
+        "packages/harness/storage/src/migrations/0014-agent-workflows.sql",
+        "packages/harness/storage/src/sqlite/repositories/workflow-repository.ts",
+        "packages/harness/storage/tests/integration/workflow-sqlite.test.ts"
+      ],
+      "localChanges": "Version declarative single-Agent definitions in SQLite by Profile and subject. Atomically stage the Workflow run, exact node link, and Agent Job using the existing Jobs authority and unit of work. Project node status from the original durable Job checkpoint, preserve its Turn identity on Host recovery, and delegate cancellation to Jobs and Core. The upstream PTC script lifecycle and Codex Goal state are behavior references.",
+      "runtimeDependencies": [
+        "Existing Harness Jobs authorization and transaction staging",
+        "Existing Harness SQLite unit of work and Core Turn recovery"
+      ],
+      "testMapping": [
+        "DeepSeek exact child result, cancellation and quiescence -> packages/harness/storage/tests/integration/workflow-sqlite.test.ts",
+        "Codex transaction composition and identity checks -> version collision rollback and submit replay in packages/harness/storage/tests/integration/workflow-sqlite.test.ts",
+        "Target-specific lost confirmation, unknown tool result and terminal checkpoint recovery -> packages/harness/storage/tests/fixtures/sqlite-workflow-crash-child.ts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "persistent-agent-job",
+      "decision": "R+E",
+      "sourceCommit": "ce7073d51254c26cd63b22a60835b8f948deb447",
+      "sourceFiles": [
+        "packages/jobs/jobs-local/src/index.ts",
+        "packages/jobs/jobs-local/tests/jobs.spec.ts",
+        "packages/jobs/jobs/src/view.ts"
+      ],
+      "sourceSha256": {
+        "packages/jobs/jobs-local/src/index.ts": "8c52fcba4410a89afd065b77a0cb98b558926292508cde276cce76355df76d19",
+        "packages/jobs/jobs-local/tests/jobs.spec.ts": "e116d1217883520ebb9bd25e0b4ff2d4c6337cfccf2370a67587dd3e691ea072",
+        "packages/jobs/jobs/src/view.ts": "6e5a2953e4490a4a1fb3aad0d6fbcb2411465e1e0a93a19d0ded83f89f80a6e1"
+      },
+      "symbols": [
+        "LocalJobRegistry.activeJobCount, killJob and settle (lifecycle behavior)",
+        "JobView (projection reference)"
+      ],
+      "behaviorReference": {
+        "repository": "Codex",
+        "sourceCommit": "c9750d7f50052b29f53def02b5cf2160ae49a3d9",
+        "sourceSha256": {
+          "codex-rs/state/src/runtime/memories.rs": "2e0d5a739a5db0d427744af2eb43dd2364a81b55c94d01a4dce45aaf06cca37c",
+          "codex-rs/state/memory_migrations/0001_memories.sql": "5cf9a18faec0a71aae5c42d17fda97d2fc8ea018fde4729ab5e782ed44c6b706"
+        },
+        "symbols": [
+          "MemoryStore::try_claim_stage1_job",
+          "MemoryStore::mark_stage1_job_succeeded",
+          "stage1_concurrent_claim_for_same_thread_is_conflict_safe",
+          "stage1_concurrent_claims_respect_running_cap"
+        ]
+      },
+      "targetFiles": [
+        "packages/harness/jobs/src/service.ts",
+        "packages/harness/jobs/src/queue/dispatch.ts",
+        "packages/harness/storage/src/migrations/0013-agent-jobs.sql",
+        "packages/harness/storage/src/sqlite/repositories/job-repository.ts",
+        "packages/harness/storage/tests/integration/jobs-sqlite.test.ts"
+      ],
+      "localChanges": "Adapt the upstream cancel and settlement behavior and transactional claim pattern. Persist scoped Job admission and an independent event cursor before starting the registered Agent handler. Bind each claim to the original Core Turn in the admission transaction. Hold the slot while cancellation awaits Core settlement. Resolve crash recovery through Host ownership, the stored claim and the original Turn receipt. Poll committed job and turn state through existing SQLite ports.",
+      "runtimeDependencies": [
+        "Existing Harness Core Turn admission and lifecycle",
+        "Existing Harness SQLite unit of work and Host ownership"
+      ],
+      "testMapping": [
+        "DeepSeek cancellation keeps the live slot, and original completion owns settlement -> packages/harness/storage/tests/integration/jobs-sqlite.test.ts",
+        "Codex conditional claim and capacity behavior -> packages/harness/storage/tests/integration/jobs-sqlite.test.ts",
+        "Target-specific lost confirmation, hard exit, tool claim and unprojected Turn settlement -> packages/harness/storage/tests/fixtures/sqlite-job-crash-child.ts"
+      ],
+      "status": "verified"
+    },
+    {
       "id": "acp-single-turn-stdio",
       "decision": "E+A",
       "sourceCommit": "47f943859bef60e4160492346772ded9b24f765a",

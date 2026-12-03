@@ -10,6 +10,7 @@ import {
   type HarnessCoreStartupContext,
 } from '@browseros/harness-core/create-harness-core'
 import type { NativeLoopDriverDependencies } from '@browseros/harness-core/drivers/native-loop-driver'
+import { createToolTaskDriver } from '@browseros/harness-core/drivers/tool-task-driver'
 import {
   CORE_PROJECTOR_VERSION,
   projectEvent,
@@ -33,7 +34,10 @@ import type {
   ObservabilityDrainResult,
 } from '@browseros/harness-core-api/ports/observability'
 import type { HarnessPersistence } from '@browseros/harness-core-api/ports/persistence'
-import type { ToolExecutor } from '@browseros/harness-core-api/ports/tool-executor'
+import type {
+  ToolExecutionLimits,
+  ToolExecutor,
+} from '@browseros/harness-core-api/ports/tool-executor'
 import type {
   DiagnosticsExportQuery,
   DiagnosticsReadQuery,
@@ -43,6 +47,7 @@ import type {
   RuntimeFacade,
 } from '@browseros/harness-core-api/runtime-facade'
 import type { ExpertTaskClientOptions } from '@browseros/harness-experts/a2a-client/task'
+import type { JobsOptions, JobsService } from '@browseros/harness-jobs/api'
 import type { ModelCatalog } from '@browseros/harness-models/catalog/registry'
 import {
   createObservabilityController,
@@ -62,6 +67,7 @@ import type {
 } from '@browseros/harness-storage/api'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import type { SubprocessService } from '@browseros/harness-subprocess/api'
+import type { WorkflowService } from '@browseros/harness-workflow/api'
 import type { PluginCatalog } from './catalog/plugin-catalog'
 import { type AcpOptions, bindAcpDriver } from './factories/acp'
 import {
@@ -85,6 +91,7 @@ import {
   createExternalMcpToolAccess,
   type ExternalMcpAuthority,
 } from './factories/external-mcp-tool-access'
+import { bindJobs } from './factories/jobs'
 import type { createOutboundMcpTools } from './factories/mcp-tools'
 import {
   bindModelCatalog,
@@ -116,6 +123,8 @@ export type { ExternalMcpAuthority } from './factories/external-mcp-tool-access'
 export type CoreBootstrapApprovals = ToolApprovalLedger
 
 export type CoreBootstrapTools = {
+  /** 显式开放可信 Host 的单工具任务，借用同一 Executor。 */
+  readonly toolTaskLimits?: ToolExecutionLimits
   readonly externalMcp?: ExternalMcpAuthority
   /** 必须由当前 Host 提供权威查询，准备与最终派发共用这一个来源。 */
   readonly readCurrent: ResolveToolPolicyDependencies['readCurrent']
@@ -162,6 +171,8 @@ export type CoreBootstrapTools = {
 )
 
 export type CoreBootstrapOptions = {
+  /** 可信 Host 的内部 Agent Job 接纳与维护授权。 */
+  readonly jobs?: JobsOptions
   /** 可选的 Host 租约 owner。静态和 Cordis 工具借用这一实例。 */
   readonly sandbox?: Pick<SandboxService, 'stop' | 'drain'>
   /** 可选的 Host 进程 owner。装配闭包中的工具借用这一实例。 */
@@ -235,6 +246,10 @@ export type BootstrapShutdownResult =
     })
 
 export interface CoreBootstrap {
+  /** 仅可信 Host 借用。公开 App Server 不发布此入口。 */
+  readonly jobs: JobsService | null
+  readonly workflows: WorkflowService | null
+  readonly toolTasks: HarnessCore['owner']['toolTasks'] | null
   /** 仅由可信工具装配及 Host 查询借用。 */
   readonly admitLocalDelegation: HarnessCore['owner']['admitLocalDelegation']
   readonly reconcileLocalDelegation: HarnessCore['owner']['reconcileLocalDelegation']
@@ -273,6 +288,7 @@ function composeTools(
   persistence: HarnessPersistence,
   clock: HarnessCoreDependencies['clock'],
   scheduleDeadline: HarnessCoreDependencies['scheduleDeadline'],
+  ids: HarnessCoreDependencies['ids'],
   hooks: HarnessCoreDependencies['hooks'],
   observability: Observability,
   outboundMcp: CoreBootstrapOptions['outboundMcp'],
@@ -371,6 +387,13 @@ function composeTools(
   const delegatedPreset =
     delegateAgent?.resolvePreset(resolvePreset) ?? resolvePreset
   return {
+    toolTask:
+      tools.toolTaskLimits &&
+      createToolTaskDriver({
+        executor: toolExecutor,
+        limits: tools.toolTaskLimits,
+        nextItemId: ids.nextItemId.bind(ids),
+      }),
     mcp: external
       ? createExternalMcpToolAccess(
           hostEpoch,
@@ -506,6 +529,17 @@ function configureBrowser(
   }
 }
 
+/** Job 启动恢复依赖 Core 已结算所有遗留 Turn。 */
+async function assertTurnsRecovered(
+  scanStartupTurns: ScanStartupTurns,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted()
+  const remaining = await scanStartupTurns({ limit: 1 }, { signal })
+  if (remaining.targets.length !== 0)
+    throw new Error('启动检查后仍有非终态 Turn 待恢复')
+}
+
 /** 只在 Host 装配处持有 SQLite 的关闭权。运行依赖借用同一持久化实例。 */
 export async function createCoreBootstrap(
   options: CoreBootstrapOptions,
@@ -553,6 +587,7 @@ export async function createCoreBootstrap(
   let expertTasks: ReturnType<typeof bindExpertTasks> | undefined
   let delegateAgent: ReturnType<typeof bindDelegateAgent> | undefined
   let browser: ReturnType<typeof bindBrowser> | undefined
+  let jobs: ReturnType<typeof bindJobs>['owner']
   try {
     delegateAgent = prepareDelegateAgent?.bind()
     browser = prepareBrowser?.(delegateAgent, clock.now)
@@ -601,6 +636,7 @@ export async function createCoreBootstrap(
       drivers: baseDrivers,
       approvals,
       mcp,
+      toolTask,
     } = options.tools
       ? composeTools(
           options.tools,
@@ -608,6 +644,7 @@ export async function createCoreBootstrap(
           persistence,
           clock,
           scheduleDeadline,
+          core.ids,
           core.hooks,
           diagnostics.observability,
           outboundMcp,
@@ -617,9 +654,14 @@ export async function createCoreBootstrap(
           delegateAgent,
           browser,
         )
-      : { drivers: options.drivers, approvals: null, mcp: null }
+      : {
+          drivers: options.drivers,
+          approvals: null,
+          mcp: null,
+          toolTask: undefined,
+        }
     const drivers = baseDrivers.concat(
-      [acp].filter((driver) => driver !== undefined),
+      [acp, toolTask].filter((driver) => driver !== undefined),
     )
     const checkStartup = core.checkStartup.bind(core)
     const approvalSignal = new AbortController().signal
@@ -702,15 +744,19 @@ export async function createCoreBootstrap(
       async checkStartup(context) {
         const { scanStartupTurns } = storage.owner
         await checkStartup(context, persistence, scanStartupTurns)
-        context.signal.throwIfAborted()
-        const remaining = await scanStartupTurns(
-          { limit: 1 },
-          { signal: context.signal },
-        )
-        if (remaining.targets.length !== 0)
-          throw new Error('启动检查后仍有非终态 Turn 待恢复')
+        await assertTurnsRecovered(scanStartupTurns, context.signal)
+        await jobs?.reconcile(context.signal)
       },
     })
+    const orchestration = bindJobs(
+      options.jobs,
+      hostEpoch,
+      clock.now,
+      storage,
+      runtime,
+      toolTask !== undefined,
+    )
+    jobs = orchestration.owner
     delegateAgent?.attach(runtime.owner)
     const closePlugins = [
       beforeStorageClose,
@@ -723,8 +769,10 @@ export async function createCoreBootstrap(
       sandbox,
       subprocess,
       acp,
+      jobs,
     ].some(Boolean)
       ? createShutdownTask(async () => {
+          await jobs?.drain()
           // 观察者独立于 Turn 结算，但必须在插件及 SQLite 释放前确认退出。
           await mcp?.drain()
           await outboundMcp?.drain()
@@ -741,6 +789,9 @@ export async function createCoreBootstrap(
         }, clock.now)
       : null
     return Object.freeze<CoreBootstrap>({
+      jobs: orchestration.jobs,
+      workflows: orchestration.workflows,
+      toolTasks: toolTask ? runtime.owner.toolTasks : null,
       admitLocalDelegation: runtime.owner.admitLocalDelegation,
       reconcileLocalDelegation: runtime.owner.reconcileLocalDelegation,
       listModels: resolve.listModels,
@@ -757,14 +808,17 @@ export async function createCoreBootstrap(
       respondApproval,
       start() {
         const task = runtime.start()
-        if (mcp)
-          void task.then(
-            () => mcp.start(),
-            () => {},
-          )
+        void task.then(
+          () => {
+            jobs?.start()
+            mcp?.start()
+          },
+          () => {},
+        )
         return task
       },
       stop() {
+        jobs?.stop()
         rolloutExport?.stop()
         diagnosticExports?.stop()
         pluginCatalog?.stop()
@@ -778,6 +832,7 @@ export async function createCoreBootstrap(
         runtime.owner.stop()
       },
       async shutdown(shutdownOptions) {
+        jobs?.stop()
         rolloutExport?.stop()
         diagnosticExports?.stop()
         pluginCatalog?.stop()
@@ -812,6 +867,7 @@ export async function createCoreBootstrap(
       },
     })
   } catch (cause) {
+    jobs?.stop()
     browser?.dispose()
     delegateAgent?.dispose()
     rolloutExport?.stop()

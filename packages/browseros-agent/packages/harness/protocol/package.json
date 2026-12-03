@@ -35,6 +35,9 @@
     "./app/methods": "./src/app/methods.ts",
     "./app/schema": "./src/app/schema.ts",
     "./events/envelope": "./src/events/envelope.ts",
-    "./events/lifecycle": "./src/events/lifecycle.ts"
+    "./events/lifecycle": "./src/events/lifecycle.ts",
+    "./events/domain": "./src/events/domain.ts",
+    "./domain/job": "./src/domain/job.ts",
+    "./domain/workflow": "./src/domain/workflow.ts"
   }
 }

@@ -37,6 +37,7 @@
     "@browseros/harness-core-api": "workspace:*",
     "@browseros/harness-credentials": "workspace:*",
     "@browseros/harness-experts": "workspace:*",
+    "@browseros/harness-jobs": "workspace:*",
     "@browseros/harness-mcp": "workspace:*",
     "@browseros/harness-models": "workspace:*",
     "@browseros/harness-observability": "workspace:*",
@@ -45,6 +46,7 @@
     "@browseros/harness-sandbox": "workspace:*",
     "@browseros/harness-skill": "workspace:*",
     "@browseros/harness-storage": "workspace:*",
-    "@browseros/harness-subprocess": "workspace:*"
+    "@browseros/harness-subprocess": "workspace:*",
+    "@browseros/harness-workflow": "workspace:*"
   }
 }

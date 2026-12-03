@@ -127,6 +127,9 @@ export function createBootStartupRecovery(
               hostEpoch: previousHost,
               principal,
               request: record.request,
+              ...(record.toolTaskFingerprint === undefined
+                ? {}
+                : { toolTaskFingerprint: record.toolTaskFingerprint }),
               proposedExecution: execution,
             },
             { signal },

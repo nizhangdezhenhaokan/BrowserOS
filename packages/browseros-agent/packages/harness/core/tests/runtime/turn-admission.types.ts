@@ -70,7 +70,11 @@ export type TurnAdmissionCoverage = [
   Assert<
     Same<
       keyof TurnAdmissionPending,
-      'hostEpoch' | 'principal' | 'request' | 'proposedExecution'
+      | 'hostEpoch'
+      | 'principal'
+      | 'request'
+      | 'proposedExecution'
+      | 'toolTaskFingerprint'
     >
   >,
 ]

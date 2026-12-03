@@ -1,7 +1,11 @@
-/** root 文本 Turn 的唯一运行控制者；具体服务、连接和 Driver 实例仍由外层 owner 持有。 */
+/** Turn 的唯一运行控制者；具体服务、连接和 Driver 实例仍由外层 owner 持有。 */
 import type { TurnConfigurationSnapshot } from '@browseros/harness-core-api/configuration'
 import type { TurnExecutionContext } from '@browseros/harness-core-api/execution-context'
 import type { DriverExecutionTarget } from '@browseros/harness-core-api/execution-driver'
+import type {
+  AgentJobExecution,
+  JobClaim,
+} from '@browseros/harness-core-api/ports/job-execution'
 import type {
   PersistedTurnAdmission,
   PersistenceEventPosition,
@@ -12,6 +16,7 @@ import type {
   ThreadProjectionCheckpoint,
 } from '@browseros/harness-core-api/ports/persistence'
 import type { ToolInvocationIntent } from '@browseros/harness-core-api/ports/tool-executor'
+import { WORKFLOW_TOOL_REQUEST_PREFIX } from '@browseros/harness-core-api/ports/workflow'
 import type {
   RuntimeFacade,
   RuntimeReadOptions,
@@ -25,6 +30,10 @@ import {
   TurnSnapshotSchema,
   TurnStartParamsSchema,
 } from '@browseros/harness-protocol/app/turn'
+import {
+  type WorkflowRunTarget,
+  WorkflowRunTargetSchema,
+} from '@browseros/harness-protocol/domain/workflow'
 import type { HarnessLifecycleEvent } from '@browseros/harness-protocol/events/lifecycle'
 import {
   HarnessErrorDataSchema,
@@ -72,6 +81,7 @@ import {
   recordLocalDelegationResult,
 } from './local-delegation-result'
 import { observeTurnFact } from './observations'
+import { captureToolTask, type ToolTaskExecution } from './tool-task'
 import type { TurnAdmission, TurnAdmissionPending } from './turn-admission'
 import { planTurnSettlement } from './turn-settlement'
 
@@ -144,6 +154,8 @@ export interface TurnControllerObservation {
 
 /** owner 留给 boot/CoreOwner；等待取消只结束本次观察，不抛弃原运行句柄。 */
 export interface TurnControllerOwner {
+  readonly agentJobs: AgentJobExecution
+  readonly toolTasks: ToolTaskExecution
   /** 实际构造时固定的 Host 标签，供 Core owner 在任何停止操作前核对。 */
   readonly hostEpoch: CoreDependencies['hostEpoch']
   readonly stop: () => void
@@ -197,6 +209,9 @@ interface PendingWrite {
 
 /** 每个已接纳 Turn 一个 owner；短控制队列不等待 Driver、网络或退出屏障。 */
 interface OwnedTurn {
+  readonly job?: JobClaim | undefined
+  readonly toolTask?: ReturnType<typeof captureToolTask>['input'] | undefined
+  readonly workflow?: WorkflowRunTarget | undefined
   readonly target: DriverExecutionTarget
   readonly admission: PersistedTurnAdmission
   readonly context: TurnExecutionContext
@@ -279,7 +294,11 @@ function key(target: DriverExecutionTarget) {
 
 /** 失败只给脱敏业务说明，内部 cause 不进入 wire DTO。 */
 function unavailable(
-  code: 'HOST_UNAVAILABLE' | 'RESULT_INDETERMINATE' | 'STALE_RESOURCE',
+  code:
+    | 'HOST_UNAVAILABLE'
+    | 'RESULT_INDETERMINATE'
+    | 'STALE_RESOURCE'
+    | 'CAPABILITY_UNSUPPORTED',
   message: string,
 ): Extract<RuntimeResult<never>, { ok: false }> {
   return freeze({
@@ -1011,7 +1030,18 @@ export function createTurnController(
         configuration: { ...configuration, driver: configuration.driver },
         input,
       })
-    throw new Error('公共 Controller 不执行 tool-task 或不匹配的 Driver')
+    if (
+      driver?.kind === 'tool-task' &&
+      configuration.driver.kind === 'tool-task' &&
+      entry.toolTask !== undefined
+    )
+      return driver.execute({
+        kind: 'tool-task',
+        context: entry.context,
+        configuration: { ...configuration, driver: configuration.driver },
+        input: entry.toolTask,
+      })
+    throw new Error('Turn 与已接纳的 Driver 或输入不匹配')
   }
 
   /** 每次 await 后重查本轮资格，取消与关闭不能被晚到的授权结果覆盖。 */
@@ -1044,6 +1074,71 @@ export function createTurnController(
     return eligible(entry)
   }
 
+  async function jobCanDispatch(entry: OwnedTurn, claim: JobClaim) {
+    const scope = await ownerScope(entry.target)
+    return persistence.read(
+      scope,
+      async (view) =>
+        view.jobs?.canDispatch(claim, entry.target.execution.turnId),
+      { priority: 'control' },
+    )
+  }
+
+  async function workflowCanDispatch(
+    entry: OwnedTurn,
+    target: WorkflowRunTarget,
+  ) {
+    const scope = await ownerScope(entry.target)
+    return persistence.read(
+      scope,
+      async (view) => {
+        const record = await view.workflows?.read(target)
+        return (
+          record?.tool?.turnId === entry.target.execution.turnId &&
+          record.tool.threadId === entry.target.execution.threadId &&
+          !record.cancelRequested
+        )
+      },
+      { priority: 'control' },
+    )
+  }
+
+  function sourceDispatchCheck(entry: OwnedTurn) {
+    if (entry.job) return jobCanDispatch(entry, entry.job)
+    if (entry.workflow) return workflowCanDispatch(entry, entry.workflow)
+    return undefined
+  }
+
+  async function parentCanDispatch(
+    entry: OwnedTurn,
+    parent: OwnedTurn,
+    lineage: Extract<TurnExecutionContext['lineage'], { type: 'delegation' }>,
+  ) {
+    const scope = await ownerScope(entry.target)
+    return persistence.read(
+      scope,
+      async (view) => {
+        const edge = await view.delegations?.find(
+          lineage.parentThreadId,
+          lineage.parentInvocationId,
+        )
+        const snapshot = await view.turns.read(
+          lineage.parentThreadId,
+          lineage.parentTurnId,
+        )
+        const thread = await view.threads.read(lineage.parentThreadId)
+        return (
+          edge &&
+          same(edge.parent, parent.target.execution) &&
+          same(edge.child, entry.target.execution) &&
+          snapshot?.turn.status === 'running' &&
+          thread?.activeTurnId === lineage.parentTurnId
+        )
+      },
+      { priority: 'control' },
+    )
+  }
+
   /** 启动事实确认与最终授权分别完成，不把数据库提交当作实际派发。 */
   async function dispatch(entry: OwnedTurn) {
     const configuration = entry.admission.configuration
@@ -1062,38 +1157,22 @@ export function createTurnController(
     if (started.turn.status !== 'running' || !eligible(entry)) return
     if (!allowed(await authorizeDispatch(check)))
       throw new Error('实际派发前授权已撤回')
+    const source = sourceDispatchCheck(entry)
+    if (source && !(await source)) {
+      halt(entry, true)
+      return
+    }
     const {
       parent,
       context: { lineage },
     } = entry
-    if (parent && lineage.type === 'delegation') {
-      const scope = await ownerScope(entry.target)
-      const live = await persistence.read(
-        scope,
-        async (view) => {
-          const edge = await view.delegations?.find(
-            lineage.parentThreadId,
-            lineage.parentInvocationId,
-          )
-          const snapshot = await view.turns.read(
-            lineage.parentThreadId,
-            lineage.parentTurnId,
-          )
-          const thread = await view.threads.read(lineage.parentThreadId)
-          return (
-            edge &&
-            same(edge.parent, parent.target.execution) &&
-            same(edge.child, entry.target.execution) &&
-            snapshot?.turn.status === 'running' &&
-            thread?.activeTurnId === lineage.parentTurnId
-          )
-        },
-        { priority: 'control' },
-      )
-      if (!live) {
-        halt(entry, true)
-        return
-      }
+    if (
+      parent &&
+      lineage.type === 'delegation' &&
+      !(await parentCanDispatch(entry, parent, lineage))
+    ) {
+      halt(entry, true)
+      return
     }
     if (!withinDispatchWindow(entry)) return
     const registration = registerScope({
@@ -1263,6 +1342,9 @@ export function createTurnController(
     hooks: ReturnType<HookRegistry['captureTurn']> | undefined,
     parent?: OwnedTurn,
     toolSignal?: AbortSignal,
+    job?: JobClaim,
+    task?: ReturnType<typeof captureToolTask>,
+    workflow?: WorkflowRunTarget,
   ) {
     const accepted = copy(input)
     const target = copy({
@@ -1271,8 +1353,13 @@ export function createTurnController(
       execution: context.execution,
     })
     assertAdmissionTransfer(accepted, context, target, hostEpoch, abort.signal)
+    if (accepted.toolTaskFingerprint !== task?.fingerprint)
+      throw new Error('Controller 工具任务接纳摘要不一致')
     if (owned.has(key(target))) throw new Error('Controller 接纳移交身份不一致')
     const entry: OwnedTurn = {
+      job,
+      toolTask: task?.input,
+      workflow,
       target,
       admission: accepted,
       context,
@@ -1316,69 +1403,85 @@ export function createTurnController(
     return accepted
   }
 
-  const facade: TurnController['facade'] = Object.freeze({
-    startTurn: (caller, params) => {
-      if (!accepting)
-        return Promise.resolve(
-          unavailable('HOST_UNAVAILABLE', 'Controller 已停止接纳或达到容量'),
-        )
-      const replayOnly =
-        owned.size + preparing.size + admissions.size >= limits.maxOwnedTurns
-      if (replayOnly && replaying.size >= limits.maxOwnedTurns)
-        return Promise.resolve(
-          unavailable('HOST_UNAVAILABLE', '原接纳查询容量已满'),
-        )
-      const abort = new AbortController()
-      const pool = replayOnly ? replaying : preparing
-      pool.add(abort)
-      let hooks: ReturnType<HookRegistry['captureTurn']> | undefined
-      let transferred = false
-      const task = (async () => {
-        try {
-          hooks = hookRegistry?.captureTurn(abort.signal)
-        } catch {
-          return unavailable(
-            'HOST_UNAVAILABLE',
-            'Hook 注册正在释放或无法固定接纳集合',
-          )
-        }
-        const outcome = await admission.admit(
-          copy(caller),
-          copy(TurnStartParamsSchema.parse(params)),
-          abort.signal,
-          replayOnly ? 'replay-only' : undefined,
-        )
-        if (outcome.status === 'rejected' || outcome.status === 'unconfirmed') {
-          if (outcome.status === 'unconfirmed')
-            admissions.set(admissionKey(outcome.pending), copy(outcome.pending))
-          return freeze({ ok: false as const, error: outcome.error })
-        }
-        if (outcome.status === 'replayed')
-          return freeze({ ok: true as const, value: outcome.receipt })
-        const accepted = transfer(
-          outcome.admission,
-          outcome.context,
-          abort,
-          hooks,
-        )
-        transferred = true
-        return freeze({ ok: true as const, value: accepted.receipt })
-      })().finally(() => {
-        if (!transferred) hooks?.dispose()
-      })
-      preparations.add(task)
-      void task.then(
-        () => {
-          pool.delete(abort)
-          preparations.delete(task)
-        },
-        () => {
-          pool.delete(abort)
-          preparations.delete(task)
-        },
+  function startTurn(
+    caller: Parameters<RuntimeFacade['startTurn']>[0],
+    params: Parameters<RuntimeFacade['startTurn']>[1],
+    job?: JobClaim,
+    toolTask?: ReturnType<typeof captureToolTask>,
+    workflow?: WorkflowRunTarget,
+  ): ReturnType<RuntimeFacade['startTurn']> {
+    if (!accepting)
+      return Promise.resolve(
+        unavailable('HOST_UNAVAILABLE', 'Controller 已停止接纳或达到容量'),
       )
-      return task
-    },
+    const replayOnly =
+      owned.size + preparing.size + admissions.size >= limits.maxOwnedTurns
+    if (replayOnly && replaying.size >= limits.maxOwnedTurns)
+      return Promise.resolve(
+        unavailable('HOST_UNAVAILABLE', '原接纳查询容量已满'),
+      )
+    const abort = new AbortController()
+    const pool = replayOnly ? replaying : preparing
+    pool.add(abort)
+    let hooks: ReturnType<HookRegistry['captureTurn']> | undefined
+    let transferred = false
+    const task = (async () => {
+      try {
+        hooks = hookRegistry?.captureTurn(abort.signal)
+      } catch {
+        return unavailable(
+          'HOST_UNAVAILABLE',
+          'Hook 注册正在释放或无法固定接纳集合',
+        )
+      }
+      const outcome = await admission.admit(
+        copy(caller),
+        copy(TurnStartParamsSchema.parse(params)),
+        abort.signal,
+        replayOnly ? 'replay-only' : undefined,
+        job,
+        toolTask?.fingerprint,
+        workflow,
+      )
+      if (outcome.status === 'rejected' || outcome.status === 'unconfirmed') {
+        if (outcome.status === 'unconfirmed')
+          admissions.set(admissionKey(outcome.pending), copy(outcome.pending))
+        return freeze({ ok: false as const, error: outcome.error })
+      }
+      if (outcome.status === 'replayed')
+        return freeze({ ok: true as const, value: outcome.receipt })
+      const accepted = transfer(
+        outcome.admission,
+        outcome.context,
+        abort,
+        hooks,
+        undefined,
+        undefined,
+        job,
+        toolTask,
+        workflow,
+      )
+      transferred = true
+      return freeze({ ok: true as const, value: accepted.receipt })
+    })().finally(() => {
+      if (!transferred) hooks?.dispose()
+    })
+    preparations.add(task)
+    void task.then(
+      () => {
+        pool.delete(abort)
+        preparations.delete(task)
+      },
+      () => {
+        pool.delete(abort)
+        preparations.delete(task)
+      },
+    )
+    return task
+  }
+
+  const facade: TurnController['facade'] = Object.freeze({
+    startTurn: (caller, params) => startTurn(caller, params),
     readTurn: async (caller, params, inputOptions) => {
       const options = readOptions(inputOptions)
       options?.signal?.throwIfAborted()
@@ -1509,6 +1612,55 @@ export function createTurnController(
 
   const owner: TurnControllerOwner = Object.freeze({
     hostEpoch,
+    toolTasks: Object.freeze<ToolTaskExecution>({
+      start: async (request, source) => {
+        const task = captureToolTask(request)
+        const workflow = source && copy(WorkflowRunTargetSchema.parse(source))
+        if (
+          task.params.clientRequestId.startsWith(
+            WORKFLOW_TOOL_REQUEST_PREFIX,
+          ) !== Boolean(workflow)
+        )
+          return unavailable(
+            'CAPABILITY_UNSUPPORTED',
+            '工具任务请求键与 Workflow 来源不一致',
+          )
+        return startTurn(
+          { type: 'internal', hostEpoch, principal: request.principal },
+          task.params,
+          undefined,
+          task,
+          workflow,
+        )
+      },
+      interruptWorkflow: ({ principal, workflow, turnId }) => {
+        const entry = [...owned.values()].find(
+          (turn) =>
+            turn.workflow?.workflowRunId === workflow.workflowRunId &&
+            turn.workflow.threadId === workflow.threadId &&
+            turn.target.execution.turnId === turnId &&
+            same(turn.target.principal, principal),
+        )
+        if (entry) halt(entry, true)
+      },
+    }),
+    agentJobs: {
+      start: ({ principal, params, claim }) =>
+        startTurn(
+          { type: 'internal', hostEpoch, principal },
+          params,
+          copy(claim),
+        ),
+      interrupt({ principal, threadId, jobId }) {
+        const entry = [...owned.values()].find(
+          (turn) =>
+            turn.job?.jobId === jobId &&
+            turn.job.threadId === threadId &&
+            same(turn.target.principal, principal),
+        )
+        if (entry) halt(entry, true)
+      },
+    } satisfies AgentJobExecution,
     collectLocalDelegation,
     admitLocalDelegation: async (
       intent: ToolInvocationIntent,

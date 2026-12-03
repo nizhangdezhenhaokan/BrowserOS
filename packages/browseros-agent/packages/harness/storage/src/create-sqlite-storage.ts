@@ -20,7 +20,12 @@ import {
 import { migrateSqliteStorage } from './sqlite/migrate'
 import { rebuildSqliteItemProjections } from './sqlite/projection-rebuild'
 import { captureSqliteCheckpointProjector } from './sqlite/repositories/checkpoint-repository'
+import { selectSqliteJob } from './sqlite/repositories/job-repository'
 import { scanSqliteStartupTurns } from './sqlite/repositories/turn-repository'
+import {
+  selectSqliteWorkflowContinuation,
+  selectSqliteWorkflowToolNode,
+} from './sqlite/repositories/workflow-repository'
 import { createSqliteRepositoryViews } from './sqlite/repository-views'
 import { createSqliteUnitOfWork } from './sqlite/unit-of-work'
 import { createSqliteCommitValidator } from './sqlite/validate-commit'
@@ -135,6 +140,12 @@ export async function createSqliteStorage(
     })
     let closing: Promise<void> | undefined
     const owner = Object.freeze<SqliteStorage['owner']>({
+      selectWorkflowContinuation: (after) =>
+        lease.run((db) => selectSqliteWorkflowContinuation(db, after)),
+      selectWorkflowToolNode: (after) =>
+        lease.run((db) => selectSqliteWorkflowToolNode(db, after)),
+      selectJob: (now, includeQueued) =>
+        lease.run((db) => selectSqliteJob(db, now, includeQueued)),
       async scanStartupTurns({ after, limit }, options) {
         const pageSize = Math.min(
           PaginationLimitSchema.parse(limit),

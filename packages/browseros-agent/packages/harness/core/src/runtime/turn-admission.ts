@@ -1,14 +1,17 @@
-/** 公共 root Turn 的持久接纳；只确认事实，不启动 Driver 或恢复旧 owner。 */
+/** 根 Turn 的持久接纳，确认事实后由 Controller 移交执行。 */
 import type {
   CallerContext,
   ExecutionPrincipal,
   TurnExecutionContext,
   TurnExecutionIdentity,
 } from '@browseros/harness-core-api/execution-context'
+import type { JobClaim } from '@browseros/harness-core-api/ports/job-execution'
 import type {
   PersistedTurnAdmission,
   PersistenceDecision,
+  PersistenceReadView,
   PersistenceScope,
+  PersistenceTransaction,
   PersistenceWriteResult,
 } from '@browseros/harness-core-api/ports/persistence'
 import type {
@@ -26,6 +29,7 @@ import {
   type TurnStartResult,
   TurnStartResultSchema,
 } from '@browseros/harness-protocol/app/turn'
+import type { WorkflowRunTarget } from '@browseros/harness-protocol/domain/workflow'
 import type { TurnCreatedEvent } from '@browseros/harness-protocol/events/lifecycle'
 import {
   HARNESS_ERROR_CODES,
@@ -43,6 +47,7 @@ import { stageAdmissionFacts } from '../persistence/admission-facts'
 import { captureWriteConfirmation } from '../persistence/projection-transaction'
 
 import { observeTurnFact } from './observations'
+import { captureToolTask } from './tool-task'
 
 /** 仅映射有限 DTO；原生 signal 不参与复制或冻结。 */
 type ReadonlyData<T> = T extends readonly (infer I)[]
@@ -56,6 +61,7 @@ export interface TurnAdmissionPending {
   readonly hostEpoch: CallerContext['hostEpoch']
   readonly principal: ExecutionPrincipal
   readonly request: ReadonlyData<TurnStartParams>
+  readonly toolTaskFingerprint?: string
   /** 仅为本次拟分配身份，不证明该 Turn 已提交或获得执行权。 */
   readonly proposedExecution: TurnExecutionIdentity
 }
@@ -83,6 +89,9 @@ export interface TurnAdmission {
     signal: AbortSignal,
     /** Controller 无新 owner 名额时，只授权并查原凭据，不分配 ID、准备或写入。 */
     mode?: 'replay-only',
+    job?: JobClaim,
+    toolTaskFingerprint?: string,
+    workflow?: WorkflowRunTarget,
   ) => Promise<TurnAdmissionOutcome>
 }
 
@@ -265,6 +274,7 @@ function replay(
   input: PersistedTurnAdmission | null,
   request: ReadonlyData<TurnStartParams>,
   principal: ExecutionPrincipal,
+  toolTaskFingerprint: string | undefined,
 ): Extract<StoredOutcome, { status: 'replayed' | 'rejected' }> | null {
   if (input === null) return null
   const stored = copy(input)
@@ -274,7 +284,33 @@ function replay(
       '公共入口仅重放根接纳',
       request.threadId,
     )
-  fields(stored, ['request', 'receipt', 'configuration', 'context'])
+  fields(stored, [
+    'request',
+    'receipt',
+    'configuration',
+    'context',
+    ...(stored.toolTaskFingerprint === undefined
+      ? []
+      : ['toolTaskFingerprint']),
+  ])
+  if (
+    (stored.configuration.driver.kind === 'tool-task') !==
+    (toolTaskFingerprint !== undefined)
+  )
+    return reject(
+      HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED,
+      '接纳来源与 Thread 驱动不匹配',
+      request.threadId,
+    )
+  if (
+    toolTaskFingerprint !== undefined &&
+    stored.context.principal.subjectId !== principal.subjectId
+  )
+    return reject(
+      HARNESS_ERROR_CODES.PERMISSION_DENIED,
+      '当前主体没有此操作权限',
+      request.threadId,
+    )
   const original = TurnStartParamsSchema.parse(stored.request)
   const receipt = TurnStartResultSchema.parse(stored.receipt)
   fields(stored.context, [
@@ -302,7 +338,8 @@ function replay(
     stored.context.execution.turnId !== receipt.turnId
   )
     throw new Error('原接纳记录的幂等键、主体或凭据关联损坏')
-  return same(original, request)
+  return same(original, request) &&
+    stored.toolTaskFingerprint === toolTaskFingerprint
     ? freeze({ status: 'replayed', receipt })
     : reject(
         HARNESS_ERROR_CODES.REQUEST_ID_CONFLICT,
@@ -385,10 +422,18 @@ function capturePrepared(
   })
 }
 
-/** 当前只有 root 公共接纳；内部委派/工具任务须等同事务私有记录真实消费时扩展。 */
+/** 根接纳入口核对 Thread 绑定和专用入口。 */
 function available(
   thread: ReadonlyData<ThreadSnapshot>,
+  job: JobClaim | undefined,
+  toolTask: boolean,
 ): Extract<StoredOutcome, { status: 'rejected' }> | null {
+  if (toolTask && thread.thread.archived)
+    return reject(
+      HARNESS_ERROR_CODES.STALE_RESOURCE,
+      '工具任务 Thread 已归档',
+      thread.thread.threadId,
+    )
   if (thread.activeTurnId !== null)
     return reject(
       HARNESS_ERROR_CODES.TURN_ALREADY_ACTIVE,
@@ -397,14 +442,168 @@ function available(
     )
   if (
     thread.thread.origin.type !== 'root' ||
-    thread.thread.driver === 'tool-task'
+    (thread.thread.driver === 'tool-task') !== toolTask ||
+    (job !== undefined && thread.thread.driver !== 'native-loop')
   )
     return reject(
       HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED,
-      '此接纳入口仅支持 root 文本 Turn',
+      '此接纳入口与 Thread 来源或驱动不匹配',
       thread.thread.threadId,
     )
   return null
+}
+
+function staleJob(threadId: string) {
+  return reject(
+    HARNESS_ERROR_CODES.STALE_RESOURCE,
+    'Job 认领已失效或已取消',
+    threadId,
+  )
+}
+
+function verifyRootSource(
+  caller: CallerContext,
+  threadId: string,
+  job: JobClaim | undefined,
+  toolTask: boolean,
+) {
+  if (toolTask && (caller.type !== 'internal' || job))
+    return reject(
+      HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED,
+      '工具任务要求内部接纳入口',
+      threadId,
+    )
+  if (job && (caller.type !== 'internal' || job.threadId !== threadId))
+    return staleJob(threadId)
+  return null
+}
+
+function confirmedAdmission(
+  result: PersistenceWriteResult<StoredOutcome>,
+  callbacks: number,
+  decision: PersistenceDecision<StoredOutcome> | undefined,
+) {
+  const confirmation = captureWriteConfirmation(result)
+  if (confirmation?.status === 'failed') throw confirmation.cause
+  if (!confirmation || confirmation.status === 'indeterminate') return undefined
+  if (
+    callbacks !== 1 ||
+    !decision ||
+    (confirmation.status === 'committed') !== (decision.action === 'commit')
+  )
+    return undefined
+  return decision.value
+}
+
+async function findExistingAdmission(
+  view: Pick<PersistenceReadView, 'admissions' | 'workflows'>,
+  params: ReadonlyData<TurnStartParams>,
+  principal: ExecutionPrincipal,
+  job: JobClaim | undefined,
+  toolTaskFingerprint: string | undefined,
+  workflow: WorkflowRunTarget | undefined,
+) {
+  const original = await view.admissions.find(
+    params.threadId,
+    params.clientRequestId,
+  )
+  if (original && workflow) {
+    const record = await view.workflows?.read(workflow)
+    if (
+      record?.tool?.turnId !== original.receipt.turnId ||
+      record.tool.threadId !== original.receipt.threadId ||
+      record.tool.turnRequestId !== params.clientRequestId
+    )
+      return reject(
+        HARNESS_ERROR_CODES.REQUEST_ID_CONFLICT,
+        '幂等请求未关联该 Workflow 节点',
+        params.threadId,
+      )
+  }
+  return job && original
+    ? staleJob(params.threadId)
+    : replay(original, params, principal, toolTaskFingerprint)
+}
+
+async function jobClaimIsCurrent(
+  transaction: PersistenceTransaction,
+  job: JobClaim,
+  clientRequestId: string,
+) {
+  if (!transaction.writeJobs) return false
+  const record = await transaction.jobs?.read({
+    threadId: job.threadId,
+    jobId: job.jobId,
+  })
+  return (
+    record?.kind === 'agent' &&
+    record.snapshot.status === 'claimed' &&
+    record.claimToken === job.token &&
+    record.turnRequestId === clientRequestId
+  )
+}
+
+async function checkWorkflowTool(
+  view: PersistenceReadView,
+  workflow: WorkflowRunTarget,
+  principal: ExecutionPrincipal,
+  params: ReadonlyData<TurnStartParams>,
+  fingerprint: string | undefined,
+) {
+  const prepared = await view.workflows?.prepareTool(workflow)
+  if (prepared?.status === 'blocked' && prepared.code === 'PERMISSION_DENIED')
+    return reject(
+      HARNESS_ERROR_CODES.PERMISSION_DENIED,
+      '工具接纳范围无法核对原 Workflow 和输入检查点',
+      params.threadId,
+    )
+  if (
+    prepared?.status === 'ready' &&
+    same(prepared.task.principal, principal)
+  ) {
+    const original = captureToolTask(prepared.task)
+    if (original.fingerprint === fingerprint && same(original.params, params))
+      return null
+  }
+  return reject(
+    HARNESS_ERROR_CODES.STALE_RESOURCE,
+    'Workflow 工具节点已取消或不再等待原接纳',
+    params.threadId,
+  )
+}
+
+async function checkSource(
+  tx: PersistenceTransaction,
+  prepared: ResolvedAdmission,
+  job: JobClaim | undefined,
+  workflow: WorkflowRunTarget | undefined,
+  fingerprint: string | undefined,
+) {
+  const {
+    request,
+    context: { principal },
+  } = prepared
+  if (job && !(await jobClaimIsCurrent(tx, job, request.clientRequestId)))
+    return staleJob(request.threadId)
+  return workflow
+    ? checkWorkflowTool(tx, workflow, principal, request, fingerprint)
+    : null
+}
+
+async function bindSource(
+  tx: PersistenceTransaction,
+  admission: PersistedTurnAdmission,
+  job: JobClaim | undefined,
+  workflow: WorkflowRunTarget | undefined,
+) {
+  if (job) {
+    if (!tx.writeJobs) throw new Error('Job 接纳绑定端口失效')
+    await tx.writeJobs.bind(job, admission)
+  }
+  if (workflow) {
+    if (!tx.writeWorkflows) throw new Error('Workflow 绑定端口失效')
+    await tx.writeWorkflows.attachToolTurn(workflow, admission)
+  }
 }
 
 /** 两次查询之间可以有并发请求；唯一键、活跃槽位与两个 CAS 最终由同一事务落实。 */
@@ -436,9 +635,20 @@ export function createTurnAdmission(
   )
 
   return Object.freeze<TurnAdmission>({
-    admit: async (inputCaller, inputParams, signal, mode) => {
+    admit: async (
+      inputCaller,
+      inputParams,
+      signal,
+      mode,
+      job,
+      toolTaskFingerprint,
+      workflow,
+    ) => {
       const caller = captureCaller(inputCaller)
       const params = freeze(TurnStartParamsSchema.parse(inputParams))
+      const toolTask = toolTaskFingerprint !== undefined
+      const invalid = verifyRootSource(caller, params.threadId, job, toolTask)
+      if (invalid) return invalid
       if (!(signal instanceof AbortSignal))
         throw new Error('接纳要求 owner 原生 signal')
       signal.throwIfAborted()
@@ -474,10 +684,13 @@ export function createTurnAdmission(
       const initial = await read(
         scope,
         async (view) => {
-          const existing = replay(
-            await view.admissions.find(params.threadId, params.clientRequestId),
+          const existing = await findExistingAdmission(
+            view,
             params,
             principal,
+            job,
+            toolTaskFingerprint,
+            workflow,
           )
           if (existing !== null) return { outcome: existing }
           // 去重先于新执行容量；只读重放查询不进入后续 Thread/配置准备或写事务。
@@ -501,7 +714,7 @@ export function createTurnAdmission(
               ),
             }
           const thread = captureThread(found, principal, params.threadId)
-          const outcome = available(thread)
+          const outcome = available(thread, job, toolTask)
           return outcome === null ? { thread } : { outcome }
         },
         { signal },
@@ -516,7 +729,16 @@ export function createTurnAdmission(
       })
       const itemId = identity(nextItemId())
       const resolved = captureResult(
-        await prepare({ caller, thread, params, execution }, signal),
+        await prepare(
+          {
+            caller,
+            thread,
+            params,
+            execution,
+            ...(toolTask ? { source: 'tool-task' as const } : {}),
+          },
+          signal,
+        ),
         (value) =>
           capturePrepared(
             value,
@@ -545,6 +767,7 @@ export function createTurnAdmission(
           subjectId: principal.subjectId,
         },
         request: params,
+        ...(toolTaskFingerprint === undefined ? {} : { toolTaskFingerprint }),
         proposedExecution: execution,
       })
       let decision: PersistenceDecision<StoredOutcome> | undefined
@@ -574,13 +797,13 @@ export function createTurnAdmission(
               decision = copy({ action, value })
               return decision
             }
-            const existing = replay(
-              await transaction.admissions.find(
-                params.threadId,
-                params.clientRequestId,
-              ),
+            const existing = await findExistingAdmission(
+              transaction,
               params,
               principal,
+              job,
+              toolTaskFingerprint,
+              workflow,
             )
             if (existing !== null) return decide('rollback', existing)
             if (transaction.projectorVersion !== CORE_PROJECTOR_VERSION)
@@ -596,7 +819,7 @@ export function createTurnAdmission(
                 ),
               )
             const current = captureThread(found, principal, params.threadId)
-            const unavailable = available(current)
+            const unavailable = available(current, job, toolTask)
             if (unavailable !== null) return decide('rollback', unavailable)
             if (!same(current, thread))
               return decide(
@@ -616,6 +839,14 @@ export function createTurnAdmission(
               )
                 throw new Error('Turn 接纳期限已过')
             }
+            const staleSource = await checkSource(
+              transaction,
+              prepared,
+              job,
+              workflow,
+              toolTaskFingerprint,
+            )
+            if (staleSource) return decide('rollback', staleSource)
             const { admission, createdFact: created } =
               await stageAdmissionFacts(
                 transaction,
@@ -623,7 +854,9 @@ export function createTurnAdmission(
                 prepared,
                 itemId,
                 checkOwner,
+                toolTaskFingerprint,
               )
+            await bindSource(transaction, admission, job, workflow)
             return decide('commit', {
               status: 'accepted',
               admission,
@@ -637,18 +870,10 @@ export function createTurnAdmission(
         return unconfirmed()
       }
       // 延续启动恢复的描述符捕获：不执行 status/cause/value getter，不遍历不透明异常。
-      const confirmation = captureWriteConfirmation(result)
-      if (confirmation === null) return unconfirmed()
-      if (confirmation.status === 'failed') throw confirmation.cause
-      if (confirmation.status === 'indeterminate') return unconfirmed()
-      if (
-        callbacks !== 1 ||
-        decision === undefined ||
-        (confirmation.status === 'committed') !== (decision.action === 'commit')
-      )
-        return unconfirmed()
-      if (decision.value.status !== 'accepted') return decision.value
-      const { status, admission, createdFact } = decision.value
+      const observed = confirmedAdmission(result, callbacks, decision)
+      if (!observed) return unconfirmed()
+      if (observed.status !== 'accepted') return observed
+      const { status, admission, createdFact } = observed
       observeTurnFact(dependencies.observability, prepared.context, createdFact)
       // 已确认提交不被晚到取消抹去；Controller 必须监督退出/结算，不能盲目派发。
       return Object.freeze({ status, admission, context: prepared.context })
