@@ -5,6 +5,7 @@ import { HOOK_REGISTRY_SERVICE } from '../../../cordis/src/services/hook-registr
 import { toolPlugin } from '../fixtures/tool-plugin'
 import { runCompiledGoal } from './compiled-goal'
 import { runCompiledInteraction } from './compiled-interaction'
+import { runCompiledNativeIpc } from './compiled-native-ipc'
 import { runCompiledPlan } from './compiled-plan'
 import { runC6Host } from './host-fixture'
 
@@ -19,6 +20,10 @@ if (process.argv[2] === '--goal') {
   )
 } else if (process.argv[2] === '--interaction') {
   await runCompiledInteraction((options) =>
+    createHostLifecycle({ ...options, composition: 'cordis' }),
+  )
+} else if (process.argv[2] === '--native-stdio') {
+  await runCompiledNativeIpc((options) =>
     createHostLifecycle({ ...options, composition: 'cordis' }),
   )
 } else

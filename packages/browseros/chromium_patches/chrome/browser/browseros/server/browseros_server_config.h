@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_config.h b/chrome/browser/browseros/server/browseros_server_config.h
 new file mode 100644
-index 0000000000000..a98e3b74de45e
+index 0000000000000000000000000000000000000000..f0745c60d0b95b6165aedd377e0342c8c92e6024
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_config.h
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,155 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -15,7 +15,9 @@ index 0000000000000..a98e3b74de45e
 +#include <string_view>
 +
 +#include "base/files/file_path.h"
++#include "base/uuid.h"
 +#include "base/values.h"
++#include "build/build_config.h"
 +#include "chrome/browser/browseros/core/browseros_product.h"
 +
 +namespace browseros {
@@ -140,6 +142,12 @@ index 0000000000000..a98e3b74de45e
 +  ServerPaths paths;
 +  ServerIdentity identity;
 +  bool allow_remote_in_mcp = false;
++
++#if BUILDFLAG(IS_WIN)
++  // 由 Chromium 启动参数显式选择的私有 Host。
++  base::FilePath native_host;
++  base::Uuid browser_epoch;
++#endif
 +
 +  // Returns true if the config is valid for launching.
 +  bool IsValid() const;

@@ -175,6 +175,8 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 
 ### Host 写入资格
 
+Windows 私有 stdio Host 使用握手返回的 `hostEpoch` 持有 SQLite 写入资格。双装配测试在 EOF、半帧、超限和写入期限后从独立连接检查 owner 释放。编译验收进一步核对退出前后的 owner 与后继接管。 [SQLite 联调](tests/integration/native-ipc-sqlite.test.ts) · [编译验收](tests/acceptance/compiled-native-ipc.ts)
+
 `acquireSqliteHostOwnership()` 由工厂在迁移后调用。版本 2 为每个数据库建立一行持久资格，记录当前 `hostEpoch` 和递增的授予代次。空位经条件更新并确认提交后才返回绑定当前连接的句柄。`hostEpoch` 用于核对归属，实际资格由这次数据库授予决定。boot 每次启动仍应提供新的 `hostEpoch`。
 
 已有 owner 时，交接需要可信的旧 Host 隔离核验。核验收到冻结的旧 `hostEpoch` 与代次，在 SQLite 写事务之外运行，并须明确返回 `true`。更新在获得写锁后对比先前观察到的 owner 和代次。期间若发生其他交接，旧核验结果失效。旧 Host 仍有写事务时，交接受 SQLite 锁及配置的锁等待约束。进程重启后，未释放的资格仍可见，boot 须确认旧进程及执行资源的隔离。
@@ -511,6 +513,8 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 双装配诊断验收使用同一 NativeLoop、可控模型与真实 SQLite。每个场景对照完整事件与历史、Turn 终态、三笔模型用量、两笔工具结算及工具实际执行次数。单独在 `harness_events` 插入时中止事务，核对原错误传播、零接纳与零派发。[验收脚本](tests/integration/observability-composition.test.ts)
 
 ## 变更记录
+
+- 2026-12-04 增加 Windows 私有 stdio 的在途 owner、正常 EOF、阻塞写入和资源交接验收，沿用 SQLite 迁移 23。 [Chromium 验收](tests/acceptance/verify-chromium-native-ipc.ts)
 
 - 2026-12-03 迁移 22 接入 Plan 草稿和确认事件，并验证 v21 升级保留原 Goal、Workflow 和 Job 关联。 [Plan 联调](tests/integration/plan-sqlite.test.ts)
 

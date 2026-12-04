@@ -11,6 +11,8 @@
     "zod": "4.5.2"
   },
   "exports": {
+    "./native/host-ipc": "./src/native/host-ipc.ts",
+    "./rpc/jsonl-framing": "./src/rpc/jsonl-framing.ts",
     "./rpc/websocket-framing": "./src/rpc/websocket-framing.ts",
     "./rpc/types": "./src/rpc/types.ts",
     "./rpc/version": "./src/rpc/version.ts",

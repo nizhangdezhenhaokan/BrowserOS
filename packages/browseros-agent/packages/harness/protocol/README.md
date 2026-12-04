@@ -530,6 +530,12 @@ Host 的探测处理、认证与调用准入后续在 app-server 实现；Host �
 
 测试见 [health.test.ts](tests/app/health.test.ts)，持久消息样例见 [health.json](tests/app/fixtures/health.json)。覆盖请求/响应 JSON 往返、ID 0 和字符串 ID、初始化 hostEpoch 语义、无参数约束、非法结果字段和混合成功/错误响应。
 
+### 私有 Host IPC
+
+`src/native/host-ipc.ts` 定义独立的 IPC 版本 1。浏览器通过本次启动参数和 `native/handshake` 请求同时提供 `browserEpoch` 与 `launchId`。两者与预期启动身份及 IPC 版本一致后，响应回显身份并返回 SQLite owner 对应的 `hostEpoch`。能力公告列出本通道实际开放的 `health/ping` 和 64 KiB 帧限额。健康查询沿用现有请求、响应 Schema，返回同一个 `hostEpoch`。当前 Chromium 请求 ID 使用 `browser:` 前缀。
+
+`src/rpc/jsonl-framing.ts` 在累积前按 UTF-8 字节检查每行限额，LF 分隔符计在行外。完整帧以严格 UTF-8 解码，支持多帧同块和多字节字符跨块。超长、非法 UTF-8 与半帧 EOF 终止传输，完整帧中的 JSON/RPC 格式错误沿用公开 envelope 的错误码。 [帧测试](tests/jsonl-framing.test.ts)
+
 ### `src/app/common.ts`
 
 源码：[common.ts](src/app/common.ts)。公开入口：`@browseros/harness-protocol/app/common`。
@@ -2094,6 +2100,8 @@ RPC 运行时校验已采用 Zod `4.5.2`；后续应用与事件 Schema 随对�
 协议模块通过上述验证后进入 `core-api` 建设；运行互斥、事务、审批执行和恢复等行为在后续对应模块验收。
 
 ## 变更记录
+
+- 2026-12-04 新增 `./native/host-ipc` 与 `./rpc/jsonl-framing`，提供启动身份绑定、私有能力公告与有界 UTF-8 JSONL。IPC 版本为 1。 [双装配 SQLite 验收](../storage/tests/integration/native-ipc-sqlite.test.ts)
 
 - 2026-12-03 增加 Plan 草稿、确认和独立领域事件契约。节点复用单 Agent Workflow 定义。 [Plan](../plan/README.md)
 

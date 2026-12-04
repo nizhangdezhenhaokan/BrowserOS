@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/BUILD.gn b/chrome/browser/browseros/server/BUILD.gn
 new file mode 100644
-index 0000000000000000000000000000000000000000..585254a57f8f16f38499133401b4f0874014f123
+index 0000000000000000000000000000000000000000..95bc951e17396bcac8abb0a49fefb53a56492d6d
 --- /dev/null
 +++ b/chrome/browser/browseros/server/BUILD.gn
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,201 @@
 +# Copyright 2024 The Chromium Authors
 +# Use of this source code is governed by a BSD-style license that can be
 +# found in the LICENSE file.
@@ -108,6 +108,23 @@ index 0000000000000000000000000000000000000000..585254a57f8f16f38499133401b4f087
 +    "//base",
 +    "//testing/gmock",
 +  ]
++}
++
++if (is_win) {
++  # 独立执行真实 Windows launcher 测试，无需链接全量 chrome unit_tests。
++  executable("browseros_server_launcher_tests") {
++    testonly = true
++    sources = [
++      "server_process_launcher_unittest.cc",
++      "server_process_launcher_win.cc",
++    ]
++    deps = [
++      "//base",
++      "//base/test:run_all_unittests",
++      "//base/test:test_support",
++      "//testing/gtest",
++    ]
++  }
 +}
 +
 +source_set("unit_tests") {

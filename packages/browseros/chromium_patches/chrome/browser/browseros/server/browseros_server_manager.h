@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_manager.h b/chrome/browser/browseros/server/browseros_server_manager.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..cfbc7f67c2cca0495576c9c189a3a3a254641d1c
+index 0000000000000000000000000000000000000000..42126dca59daf05757f9e6748706bb1dc807f4db
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_manager.h
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,231 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -133,6 +133,10 @@ index 0000000000000000000000000000000000000000..cfbc7f67c2cca0495576c9c189a3a3a2
 +
 +  void LaunchBrowserOSProcess();
 +  void OnProcessLaunched(LaunchResult result);
++#if BUILDFLAG(IS_WIN)
++  void OnNativeHostReady(uint64_t generation, std::string host_epoch);
++  void OnNativeHostExited(uint64_t generation);
++#endif
 +  void OnVersionsInitialized();
 +  void OnVersionStoreStopped();
 +  void FinishStop();
@@ -215,6 +219,12 @@ index 0000000000000000000000000000000000000000..cfbc7f67c2cca0495576c9c189a3a3a2
 +  std::unique_ptr<PrefChangeRegistrar> pref_change_registrar_;
 +  std::unique_ptr<ServerUpdater> updater_;
 +  PortFinderForTesting port_finder_for_testing_;
++
++#if BUILDFLAG(IS_WIN)
++  base::FilePath native_host_executable_;
++  const base::Uuid browser_epoch_ = base::Uuid::GenerateRandomV4();
++  scoped_refptr<NativeHostChannel> native_host_channel_;
++#endif
 +
 +  base::WeakPtrFactory<BrowserOSServerManager> weak_factory_{this};
 +  // Launch/termination replies must survive Stop() so their child can be reaped

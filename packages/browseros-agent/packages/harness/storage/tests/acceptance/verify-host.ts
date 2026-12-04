@@ -51,6 +51,7 @@ import {
   ACP_FIXTURE_SESSION,
   ACP_FIXTURE_STDERR,
 } from '../fixtures/stdio-acp-agent'
+import { verifyCompiledNativeIpc } from './compiled-native-ipc'
 import type { C6Composition } from './host-fixture'
 import { verifyC6Graph } from './verify-host-graph'
 
@@ -793,6 +794,7 @@ async function verifyHost(artifact: string, composition: C6Composition) {
         'interaction',
         verifyCompiledInteraction,
       )
+      await verifyCompiledNativeIpc(executable, directory)
       console.log(
         `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, Orchestrator Preset and committed model input, ACP stdio Turn and child exit, Goal with original Job/Turn/Item evidence, Plan confirmation and original Workflow/Job/Turn, durable Interaction answer on original Turn, plugin and Thread diagnostics snapshots, authorized diagnostics and JSONL rollout downloads, approval, outbound MCP, HTTPS expert discovery and task send/get/cancel, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
       )

@@ -221,6 +221,8 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 
 ## 变更记录
 
+- 2026-12-04 导出 `./lifecycle/host-runtime` 供独立 stdio 控制面复用生命周期类型。私有通道就绪后，EOF 或管道失败由 Host 原 shutdown 释放 Core 与 SQLite。 [Server 接线](../../../apps/server/src/harness/native-host.ts)
+
 - 2026-12-03 可信 Host 发布 Plan 草稿、版本确认与取消。确认复用原 Workflow/Agent Job，关闭等待 Plan 请求排空。 [Plan](../plan/README.md)
 
 - 2026-12-03 可信 Host 就绪后发布 Goal。Windows 静态与 Cordis exe 从该入口驱动原 Agent Job 并由独立连接核对判定与 SQLite owner 释放。 [Goal](../goal/README.md)

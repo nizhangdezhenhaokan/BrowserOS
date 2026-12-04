@@ -800,7 +800,7 @@ Provider/OAuth 凭据、MCP headers 和 A2A 认证仅由 credentials resolver �
 
 Chromium 启动 Host 后完成握手，确认协议、二进制能力和 host/browser epoch。Native 方法如 `native/tool.execute`、`native/invocation.read`、`native/grant.revoke` 仅挂载在该私有通道；不能由 HTTP method 转发任意调用。来自 Host 的 profileId 也只是声明，网关必须与已绑定 grant 核对。
 
-Windows launcher 的当前实现没有 pipe 继承。POC 要覆盖受控句柄继承、隐藏启动、异步读写、stderr drain、EOF、父进程退出及 ACP/Python 子进程回收。使用 Job Object 等机制前验证 Chromium/Bun/ACP 的兼容性，不把当前 CreateProcessW 调用简单加两个句柄就视作完成。
+Windows 私有 stdio 启动通过 `base::LaunchOptions` 只继承三个子端句柄。Chromium manager 按启动代次驱动后台管道泵，校验私有握手和健康查询，关闭 stdin 后等待原进程退出并回收父端。子进程树隔离及 ACP/Python 回收在后续切片验证 Chromium、Bun 和下游进程的兼容性。
 
 主服务生命周期改为：
 
@@ -2069,7 +2069,7 @@ P4 基础插件装配通过。可信 Base 声明固定必装 Core 插件入口�
 | PR-11 Preset 与 Subagent | Preset 解析、两份 Agent 定义、LocalDelegationService/ACP | 单层串行、懒实例、父子预算/授权/审批/取消与恢复通过。 [Preset 首片实测](#pr-11-preset-acceptance) · [产品委派实测](#pr-11-delegate-agent-acceptance) · [Browser 懒实例与 Tab 租约实测](#pr-11-browser-lease-acceptance) · [ACP 单轮实测](#pr-11-acp-stdio-acceptance) |
 | PR-12 Jobs 与 Workflow | 持久任务队列、handler、Workflow/Node 模型、Agent/ToolTask 节点 | 幂等/变量/条件/检查点、槽位不死锁、未知副作用不重试通过。 [Jobs 首个切片设计](#pr-12-agent-job-design) · [Agent Job 实测](#pr-12-agent-job-acceptance) · [单节点 Workflow 实测](#pr-12-agent-workflow-acceptance) · [顺序双节点实测](#pr-12-sequential-workflow-acceptance) · [单工具 Turn 实测](#pr-12-tool-task-acceptance) · [单 ToolTask Workflow 实测](#pr-12-tool-workflow-acceptance) · [Agent → ToolTask 实测](#pr-12-mixed-workflow-acceptance) · [单条件推进实测](#pr-12-workflow-condition-acceptance) · [ToolTask → Agent 实测](#pr-12-tool-agent-workflow-acceptance) · [单 Agent Workflow Job 实测](#pr-12-workflow-job-acceptance) · [顺序双 Agent Workflow Job 实测](#pr-12-sequential-workflow-job-acceptance) |
 | PR-13 Goal / Plan / Interaction | 目标、版本计划、用户提问/回答、确认后任务提交 | 成功条件/预算、真实进度、revision/授权、重连/取消通过。 [持久 Goal 首片实测](#pr-13-goal-acceptance) · [Plan 首片实测](#pr-13-plan-acceptance) · [Interaction 首片实测](#pr-13-interaction-acceptance) |
-| PR-14 宿主 IPC | Chromium manager/launcher 接新 Host、私有握手和通道 | 新二进制双向通信/退出、stdout 协议纯净、句柄回收通过 |
+| PR-14 宿主 IPC | Windows Chromium manager/launcher 通过私有 stdio 启动 Harness Host、握手并查询健康 | 原进程 EOF 退出、stdout 协议纯净、stderr 排空、句柄回收与 SQLite owner 接管 |
 | PR-15 Native / OS 隔离 | Gateway、Profile grants、真实 sandbox/进程/文件后端 | Windows Browser 任务、实际隔离/撤权/导航竞态、旁路收口通过 |
 | PR-16 完整 Client UI | client-ui、六个 Slots、全部服务视图、专家 renderer | 控制入口、业务三场景、目录/事件恢复、Schema/缺失降级通过 |
 | PR-17 Schedule 与跨领域闭环 | Schedule -> Jobs -> Workflow/Core、目标/计划 UI 与恢复 | 时区/misfire/去重、后台不弹窗、18 类能力端到端矩阵通过 |
@@ -2419,6 +2419,14 @@ Windows 的两种编译 exe 各自运行可信 Goal 探针，核对原 Job、Tur
 静态和 Cordis 的真实文件库用例覆盖原调用与模型反馈、重新查询、跨主体与撤权、旧 revision、并发答复及请求冲突、取消和超时、提问与答复的提交回执丢失，以及待答和已答两处硬退出边界。旧 Host 退出后，恢复事务关闭遗留待答项，保留已答凭据，原调用零重派发。Windows 两种编译 Host 的独立 SQLite 连接核对原 Turn、Item、派发凭据、两个模型步骤、问题事件和 owner 释放。 [联调](packages/harness/storage/tests/integration/interaction-sqlite.test.ts) · [编译探针](packages/harness/storage/tests/acceptance/compiled-interaction.ts)
 
 `bun run test:harness` 通过 28 个包的类型检查，148 个文件的 4,043 项测试通过，其中 Interaction 联调 18 项。`bun run test:harness:composition:windows` 和 18 项 CI 套件映射通过，静态编译产物含 0 个 Cordis 模块。SQLite 迁移版本为 23，协议、事件和投影版本均为 1。Biome 检查退出码为 0，报告一条 `createCoreBootstrap` 复杂度告警。`git diff --check` 通过。
+
+**2026-12-04 PR-14 首片。** 静态与 Cordis 编译 Host 共用定长上限的 UTF-8 JSONL、既有 JSON-RPC envelope 和 `health/ping` Schema。IPC 版本 1 的握手绑定本次 `launchId` 及 `browserEpoch`，回显实际开放的方法和 SQLite owner 的 `hostEpoch`。管道 EOF 和传输失败都进入原 Host shutdown。Windows stdout 写入使用后台 fd I/O，阻塞时由应用写入期限解除等待，再排空 Core 并释放 owner。 [契约](packages/harness/protocol/src/native/host-ipc.ts) · [Host 生命周期接线](apps/server/src/harness/native-host.ts) · [SQLite 联调](packages/harness/storage/tests/integration/native-ipc-sqlite.test.ts)
+
+Windows Chromium 用 `--harness-native-host` 选择编译验收 exe。原 launcher 通过 `base::LaunchOptions` 白名单继承三个子端，原 manager 按 `process_generation_` 持有父端，后台排空 stderr 并校验 stdout 回执。关闭时先断开 stdin，再等待相同进程句柄及管道回收。Browser Gateway、Profile grants、浏览器工具和进程树隔离留给后续切片。 [Windows launcher 补丁](../browseros/chromium_patches/chrome/browser/browseros/server/server_process_launcher_win.cc) · [Manager 补丁](../browseros/chromium_patches/chrome/browser/browseros/server/browseros_server_manager.cc) · [实进程验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [上游复用记录](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows x64 上，`bun run test:harness:composition:windows` 通过。静态产物写入 414 个模块，其中 Cordis 为 0，Cordis 产物写入 438 个模块，其中 Cordis 为 8。两种 exe 都在真实 stdout 阻塞时按期限退出并释放 SQLite owner。用本地 Chromium GN 编译及链接参数重链包含本片代码的 `chrome.dll`，再通过真实浏览器各运行一次静态和 Cordis Host。两次均核对握手与健康回执的 epoch，完整排空 131,099 字节的 stderr，校验 stdout，记录原进程 EOF 退出码 0，并由独立 SQLite 后继 owner 接管。协议、事件和投影版本为 1，迁移为 23。 [C6](packages/harness/storage/tests/acceptance/verify-host.ts) · [Chromium 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+`browseros_server_launcher_tests` 对两个编译 Host 各通过 3 项测试，包括用无关的可继承管道验证句柄白名单。`bun run test:harness` 通过 28 个包的类型检查、150 个文件的 4,054 项测试，其中私有 IPC 与 JSONL 新增 11 项。18 项 CI 套件映射、改动范围 Biome、Chromium 补丁的 `git apply --check --whitespace=error` 和 `git diff --check` 通过。 [launcher 测试](../browseros/chromium_patches/chrome/browser/browseros/server/server_process_launcher_unittest.cc)
 
 <a id="chapter-17"></a>
 

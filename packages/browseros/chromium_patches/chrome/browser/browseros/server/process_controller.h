@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/process_controller.h b/chrome/browser/browseros/server/process_controller.h
 new file mode 100644
-index 0000000000000..08c04e406dac8
+index 0000000000000000000000000000000000000000..4fe1f6c23151ebf5af4b80ecc4b1e0b046d3fadf
 --- /dev/null
 +++ b/chrome/browser/browseros/server/process_controller.h
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,64 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -17,12 +17,16 @@ index 0000000000000..08c04e406dac8
 +#include "base/process/process.h"
 +#include "base/time/time.h"
 +#include "chrome/browser/browseros/server/browseros_server_config.h"
++#include "chrome/browser/browseros/server/server_process_launcher.h"
 +
 +namespace browseros {
 +
 +struct LaunchResult {
 +  base::Process process;
 +  bool used_fallback = false;
++#if BUILDFLAG(IS_WIN)
++  scoped_refptr<NativeHostChannel> native_channel;
++#endif
 +};
 +
 +// Interface for process lifecycle operations.

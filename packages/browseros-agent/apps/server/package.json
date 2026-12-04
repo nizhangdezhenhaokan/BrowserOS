@@ -35,6 +35,7 @@
   },
   "exports": {
     "./harness/websocket": "./src/harness/websocket.ts",
+    "./harness/native-host": "./src/harness/native-host.ts",
     "./a2a/client": {
       "types": "./src/a2a/client-entry.ts",
       "default": "./src/a2a/client-entry.ts"

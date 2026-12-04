@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_manager.cc b/chrome/browser/browseros/server/browseros_server_manager.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..992d48606682154d395e242e0024d86465dedc2f
+index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f99fb268f4
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_manager.cc
-@@ -0,0 +1,1438 @@
+@@ -0,0 +1,1556 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -82,6 +82,13 @@ index 0000000000000000000000000000000000000000..992d48606682154d395e242e0024d864
 +    if (!result.process.IsValid()) {
 +      return;
 +    }
++#if BUILDFLAG(IS_WIN)
++    if (result.native_channel) {
++      // 回调被丢弃时仍关闭父端，给刚启动的 Host 留出 EOF 收尾路径。
++      result.native_channel.reset();
++      return;
++    }
++#endif
 +#if BUILDFLAG(IS_POSIX)
 +    kill(result.process.Pid(), SIGKILL);
 +#else
@@ -478,6 +485,25 @@ index 0000000000000000000000000000000000000000..992d48606682154d395e242e0024d864
 +    return;
 +  }
 +
++#if BUILDFLAG(IS_WIN)
++  const auto* native_command = base::CommandLine::ForCurrentProcess();
++  if (native_command->HasSwitch(kHarnessNativeHost) &&
++      !native_command->HasSwitch(kDisableServer)) {
++    auto executable = native_command->GetSwitchValuePath(kHarnessNativeHost);
++    if (!executable.IsAbsolute()) {
++      LOG(ERROR) << "browseros: Harness Native Host requires an absolute path";
++      return;
++    }
++    if (!AcquireLock()) {
++      return;
++    }
++    native_host_executable_ = std::move(executable);
++    started_ = true;
++    LaunchBrowserOSProcess();
++    return;
++  }
++#endif
++
 +  // Phase 1: Determine and resolve ports.
 +  // Resolve runs unconditionally (even with --disable-server) so that
 +  // CLI overrides are validated and persisted correctly.
@@ -586,6 +612,9 @@ index 0000000000000000000000000000000000000000..992d48606682154d395e242e0024d864
 +    return;
 +  }
 +  launched_installation_.reset();
++#if BUILDFLAG(IS_WIN)
++  native_host_executable_.clear();
++#endif
 +  is_restarting_ = false;
 +  {
 +    base::ScopedAllowBlocking allow_blocking;
@@ -679,6 +708,15 @@ index 0000000000000000000000000000000000000000..992d48606682154d395e242e0024d864
 +
 +ServerLaunchConfig BrowserOSServerManager::BuildLaunchConfig() {
 +  ServerLaunchConfig config;
++#if BUILDFLAG(IS_WIN)
++  if (!native_host_executable_.empty()) {
++    config.log_name = "Harness Native Host";
++    config.paths.execution = GetBrowserOSExecutionDir();
++    config.native_host = native_host_executable_;
++    config.browser_epoch = browser_epoch_;
++    return config;
++  }
++#endif
 +  const ManagedServerDescriptor& descriptor = GetManagedServerDescriptor();
 +
 +  config.log_name = std::string(descriptor.log_name);
@@ -768,6 +806,28 @@ index 0000000000000000000000000000000000000000..992d48606682154d395e242e0024d864
 +void BrowserOSServerManager::OnProcessLaunched(LaunchResult result) {
 +  launch_in_progress_ = false;
 +  process_ = std::move(result.process);
++#if BUILDFLAG(IS_WIN)
++  if (!native_host_executable_.empty()) {
++    native_host_channel_ = std::move(result.native_channel);
++    if (native_host_channel_) {
++      native_host_channel_->Start(
++          process_.Duplicate(),
++          base::BindOnce(&BrowserOSServerManager::OnNativeHostReady,
++                         weak_factory_.GetWeakPtr(), process_generation_),
++          base::BindOnce(&BrowserOSServerManager::OnNativeHostExited,
++                         weak_factory_.GetWeakPtr(), process_generation_));
++    }
++    if (!started_) {
++      TerminateBrowserOSProcess(
++          base::BindOnce(&BrowserOSServerManager::FinishStop,
++                         process_weak_factory_.GetWeakPtr()));
++    } else if (!native_host_channel_) {
++      LOG(ERROR) << "browseros: Failed to launch Harness Native Host";
++      Stop();
++    }
++    return;
++  }
++#endif
 +  if (!started_) {
 +    TerminateBrowserOSProcess(
 +        base::BindOnce(&BrowserOSServerManager::FinishStop,
@@ -830,6 +890,29 @@ index 0000000000000000000000000000000000000000..992d48606682154d395e242e0024d864
 +  CheckServerHealth();
 +}
 +
++#if BUILDFLAG(IS_WIN)
++void BrowserOSServerManager::OnNativeHostReady(uint64_t generation,
++                                               std::string host_epoch) {
++  if (!started_ || generation != process_generation_) {
++    return;
++  }
++  if (host_epoch.empty()) {
++    LOG(ERROR) << "browseros: Harness Native Host failed private health probe";
++    Stop();
++    return;
++  }
++  is_running_ = true;
++  LOG(INFO) << "browseros: Harness Native Host ready; generation=" << generation
++            << " pid=" << process_.Pid() << " hostEpoch=" << host_epoch;
++}
++
++void BrowserOSServerManager::OnNativeHostExited(uint64_t generation) {
++  if (started_ && generation == process_generation_) {
++    Stop();
++  }
++}
++#endif
++
 +void BrowserOSServerManager::StartUpdater() {
 +  if (updater_started_ || !started_) {
 +    return;
@@ -876,6 +959,38 @@ index 0000000000000000000000000000000000000000..992d48606682154d395e242e0024d864
 +  }
 +
 +  termination_in_progress_ = true;
++#if BUILDFLAG(IS_WIN)
++  if (native_host_channel_) {
++    // 保留原进程句柄，先发送 EOF，再收集退出码与父端管道。
++    native_host_channel_->CloseInput();
++    base::ThreadPool::PostTaskAndReplyWithResult(
++        FROM_HERE,
++        {base::MayBlock(), base::WithBaseSyncPrimitives(),
++         base::TaskPriority::USER_BLOCKING,
++         base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
++        base::BindOnce(
++            [](scoped_refptr<NativeHostChannel> channel,
++               base::Process process) {
++              int exit_code = -1;
++              const bool orderly =
++                  process.WaitForExitWithTimeout(base::Seconds(8), &exit_code);
++              if (!orderly) {
++                process.Terminate(1, false);
++                if (!process.WaitForExitWithTimeout(base::Seconds(5),
++                                                    &exit_code)) {
++                  return false;
++                }
++              }
++              LOG(INFO) << "browseros: Harness Native Host exit code="
++                        << exit_code << " eof=" << orderly;
++              return channel->WaitForDrain();
++            },
++            native_host_channel_, process_.Duplicate()),
++        base::BindOnce(&BrowserOSServerManager::OnTerminateProcessComplete,
++                       process_weak_factory_.GetWeakPtr()));
++    return;
++  }
++#endif
 +  base::ThreadPool::PostTaskAndReplyWithResult(
 +      FROM_HERE,
 +      {base::MayBlock(), base::WithBaseSyncPrimitives(),
@@ -916,6 +1031,9 @@ index 0000000000000000000000000000000000000000..992d48606682154d395e242e0024d864
 +    return;
 +  }
 +  process_.Close();
++#if BUILDFLAG(IS_WIN)
++  native_host_channel_.reset();
++#endif
 +  if (termination_callback_) {
 +    std::move(termination_callback_).Run();
 +  }

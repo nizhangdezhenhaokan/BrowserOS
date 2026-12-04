@@ -18,7 +18,21 @@
 
 2026-11-30 接入 Boot 可选的 `model/list` 只读服务。静态与 Cordis 共用认证连接和请求取消信号。 [双装配目录验收](../../packages/harness/storage/tests/integration/model-catalog-sqlite.test.ts)
 
-### C6 Windows 编译验收
+## Harness 私有 stdio
+
+`@browseros/server/harness/native-host` 由可信入口传入启动身份、Boot 装配与独占管道。Host 就绪后处理 `native/handshake` 和 `health/ping`。响应逐帧等待异步写完，写入期限为 2 秒。Windows 的 stdout fd 使用异步文件写入，管道阻塞期间 Boot 仍可排空并关闭 SQLite。stdout 专用于协议，启动和失败诊断进入 stderr。 [协议](../../packages/harness/protocol/src/native/host-ipc.ts) · [启动与关闭](src/harness/native-host.ts)
+
+2026-12-04 静态与 Cordis C6 exe 增加 `--native-stdio <SQLite 路径> <browserEpoch> <launchId>`。在 Windows 上运行 `bun run test:harness:composition:windows` 可验证同一对私有管道上的握手、健康查询、干净 EOF、写入阻塞和后继 SQLite owner 接管。
+
+Chromium 的 `--harness-native-host=<独立 exe 绝对路径>` 显式选择私有 Host。用新用户数据目录启动会在该目录的 `.browseros/harness-native.sqlite` 保存验收库。在本包目录运行以下命令，由 Chromium manager 启动两个 exe，核对原进程退出和资源回收。
+
+```powershell
+bun packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts <chrome.exe> dist/harness-c6/harness-host.exe dist/harness-c6/harness-host-cordis.exe
+```
+
+Chromium 可单独构建和运行 `browseros_server_launcher_tests`。用 `--harness-native-host=<独立 exe 绝对路径>` 启用实际 Host 测试，验证无关可继承管道未进入子进程。 [启动器测试补丁](../../../browseros/chromium_patches/chrome/browser/browseros/server/server_process_launcher_unittest.cc)
+
+## C6 Windows 编译验收
 
 在 `packages/browseros-agent` 运行 `bun run test:harness:c6`，验收目标为 `bun-windows-x64` 的独立静态产物。仅构建使用 `bun run build:harness:c6`，生成 `dist/harness-c6/harness-host.exe` 和同名的 `.meta.json` 附件。验证器检查实际进入 exe 的源码与外部运行依赖，将 exe 复制到临时目录，为本次运行生成独立凭据和 SQLite 库。入口复用 FakeModel、只读计数工具和测试主体。 [静态入口](../../packages/harness/storage/tests/acceptance/host.ts) · [共享装配](../../packages/harness/storage/tests/acceptance/host-fixture.ts)
 
