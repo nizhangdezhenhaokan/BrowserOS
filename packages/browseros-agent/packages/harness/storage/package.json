@@ -14,7 +14,7 @@
     "@browseros/harness-protocol": "workspace:*"
   },
   "devDependencies": {
-    "@agentclientprotocol/sdk": "1.4.0",
+    "@agentclientprotocol/sdk": "1.9.0",
     "@browseros/harness-browser": "workspace:*",
     "@browseros/harness-experts": "workspace:*",
     "@browseros/harness-credentials": "workspace:*",
