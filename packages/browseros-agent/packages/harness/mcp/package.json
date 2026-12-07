@@ -10,7 +10,7 @@
   "dependencies": {
     "@browseros/harness-core-api": "workspace:*",
     "@browseros/harness-credentials": "workspace:*",
-    "@modelcontextprotocol/sdk": "1.30.0"
+    "@modelcontextprotocol/sdk": "1.32.2"
   },
   "exports": {
     "./clients/connection": "./src/clients/connection.ts",
