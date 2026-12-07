@@ -21,6 +21,7 @@ import {
 } from './ConversationInput'
 import { resolveHomeLlmRoutingMode } from './home-compose.helpers'
 
+// 首页核心能力区，按功能分组展示
 const homeCapabilities = [
   {
     title: '财务制度知识问答',
@@ -48,6 +49,7 @@ const homeCapabilities = [
   },
 ]
 
+// 将用户消息转交给浏览器侧边栏
 async function sendHomeMessageToSidePanel(input: ConversationInputSendInput) {
   const action = createBrowserOSAction({
     mode: 'chat',
@@ -78,6 +80,7 @@ async function sendHomeMessageToSidePanel(input: ConversationInputSendInput) {
 
 export const AgentCommandHome: FC = () => {
   const navigate = useNavigate()
+  // 记录首页生命周期状态
   const homeMounted = useRef(false)
   useLayoutEffect(() => {
     homeMounted.current = true
@@ -86,14 +89,18 @@ export const AgentCommandHome: FC = () => {
     }
   }, [])
 
+  // 获取自动化任务
   const recordedTasks = useRecordedAutomationTasks()
+  /**浏览器能力检测 */
   const { supports, isLoading: capabilitiesLoading } = useCapabilities()
+  // 检测是否支持新标签页聊天
   const supportsInlineChat = supports(Feature.NEWTAB_CHAT_SUPPORT)
+  // LLM 消息路由模式:wait/sidepanel/其他
   const llmRoutingMode = resolveHomeLlmRoutingMode({
     capabilitiesLoading,
     supportsInlineChat,
   })
-  // 能力信息加载完成前暂缓 LLM 提交，避免尚未确定支持情况时选错发送入口。
+
   // 首页、侧边栏和设置共用持久化选择；加载时恢复已选智能体，列表未就绪时回退到默认 LLM。
   const { chatTargets, selectedProvider, selectChatTarget } =
     useChatTargetSelection()
@@ -110,7 +117,7 @@ export const AgentCommandHome: FC = () => {
     )
     if (!target) return
 
-    // 原生左栏可能先更新地址，再由路由卸载旧首页。两处都要确认，避免迟到的提交打开聊天页。
+    // 记录当前页面地址
     const sourceHash = window.location.hash
     const isCurrentHome = () =>
       homeMounted.current && window.location.hash === sourceHash

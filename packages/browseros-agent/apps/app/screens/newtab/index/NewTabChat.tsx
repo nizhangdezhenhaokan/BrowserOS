@@ -32,9 +32,15 @@ import { ChatFooter } from '@/screens/sidepanel/index/ChatFooter'
 import { ChatMessages } from '@/screens/sidepanel/index/ChatMessages'
 import { ConversationTitle } from './ConversationTitle'
 
+/** 定义聊天组件
+ * 负责接收首页传递的消息、发送聊天消息、管理会话状态、展示聊天内容以及处理用户的后续对话
+*/
 export const NewTabChat: FC = () => {
+  // 获取 URL 查询参数
   const [searchParams, setSearchParams] = useSearchParams()
+  // 防止初始消息重复发送
   const hasSentInitialRef = useRef(false)
+  // 附件预览状态
   const [restoredPreview, setRestoredPreview] = useState<
     | (AttachmentPreviewPosition & {
         files: FileUIPart[]
@@ -42,8 +48,10 @@ export const NewTabChat: FC = () => {
       })
     | null
   >(null)
+  // 获取活跃会话设置方法
   const { setId: setActiveConversationId } = useActiveConversation()
-
+  
+  // 聊天核心能力
   const {
     mode,
     setMode,
@@ -75,6 +83,7 @@ export const NewTabChat: FC = () => {
     handleSubmit,
     retryLastTurn,
   } = useChatActions({
+    // 事件配置
     events: {
       modeChanged: NEWTAB_CHAT_MODE_CHANGED_EVENT,
       stopClicked: NEWTAB_CHAT_STOPPED_EVENT,
@@ -84,36 +93,46 @@ export const NewTabChat: FC = () => {
     },
   })
 
+  // 同步当前活跃会话
   useEffect(() => {
     setActiveConversationId(isRestoringConversation ? null : conversationId)
     return () => setActiveConversationId(null)
   }, [conversationId, isRestoringConversation, setActiveConversationId])
 
-  // Send the initial message from URL query params (from /home search bar).
-  // Guarded by ref to prevent double-fire in React Strict Mode.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: must only run once on mount
+  // 接收并发送首页消息
+
   useEffect(() => {
+    // 判断是否已经处理过初始消息
     if (hasSentInitialRef.current) return
+    // 判断是否打开历史会话
     if (searchParams.has('conversationId')) return
+    // 获取首页暂存消息
     const handoff = searchParams.get('handoff')
     const pending = consumePendingHomeMessage(handoff)
+    // 判断交接是否失效
     if (handoff !== null && pending === null) {
       hasSentInitialRef.current = true
       setSearchParams({}, { replace: true })
       toast.error('首页消息交接已失效，请重新发送。')
       return
     }
+    // 获取用户消息正文
     const query = pending?.text ?? searchParams.get('q') ?? ''
+    // 构造消息内容
     const content = {
       text: query,
       files: pending?.files,
       skillMentions: pending?.skillMentions,
     }
+    // 获取聊天模式和标签页
     const chatMode = searchParams.get('mode')
     const tabIdsParam = searchParams.get('tabs')
+    // 判断是否存在有效消息
     if (!query && !pending?.files.length) return
 
+    // 标记初始消息已处理
     hasSentInitialRef.current = true
+    // 恢复附件预览
     if (
       pending?.attachmentPreview &&
       pending.files[pending.attachmentPreview.index]
@@ -124,21 +143,27 @@ export const NewTabChat: FC = () => {
         conversationId,
       })
     }
+    // 设置聊天模式
     if (chatMode === 'chat' || chatMode === 'agent') {
       setMode(chatMode)
     }
+    // 清空 URL 参数
     setSearchParams({}, { replace: true })
 
+    // 获取 Action 相关参数
     const actionType = searchParams.get('actionType')
     const tabName = searchParams.get('tabName')
     const tabDescription = searchParams.get('tabDescription')
 
+    // 解析浏览器标签页 ID
     if (tabIdsParam) {
       const tabIds = tabIdsParam.split(',').map(Number).filter(Boolean)
+      // 查询浏览器标签页
       chrome.tabs.query({}).then((allTabs) => {
         const matchedTabs = allTabs.filter(
           (t) => t.id !== undefined && tabIds.includes(t.id),
         )
+        // 构造 Action
         if (matchedTabs.length > 0) {
           const action =
             actionType === 'ai-tab' && tabName
@@ -152,6 +177,7 @@ export const NewTabChat: FC = () => {
                   message: query,
                   tabs: matchedTabs,
                 })
+          // 发送消息
           sendMessage({ ...content, action })
         } else {
           sendMessage(content)
@@ -162,11 +188,13 @@ export const NewTabChat: FC = () => {
     }
   }, [])
 
+  // 新建会话
   const handleNewConversation = () => {
     track(NEWTAB_CHAT_RESET_EVENT, { message_count: messages.length })
     resetConversation()
   }
 
+  // 发送聊天消息
   const handleConversationSend = (draft: ConversationInputSendInput) => {
     if (!canSend || status === 'streaming' || status === 'submitted') return
     if (messages.length === 0) {

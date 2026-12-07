@@ -41,18 +41,16 @@ export type ServerAttachmentPayload =
   | ServerImageAttachment
   | ServerFileAttachment
 
-/** UI-side representation: what the composer needs to render a chip. */
+/** 描述用户已经添加到会话输入框中，但尚未正式发送的附件 */
 export interface StagedAttachment {
   id: string
   kind: 'image' | 'file'
   mediaType: string
   name: string
-  // Set for images so the chip thumbnail can render directly. For files
-  // Files do not need a preview yet, but keeping this optional field leaves
-  // room for future document previews.
+  // 对于图片，设置该字段，使附件缩略图可以直接渲染
+  // 普通文件目前不需要预览，但保留此可选字段，为未来的文档预览功能提供扩展空间
   dataUrl?: string
-  // Pre-computed payload for the server. Built once at staging time so
-  // re-renders don't re-encode large blobs.
+  // 提前计算好的服务端载荷。在附件暂存阶段只构建一次，避免组件重新渲染时反复对大型 Blob 对象进行编码
   payload: ServerAttachmentPayload
 }
 
