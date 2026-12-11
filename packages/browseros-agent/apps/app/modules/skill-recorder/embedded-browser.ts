@@ -9,6 +9,7 @@ import { commandRecorderPanel } from './client'
 type GuestView = HTMLElement & {
   src: string
   addContentScripts(rules: unknown[]): void
+  setRecorderPasswordSaving?(enabled: boolean): void
   executeScript(
     options: { code: string; allFrames?: boolean },
     callback: (results?: unknown[]) => void,
@@ -56,6 +57,7 @@ export class EmbeddedBrowser {
   error?: string
   private nextTabId = 1
   private capture?: { baseUrl: string; windowId: number; session: string }
+  private captureVersion = 0
   private writes: Promise<unknown> = Promise.resolve()
   private closed = false
   private selection = 0
@@ -175,6 +177,7 @@ export class EmbeddedBrowser {
   private setVisibility(tab: EmbeddedTab, visible: boolean) {
     tab.view.classList.toggle('invisible', !visible)
     tab.view.inert = !visible || !tab.ready
+    tab.view.setRecorderPasswordSaving?.(visible && !!this.capture)
   }
 
   private collectorSource(tab: EmbeddedTab) {
@@ -272,6 +275,7 @@ export class EmbeddedBrowser {
   async resume(baseUrl: string) {
     const windowId = this.windowId
     if (windowId === undefined || this.closed) return
+    const version = ++this.captureVersion
     const params = new URLSearchParams({
       windowId: String(windowId),
       embeddedId: this.panelId,
@@ -282,12 +286,17 @@ export class EmbeddedBrowser {
     const result = await response.json()
     if (!response.ok || typeof result.session !== 'string')
       throw new Error('无法连接内嵌网页录制会话。')
-    if (this.closed) return
+    if (this.closed || version !== this.captureVersion) return
     this.capture = { baseUrl, windowId, session: result.session }
     if (this.active?.ready) {
-      const ready = await this.command(this.active, 'refresh', true)
-      if (!ready)
+      const tab = this.active
+      const ready = await this.command(tab, 'refresh', true)
+      if (version !== this.captureVersion || this.active !== tab) return
+      if (!ready) {
+        this.pause()
         throw new Error('无法连接内嵌网页的操作采集。请重新加载网页。')
+      }
+      tab.view.setRecorderPasswordSaving?.(true)
     }
   }
 
@@ -300,7 +309,10 @@ export class EmbeddedBrowser {
   }
 
   pause() {
+    this.captureVersion++
+    if (!this.capture) return
     this.capture = undefined
+    this.active?.view.setRecorderPasswordSaving?.(false)
   }
 
   async flush() {

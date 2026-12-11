@@ -92,6 +92,23 @@ export function targetOperationDetails(
     return { label: '账号' }
 }
 
+function isLoginIdentifier(target: Element, label?: string) {
+  if (!(target instanceof HTMLInputElement)) return false
+  if (target.type === 'email' || target.type === 'tel') return true
+  const hint = credentialHint(target, label)
+  if (
+    /login[-_\s]*(id|name)|user[-_\s]*(id|name)|account|e[-_\s]*mail|phone|mobile|账号|帐号|账户|用户名|邮箱|手机号/i.test(
+      hint,
+    )
+  ) {
+    return true
+  }
+  return (
+    target.type === 'text' &&
+    !!target.form?.querySelector('input[type="password"]')
+  )
+}
+
 export function recordedInputDetails(
   target: Element,
   protectAccount = false,
@@ -99,11 +116,11 @@ export function recordedInputDetails(
   const details = targetOperationDetails(target)
   const protectedField =
     knownProtectedFields.has(target) ||
-    (protectAccount &&
-      /login[-_\s]*name|user[-_\s]*name|登录账号|用户名/i.test(
-        credentialHint(target, details?.label),
-      ))
-  if (protectedField) return { ...details, input: { kind: 'protected' } }
+    (protectAccount && isLoginIdentifier(target, details?.label))
+  if (protectedField) {
+    knownProtectedFields.add(target)
+    return { ...details, input: { kind: 'protected' } }
+  }
   const value =
     target instanceof HTMLInputElement ||
     target instanceof HTMLTextAreaElement ||

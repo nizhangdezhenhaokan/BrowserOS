@@ -291,6 +291,8 @@ function useRecorderControls(
         signal,
       })
       if (!status) throw new Error('录制器未返回当前状态。')
+      if (!signal.aborted && (!status.recording || status.paused))
+        embedded?.pause()
       connectedUrl.current = baseUrl
       return status
     },

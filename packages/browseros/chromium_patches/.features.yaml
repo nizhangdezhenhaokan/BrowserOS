@@ -460,6 +460,32 @@ features:
       - third_party/blink/public/devtools_protocol/domains/History.pdl
       - third_party/blink/public/devtools_protocol/domains/Target.pdl
 
+  recorder-password-saving:
+    description: "feat: native password saving in the embedded recorder"
+    files:
+      - chrome/browser/guest_view/BUILD.gn
+      - chrome/browser/guest_view/chrome_guest_view_manager_delegate.cc
+      - chrome/browser/guest_view/recorder_password_client.cc
+      - chrome/browser/guest_view/recorder_password_client.h
+      - chrome/browser/password_manager/chrome_password_manager_client.cc
+      - components/password_manager/core/browser/mock_password_form_manager_for_ui.h
+      - components/password_manager/core/browser/password_form_manager.cc
+      - components/password_manager/core/browser/password_form_manager.h
+      - components/password_manager/core/browser/password_form_manager_for_ui.h
+      - components/password_manager/core/browser/password_form_manager_unittest.cc
+      - components/password_manager/core/browser/password_generation_manager.cc
+      - components/password_manager/core/browser/password_manager.cc
+      - components/password_manager/core/browser/password_manager_client.cc
+      - components/password_manager/core/browser/password_manager_client.h
+      - components/password_manager/core/browser/password_save_manager.h
+      - components/password_manager/core/browser/password_save_manager_impl.cc
+      - components/password_manager/core/browser/password_save_manager_impl.h
+      - extensions/browser/api/guest_view/web_view/web_view_internal_api.cc
+      - extensions/browser/api/guest_view/web_view/web_view_internal_api.h
+      - extensions/browser/guest_view/web_view/web_view_guest.h
+      - extensions/common/api/web_view_internal.json
+      - extensions/renderer/resources/guest_view/web_view/web_view_api_methods.js
+
   # ── LAYER 5: FIXES ────────────────────────────────────────
 
   chromium-ui-fixes:
