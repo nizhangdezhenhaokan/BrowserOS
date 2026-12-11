@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/browser_view_browsertest.cc b/chrome/browser/ui/views/frame/browser_view_browsertest.cc
-index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..e42f11c29158829857445622ad83d989d2b01f35 100644
+index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..b182c46cb48f2d43b8e4390bd26d51f2d7bf8c63 100644
 --- a/chrome/browser/ui/views/frame/browser_view_browsertest.cc
 +++ b/chrome/browser/ui/views/frame/browser_view_browsertest.cc
 @@ -6,12 +6,14 @@
@@ -43,7 +43,7 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..e42f11c29158829857445622ad83d989
  #include "chrome/common/pref_names.h"
  #include "chrome/common/url_constants.h"
  #include "chrome/grit/branded_strings.h"
-@@ -72,18 +80,22 @@
+@@ -72,25 +80,34 @@
  #include "components/tabs/public/split_tab_collection.h"
  #include "content/public/browser/desktop_capture_pip_utils.h"
  #include "content/public/browser/invalidate_type.h"
@@ -66,17 +66,19 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..e42f11c29158829857445622ad83d989
  #include "ui/accessibility/platform/ax_platform_node.h"
  #include "ui/accessibility/platform/ax_platform_node_test_helper.h"
  #include "ui/base/buildflags.h"
-@@ -91,6 +103,9 @@
+ #include "ui/base/l10n/l10n_util.h"
  #include "ui/base/ozone_buildflags.h"
  #include "ui/base/ui_base_features.h"
++#include "ui/gfx/animation/animation_test_api.h"
  #include "ui/gfx/geometry/point.h"
++#include "ui/gfx/scoped_animation_duration_scale_mode.h"
 +#include "ui/views/accessibility/view_accessibility.h"
 +#include "ui/views/controls/button/image_button.h"
 +#include "ui/views/test/button_test_api.h"
  #include "ui/views/test/views_test_utils.h"
  #include "url/url_constants.h"
  
-@@ -387,6 +402,224 @@ class TestTabModalConfirmDialogDelegate : public TabModalConfirmDialogDelegate {
+@@ -387,6 +404,279 @@ class TestTabModalConfirmDialogDelegate : public TabModalConfirmDialogDelegate {
  };
  }  // namespace
  
@@ -102,6 +104,8 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..e42f11c29158829857445622ad83d989
 +INSTANTIATE_TEST_SUITE_P(All, LeftSidebarBrowserTest, testing::Bool());
 +
 +IN_PROC_BROWSER_TEST_P(LeftSidebarBrowserTest, ToggleAndWindowIsolation) {
++  gfx::ScopedAnimationDurationScaleMode no_animation(
++      gfx::ScopedAnimationDurationScaleMode::ZERO_DURATION);
 +  auto* sidebar = browser_view()->left_sidebar();
 +  auto* toolbar = browser_view()->toolbar();
 +  auto* toggle = toolbar->left_sidebar_toggle_for_testing();
@@ -175,6 +179,59 @@ index 219024e16b48fa7dc4e0036b98ab0757d5245fcd..e42f11c29158829857445622ad83d989
 +  EXPECT_TRUE(sidebar->GetVisible());
 +  EXPECT_EQ(contents->bounds(), expanded_bounds);
 +  EXPECT_EQ(web_view->GetBoundsInScreen(), expanded_web_bounds);
++}
++
++IN_PROC_BROWSER_TEST_F(BrowserViewTest, LeftSidebarAnimatesWidth) {
++  gfx::ScopedAnimationDurationScaleMode animations(
++      gfx::ScopedAnimationDurationScaleMode::NORMAL_DURATION);
++  auto force_animations = gfx::AnimationTestApi::SetRichAnimationRenderMode(
++      gfx::Animation::RichAnimationRenderMode::FORCE_ENABLED);
++
++  auto* sidebar = browser_view()->left_sidebar();
++  auto* toggle = browser_view()->toolbar()->left_sidebar_toggle_for_testing();
++  auto* contents = browser_view()->contents_container();
++  ASSERT_TRUE(sidebar);
++  ASSERT_TRUE(toggle);
++  views::test::RunScheduledLayout(browser_view());
++  const gfx::Rect expanded = contents->bounds();
++
++  views::test::ButtonTestApi(toggle).NotifyDefaultMouseClick();
++  ASSERT_TRUE(sidebar->IsAnimating());
++  gfx::AnimationContainerTestApi animation(
++      sidebar->animation_container_for_testing());
++  animation.IncrementTime(base::Milliseconds(90));
++  views::test::RunScheduledLayout(browser_view());
++  ASSERT_GT(sidebar->width(), 0);
++  ASSERT_LT(sidebar->width(), LeftSidebarView::kWidth);
++  const gfx::Rect partially_closed = contents->bounds();
++  EXPECT_GT(partially_closed.width(), expanded.width());
++  EXPECT_EQ(partially_closed.y(), expanded.y());
++  EXPECT_EQ(partially_closed.height(), expanded.height());
++
++  // Reverse in the middle of the transition without jumping to an endpoint.
++  views::test::ButtonTestApi(toggle).NotifyDefaultMouseClick();
++  views::test::RunScheduledLayout(browser_view());
++  EXPECT_EQ(contents->bounds(), partially_closed);
++  animation.IncrementTime(base::Milliseconds(300));
++  views::test::RunScheduledLayout(browser_view());
++  EXPECT_FALSE(sidebar->IsAnimating());
++  EXPECT_EQ(contents->bounds(), expanded);
++
++  views::test::ButtonTestApi(toggle).NotifyDefaultMouseClick();
++  animation.IncrementTime(base::Milliseconds(300));
++  views::test::RunScheduledLayout(browser_view());
++  EXPECT_FALSE(sidebar->GetVisible());
++  EXPECT_EQ(contents->width(), expanded.width() + LeftSidebarView::kWidth);
++
++  views::test::ButtonTestApi(toggle).NotifyDefaultMouseClick();
++  animation.IncrementTime(base::Milliseconds(90));
++  views::test::RunScheduledLayout(browser_view());
++  EXPECT_GT(sidebar->width(), 0);
++  EXPECT_LT(sidebar->width(), LeftSidebarView::kWidth);
++  animation.IncrementTime(base::Milliseconds(300));
++  views::test::RunScheduledLayout(browser_view());
++  EXPECT_EQ(sidebar->width(), LeftSidebarView::kWidth);
++  EXPECT_EQ(contents->bounds(), expanded);
 +}
 +
 +IN_PROC_BROWSER_TEST_F(BrowserViewTest, LeftSidebarFrameWithSplitView) {

@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/ui/views/frame/left_sidebar_view.cc b/chrome/browser/ui/views/frame/left_sidebar_view.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..f3f38d90b215ae9cac74325fbd87e90131174f3a
+index 0000000000000000000000000000000000000000..8da2adbd62c4714a5bfd075deddb94c253bd324d
 --- /dev/null
 +++ b/chrome/browser/ui/views/frame/left_sidebar_view.cc
-@@ -0,0 +1,285 @@
+@@ -0,0 +1,328 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -19,6 +19,8 @@ index 0000000000000000000000000000000000000000..f3f38d90b215ae9cac74325fbd87e901
 +#include <utility>
 +
 +#include "base/functional/bind.h"
++#include "base/numerics/safe_conversions.h"
++#include "base/time/time.h"
 +#include "chrome/app/vector_icons/vector_icons.h"
 +#include "chrome/browser/ui/browser.h"
 +#include "chrome/browser/ui/color/chrome_color_id.h"
@@ -35,9 +37,11 @@ index 0000000000000000000000000000000000000000..f3f38d90b215ae9cac74325fbd87e901
 +#include "ui/base/models/image_model.h"
 +#include "ui/base/page_transition_types.h"
 +#include "ui/base/resource/resource_bundle.h"
++#include "ui/compositor/layer.h"
 +#include "ui/gfx/geometry/size_conversions.h"
 +#include "ui/gfx/image/image_skia.h"
 +#include "ui/gfx/image/image_skia_operations.h"
++#include "ui/gfx/scoped_animation_duration_scale_mode.h"
 +#include "ui/views/accessibility/view_accessibility.h"
 +#include "ui/views/animation/ink_drop.h"
 +#include "ui/views/animation/ink_drop_host.h"
@@ -58,6 +62,7 @@ index 0000000000000000000000000000000000000000..f3f38d90b215ae9cac74325fbd87e901
 +
 +namespace {
 +
++constexpr auto kSlideDuration = base::Milliseconds(260);
 +constexpr int kButtonSize = 36;
 +constexpr int kAppIconSize = 24;
 +constexpr int kFunctionIconSize = 18;
@@ -97,7 +102,10 @@ index 0000000000000000000000000000000000000000..f3f38d90b215ae9cac74325fbd87e901
 +    {u"定时任务中心",
 +     "chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/scheduled",
 +     Group::kCapabilities, 0, &kGensideaiSidebarScheduleIcon},
-+    {u"设置", "chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/settings/ai", Group::kSystem, 0, &kGensideaiSidebarSettingsIcon},
++    {u"设置",
++     "chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm/app.html#/settings/"
++     "ai",
++     Group::kSystem, 0, &kGensideaiSidebarSettingsIcon},
 +};
 +
 +bool MatchesItem(const GURL& url, const GURL& target) {
@@ -178,19 +186,28 @@ index 0000000000000000000000000000000000000000..f3f38d90b215ae9cac74325fbd87e901
 +
 +}  // namespace
 +
-+LeftSidebarView::LeftSidebarView(Browser& browser) : browser_(browser) {
++LeftSidebarView::LeftSidebarView(Browser& browser)
++    : views::AnimationDelegateViews(this), browser_(browser) {
 +  static_assert(std::size(kItems) == kItemCount);
 +  SetVisible(false);
++  SetPaintToLayer();
++  layer()->SetFillsBoundsOpaquely(false);
++  layer()->SetMasksToBounds(true);
++  slide_animation_.SetTweenType(gfx::Tween::FAST_OUT_SLOW_IN);
++  slide_animation_.Reset(1.0);
 +  GetViewAccessibility().SetRole(ax::mojom::Role::kNavigation);
 +  GetViewAccessibility().SetName(u"左侧功能面板");
 +
-+  auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
-+      views::BoxLayout::Orientation::kVertical,
-+      gfx::Insets::VH(kVerticalPadding, 0), kSpacing));
++  items_container_ = AddChildView(std::make_unique<views::View>());
++  auto* layout =
++      items_container_->SetLayoutManager(std::make_unique<views::BoxLayout>(
++          views::BoxLayout::Orientation::kVertical,
++          gfx::Insets::VH(kVerticalPadding, 0), kSpacing));
 +  layout->set_cross_axis_alignment(
 +      views::BoxLayout::CrossAxisAlignment::kCenter);
 +
-+  auto* scroll = AddChildView(std::make_unique<views::ScrollView>());
++  auto* scroll =
++      items_container_->AddChildView(std::make_unique<views::ScrollView>());
 +  scroll->SetHorizontalScrollBarMode(
 +      views::ScrollView::ScrollBarMode::kDisabled);
 +  // Keep the full rail width available to the icons when scrolling.
@@ -222,7 +239,7 @@ index 0000000000000000000000000000000000000000..f3f38d90b215ae9cac74325fbd87e901
 +        item, base::BindRepeating(&LeftSidebarView::OpenItem,
 +                                  base::Unretained(this), index));
 +    views::View* group =
-+        item.group == Group::kSystem ? this : static_cast<views::View*>(items);
++        item.group == Group::kSystem ? items_container_.get() : items;
 +    buttons_[index] = group->AddChildView(std::move(button));
 +    previous_group = item.group;
 +  }
@@ -236,6 +253,32 @@ index 0000000000000000000000000000000000000000..f3f38d90b215ae9cac74325fbd87e901
 +
 +void LeftSidebarView::Toggle() {
 +  expanded_ = !expanded_;
++  const auto duration = gfx::Animation::RichAnimationDuration(kSlideDuration);
++  if (duration.is_zero() || gfx::ScopedAnimationDurationScaleMode::is_zero()) {
++    slide_animation_.Reset(expanded_ ? 1.0 : 0.0);
++    return;
++  }
++
++  slide_animation_.SetSlideDuration(duration);
++  if (expanded_) {
++    slide_animation_.Show();
++  } else {
++    slide_animation_.Hide();
++  }
++}
++
++int LeftSidebarView::GetVisibleWidth() const {
++  return base::ClampRound(kWidth * slide_animation_.GetCurrentValue());
++}
++
++void LeftSidebarView::Layout(PassKey) {
++  // Reveal fixed-size buttons from the leading edge of the viewport.
++  items_container_->SetBounds(width() - kWidth, 0, kWidth, height());
++  LayoutSuperclass<views::View>(this);
++}
++
++void LeftSidebarView::AnimationProgressed(const gfx::Animation* animation) {
++  InvalidateLayout();
 +}
 +
 +void LeftSidebarView::OpenItem(size_t index) {
