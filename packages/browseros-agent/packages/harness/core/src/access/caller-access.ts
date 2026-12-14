@@ -9,7 +9,11 @@ import type {
   RuntimeReadOptions,
   RuntimeResult,
 } from '@browseros/harness-core-api/runtime-facade'
-import { ApprovalRespondParamsSchema } from '@browseros/harness-protocol/app/approval'
+import {
+  ApprovalRespondParamsSchema,
+  type ApprovalTarget,
+  ApprovalTargetSchema,
+} from '@browseros/harness-protocol/app/approval'
 import {
   DiagnosticsExportParamsSchema,
   type DiagnosticsReadParams,
@@ -45,9 +49,14 @@ import {
 } from '@browseros/harness-protocol/app/thread'
 import {
   TurnInterruptParamsSchema,
+  type TurnReadParams,
   TurnReadParamsSchema,
   TurnStartParamsSchema,
 } from '@browseros/harness-protocol/app/turn'
+import {
+  type WorkspaceReadStartParams,
+  WorkspaceReadStartParamsSchema,
+} from '@browseros/harness-protocol/app/workspace-read'
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import { JsonValueSchema } from '@browseros/harness-protocol/rpc/schema'
 import type { JsonValue } from '@browseros/harness-protocol/rpc/types'
@@ -67,6 +76,11 @@ const methodAccess = Object.freeze({
   'thread/resume': 'write',
   'turn/start': 'write',
   'turn/read': 'read',
+  'browser/turn/approval/read': 'read',
+  'browser/turn/approval/receipt/read': 'read',
+  'browser/turn/result/read': 'read',
+  'workspace/read/admission': 'read',
+  'workspace/read/result': 'read',
   'turn/interrupt': 'write',
   'approval/respond': 'write',
   'events/read': 'read',
@@ -257,6 +271,14 @@ function captureRequest(request: CallerAccessRequest): CallerAccessRequest {
         method: value.method,
         params: TurnStartParamsSchema.parse(value.params),
       }
+    case 'workspace/read/admission':
+      return {
+        method: value.method,
+        params: WorkspaceReadStartParamsSchema.parse(value.params),
+      }
+    case 'browser/turn/approval/read':
+    case 'browser/turn/result/read':
+    case 'workspace/read/result':
     case 'turn/read':
       return {
         method: value.method,
@@ -266,6 +288,11 @@ function captureRequest(request: CallerAccessRequest): CallerAccessRequest {
       return {
         method: value.method,
         params: TurnInterruptParamsSchema.parse(value.params),
+      }
+    case 'browser/turn/approval/receipt/read':
+      return {
+        method: value.method,
+        params: ApprovalTargetSchema.parse(value.params),
       }
     case 'approval/respond':
       return {
@@ -300,6 +327,9 @@ function targetOf(request: CallerAccessRequest): CallerAccessTarget {
     case 'thread/create':
     case 'thread/list':
       return { method: request.method, target: {} }
+    case 'browser/turn/approval/read':
+    case 'browser/turn/result/read':
+    case 'workspace/read/result':
     case 'turn/read':
     case 'turn/interrupt':
       return {
@@ -310,6 +340,7 @@ function targetOf(request: CallerAccessRequest): CallerAccessTarget {
         },
       }
     case 'approval/respond':
+    case 'browser/turn/approval/receipt/read':
       return {
         method: request.method,
         target: {
@@ -388,6 +419,11 @@ const scopedReadSchemas = {
   'diagnostics/read': DiagnosticsReadParamsSchema,
   'diagnostics/export': DiagnosticsExportParamsSchema,
   'rollout/export': RolloutExportParamsSchema,
+  'workspace/read/admission': WorkspaceReadStartParamsSchema,
+  'workspace/read/result': TurnReadParamsSchema,
+  'browser/turn/approval/read': TurnReadParamsSchema,
+  'browser/turn/approval/receipt/read': ApprovalTargetSchema,
+  'browser/turn/result/read': TurnReadParamsSchema,
 }
 
 type ScopedReadRequest = Extract<
@@ -484,6 +520,81 @@ export function authorizeRolloutExport(
     access,
     caller,
     { method: 'rollout/export', params },
+    options,
+  )
+}
+
+/** 核对接纳回执只申请原 Thread 的当前读取授权。 */
+export function authorizeWorkspaceReadAdmission(
+  access: CallerAccessResolver,
+  caller: CallerContext,
+  params: Readonly<WorkspaceReadStartParams>,
+  options?: RuntimeReadOptions,
+) {
+  return authorizeScopedRead(
+    access,
+    caller,
+    { method: 'workspace/read/admission', params },
+    options,
+  )
+}
+
+/** 待决审批按原 Browser Turn 单独核验当前读取授权。 */
+export function authorizeBrowserTurnApprovalRead(
+  access: CallerAccessResolver,
+  caller: CallerContext,
+  params: Readonly<TurnReadParams>,
+  options?: RuntimeReadOptions,
+) {
+  return authorizeScopedRead(
+    access,
+    caller,
+    { method: 'browser/turn/approval/read', params },
+    options,
+  )
+}
+
+/** 持久回执查询只申请原调用和审批的读取范围。 */
+export function authorizeBrowserTurnApprovalReceiptRead(
+  access: CallerAccessResolver,
+  caller: CallerContext,
+  params: Readonly<ApprovalTarget>,
+  options?: RuntimeReadOptions,
+) {
+  return authorizeScopedRead(
+    access,
+    caller,
+    { method: 'browser/turn/approval/receipt/read', params },
+    options,
+  )
+}
+
+/** 已提交的根 Turn 摘要使用独立的正文读取权限。 */
+export function authorizeBrowserTurnResultRead(
+  access: CallerAccessResolver,
+  caller: CallerContext,
+  params: Readonly<TurnReadParams>,
+  options?: RuntimeReadOptions,
+) {
+  return authorizeScopedRead(
+    access,
+    caller,
+    { method: 'browser/turn/result/read', params },
+    options,
+  )
+}
+
+/** 结果预览单独核验原 Thread 和 Turn 的读取授权。 */
+export function authorizeWorkspaceReadResult(
+  access: CallerAccessResolver,
+  caller: CallerContext,
+  params: Readonly<TurnReadParams>,
+  options?: RuntimeReadOptions,
+) {
+  return authorizeScopedRead(
+    access,
+    caller,
+    { method: 'workspace/read/result', params },
     options,
   )
 }

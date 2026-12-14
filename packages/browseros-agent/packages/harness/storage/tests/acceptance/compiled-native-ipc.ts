@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite'
 import assert from 'node:assert/strict'
+import { rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   HEALTH_PING_METHOD,
@@ -14,24 +15,160 @@ import {
 import { JsonlFramer } from '@browseros/harness-protocol/rpc/jsonl-framing'
 import { JsonRpcSuccessResponseSchema } from '@browseros/harness-protocol/rpc/schema'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
+import type { NativeBrowserTurn } from '../../../../../apps/server/src/harness/native-browser-turn'
 import { runNativeHost } from '../../../../../apps/server/src/harness/native-host'
+import type { NativeLaunchConfig } from '../../../../../apps/server/src/harness/native-launch-config'
+import { createNativeProductOptions } from '../../../../../apps/server/src/harness/native-product-bootstrap'
 import type {
   HostLifecycle,
   HostRuntimeOptions,
 } from '../../../boot/src/lifecycle/host-runtime'
-import { sqliteOptions } from '../fixtures/core-sqlite-harness'
+import { requireSuccess, sqliteOptions } from '../fixtures/core-sqlite-harness'
+import {
+  browserPresetTurnInput,
+  startBrowserPresetProvider,
+} from '../fixtures/deepseek-sse'
+import {
+  delegateFixture,
+  driveNativeBrowserDelegation,
+  settleNativeBrowserDelegation,
+} from '../fixtures/delegate-agent-setup'
 import { loopFixture, modelFixture } from '../fixtures/native-loop'
+
+function nativeReady() {
+  // 真实 Chromium 探针可在握手前填满 stderr，验证独立排空。
+  if (process.env.HARNESS_C6_NATIVE_STDERR_STRESS === '1')
+    process.stderr.write(`${'x'.repeat(128 * 1024)}\n`)
+  process.stderr.write('Harness Native Host ready\n')
+}
+
+/** 编译探针由原生授予唤醒，产品工厂与真实 HTTP/SSE 适配器不走验收 Driver。 */
+async function runProductBrowserProbe(
+  launch: NativeLaunchConfig,
+  createHost: (options: HostRuntimeOptions) => Promise<HostLifecycle>,
+) {
+  const provider = await startBrowserPresetProvider(launch.database)
+  using _providerServer = provider.server
+  let probe: Promise<void> | undefined
+  let browserTurn: NativeBrowserTurn | undefined
+  const product = createNativeProductOptions(launch, {
+    ...provider.config,
+    onGrant(grant, services) {
+      probe ??= (async () => {
+        const who = {
+          type: 'internal',
+          hostEpoch: product.bootstrap.hostEpoch,
+          principal: launch.identity.profileBinding,
+        } as const
+        assert(browserTurn, '编译探针缺少可信 Browser Turn 入口')
+        const { thread } = requireSuccess(await browserTurn.createThread())
+        const request = {
+          ...browserPresetTurnInput,
+          threadId: thread.threadId,
+          grantId: grant.grantId,
+        }
+        const receipt = requireSuccess(await browserTurn.start(request))
+        assert.deepEqual(
+          requireSuccess(await browserTurn.start(request)),
+          receipt,
+        )
+        const target = { threadId: receipt.threadId, turnId: receipt.turnId }
+        await settleNativeBrowserDelegation(
+          services,
+          target,
+          who,
+          AbortSignal.timeout(12_000),
+        )
+        const { turn } = requireSuccess(
+          await services.facade.readTurn(who, target),
+        )
+        assert.equal(turn.status, 'completed', JSON.stringify(turn))
+        assert.deepEqual(
+          provider.received.map(({ tools }) => tools),
+          [['delegate_agent'], ['snapshot'], ['snapshot'], ['delegate_agent']],
+        )
+        assert(
+          provider.received.every(
+            ({ committed, model }) =>
+              committed && model === provider.config.model.modelId,
+          ),
+        )
+        await writeFile(
+          `${launch.database}.done`,
+          JSON.stringify(target),
+          'utf8',
+        )
+      })()
+      void probe.catch(() => {})
+    },
+  })
+  await runNativeHost({
+    ...product,
+    identity: launch.identity,
+    createHost,
+    onReady: nativeReady,
+    onBrowserTurnReady: (task) => {
+      browserTurn = task
+    },
+  })
+  assert(probe, '编译产品探针缺少原生 Tab 授予')
+  await probe
+}
 
 /** 以本次 Host epoch 启动既有编译验收装配。 */
 export async function runCompiledNativeIpc(
   createHost: (options: HostRuntimeOptions) => Promise<HostLifecycle>,
 ) {
-  const [path, browserEpoch, launchId] = process.argv.slice(3)
+  const args = process.argv.slice(3)
+  const [
+    path,
+    browserEpoch,
+    launchId,
+    profileId,
+    subjectId,
+    flag,
+    launchExtensionId,
+  ] = args
   assert(
-    path && browserEpoch && launchId,
+    path &&
+      browserEpoch &&
+      launchId &&
+      (args.length === 3 ||
+        (profileId &&
+          subjectId &&
+          (args.length === 5 ||
+            (args.length === 7 &&
+              flag === '--client-extension-id' &&
+              launchExtensionId &&
+              /^[a-p]{32}$/.test(launchExtensionId))))),
     'Native Host requires launch identity and DB',
   )
   const hostEpoch = crypto.randomUUID()
+  const browserProbe = process.env.HARNESS_C6_NATIVE_BROWSER_PROBE
+  if (browserProbe === 'product-snapshot') {
+    assert(profileId && subjectId)
+    return runProductBrowserProbe(
+      {
+        database: path,
+        identity: {
+          browserEpoch,
+          launchId,
+          profileBinding: { profileId, subjectId },
+        },
+        extensionId: launchExtensionId ?? 'a'.repeat(32),
+      },
+      createHost,
+    )
+  }
+  const useClient = browserProbe === 'client-snapshot'
+  // 编译夹具同时支持上一片的 Chromium 和携带扩展身份的新 launcher。
+  const extensionId =
+    browserProbe === 'extension-client'
+      ? (launchExtensionId ?? process.env.HARNESS_C6_NATIVE_EXTENSION_ID)
+      : undefined
+  const credential = process.env.HARNESS_C6_NATIVE_CLIENT_CREDENTIAL
+  const browser =
+    browserProbe && delegateFixture(path, 'approval', hostEpoch, {})
   const { options } = loopFixture(
     path,
     modelFixture(),
@@ -40,17 +177,98 @@ export async function runCompiledNativeIpc(
     hostEpoch,
   )
   try {
-    await runNativeHost({
-      bootstrap: options,
+    let probe: Promise<void> | undefined
+    let clientEndpoint: URL | undefined
+    if (useClient) assert(credential && profileId && subjectId)
+    if (browserProbe === 'extension-client')
+      assert(extensionId && profileId && subjectId)
+    const host = runNativeHost({
+      bootstrap: browser ? browser.bootstrap : options,
       createHost,
-      identity: { browserEpoch, launchId },
-      // 真实 Chromium 探针可在握手前填满 stderr，验证独立排空。
-      onReady() {
-        if (process.env.HARNESS_C6_NATIVE_STDERR_STRESS === '1')
-          process.stderr.write(`${'x'.repeat(128 * 1024)}\n`)
-        process.stderr.write('Harness Native Host ready\n')
+      // Profile 来自 Chromium 启动参数，验收业务装配继续使用原独立主体。
+      identity: {
+        browserEpoch,
+        launchId,
+        ...(profileId !== undefined &&
+          subjectId !== undefined && {
+            profileBinding: { profileId, subjectId },
+          }),
       },
+      onReady: nativeReady,
+      ...((useClient || extensionId) && {
+        clientControl: {
+          port: 0,
+          serverInfo: { name: 'native-client-test', version: '1' },
+          allowedOrigins: extensionId
+            ? [`chrome-extension://${extensionId}`]
+            : ['http://127.0.0.1:8080'],
+          ...(extensionId && { extensionId }),
+          authenticate(request) {
+            return credential &&
+              profileId &&
+              subjectId &&
+              request.headers.get('authorization') === credential
+              ? { profileId, subjectId }
+              : null
+          },
+          maxConnections: 2,
+          maxPendingRequests: 4,
+          maxMessageBytes: 8192,
+          maxBufferedBytes: 65536,
+          maxSubscriptionsPerConnection: 1,
+          onListening(url) {
+            clientEndpoint = url
+          },
+        },
+      }),
+      ...(browser
+        ? {
+            browserGateway: {
+              scopes: browser.fixture.scopes,
+              onGrant(_grant, services) {
+                if (extensionId) return
+                probe ??= (async () => {
+                  if (useClient) {
+                    // 接到原生授予才告知验收父进程，由正式 Client 提交和审批。
+                    assert(clientEndpoint)
+                    await writeFile(
+                      `${path}.client.tmp`,
+                      JSON.stringify({
+                        url: clientEndpoint.href,
+                        turnInput: browser.turnInput,
+                      }),
+                      'utf8',
+                    )
+                    await rename(`${path}.client.tmp`, `${path}.client`)
+                    return
+                  }
+                  const signal = AbortSignal.timeout(16_000)
+                  if (browserProbe === 'navigate') {
+                    while (!(await Bun.file(`${path}.start`).exists())) {
+                      signal.throwIfAborted()
+                      await Bun.sleep(20)
+                    }
+                  }
+                  const target = await driveNativeBrowserDelegation(
+                    services,
+                    browser,
+                    signal,
+                  )
+                  await writeFile(
+                    `${path}.done`,
+                    JSON.stringify(target),
+                    'utf8',
+                  )
+                })()
+                // 断线后由 Host drain 完成原调用，独立 SQLite 进程核对结算。
+                void probe.catch(() => {})
+              },
+            },
+          }
+        : {}),
     })
+    await host
+    if (browserProbe !== 'disconnect') await probe
   } catch (error) {
     console.error(error)
     // 生命周期已完成收尾。退出释放超期的 Windows fd 写入。

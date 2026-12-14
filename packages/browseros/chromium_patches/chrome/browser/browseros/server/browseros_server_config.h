@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_config.h b/chrome/browser/browseros/server/browseros_server_config.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..f0745c60d0b95b6165aedd377e0342c8c92e6024
+index 0000000000..1632231a54
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_config.h
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,159 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -11,6 +11,7 @@ index 0000000000000000000000000000000000000000..f0745c60d0b95b6165aedd377e0342c8
 +#ifndef CHROME_BROWSER_BROWSEROS_SERVER_BROWSEROS_SERVER_CONFIG_H_
 +#define CHROME_BROWSER_BROWSEROS_SERVER_BROWSEROS_SERVER_CONFIG_H_
 +
++#include <optional>
 +#include <string>
 +#include <string_view>
 +
@@ -19,6 +20,7 @@ index 0000000000000000000000000000000000000000..f0745c60d0b95b6165aedd377e0342c8
 +#include "base/values.h"
 +#include "build/build_config.h"
 +#include "chrome/browser/browseros/core/browseros_product.h"
++#include "chrome/browser/browseros/server/server_process_launcher.h"
 +
 +namespace browseros {
 +
@@ -147,6 +149,8 @@ index 0000000000000000000000000000000000000000..f0745c60d0b95b6165aedd377e0342c8
 +  // 由 Chromium 启动参数显式选择的私有 Host。
 +  base::FilePath native_host;
 +  base::Uuid browser_epoch;
++  std::optional<NativeHostPrincipal> native_principal;
++  std::optional<std::string> native_client_extension_id;
 +#endif
 +
 +  // Returns true if the config is valid for launching.

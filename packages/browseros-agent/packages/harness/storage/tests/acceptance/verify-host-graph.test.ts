@@ -3,6 +3,11 @@ import { verifyC6Graph } from './verify-host-graph'
 
 const plugin = 'packages/harness/boot/src/plugin-bootstrap.ts'
 const pluginCatalog = 'packages/harness/boot/src/catalog/plugin-catalog.ts'
+const jobStdio = 'packages/harness/subprocess/src/backends/windows-job-stdio.ts'
+const jobWrite =
+  'packages/harness/subprocess/src/backends/windows-job-write-restricted.ts'
+const windowsRead = 'packages/harness/fs/src/backends/windows-read.ts'
+const noReparse = 'packages/harness/sandbox/src/backends/windows-no-reparse.ts'
 const fiber = 'vendor/deepseek-harness/vendor/cordis/src/fiber.ts'
 const corePlugin = 'packages/harness/boot/src/plugins/core-plugin.ts'
 const base = 'packages/harness/bundle/src/base.ts'
@@ -20,6 +25,10 @@ function fixture(composition: 'static' | 'cordis' = 'static') {
     },
     'packages/harness/core/src/create-harness-core.ts': { bytesInOutput: 18 },
     'apps/server/src/harness/websocket.ts': { bytesInOutput: 30 },
+    [jobStdio]: { bytesInOutput: 14 },
+    [jobWrite]: { bytesInOutput: 16 },
+    [windowsRead]: { bytesInOutput: 17 },
+    [noReparse]: { bytesInOutput: 19 },
     [plugin]: { bytesInOutput: composition === 'cordis' ? 8 : 0 },
     [fiber]: { bytesInOutput: composition === 'cordis' ? 18 : 0 },
     [corePlugin]: { bytesInOutput: composition === 'cordis' ? 11 : 0 },
@@ -45,16 +54,24 @@ function fixture(composition: 'static' | 'cordis' = 'static') {
 
 test('静态产物按实际写入的字节判断依赖，允许被裁剪的模块和 Bun 内置模块', () => {
   expect(verifyC6Graph(fixture(), exe, 'static')).toEqual({
-    modules: 5,
+    modules: 9,
     cordisModules: 0,
   })
 })
 
-test('两种产物都包含真实插件目录', () => {
+test('两种产物都包含插件目录和 Windows 进程及文件后端', () => {
   for (const composition of ['static', 'cordis'] as const) {
-    const graph = fixture(composition)
-    graph.outputs[exe].inputs[pluginCatalog] = { bytesInOutput: 0 }
-    expect(() => verifyC6Graph(graph, exe, composition)).toThrow(pluginCatalog)
+    for (const path of [
+      pluginCatalog,
+      jobStdio,
+      jobWrite,
+      windowsRead,
+      noReparse,
+    ] as const) {
+      const graph = fixture(composition)
+      graph.outputs[exe].inputs[path] = { bytesInOutput: 0 }
+      expect(() => verifyC6Graph(graph, exe, composition)).toThrow(path)
+    }
   }
 })
 

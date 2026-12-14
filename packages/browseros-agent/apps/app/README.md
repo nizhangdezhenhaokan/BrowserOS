@@ -23,6 +23,126 @@ BrowserOS Agent Extension 主要负责用户交互与界面展示，AI Agent 的
 
 ### 1.2 交互流程
 
+支持原生 Harness 工作区 API 的 Chromium 中，「设置 → 工具与技能」提供「工作区只读任务」。在系统选择器里授权目录后输入文件相对路径，提交一次读取，查看该 Turn 的状态或取消。接纳回执丢失时，可在当前页点击「核对原回执」查询原接纳。查到后继续查看原 Turn，查不到时保留原请求供再次核对。原授予仍有效时也可以显式点击「重试原请求」。 [扩展调用](lib/browseros/harness-workspace-task.ts) · [设置入口](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+支持原生 Browser Gateway 的 Windows 构建提供 `chrome.browserOS.grantHarnessBrowserSnapshot(tabId, callback)`。内置签名扩展凭用户手势可为同一普通 Profile 中选定 Tab 的当前主文档申请只读授权，等 Host 确认后取得 `grantId` 和 `expiresAt`。 [扩展 API 声明](lib/browseros/chrome-browser-os.d.ts)
+
+2026-12-07 签名 Harness 客户端可用原 `grantId` 提交固定 Browser Turn，取得 `created` 回执。调用方在发送前保留冻结的原请求。断线或超时只结束该次等待，已经接纳的 Turn 由 Host 处理。 [Browser Turn 客户端](lib/browseros/harness-browser-turn.ts)
+
+2026-12-07 「设置 → 工具与技能」中的「网页摘要」列出可选的普通窗口网页标签页。用户明确选中一页并点击「授权并提交网页摘要」时，Chromium 用该点击为原 Tab 主文档签发授予。卡片收到原回执后显示「已接纳」和 Turn ID。回执丢失时，本页保留原请求并显示「接纳未确认」。 [设置卡片](screens/mcp-settings/HarnessBrowserTurnCard.tsx)
+
+2026-12-08 收到原回执后，可在本页点击「查看任务状态」。卡片取得新签名票，以原回执读取已提交的根 Turn 状态和可交付的待决项。待决项显示审批原因、操作摘要、资源范围和有效期。原 Tab 导航或授予撤回后，同一 Host 代仍可读取原任务状态。 [任务状态](screens/mcp-settings/HarnessBrowserTurnCard.tsx)
+
+2026-12-08 对本页显示的原 Browser 委派可点击「批准一次」或「拒绝」。卡片通过新签名票发送冻结的决定与原审批身份，收到匹配的持久回执后显示决定和审批记录序号。答复结果未知时，本页保留原目标和所选决定。 [审批答复](screens/mcp-settings/HarnessBrowserTurnCard.tsx)
+
+2026-12-08 同一页面的「核对审批回执」用新签名票只读查询原审批。匹配的持久回执显示该决定与原审批记录序号。查无决定或查询失败时保留未确认状态，用户可再次核对。 [回执核对](screens/mcp-settings/HarnessBrowserTurnCard.tsx)
+
+2026-12-08 批准或拒绝后仍可查询原任务的运行状态和终态。状态刷新保留审批回执或未确认提示，查不通时保留最后一次读取的快照。界面在父 Turn 完成时仍单独显示委派的拒绝决定。 [设置卡片](screens/mcp-settings/HarnessBrowserTurnCard.tsx)
+
+2026-12-08 原根 Turn 完成后可点击「查看摘要」。设置页换票只读核对原回执和快照水位，将已提交的根助手正文按纯文本展示。原 Tab 导航后，同一 Host 代仍可查已授权正文。拒绝或快照失败后显示「本次任务暂无网页摘要」。查询断线时可再次读取。 [设置卡片](screens/mcp-settings/HarnessBrowserTurnCard.tsx)
+
+原页核对到接纳后，用同一签名连接获取原 Turn 快照。非终态从该快照的 `throughSeq` 接续事件，终态直接显示。会话存储不可用时，已保留在当前页的原输入仍可只读核对。 [原回执核对](lib/browseros/harness-workspace-task.ts)
+
+点击「取消本次读取」后，若取消结果未确认，可点击「核对原任务状态」。页面在需要时重新取票，只读取原 Turn，授权已撤回时也可查询。仍在运行时保留未确认提示，并允许用户显式再次取消。服务已确认进入收尾时显示「正在取消」，任务先完成时显示实际终态。 [设置卡片](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+同一浏览器会话内，重开设置页可以核对未确认的取消。「查看上次读取」若指向同一 Turn，也使用这个只读查询。扩展在发送取消前按原 Turn 记下当前尝试、原接纳回执及连接身份。空闲页按最近登记顺序列出待核对记录，可直接选择任意一条。只有一条时显示「核对上次未确认的取消」。签名连接就绪后仅显示匹配原 Profile、主体和 Host 代的记录，多条时显示各自的 Turn ID。断线时只显示通用标签，重新取票后核对原身份。收到同一次尝试的确认或明确拒绝，或核对到原 Turn 正在取消或已结束，才清理对应记录。会话存储不可用时，当前页仍可跟踪原任务。 [取消记录](lib/browseros/harness-workspace-pending-interrupt.ts)
+
+核对取消后，如果原 Turn 快照仍是非终态，设置页在取得快照的同一签名连接上从 `throughSeq` 接续原 Thread。运行中保留原待核对记录。进入取消收尾就结清该记录，并继续观察到终态。打开已结束的原 Turn 只读取一次状态。旧 Host 沿用轮询。 [恢复与续接](lib/browseros/harness-workspace-task.ts)
+
+已打开且空闲的设置页会随会话存储更新待核对列表。点击后按所选尝试 ID 只读恢复原 Turn。记录已替换或清理时，旧入口产生零 Turn 请求，其他记录仍可继续核对。已发出的查询继续交付原 Turn 的状态。「返回待核对列表」只结束本页观察。跨页监听在页面离开时释放。 [设置卡片](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+签名连接身份匹配时，可以点「隐藏」将一条取消记录移出默认列表。其他设置页及同一浏览器会话内重开的设置页会同步该显示状态。展开「已隐藏的取消」后仍可按原尝试只读核对。隐藏和展开都只操作当前浏览器会话的界面状态，原记录继续参与活动页的取消防重，并按原回执或已确认状态结清。 [隐藏记录](lib/browseros/harness-workspace-pending-interrupt.ts) · [设置卡片](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+展开「已隐藏的取消」后，可将身份匹配的一条记录「移回默认列表」。该记录回到原登记位置，其他隐藏记录可继续单独处理。移回和隐藏由同一个会话锁更新，已打开和重开的设置页都读取同一份状态。移回产生零业务 RPC，用户点击核对时才查询原 Turn。 [会话记录](lib/browseros/harness-workspace-pending-interrupt.ts) · [设置卡片](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+正在跟踪同一原 Turn 的设置页共享对应的待核对状态，并提供「核对原任务状态」。不同 Turn 可同时保留待核对记录，各自处理竞争点击、核对和清理。显式再次取消须先只读核对该尝试，且真实快照仍允许取消。迟到读回执只能核对原尝试，取消收尾和终态仍以 Host 快照为准。 [共享尝试](lib/browseros/harness-workspace-pending-interrupt.ts) · [取消与核对](lib/browseros/harness-workspace-task.ts)
+
+设置页保持打开时，断线会释放旧观察。换票后点击「继续查询状态」或「核对原任务状态」，会沿用取得原 Turn 快照的签名连接，从非终态快照的 `throughSeq` 续接。再点核对时，活跃观察沿用同一订阅。恢复只读取原 Turn，旧 Host 使用原轮询。 [本页续查](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+若原尝试已在另一页结清，跟踪页曾看到该尝试且共享槽中没有替换项，暂停跟踪的页面可用当前签名连接补查一次原 `turn/read`。活跃跟踪、正在进行的本页核对和本页已收到的权威回执继续负责状态交付。存储读取失败保留上次有效观测。收到 Host 的取消收尾或终态才收起提示，断线或查询失败后仍可手动核对。 [跟踪页补查](screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [会话监听](lib/browseros/harness-workspace-pending-interrupt.ts)
+
+本页首次提交成功后，卡片在原签名连接上从接纳水位订阅专用 Thread。已提交的原 Turn 状态事件触发一次精确读取，快照的 `throughSeq` 决定是否还需补查。启用订阅时暂停定时读取，旧 Host 沿用原轮询。终态、离开页面或断线时释放原订阅。撤权仍立即收回预览，原 Turn 继续按同一回执查询。 [观察入口](lib/browseros/harness-workspace-task.ts)
+
+重开设置页后点击「查看上次读取」，卡片先查原 Turn 快照。任务仍在执行时，卡片在返回快照的签名连接上，从该快照的 `throughSeq` 接续事件。查询与订阅之间提交的新事实由 Host 回补。快照已是终态时直接显示状态。 [恢复入口](lib/browseros/harness-workspace-task.ts) · [设置卡片](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+已完成的任务可在原工作区授予仍有效时点「查看结果」。每次查询按原 Turn 读取已结算的纯文本预览和省略字节数。文件后来修改时仍返回原结算。重试只查询原结果。开始新任务会清除当前预览。
+
+「撤销工作区授权」会立即关闭预览，并由 Chromium 撤销本卡片显示的授予。回执未确认时可重试撤销。已接纳的原 Turn 仍可跟踪，丢失的接纳回执可按原请求核对。撤销后要提交新的读取或查看新任务结果，请重新选择工作区。
+
+重开设置页时，卡片换票查询本代 Native Host 的当前授予。仍然有效时显示「已有工作区授权」，并提供原来的撤销入口。查询失败时可重试查询授权。 [扩展调用](lib/browseros/harness-workspace-task.ts) · [工作区卡片](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+同一浏览器会话内，扩展会话存储保留最近一条已确认接纳回执、原工作区授予 ID 及原 Profile、主体和 Host 代。「查看上次读取」用当前签名连接核对原身份及回执，再显示原 Turn 的实际状态。任务仍在执行时可以显式取消。缺少授予 ID 的旧回执继续支持查看状态和取消。 [会话回执](lib/browseros/harness-workspace-receipt.ts)
+
+发送提交前，扩展按原 Thread 和请求键保存待核对输入，其他设置页提交时各自保留。重开设置页可点击「核对上次未确认的读取」，有多条时可选任一原请求。换票后复核所选记录的 Profile、主体、Host 代、原授予和路径，再用原参数只读查询接纳。查到后转入原 Turn，查空时保留该条供再次核对。较早的回执晚到仍可结清自己的记录，「查看上次读取」继续指向已确认的较新提交。 [待核对存储](lib/browseros/harness-workspace-pending-admission.ts) · [设置入口](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+核对到接纳回执且原 Turn 仍在运行时，卡片用同一条签名连接从原快照的 `throughSeq` 接续事件。若快照已是终态，卡片直接显示状态。待核对记录继续按原登记结清。 [恢复与续接](lib/browseros/harness-workspace-task.ts)
+
+重开后查空会恢复所选原请求的只读路径。点击「重试原请求」才在当前签名连接核对原授予，以原 Thread、请求键、授予和路径提交。若另一页已经结清该记录，当前页按原参数只读查询回执。原授予撤回或重授时，可以继续核对或返回待核对列表。返回列表保留待核对记录。 [恢复与重试](lib/browseros/harness-workspace-task.ts) · [设置入口](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+待核对列表的「移除待核对记录」只更新选中项的扩展会话存储。其他设置页通过原监听更新入口，已接纳的原 Turn 继续由 Host 管理。清空后会话键仍保留最大登记序号，避免旧按钮或迟到回执命中重新登记的同键请求。 [登记与移除](lib/browseros/harness-workspace-pending-admission.ts) · [设置入口](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+通过两种入口恢复的任务都可以在原授予仍有效时手动预览。预览正文只在当前页面显示。本页撤权、重置或刷新授予时清理预览和在途等待。 [设置卡片](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+同一 Profile 内，设置页先启用签名 Native Host 的授予提示，再查询当前授予。发起页未收到选择或撤销回执时，其他打开的设置页仍能收回正文和在途预览，并查询实际授予。旧 Host 使用会话提示兼容路径。原 Turn、接纳回执和状态跟踪继续可用。 [连接适配器](lib/browseros/harness-workspace-task.ts) · [兼容提示](lib/browseros/harness-workspace-grant-invalidation.ts)
+
+设置页保持打开时，签名连接断开会清除活动授权、已显示的正文及在途查询，原 Turn 和待核对输入继续保留。点击「重新连接并查询授权」会换票读取当前授予。原 Profile、主体、Host 代及工作区授予 ID 都匹配时，才可再次点「查看结果」。状态和接纳回执仍按原任务只读查询。 [设置卡片](screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+2026-12-05 增加工作区只读任务。重链 Chromium 上的内置签名扩展使用同一 Client 适配器验证了系统目录选择、接纳、换票和完成状态。扩展开发构建通过。 [签名扩展探针](../../packages/harness/storage/tests/acceptance/native-extension-page.ts)
+
+2026-12-05 增加完成态结果预览，扩展探针覆盖原结果重查和换票。 [签名扩展探针](../../packages/harness/storage/tests/acceptance/native-extension-page.ts)
+
+2026-12-05 真实 Chromium 重载签名扩展页面后挂载正式工作区卡片，通过恢复的授权按钮撤销原授予。 [页面验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+2026-12-05 真实 Chromium 关闭原签名扩展标签页再打开新页。撤销授予后点击「查看上次读取」，正式卡片只发出原 `turn/read` 并显示原完成状态。 [页面验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+2026-12-05 增加「核对原回执」。当前页保留提交时的完整请求，换票后通过只读 RPC 查找原回执。查到的确认回执沿用最近任务的会话存储。 [调用与测试](lib/browseros/harness-workspace-task.test.ts)
+
+2026-12-05 重开设置页后可只读核对最近一条未确认接纳。存储故障时继续提供当前页追踪，双页并发时按原请求清理。 [存储与竞争测试](lib/browseros/harness-workspace-pending-admission.test.ts)
+
+2026-12-05 真机重开签名扩展后通过两条任务恢复路径查看原结算。实际目录选择器的同目录重授得到新 ID，本页撤权后丢弃迟到的预览响应。 [真实 Chromium 验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+2026-12-06 设置页跨页同步已确认的授予变更。初始查询前注册监听，关闭页面时取消订阅。新的提示取消旧授权查询，本页原生操作在途时于回执后核对当前授权。 [通知边界测试](lib/browseros/harness-workspace-grant-invalidation.test.ts)
+
+2026-12-06 增加同一设置页的签名连接断线清理和换票恢复。回归覆盖迟到的授权及正文、等待会话存储时断线、原连接结束监听，以及换票后原身份复核。 [适配器测试](lib/browseros/harness-workspace-task.test.ts) · [签名扩展验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+2026-12-06 增加 Host 授予提示、每次换票重新启用、旧 Host 兼容和同页清理。 [适配器测试](lib/browseros/harness-workspace-task.test.ts)
+
+2026-12-06 增加取消回执未确认后的原 Turn 续查。复用签名连接与原接纳回执，按 `throughSeq` 保留更新状态。 [适配器测试](lib/browseros/harness-workspace-task.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 增加重开设置页后的取消核对。页面开启时只加载接续入口，点击后才读取原 Turn。跨页按尝试 ID 条件清理，迟到回执无法移除另一页的后续取消。 [会话存储测试](lib/browseros/harness-workspace-pending-interrupt.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 增加已打开设置页的取消核对入口同步。先注册会话存储监听再读取，并按读取代次丢弃迟到结果。正式 Client 按点击绑定的尝试 ID 核对原任务。 [会话存储测试](lib/browseros/harness-workspace-pending-interrupt.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 增加正在跟踪同一原 Turn 的双页取消协调。共享槽比较与登记在同一个 Web Lock 内，RPC 在锁外发送。存储或锁不可用时，当前页继续使用原本的取消与只读核对。 [双页竞争测试](lib/browseros/harness-workspace-task.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 会话存储按原接纳身份保留并行取消，兼容既有单条记录。活动页按原回执匹配，空闲页按最近待核对尝试接续，两者共享原身份与尝试 ID 校验。 [会话存储测试](lib/browseros/harness-workspace-pending-interrupt.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 会话存储独立保留并行提交的待核对接纳，兼容旧单条记录。重开或跨页变更后按所选原请求核对，最近确认回执按提交前的登记顺序保留。 [接纳测试](lib/browseros/harness-workspace-pending-admission.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 重开页查空后可显式重试原请求，继续使用原登记顺序。另一页抢先结清时只读核对原回执。 [适配器测试](lib/browseros/harness-workspace-task.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 支持显式移除一条待核对接纳记录。存储锁内校验原请求和登记序号，兼容旧单条及旧列表。两个签名设置页可观察同一份移除结果。 [会话存储测试](lib/browseros/harness-workspace-pending-admission.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 签名设置页可从多条待核对取消中选一条，只读恢复原 Turn，再返回列表选择剩余记录。旧入口按尝试 ID 失效，单条入口沿用原文案。 [适配器测试](lib/browseros/harness-workspace-task.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 签名设置页可隐藏一条待核对取消。共享锁按原尝试更新可见性，隐藏记录继续支持跨页防重、只读核对和原回执结清。 [会话存储测试](lib/browseros/harness-workspace-pending-interrupt.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 签名设置页可将一条已隐藏的待核对取消移回原列表位置。跨页通知和本页写入后的刷新共用读取代次，原尝试继续参与防重和只读核对。 [会话存储测试](lib/browseros/harness-workspace-pending-interrupt.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 另一签名设置页结清原取消尝试后，已连接且暂停轮询的跟踪页补查一次原 Turn。沿用原连接、接纳身份与快照水位，后继尝试接管本页提示。 [只读补查测试](lib/browseros/harness-workspace-task.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 签名设置页按同一连接的 Thread 事件刷新本页首次接纳的原 Turn。真实 Chromium 验证授予撤销与事件监听共存，暂缓事件时零定时查询，交付原快照后精确退订。 [观察测试](lib/browseros/harness-workspace-task.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 签名设置页重开后从原快照水位接续 Thread。真实 Chromium 使用持久化的运行快照，验证交接间提交的终态回补、精确退订和已结束任务只读一次。 [观察测试](lib/browseros/harness-workspace-task.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 签名设置页重开后核对丢失的接纳回执，从仍在运行的原 Turn 快照水位续接。真实 Chromium 截断接纳回执，验证原请求只读核对、终态回补与精确退订。 [观察测试](lib/browseros/harness-workspace-task.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-06 签名设置页重开后核对未确认的取消，从原 Turn 快照水位续接。验收截住原取消请求，检查恢复页只读查询、终态回补后结清原尝试与精确退订。 [观察测试](lib/browseros/harness-workspace-task.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-07 签名设置页在原文档断线换票后，可手动按快照水位接续原 Turn。正式卡片覆盖普通续查和取消核对两条入口。 [本页续查测试](lib/browseros/harness-workspace-task.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+2026-12-07 签名设置页在原文档只读核对丢失的接纳回执，按原 Turn 快照水位接续。当前页和重开页共用快照校验与登记结清。 [核对测试](lib/browseros/harness-workspace-task.test.ts) · [签名验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
 ```text
 用户
  │

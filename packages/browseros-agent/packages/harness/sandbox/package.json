@@ -13,6 +13,7 @@
   },
   "exports": {
     "./api": "./src/api.ts",
+    "./backends/windows-no-reparse": "./src/backends/windows-no-reparse.ts",
     "./service": "./src/service.ts"
   }
 }

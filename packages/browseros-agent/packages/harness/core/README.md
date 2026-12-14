@@ -330,6 +330,10 @@ Boot 必须停止外部接纳，并在执行面确认停止后按实际 ownershi
 
 ## Caller 方法访问解析
 
+工作区结果预览有独立的 `workspace/read/result` 读取授权操作，通过原 Thread 和 Turn 核对目标。产品 Host 将此授权授予固定的内部调用方，并由签名扩展票绑定的连接借用查询。 [访问解析](src/access/caller-access.ts)
+
+`workspace/read/admission` 授权针对原 Thread。查询复用根 ToolTask 的规范化请求、主体及工具指纹比较，返回已提交的原接纳回执或空值。同键变更输入按原规则返回请求冲突。 [接纳核对](src/runtime/turn-admission.ts)
+
 源码：[caller-access.ts](src/access/caller-access.ts)。窄入口为 `@browseros/harness-core/access/caller-access`，`createCallerAccess()` 构造访问解析器。`authorizeModelList()` 先捕获原 Caller，再复用共享边界校验已解析的主体、方法、Host、参数及读权限。
 
 | 类型/函数 | 职责 |
@@ -492,6 +496,8 @@ const selection = registry.resolve(fixedDriver.kind, fixedDriver.capabilities)
 正面占用回执之后必须取得 `revalidateDispatch` 的明确 `allow`。回执须具有新的复核身份，并匹配原调用、intent、授权 scope 与策略版本。最后同步重新解析固定注册，检查调用、上下文、工具期限与批准有效期。占用后遇到已确认的派发前拒绝或取消，返回 `not-dispatched` 操作观察。工具适配器在实际资源点继续负责授权。
 
 调用、上下文和期限信号经原生 `AbortSignal.any` 合成私有依赖信号，由调用内的转接器传递停止并解除监听。源上的其他监听器停止事件传播时，真实取消仍能传到派发检查。进入适配器后发布本地边界通知，继续等待原适配器退出。可信适配器可用 `toolBoundaryRejection` 报告原 intent 的明确失败、取消或未知。裸异常或无效的边界报告记录 `indeterminate` 和 `unknown` 派发位置，确认成功则进入结果模块校验并保留已观察 effects。
+
+原占用核销后，发送期间丢失进入回执允许原账本提交 `indeterminate/unknown`。确认进入后丢失退出回执可记录 `indeterminate/dispatched`。派发状态由原连接的进入证据决定，结果由最终观察决定。 [实现](src/tools/tool-dispatch.ts) · [Native Gateway 联调](../storage/tests/integration/native-browser-gateway-sqlite.test.ts)
 
 ### 派发源码复用
 
@@ -659,6 +665,16 @@ readThread/listThreads 每次授权后各进入一个 persistence.read 快照。
 
 确认新接纳已提交后，`accepted` 返回不可变接纳记录和当前上下文。`replayed` 返回原凭据，`rejected` 携带业务错误。明确未提交的事务保留原异常。提交未知返回 `RESULT_INDETERMINATE` 和原核对定位。Controller 按完整原幂等键查验持久事实，一次空读取仍保留未决记录。 [编排 Turn 的接纳收尾](#编排-turn-的接纳收尾) · [启动恢复](#给定可信-root-目标的启动恢复)
 
+可信 Native Browser Turn 沿用同一协调器和幂等键。重查核对原主体、完整请求和授予摘要，命中则返回原凭据。新接纳固定原 Tab 引用，分别在准备时、事务开始和提交决定前核对。撤权或重授造成引用失效时回滚本次接纳。持久记录只保存授予摘要。若提交确认丢失，Controller 核对原提交并仅作未派发终态收尾。 [接纳协调](src/runtime/turn-admission.ts) · [运行控制](src/runtime/turn-controller.ts)
+
+Browser 委派待决审批查询由 `CallerAccess` 单独核对读授权，按原 Thread 与 Turn 约束共享存储读范围。Boot 使用该范围读取原接纳和审批事实。 [CallerAccess](src/access/caller-access.ts)
+
+产品可向原审批账本附加目标校验。校验在现有写事务中证明审批归属，首次决定还保留原产品授权的同步提交检查。相同决定在通过归属核对后返回已提交凭据。 [审批账本](src/persistence/tool-execution-ledger.ts)
+
+Browser 持久审批回执核对在 `CallerAccess` 中申请专用读范围。授权器取得原 Thread、Turn、调用及审批四个目标字段。Boot 在同一授权视图中读取决定。 [授权入口](src/access/caller-access.ts)
+
+Browser 根 Turn 的网页摘要用 `browser/turn/result/read` 申请独立的正文授权。授权目标来自严格解析的原 Thread 和 Turn。Boot 在同一个受控读视图核对根接纳、审批消费及原 Browser 调用的已提交证据。 [授权入口](src/access/caller-access.ts)
+
 signal 只作用于本次尚未接纳的准备/事务，调用方必须持有独立执行 owner；本文件不接受连接/查询选项，也不能单靠 AbortSignal 类型证明来源。提交后才到达的取消不能抹去已确认接纳，仍返回 accepted，由 Controller 阻止新派发、监督退出并保存终态或未知事实。后续必要结算须另用可信收尾写范围及期限，不沿用已取消的本轮信号。Controller 已实现移交后的资格/期限复核、退出监督与终态事务，具体后端仍待验证；持久接纳记录剥离 signal/resources，不复活历史授权或资源所有权。
 
 ## 接纳提交的只读核对
@@ -771,6 +787,8 @@ stream 和 exit 分别在各自结束时提供报告；fault 在首项异常出�
 DeepSeek Harness `47f943859b` 的 `tool-calls.ts` 提供可直接复用的 JSON 解码与空参数分支。这里以 protocol 校验有限 JSON，拒绝把非法原文作为字符串参数派发。其并行调度依赖 Cordis、分阶段 ToolRuntime 与 Session 日志。Codex `67f0994b53` 的 `handle_output_item_done()` 先记录提议，再将已启动调用交由 `drain_in_flight()` 按顺序收尾，依赖 Rust Session 和 FuturesOrdered。本仓库复用统一 ToolExecutor 的事务回执、退出观察和持久历史投影，按已定的串行执行策略衔接这些边界。 [DeepSeek 调度和解析](../../../../../../deepseek-harness/packages/core/agent-loop/src/tool-calls.ts#L59) · [DeepSeek Runtime](../../../../../../deepseek-harness/packages/core/tools/src/index.ts#L1532) · [Codex 提议接纳](../../../../../../codex/codex-rs/core/src/stream_events_utils.rs#L316) · [Codex 收尾](../../../../../../codex/codex-rs/core/src/session/turn.rs#L2676)
 
 ## NativeLoopDriver
+
+可信产品装配可复用 `NATIVE_LOOP_CAPABILITIES` 填写接纳计划的 Driver 描述。Native Loop Driver 借用同一常量发布实际能力。 [Driver](src/drivers/native-loop-driver.ts)
 
 从 `@browseros/harness-core/drivers/native-loop-driver` 导入 `createNativeLoopDriver()`。每轮使用已接纳的执行上下文和固定配置，装配方通过 `resolveTurnSetup` 提供模型设置、Context 贡献、限制及工具注册引用。Driver 从第一步开始，直接调用 `runModelStep()` 组装 Context、按需压缩并受监督地派发普通模型请求，普通请求和辅助摘要共用累计模型预算。模型提出工具调用时直接调用 `runStepTools()`，等工具结果确认落盘与活动退出后才开始下一步。下一步从 SQLite 重建真实工具反馈。普通步骤受 `maxSteps` 限制，每次模型派发的接纳仍由持久账本决定。 [Driver](src/drivers/native-loop-driver.ts) · [普通模型步骤](#普通模型步骤) · [工具执行](#普通步骤的工具执行)
 
@@ -1191,11 +1209,30 @@ Agent Job、独立 ToolTask 和 Workflow 工具节点复用 [Turn 接纳](src/ru
 
 结算确认丢失时继续核对原事件批次。读取不到接纳记录时保留原未决，停机等待仍检查该记录。ToolTask 摘要由关闭报告和提交核对共同校验。 [Controller](src/runtime/turn-controller.ts) · [Core owner](src/core-owner.ts)
 
+可信 ToolTask 可以为本次请求固定一份工作区引用。Core 将引用与原工具注册及规范参数一并纳入幂等摘要，在接纳前确认计划返回同一引用，并把它写入原执行上下文。重复请求先查询原接纳凭据，当前授予只参与新接纳和原派发。旧任务沿用原摘要格式。 [ToolTask 输入](src/runtime/tool-task.ts) · [接纳](src/runtime/turn-admission.ts)
+
+- 2026-12-05 Windows 产品工作区只读 ToolTask 联调验证替换或重启后仍可核对原凭据，改变路径或授予会冲突，旧授予无法触发新派发。 [双装配联调](../storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
 结算复用现有 `reconcileAdmission`、`reconcileCommit`、控制邮箱及 Turn 终态事务。DeepSeek Session 修复的上游逻辑补齐其自身 transcript，Codex 记忆队列可按租期重领。本项目使用自身的执行身份、事件水位和显式提交证据完成原 Turn 收尾。 [DeepSeek Session 修复](../../../../../../deepseek-harness/packages/core/session/src/repair.ts) · [Codex 作业认领](../../../../../../codex/codex-rs/state/src/runtime/memories.rs)
 
 Agent Job 的绝对期限从原认领读取，和 Core 解析出的预算期限取最小值。创建事实时复核期限，接纳成功后沿用 Controller 的期限与实际退出监督。请求预算继续和当前授权预算求交。 [Turn 接纳](src/runtime/turn-admission.ts)
 
 ## 变更记录
+
+- 2026-12-08 增加原 Browser 根 Turn 摘要的独立读授权，签名查询绑定原 Thread 和 Turn。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+- 2026-12-08 增加 Browser 持久审批回执的专用读授权。双装配联调验证错目标和普通连接拒绝。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-08 原审批事务支持签名 Browser 委派的目标和提交授权复核。双装配验证回执重读、撤权和唯一消费。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-08 接入 Browser 待决审批的专用读取授权。双装配 SQLite 验证了签名连接查询及对错误 Thread、Turn 和普通连接的拒绝。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-07 可信 Browser Turn 的首次接纳与提交决定共用原 Tab 校验，SQLite 原回执按同一主体和授予摘要核对。 [接纳协调](src/runtime/turn-admission.ts)
+
+- 2026-12-05 增加根 ToolTask 已提交接纳的只读核对，复用原请求指纹和冲突规则。 [Core 测试](tests/runtime/turn-admission.test.ts)
+
+- 2026-12-05 把工作区结果预览接入 Caller 的精确目标和共享持久化读范围捕获。 [授权入口](src/access/caller-access.ts)
+
+- 2026-12-04 保留远端发送后进入未知以及进入后退出未知的原调用结算。 [SQLite 验证](../storage/tests/integration/native-browser-gateway-sqlite.test.ts)
 
 - 2026-12-03 Interaction 复用原工具取消信号与工具结果。正常结算和启动恢复使用同一投影事务关闭原 Turn 的遗留待答记录，已提交答复保留原凭据。 [投影事务](src/persistence/projection-transaction.ts) · [Interaction](../interaction/README.md)
 
@@ -1656,3 +1693,5 @@ Agent Job 的绝对期限从原认领读取，和 Core 解析出的预算期限�
 - 2026-12-02 将原父工具派发的资源引用传给内部子接纳计划，并由 Core 核对计划是否同时落在父执行及该 intent 授权范围内。Native Loop 等待可选资源的原打开及释放，将失败的释放保留为未确认退出。 [子接纳](src/runtime/local-delegation.ts) · [Native Loop](src/drivers/native-loop-driver.ts) · [Browser 实际消费](../browser/README.md)
 
 - 2026-12-03 Native Loop 和 ACP 共用助手增量、单消费者进展流及实际执行取消键。ACP 按既有 Driver 退出屏障进入 Turn 结算。 [进展流](src/drivers/text-progress.ts) · [ACP 实际消费](../acp/README.md)
+
+- 2026-12-07 Native Loop 的 Driver 描述与产品 Browser 接纳共用能力声明。子 Turn 沿用原父执行的预算账户，Tab 租约和退出证据仍由原 Browser 与 Driver 监督。 [产品装配](../../../apps/server/src/harness/native-product-browser.ts) · [双装配联调](../storage/tests/integration/native-workspace-browser-coexistence-sqlite.test.ts)

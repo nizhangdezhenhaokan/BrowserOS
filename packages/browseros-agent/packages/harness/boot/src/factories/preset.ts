@@ -43,6 +43,10 @@ export function bindPresetRegistry(
     readonly kind: 'acp'
     readonly capabilities: ThreadBinding['driver']['capabilities']
   },
+  fixedToolTask?: {
+    readonly agentDefinitionId: string
+    readonly resolveBinding: ThreadBindingResolver
+  },
 ) {
   function select(request: ThreadBindingRequest) {
     if (request.hostEpoch !== registry.hostEpoch) return
@@ -68,8 +72,32 @@ export function bindPresetRegistry(
       drivers: readonly ThreadBinding['driver'][],
     ): ThreadBindingResolver {
       return async (request) => {
+        // 固定 ToolTask 仅由原 Host 解析显式根线程，不能作为委派目标。
+        if (
+          fixedToolTask &&
+          request.agentDefinitionId === fixedToolTask.agentDefinitionId
+        ) {
+          if (
+            request.source !== 'root' ||
+            request.hostEpoch !== registry.hostEpoch ||
+            !drivers.some(({ kind }) => kind === 'tool-task')
+          )
+            return denied()
+          const result = await fixedToolTask.resolveBinding(request)
+          if (!result.ok) return result
+          return result.value.agentDefinitionId ===
+            fixedToolTask.agentDefinitionId &&
+            result.value.driver.kind === 'tool-task'
+            ? result
+            : denied()
+        }
         const entry = select(request)
-        if (!entry) return denied()
+        if (
+          !entry ||
+          entry.definition.agent.agentDefinitionId ===
+            fixedToolTask?.agentDefinitionId
+        )
+          return denied()
         const driver = drivers.find(
           ({ kind }) => kind === entry.definition.agent.driver,
         )
@@ -96,6 +124,28 @@ export function bindPresetRegistry(
     bindPlan(request: AdmissionPlanRequest, plan: UnboundPlan) {
       const { profileId } = request.principal
       const { thread } = request.thread
+      if (
+        fixedToolTask &&
+        thread.agentDefinitionId === fixedToolTask.agentDefinitionId
+      ) {
+        const { configuration } = plan
+        // Core 已核对内部 ToolTask 接纳入口，这里保留原工作区计划与预算。
+        if (
+          request.hostEpoch !== registry.hostEpoch ||
+          thread.profileId !== profileId ||
+          thread.origin.type !== 'root' ||
+          thread.driver !== 'tool-task' ||
+          request.parent ||
+          plan.parent !== null ||
+          configuration.profileId !== profileId ||
+          configuration.agent.agentDefinitionId !==
+            fixedToolTask.agentDefinitionId ||
+          configuration.driver.kind !== 'tool-task' ||
+          configuration.preset
+        )
+          return denied()
+        return { ok: true as const, value: { plan } }
+      }
       const entry = registry.select(profileId, thread.agentDefinitionId)
       if (
         request.hostEpoch !== registry.hostEpoch ||

@@ -95,6 +95,7 @@ export type HarnessCoreFacade = CoreRuntimeFacade
 export interface HarnessCoreOwner extends CoreOwner {
   readonly agentJobs: TurnControllerOwner['agentJobs']
   readonly toolTasks: TurnControllerOwner['toolTasks']
+  readonly startBrowserTurn: TurnControllerOwner['startBrowserTurn']
   /** 工具和 Host 的内部委派命令，普通 RuntimeFacade 不暴露。 */
   readonly admitLocalDelegation: TurnControllerOwner['admitLocalDelegation']
   readonly collectLocalDelegation: TurnControllerOwner['collectLocalDelegation']
@@ -445,6 +446,16 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
     }
     const lifecycle = Object.freeze<HarnessCoreOwner>({
       ...owner,
+      startBrowserTurn: (principal, params, selection) =>
+        gate === 'running'
+          ? turns.owner.startBrowserTurn(principal, params, selection)
+          : Promise.resolve({
+              ok: false,
+              error: {
+                message: 'Core Browser Turn 入口尚未开放',
+                data: { code: 'HOST_UNAVAILABLE', retryable: true },
+              },
+            }),
       toolTasks: Object.freeze<HarnessCoreOwner['toolTasks']>({
         interruptWorkflow: turns.owner.toolTasks.interruptWorkflow,
         start: (task, workflow) =>

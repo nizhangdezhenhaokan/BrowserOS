@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/core/browseros_prefs.cc b/chrome/browser/b
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/core/browseros_prefs.cc
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,125 @@
 +// Copyright 2025 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -35,6 +35,7 @@ new file mode 100644
 +
 +  registry->RegisterBooleanPref(prefs::kNtpFocusContent, false);
 +  registry->RegisterBooleanPref(prefs::kOnboardingCompleted, false);
++  registry->RegisterStringPref(prefs::kHarnessNativeProfileId, "");
 +  // BrowserClaw is a browser for agents: they work in the background by
 +  // default. BrowserOS keeps stock focus behaviour.
 +  registry->RegisterBooleanPref(prefs::kAutomationNeverStealsFocus,

@@ -1,10 +1,15 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
-import { mkdir, open, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, open, rename, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { createWorkspaceReadService } from '@browseros/harness-fs/service'
+import { bindWindowsWorkspaceRoot } from '@browseros/harness-fs/backends/windows-read'
+import {
+  type BindWorkspaceRoot,
+  createWorkspaceReadService,
+} from '@browseros/harness-fs/service'
 import { createWorkspaceReadTool } from '@browseros/harness-fs/tools/read-text'
 import { createSandboxService } from '@browseros/harness-sandbox/service'
+import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import { createCoreBootstrap } from '../../../boot/src/core-bootstrap'
 import { createReadCurrentToolPolicy } from '../../../boot/src/factories/read-current-tool-policy'
 import { createPluginBootstrap } from '../../../boot/src/plugin-bootstrap'
@@ -14,6 +19,7 @@ import {
   caller,
   requireSuccess,
   scope,
+  sqliteOptions,
   withSqliteFile,
 } from '../fixtures/core-sqlite-harness'
 import { loopFixture, modelFixture } from '../fixtures/native-loop'
@@ -49,6 +55,7 @@ async function openFixture(
   path: string,
   composition: 'static' | 'cordis',
   mode: Mode,
+  native = false,
 ) {
   const root = join(dirname(path), 'workspace')
   const other = join(dirname(path), 'outside')
@@ -69,30 +76,53 @@ async function openFixture(
   const release = Promise.withResolvers<void>()
   let opens = 0,
     closes = 0
+  async function holdRead() {
+    if (mode !== 'revoke' && mode !== 'cancel') return
+    entered.resolve()
+    await release.promise
+  }
+  const bindRoot: BindWorkspaceRoot = (directory) => {
+    const read = bindWindowsWorkspaceRoot(directory)
+    return async (target, limit, assertCurrent) => {
+      let observed = false
+      try {
+        return await read(target, limit, assertCurrent, async () => {
+          if (observed) return
+          observed = true
+          expect(dispatches(path)).toBe(opens + 1)
+          opens++
+          await holdRead()
+        })
+      } finally {
+        if (observed) closes++
+      }
+    }
+  }
   const service = createWorkspaceReadService({
     hostEpoch: host,
     now: Date.now,
     sandbox,
-    async openFile(target, flags) {
-      expect(dispatches(path)).toBe(opens + 1)
-      const handle = await open(target, flags)
-      opens++
-      return {
-        stat: handle.stat.bind(handle),
-        async read(...args) {
-          const result = await handle.read(...args)
-          if (mode === 'revoke' || mode === 'cancel') {
-            entered.resolve()
-            await release.promise
-          }
-          return result
-        },
-        async close() {
-          await handle.close()
-          closes++
-        },
-      }
-    },
+    ...(native
+      ? { bindRoot }
+      : {
+          async openFile(target, flags) {
+            expect(dispatches(path)).toBe(opens + 1)
+            const handle = await open(target, flags)
+            opens++
+            return {
+              stat: handle.stat.bind(handle),
+              async read(...args) {
+                const result = await handle.read(...args)
+                await holdRead()
+                return result
+              },
+              async close() {
+                await handle.close()
+                closes++
+              },
+            }
+          },
+        }),
   })
   const owner = scope(host, 'read')
   const register = () =>
@@ -272,7 +302,16 @@ function verifyInvocations(path: string, mode: Mode) {
   return invocations
 }
 
-for (const composition of ['static', 'cordis'] as const) {
+for (const [composition, backend] of [
+  ['static', 'local'],
+  ['cordis', 'local'],
+  ['static', 'native'],
+  ['cordis', 'native'],
+] as const) {
+  const native = backend === 'native'
+  const run = test.skipIf(
+    native && (process.platform !== 'win32' || process.arch !== 'x64'),
+  )
   for (const mode of [
     'read',
     'no-policy-grant',
@@ -282,79 +321,156 @@ for (const composition of ['static', 'cordis'] as const) {
     'revoke',
     'cancel',
   ] as const) {
-    test(`${composition} 工作区读取 ${mode} 的派发、授权和真实句柄`, async () => {
-      await withSqliteFile(async (path) => {
-        const f = await openFixture(path, composition, mode)
-        try {
-          const target = await start(f.boot)
-          const settled = terminal(f.boot, target)
-          if (mode === 'revoke' || mode === 'cancel') {
-            const reached = await Promise.race([
-              f.entered.then(() => true),
-              settled.then(() => false),
-            ])
-            expect(reached).toBe(true)
-            expect(f.opens()).toBe(1)
-            expect(f.closes()).toBe(0)
-            if (mode === 'revoke') {
-              f.revoke()
-              // 下一模型步骤开始前，新授予保持有效。
-              await f.regrant()
-              f.revoke()
-            } else
-              requireSuccess(await f.boot.facade.interruptTurn(who, target))
-            f.release()
-          }
-          const turn = await settled
-          const outputs = f.model.requests.flatMap((request) =>
-            request.input.messages.flatMap((message) =>
-              message.role === 'tool'
-                ? message.content.map((part) => part.text)
-                : [],
-            ),
-          )
-          const events = requireSuccess(
-            await f.boot.facade.readEvents(who, {
-              threadId: target.threadId,
-              afterSeq: 0,
-              limit: 32,
-            }),
-          )
-          const invocations = verifyInvocations(path, mode)
-          expect(f.closes()).toBe(f.opens())
-          if (mode === 'read') {
-            expect(turn.status).toBe('completed')
-            expect(dispatches(path)).toBe(2)
-            expect(f.opens()).toBe(2)
-            expect(outputs).toContain(inside)
-          } else {
-            expect(f.opens()).toBe(
-              mode === 'cancel' || mode === 'revoke' ? 1 : 0,
+    run(
+      `${composition} ${backend} 工作区读取 ${mode} 的派发、授权和真实句柄`,
+      async () => {
+        await withSqliteFile(async (path) => {
+          const f = await openFixture(path, composition, mode, native)
+          try {
+            const target = await start(f.boot)
+            const settled = terminal(f.boot, target)
+            if (mode === 'revoke' || mode === 'cancel') {
+              const reached = await Promise.race([
+                f.entered.then(() => true),
+                settled.then(() => false),
+              ])
+              expect(reached).toBe(true)
+              expect(f.opens()).toBe(1)
+              expect(f.closes()).toBe(0)
+              if (mode === 'revoke') {
+                f.revoke()
+                // 下一模型步骤开始前，新授予保持有效。
+                await f.regrant()
+                f.revoke()
+              } else
+                requireSuccess(await f.boot.facade.interruptTurn(who, target))
+              f.release()
+            }
+            const turn = await settled
+            const outputs = f.model.requests.flatMap((request) =>
+              request.input.messages.flatMap((message) =>
+                message.role === 'tool'
+                  ? message.content.map((part) => part.text)
+                  : [],
+              ),
             )
-            if (mode === 'no-policy-grant') expect(dispatches(path)).toBe(0)
-            if (
-              mode === 'no-workspace-grant' ||
-              mode === 'junction' ||
-              mode === 'isolation'
+            const events = requireSuccess(
+              await f.boot.facade.readEvents(who, {
+                threadId: target.threadId,
+                afterSeq: 0,
+                limit: 32,
+              }),
             )
+            const invocations = verifyInvocations(path, mode)
+            expect(f.closes()).toBe(f.opens())
+            if (mode === 'read') {
+              expect(turn.status).toBe('completed')
               expect(dispatches(path)).toBe(2)
-            if (mode === 'cancel') expect(turn.status).toBe('cancelled')
-            expect(outputs).not.toContain(inside)
-            expect(JSON.stringify(events)).not.toContain(inside)
-            expect(JSON.stringify(invocations)).not.toContain(inside)
+              expect(f.opens()).toBe(2)
+              expect(outputs).toContain(inside)
+            } else {
+              expect(f.opens()).toBe(
+                mode === 'cancel' || mode === 'revoke' ? 1 : 0,
+              )
+              if (mode === 'no-policy-grant') expect(dispatches(path)).toBe(0)
+              if (
+                mode === 'no-workspace-grant' ||
+                mode === 'junction' ||
+                mode === 'isolation'
+              )
+                expect(dispatches(path)).toBe(2)
+              if (mode === 'cancel') expect(turn.status).toBe('cancelled')
+              expect(outputs).not.toContain(inside)
+              expect(JSON.stringify(events)).not.toContain(inside)
+              expect(JSON.stringify(invocations)).not.toContain(inside)
+            }
+            const transcript = JSON.stringify({ events, outputs, invocations })
+            expect(transcript).not.toContain(outside)
+            expect(transcript).not.toContain(
+              JSON.stringify(f.root).slice(1, -1),
+            )
+          } finally {
+            f.release()
+            const result = await f.boot.shutdown({
+              signal: AbortSignal.timeout(5000),
+              deadlineAt: Date.now() + 5000,
+            })
+            expect(result.status).toBe('stopped')
           }
-          const transcript = JSON.stringify({ events, outputs, invocations })
-          expect(transcript).not.toContain(outside)
-          expect(transcript).not.toContain(JSON.stringify(f.root).slice(1, -1))
+        })
+      },
+    )
+  }
+}
+
+const windows = test.skipIf(
+  process.platform !== 'win32' || process.arch !== 'x64',
+)
+
+function workspaceState(path: string) {
+  using db = new Database(path, { readonly: true })
+  return {
+    owner: db
+      .query<{ host_epoch: string | null }, []>(
+        'SELECT host_epoch FROM harness_host_ownership',
+      )
+      .get()?.host_epoch,
+    calls: db
+      .query<{ invocation_id: string; snapshot_json: string }, []>(
+        'SELECT invocation_id, snapshot_json FROM harness_tool_invocations WHERE dispatch_claimed = 1',
+      )
+      .all(),
+  }
+}
+
+for (const composition of ['static', 'cordis'] as const) {
+  windows(
+    `${composition} 原生读取关闭原目录句柄后才交接 SQLite writer`,
+    async () => {
+      await withSqliteFile(async (path) => {
+        const f = await openFixture(path, composition, 'cancel', true)
+        const moved = join(dirname(path), 'closed-workspace')
+        const close = (ms: number) =>
+          f.boot.shutdown({
+            signal: AbortSignal.timeout(ms),
+            deadlineAt: Date.now() + ms,
+          })
+        try {
+          await start(f.boot)
+          await f.entered
+          const original = workspaceState(path)
+          expect(original.owner).toBe(host)
+          expect(original.calls).toHaveLength(1)
+          // 原 NTFS 目录句柄拒绝重命名，以独立 I/O 观察其真实生命周期。
+          await expect(rename(f.root, moved)).rejects.toThrow()
+          expect((await close(20)).status).toBe('incomplete')
+          expect(workspaceState(path).owner).toBe(host)
+          expect(f.closes()).toBe(0)
+          f.release()
+          expect((await close(5000)).status).toBe('stopped')
+          await rename(f.root, moved)
+          expect(workspaceState(path).owner).toBeNull()
+          expect(f.opens()).toBe(1)
+          expect(f.closes()).toBe(1)
+          const successor = await createSqliteStorage(
+            sqliteOptions(path, 'native-read-successor'),
+          )
+          try {
+            const state = workspaceState(path)
+            expect(state.owner).toBe('native-read-successor')
+            expect(
+              state.calls.map(({ invocation_id }) => invocation_id),
+            ).toEqual(original.calls.map(({ invocation_id }) => invocation_id))
+            expect(state.calls[0]?.snapshot_json).not.toContain(inside)
+          } finally {
+            await successor.owner.close()
+          }
         } finally {
           f.release()
-          const result = await f.boot.shutdown({
-            signal: AbortSignal.timeout(5000),
-            deadlineAt: Date.now() + 5000,
-          })
-          expect(result.status).toBe('stopped')
+          expect((await close(5000)).status).toBe('stopped')
         }
       })
-    })
-  }
+    },
+    12_000,
+  )
 }

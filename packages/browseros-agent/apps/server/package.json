@@ -36,6 +36,7 @@
   "exports": {
     "./harness/websocket": "./src/harness/websocket.ts",
     "./harness/native-host": "./src/harness/native-host.ts",
+    "./harness/native-product": "./src/harness/native-product-bootstrap.ts",
     "./a2a/client": {
       "types": "./src/a2a/client-entry.ts",
       "default": "./src/a2a/client-entry.ts"
@@ -90,8 +91,15 @@
     "@browseros/harness-app-server": "workspace:*",
     "@browseros/harness-experts": "workspace:*",
     "@browseros/harness-boot": "workspace:*",
+    "@browseros/harness-browser": "workspace:*",
+    "@browseros/harness-context": "workspace:*",
+    "@browseros/harness-core": "workspace:*",
     "@browseros/harness-core-api": "workspace:*",
+    "@browseros/harness-credentials": "workspace:*",
     "@browseros/harness-fs": "workspace:*",
+    "@browseros/harness-models": "workspace:*",
+    "@browseros/harness-preset": "workspace:*",
+    "@browseros/harness-sandbox": "workspace:*",
     "@browseros/harness-protocol": "workspace:*",
     "@browseros/shared": "workspace:*",
     "@hono/zod-validator": "^0.9.0",

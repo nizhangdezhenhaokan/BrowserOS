@@ -25,7 +25,7 @@ interface Binding {
 interface SubscriptionOptions {
   readonly caller: Extract<CallerContext, { type: 'connection' }>
   readonly signal: AbortSignal
-  readonly limit: number
+  readonly limit: () => number
   readonly open: RuntimeFacade['openThreadEvents']
   readonly send: (message: ThreadEventNotification) => Promise<boolean>
   readonly failConnection: () => void
@@ -43,6 +43,10 @@ export function createThreadSubscriptions({
   const bindings = new Map<string, Binding>()
   const pending = new Set<string>()
   const retiring = new Map<string, Promise<void>>()
+
+  function occupied() {
+    return new Set([...bindings.keys(), ...pending, ...retiring.keys()])
+  }
 
   function retire(threadId: string, binding: Binding) {
     if (bindings.get(threadId) === binding) bindings.delete(threadId)
@@ -90,20 +94,17 @@ export function createThreadSubscriptions({
   }
 
   return {
+    occupiedCount: () => occupied().size,
     async subscribe(
       params: ThreadSubscribeParams,
       reply: (result: RuntimeResult<ThreadSubscribeResult>) => Promise<boolean>,
     ) {
       const { threadId, afterSeq } = params
-      const occupied = new Set([
-        ...bindings.keys(),
-        ...pending,
-        ...retiring.keys(),
-      ])
+      const existing = occupied()
       if (
         pending.has(threadId) ||
         retiring.has(threadId) ||
-        (!occupied.has(threadId) && occupied.size >= limit)
+        (!existing.has(threadId) && existing.size >= limit())
       ) {
         await reply({
           ok: false,

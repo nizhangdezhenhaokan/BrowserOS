@@ -3,7 +3,10 @@ import { createWebSocketMessageDecoder } from '@browseros/harness-protocol/rpc/w
 export interface WebSocketTransportOptions {
   readonly url: string | URL
   /** 调用方提供 socket 及宿主要求的认证方式。 */
-  readonly createSocket: (url: string | URL) => WebSocket
+  readonly createSocket: (
+    url: string | URL,
+    signal?: AbortSignal,
+  ) => WebSocket | Promise<WebSocket>
   /** 本地允许重组的完整下行消息字节数。 */
   readonly maxReassembledBytes: number
   /** 按到达顺序同步接收完整文本，RPC 解析由调用方负责。 */
@@ -21,6 +24,26 @@ export interface WebSocketTransport {
   close(): void
 }
 
+/** 等待异步凭据期间也及时响应取消，迟到的连接只归原等待者清理。 */
+function awaitSocket(opening: Promise<WebSocket>, signal: AbortSignal) {
+  return new Promise<WebSocket>((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    if (signal.aborted) abort()
+    void opening.then(
+      (socket) => {
+        signal.removeEventListener('abort', abort)
+        if (signal.aborted) socket.close()
+        else resolve(socket)
+      },
+      (error) => {
+        signal.removeEventListener('abort', abort)
+        reject(error)
+      },
+    )
+  })
+}
+
 /** 打开单条 WebSocket。每次调用均创建独立的连接和分片解码器。 */
 export async function connectHarnessWebSocket({
   url,
@@ -33,7 +56,16 @@ export async function connectHarnessWebSocket({
   let decode: ReturnType<typeof createWebSocketMessageDecoder> | undefined =
     createWebSocketMessageDecoder(maxReassembledBytes)
   const lifetime = new AbortController()
-  const socket = createSocket(url)
+  const opening = createSocket(url, signal)
+  const socket =
+    opening instanceof Promise
+      ? await (signal ? awaitSocket(opening, signal) : opening)
+      : opening
+  if (signal?.aborted) {
+    // 凭据获取可能跨越连接取消，迟到的 socket 只能由原连接关闭。
+    socket.close()
+    signal.throwIfAborted()
+  }
   socket.binaryType = 'arraybuffer'
 
   return new Promise((resolve, reject) => {

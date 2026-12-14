@@ -59,21 +59,23 @@ export const CollectionServiceCard: FC = () => {
           {status ? COLLECTION_SERVICE_STATES[status.state] : '正在读取状态'}
         </span>
       </div>
-      <p className="mt-2 text-muted-foreground text-sm">
-        浏览器启动时自动运行，退出时关闭。服务异常不影响浏览器使用。
-      </p>
-      {status?.state === 'port_conflict' && (
-        <p className="mt-3 text-destructive text-sm">
-          本地端口 27084 已被占用。请检查占用程序，释放端口后重新启动浏览器。
-        </p>
-      )}
-      {status?.state === 'failed' && (
-        <p className="mt-3 text-destructive text-sm">
-          取数服务未能运行，请查看日志。重新启动浏览器后会再次尝试。
-        </p>
-      )}
+      {/* 只有读取到旧服务状态时才展示生命周期及诊断说明。 */}
       {status && status.state !== 'unavailable' && (
         <>
+          <p className="mt-2 text-muted-foreground text-sm">
+            浏览器启动时自动运行，退出时关闭。服务异常不影响浏览器使用。
+          </p>
+          {status.state === 'port_conflict' && (
+            <p className="mt-3 text-destructive text-sm">
+              本地端口 27084
+              已被占用。请检查占用程序，释放端口后重新启动浏览器。
+            </p>
+          )}
+          {status.state === 'failed' && (
+            <p className="mt-3 text-destructive text-sm">
+              取数服务未能运行，请查看日志。重新启动浏览器后会再次尝试。
+            </p>
+          )}
           <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
             {COLLECTION_QUEUE_NAMES.map((name) => (
               <div

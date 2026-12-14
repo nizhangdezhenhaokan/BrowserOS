@@ -78,13 +78,19 @@ function captureDecision<T>(
 ): PersistenceDecision<T> {
   const action = Object.getOwnPropertyDescriptor(decision, 'action')
   const value = Object.getOwnPropertyDescriptor(decision, 'value')
+  const check = Object.getOwnPropertyDescriptor(decision, 'checkCommit')
   if (
     (action?.value !== 'commit' && action?.value !== 'rollback') ||
     !value ||
-    !Object.hasOwn(value, 'value')
+    !Object.hasOwn(value, 'value') ||
+    (check && (action.value !== 'commit' || typeof check.value !== 'function'))
   )
     throw new TypeError('SQLite 写回调必须返回明确的事务决定')
-  return { action: action.value, value: value.value }
+  return {
+    action: action.value,
+    value: value.value,
+    ...(check && { checkCommit: check.value }),
+  }
 }
 
 /** 只捕获取得租约前就已确定的调度和取消信息。 */
@@ -203,7 +209,7 @@ export function createSqliteUnitOfWork({
             validateCommit = () => view.validateCommit()
             return work(view.transaction)
           })
-          const { action, value } = captureDecision(returned)
+          const { action, value, checkCommit } = captureDecision(returned)
           assertInTransaction(db)
           if (action === 'rollback') {
             rollback(db)
@@ -213,6 +219,14 @@ export function createSqliteUnitOfWork({
           signal?.throwIfAborted()
           events = Object.freeze([...validateCommit()])
           assertInTransaction(db)
+          const rejected = checkCommit?.()
+          if (rejected !== undefined) {
+            const value = Object.getOwnPropertyDescriptor(rejected, 'value')
+            if (!value || !Object.hasOwn(value, 'value'))
+              throw new TypeError('SQLite 提交复核必须同步返回回滚值')
+            rollback(db)
+            return { status: 'rolled-back', value: value.value, events: [] }
+          }
           signal?.throwIfAborted()
           // 成功结果在 COMMIT 前物化。收到 SQLite 确认后直接返回。
           const result = { status: 'committed', value, events } as const

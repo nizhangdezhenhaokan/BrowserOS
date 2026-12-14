@@ -6,6 +6,7 @@ import {
 } from '@browseros/harness-core/tools/tool-executor'
 import {
   ApprovalRespondParamsSchema,
+  matchesApprovalTarget,
   type PendingApproval,
   PendingApprovalSchema,
 } from '@browseros/harness-protocol/app/approval'
@@ -19,20 +20,6 @@ export type ToolApprovalLedger = Pick<
 export type NotifyToolApproval = (
   pending: Readonly<PendingApproval>,
 ) => undefined
-
-type ApprovalTarget = Pick<
-  PendingApproval,
-  'approvalId' | 'threadId' | 'turnId' | 'invocationId'
->
-
-function matches(pending: ApprovalTarget, target: ApprovalTarget) {
-  return (
-    pending.approvalId === target.approvalId &&
-    pending.threadId === target.threadId &&
-    pending.turnId === target.turnId &&
-    pending.invocationId === target.invocationId
-  )
-}
 
 /** 等待表只持有唤醒句柄。所有决定仍经 SQLite 鉴权读取。 */
 export function createToolApprovalWaiter(
@@ -116,20 +103,21 @@ export function createToolApprovalWaiter(
     input,
     signal,
     onRejected,
+    guard,
   ) => {
     const params = ApprovalRespondParamsSchema.parse(input)
     const profileId =
       caller.type === 'internal'
         ? caller.principal.profileId
         : caller.session.profileId
-    const result = await respond(caller, params, signal, onRejected)
+    const result = await respond(caller, params, signal, onRejected, guard)
     const waiter = waiters.get(params.invocationId)
     if (
       waiter &&
       waiter.pending.profileId === profileId &&
-      matches(waiter.pending, params) &&
+      matchesApprovalTarget(waiter.pending, params) &&
       (result.status === 'indeterminate' ||
-        (result.value && matches(waiter.pending, result.value)))
+        (result.value && matchesApprovalTarget(waiter.pending, result.value)))
     ) {
       // 提交确认丢失也只唤醒原查询。账本结果及已提交批次原样返回。
       waiter.wake.resolve()

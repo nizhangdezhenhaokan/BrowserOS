@@ -27,7 +27,7 @@ import { Readable, Writable } from 'node:stream'
 import type { LocalCommand, LocalOutcome, LocalStdioProcess } from '../api'
 import { retainProcessOutput } from '../output-retention'
 
-const STDIO_CLOSE_GRACE_MS = 1_000
+export const STDIO_CLOSE_GRACE_MS = 1_000
 
 /** 复用 DeepSeek 的管道观察，原 close 确认直接子进程退出。 */
 function startProcess(

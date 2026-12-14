@@ -166,7 +166,7 @@ export function createBrowserService({
         grant: record.grant,
         lifetime,
         ready,
-        async snapshot(maxBytes, signal, verify, markEntered) {
+        async snapshot(maxBytes, signal, verify, dispatch) {
           check()
           const operation = AbortSignal.any([lifetime, signal])
           const handle = await opening
@@ -176,8 +176,15 @@ export function createBrowserService({
             await verify()
             check()
             operation.throwIfAborted()
-            markEntered()
-            return handle.snapshot(maxBytes, operation)
+            if (!handle.reportsDispatch) dispatch.markEntered()
+            return handle.snapshot(maxBytes, operation, {
+              ...dispatch,
+              expiresAt: Math.min(
+                dispatch.expiresAt,
+                expiresAt,
+                record.grant.expiresAt,
+              ),
+            })
           })
           operations.add(task)
           try {

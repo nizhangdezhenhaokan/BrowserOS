@@ -103,7 +103,9 @@ test('通知分派前同步确认响应，并拒绝方向错误的消息', async
   rpc.receive(response(1, subscribed))
   const event = rpc.receive(JSON.stringify(notification))
   expect(event).toEqual(notification)
-  expect(event?.params.subscriptionId).toBe(currentSubscription)
+  if (event?.method !== 'thread/event') throw new Error('应收到 Thread 事件')
+  expect(currentSubscription).toBe(subscribed.subscriptionId)
+  expect(event.params.subscriptionId).toBe(subscribed.subscriptionId)
   expect(() =>
     rpc.receive(
       JSON.stringify({ jsonrpc: JSON_RPC_VERSION, method: 'initialized' }),

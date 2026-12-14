@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/process_controller_impl.cc b/chrome/browser/browseros/server/process_controller_impl.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..3fbd7a563ff508e0d68c50ab2a00af5161286984
+index 0000000000..398302cc00
 --- /dev/null
 +++ b/chrome/browser/browseros/server/process_controller_impl.cc
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,188 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -65,12 +65,17 @@ index 0000000000000000000000000000000000000000..3fbd7a563ff508e0d68c50ab2a00af51
 +    if (!config.paths.execution.IsAbsolute()) {
 +      return result;
 +    }
-+    // 私有探针直接使用本次启动的可信 exe 和独立 SQLite 文件。
++    if (config.native_principal &&
++        !base::CreateDirectory(config.paths.execution)) {
++      return result;
++    }
++    // 绑定模式的 SQLite 路径来自 manager 捕获的 Profile 路径。
 +    auto native =
 +        LaunchNativeHarnessHost(config.native_host,
 +                                config.paths.execution.Append(
 +                                    FILE_PATH_LITERAL("harness-native.sqlite")),
-+                                config.browser_epoch);
++                                config.browser_epoch, config.native_principal,
++                                config.native_client_extension_id);
 +    result.process = std::move(native.process);
 +    result.native_channel = std::move(native.channel);
 +    return result;

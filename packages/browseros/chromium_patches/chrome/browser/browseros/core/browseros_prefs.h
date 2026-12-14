@@ -2,7 +2,7 @@ diff --git a/chrome/browser/browseros/core/browseros_prefs.h b/chrome/browser/br
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/browseros/core/browseros_prefs.h
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,123 @@
 +// Copyright 2025 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -53,6 +53,10 @@ new file mode 100644
 +inline constexpr char kNtpFocusContent[] = "browseros.ntp_focus_content";
 +
 +inline constexpr char kOnboardingCompleted[] = "browseros.onboarding_completed";
++
++// 本机 Harness 主体的 Profile UUID，不随账号同步。
++inline constexpr char kHarnessNativeProfileId[] =
++    "browseros.harness_native_profile_id";
 +
 +// Boolean: Automation-driven tabs never pull the user's attention. A tab counts
 +// as automation-driven while a DevTools client is attached to it, which is

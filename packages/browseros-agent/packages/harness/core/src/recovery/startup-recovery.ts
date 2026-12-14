@@ -207,6 +207,9 @@ function captureAdmission(
     'request',
     'proposedExecution',
     ...(value.toolTaskFingerprint === undefined ? [] : ['toolTaskFingerprint']),
+    ...(value.browserGrantFingerprint === undefined
+      ? []
+      : ['browserGrantFingerprint']),
   ])
   fields(value.principal, ['profileId', 'subjectId'])
   fields(value.proposedExecution, ['threadId', 'turnId', 'agentInstanceId'])
@@ -231,6 +234,9 @@ function captureAdmission(
     ...(value.toolTaskFingerprint === undefined
       ? {}
       : { toolTaskFingerprint: value.toolTaskFingerprint }),
+    ...(value.browserGrantFingerprint === undefined
+      ? {}
+      : { browserGrantFingerprint: value.browserGrantFingerprint }),
     proposedExecution: {
       threadId: value.proposedExecution.threadId,
       turnId: value.proposedExecution.turnId,

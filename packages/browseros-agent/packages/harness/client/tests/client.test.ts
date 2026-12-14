@@ -202,6 +202,37 @@ test('并发连接共享握手，确认后才发送业务请求并发布 Host �
   }
 })
 
+test('授予提示交给通知观察者，连接仍可读取当前授权', async () => {
+  const changed = {
+    jsonrpc: '2.0',
+    method: 'workspace/read/grant/changed',
+  } as const
+  const received = Promise.withResolvers<HarnessServerNotification>()
+  const { server } = serve((ws, frame) => {
+    if (frame.method === 'initialize')
+      ws.sendText(success(frame.id, initialization(ws.data.connectionId)))
+    else if (frame.method === 'workspace/read/grant/watch') {
+      ws.sendText(success(frame.id, { status: 'watching' }))
+      ws.sendText(JSON.stringify(changed))
+    } else if (frame.method === 'workspace/read/grant/current')
+      ws.sendText(success(frame.id, { workspaceId: null }))
+  })
+  const client = clientFor(server.url, { onNotification: received.resolve })
+  try {
+    await client.connect()
+    expect(
+      await client.request('workspace/read/grant/watch', undefined),
+    ).toEqual({ status: 'watching' })
+    expect(await received.promise).toEqual(changed)
+    expect(
+      await client.request('workspace/read/grant/current', undefined),
+    ).toEqual({ workspaceId: null })
+  } finally {
+    client.close()
+    server.stop(true)
+  }
+})
+
 test.each([
   ['protocolVersion', '响应不符合 initialize 契约'],
   ['eventSchemaVersion', '不支持事件版本'],
@@ -708,6 +739,30 @@ test('握手超时释放连接，显式重试可就绪，关闭后结束 Client 
     client.close()
     expect(client.initialization).toBeUndefined()
     await expect(client.reconnect()).rejects.toThrow('Client 已关闭')
+  } finally {
+    client.close()
+    await server.stop(true)
+  }
+})
+
+test('异步凭据超时及时拒绝连接并关闭迟到的 socket', async () => {
+  const { server, seen } = serve(() => {})
+  const opening = Promise.withResolvers<WebSocket>()
+  const client = clientFor(server.url, {
+    createSocket: () => opening.promise,
+    handshakeTimeoutMs: 25,
+  })
+  try {
+    await expect(client.connect()).rejects.toThrow('Harness Client 握手超时')
+    const socket = new WebSocket(server.url)
+    socket.addEventListener('error', () => {}, { once: true })
+    opening.resolve(socket)
+    await Promise.resolve()
+    expect(
+      socket.readyState === WebSocket.CLOSING ||
+        socket.readyState === WebSocket.CLOSED,
+    ).toBe(true)
+    expect(seen).toHaveLength(0)
   } finally {
     client.close()
     await server.stop(true)

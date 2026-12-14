@@ -71,6 +71,25 @@ export const ApprovalRespondParamsSchema = JsonValueSchema.pipe(
 /** approval/respond 的参数。 */
 export type ApprovalRespondParams = z.infer<typeof ApprovalRespondParamsSchema>
 
+/** 只读核对和原答复使用同一组持久审批身份。 */
+export const ApprovalTargetSchema = ApprovalRespondParamsSchema.out.omit({
+  decision: true,
+})
+
+export type ApprovalTarget = z.infer<typeof ApprovalTargetSchema>
+
+export function matchesApprovalTarget(
+  left: ApprovalTarget,
+  right: ApprovalTarget,
+) {
+  return (
+    left.approvalId === right.approvalId &&
+    left.threadId === right.threadId &&
+    left.turnId === right.turnId &&
+    left.invocationId === right.invocationId
+  )
+}
+
 /** 决定持久提交的凭据，不表示当前仍有执行权限或工具已经执行。 */
 export const ApprovalRespondResultSchema = JsonValueSchema.pipe(
   z.strictObject({

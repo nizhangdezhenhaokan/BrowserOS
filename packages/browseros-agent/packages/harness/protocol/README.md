@@ -536,6 +536,18 @@ Host 的探测处理、认证与调用准入后续在 app-server 实现；Host �
 
 `src/rpc/jsonl-framing.ts` 在累积前按 UTF-8 字节检查每行限额，LF 分隔符计在行外。完整帧以严格 UTF-8 解码，支持多帧同块和多字节字符跨块。超长、非法 UTF-8 与半帧 EOF 终止传输，完整帧中的 JSON/RPC 格式错误沿用公开 envelope 的错误码。 [帧测试](tests/jsonl-framing.test.ts)
 
+Chromium 与 Host 可在 v1 握手中共同确认 `browser-snapshot-v1`。Chromium 单向发布或撤回绑定 Profile 和主体的限时授予。Host 的固定 `native/browser.snapshot` 只携带原 `invocationId`、`grantId`、Profile、期限和字节上限，使用 `host:` 请求 ID。Chromium 以原身份发出 `entered` 通知，在 AX 回调退出后发送最终结果。Host 的取消通知保留同一身份和退出等待。每连接单快照，帧上限 64 KiB，AX 文本上限 8 KiB，授予最长 60 秒。 [私有契约](src/native/browser-gateway.ts)
+
+签名扩展触发的单 Tab 授予使用 `native/browser.grant` 的带 ID 请求形式。请求 ID 为 `browser:grant:<grantId>`，参数沿用授予通知的 Schema。Host 在同一管道为启动绑定的主体安装授予后，使用原请求 ID 回送 `hostEpoch`、`grantId` 和 `expiresAt`。Chromium 回送扩展前复核本代连接及原主文档。旧授予通知继续用于原快照探针。 [授予回执 Schema](src/native/browser-gateway.ts)
+
+Gateway 装配从可信启动描述捕获 `profileBinding`。握手请求和响应核对同一 `profileId`、`subjectId`，每份 Tab 授予继续核对启动主体。纯健康探针沿用无主体的 v1 消息。 [主体 Schema](src/native/profile-binding.ts) · [握手 Schema](src/native/host-ipc.ts)
+
+双方可独立协商 `client-connection/v1`。Chromium 通过 `native/client.connect` 发送已核验的扩展 ID，Host 返回实绑 loopback 端口、`hostEpoch`、一次性票和 UTC 过期毫秒。连接票在 WebSocket 升级使用，有效期为 15 秒。扩展请求同时提供固定子协议 `browseros.harness.v1` 和 `ticket.<票>`，Host 选定固定子协议。 [连接票 Schema](src/native/client-connection.ts)
+
+Windows 单 Profile 产品 Host 可独立协商 `workspace-read-grant/v1`。Chromium 通过 `native/workspace.grant` 发送本次 `hostEpoch`、启动主体、递增 `revision`、所选本地目录和 24 字节的目录身份。Host 在打开原生根句柄时核对身份，回执只含 `hostEpoch`、`revision` 和不透明的 `workspaceId`。`native/workspace.revoke` 仅撤回同代同主体的当前授予，并返回 `revoked`。替换失败保留旧授予，未知回执关闭该代连接，EOF 撤回其授予。应用协议、健康探针及现有 IPC 版本沿用 1。 [授予 Schema](src/native/workspace-grant.ts)
+
+扩展可先导入 `@browseros/harness-protocol/browser-config`，以无 JIT 模式运行共享 Schema，符合禁止动态求值的 CSP。
+
 ### `src/app/common.ts`
 
 源码：[common.ts](src/app/common.ts)。公开入口：`@browseros/harness-protocol/app/common`。
@@ -895,6 +907,26 @@ const turnIsTerminal = isTerminalTurnStatus(turnInterruptResponse.result.status)
 ```
 
 源码附简短中文注释。测试见 [turn.test.ts](tests/app/turn.test.ts)，三组完整 RPC 消息及启动失败数据见 [turn.json](tests/app/fixtures/turn.json)。覆盖消息往返、输入/预算、九种状态和终态分类、时间与错误一致性、接纳凭据、目标字段、Thread 游标关联、JSON getter 防护及静态类型。本次测试不模拟持久去重、真实预算治理、并发互斥或取消传播；这些行为需在后续 Core/Storage/App Server 集成验收。
+
+### `src/app/workspace-read.ts`
+
+`workspace/read/result` 复用 `TurnReadParams`。成功结果包含 `threadId`、`turnId`、`text`、原始 `bytes` 和 `omittedBytes`。`text` 为最多 8 KiB 的 UTF-8 前缀，其实际字节数加 `omittedBytes` 等于 `bytes`。已完成的空文件返回零字节预览。当前授予和确切原调用由宿主校验。 [请求和响应 Schema](src/app/workspace-read.ts)
+
+`workspace/read/grant/current` 省略 `params`，只在兑换签名扩展票后开放。成功结果仅有 `workspaceId`，取值为当前授予 UUID 或 `null`。排队期间授予身份变化时使用原 RPC ID 返回 `STALE_RESOURCE`。 [当前授予 Schema](src/app/workspace-read.ts)
+
+已兑换签名票的连接可通过无参 `workspace/read/grant/watch` 开启本代授予提示。成功结果为 `{ "status": "watching" }`。Host 在启用回执之后发送 `workspace/read/grant/changed`，通知省略 `id` 和 `params`。接收方以 `workspace/read/grant/current` 复查实际授予。 [授予通知 Schema](src/app/workspace-read.ts)
+
+协议版本 1 下提供固定工作区方法。`workspace/read/thread/create` 省略 `params`，返回 `ThreadCreateResult`。`workspace/read/start` 接受 `{ threadId, clientRequestId, workspaceId, path }`，返回 `TurnStartResult`。`workspaceId` 复用 Chromium 工作区授予回执中的 UUID，`path` 为相对路径，由原文件后端校验。请求均按封闭字段校验。状态查询与精确取消复用 `turn/read` 和 `turn/interrupt`。宿主按连接授予这些权限。 [工作区请求 Schema](src/app/workspace-read.ts)
+
+固定 Browser Turn 同样使用版本 1。`browser/turn/thread/create` 省略 `params`，返回原 `ThreadCreateResult`。`browser/turn/start` 接受封闭字段 `{ threadId, clientRequestId, grantId, input }`，返回原 `TurnStartResult`。授予 UUID 与文本输入复用既有 Schema，能力由 Host 按已认证连接提供。 [Browser Turn Schema](src/app/browser-turn.ts)
+
+`browser/turn/approval/read` 接受原回执的 `{ threadId, turnId }`，返回同一读视图的 `{ snapshot, pendingApproval }`。快照沿用 `TurnReadResult`，审批沿用 `PendingApproval` 并绑定同一 Thread 与 Turn。没有可交付的待决审批时该字段为 `null`。 [Browser Turn Schema](src/app/browser-turn.ts)
+
+`browser/turn/approval/receipt/read` 接受原 `threadId`、`turnId`、`invocationId` 和 `approvalId`。查询返回 `{ receipt }`，其中回执沿用 `ApprovalRespondResult`。原身份已核对但当前没有持久决定时为 `null`，由设置页保留未确认状态。 [Browser Turn Schema](src/app/browser-turn.ts)
+
+`browser/turn/result/read` 接受原 `{ threadId, turnId }` 并返回 `{ summary }`。有正文时返回原 Thread、Turn、`acceptedSeq`、`itemId`、`itemSeq`、`throughSeq` 和最多 64 KiB 的完整 UTF-8 文本。Item 序号晚于接纳序号且小于等于读水位。原任务缺少可交付正文时返回 `summary: null`。正文授权由 Host 核对。 [Browser Turn Schema](src/app/browser-turn.ts)
+
+`workspace/read/admission` 复用提交参数，返回 `{ receipt: TurnStartResult | null }`。若当前授权读视图查到完整匹配的已提交接纳，则返回原回执。同键变更路径或授予会返回 `REQUEST_ID_CONFLICT`。空回执只表示本次读视图中未查到提交，调用不会接纳或派发。 [工作区响应 Schema](src/app/workspace-read.ts)
 
 ### `src/app/approval.ts`
 
@@ -2101,6 +2133,26 @@ RPC 运行时校验已采用 Zod `4.5.2`；后续应用与事件 Schema 随对�
 
 ## 变更记录
 
+- 2026-12-08 在应用协议版本 1 中加入原 Browser 根 Turn 摘要查询。测试覆盖封闭请求、原 Item 水位、非空 UTF-8 正文和空摘要。 [协议测试](tests/app/schema.test.ts)
+- 2026-12-08 增加按原审批身份只读核对 Browser 持久回执的方法。沿用应用协议版本 1，Schema 测试覆盖批准、拒绝、空回执和额外字段拒绝。 [协议测试](tests/app/schema.test.ts)
+
+- 2026-12-08 增加固定 Browser Turn 待决审批查询。应用协议沿用版本 1，方法映射与严格请求和响应由协议测试覆盖。 [协议测试](tests/app/schema.test.ts)
+
+- 2026-12-07 签名连接新增固定 Browser Thread 创建与 Turn 提交方法，沿用原成功响应 Schema。 [Schema 验证](tests/app/schema.test.ts)
+
+- 2026-12-06 应用协议 1 增加无参授予监听和空载荷 Host 通知。原启动握手继续按 v1 校验。 [协议测试](tests/app/schema.test.ts)
+
+- 2026-12-05 应用协议 1 增加 `workspace/read/admission`，复用原提交参数及接纳结果。Schema 测试覆盖原回执、空回执和额外字段拒绝。 [协议测试](tests/app/schema.test.ts)
+- 2026-12-05 在应用协议 1 中加入 `workspace/read/result`。协议测试核对原 Turn 参数、UTF-8 容量、精确省略量和空正文。 [协议测试](tests/app/schema.test.ts)
+- 2026-12-05 在应用协议 1 中加入 `workspace/read/grant/current`。验证无参请求、严格的 UUID 或空值结果，以及对路径、主体和代次等额外字段的拒绝。 [协议测试](tests/app/schema.test.ts)
+
+- 2026-12-05 Windows 私有 IPC v1 增加可选的扩展连接票协商和一次性 WebSocket 凭据。 [取票契约](src/native/client-connection.ts)
+
+- 2026-12-04 新增 `./native/profile-binding`，供 v1 私有握手和 Tab 授予共用。 [绑定联调](../storage/tests/integration/native-profile-binding-sqlite.test.ts)
+
+- 2026-12-04 IPC v1 增加可选 `browser-snapshot-v1` 双向能力。继续使用既有 JSON-RPC envelope、JSONL 帧和 v1 健康探针。 [双向联调](../storage/tests/integration/native-browser-gateway-sqlite.test.ts)
+- 2026-12-07 `browser-snapshot-v1` 在原通知之外增加带 ID 的授予请求。回执由原授予登记路径生成。 [授予联调](../storage/tests/integration/native-browser-gateway-sqlite.test.ts)
+
 - 2026-12-04 新增 `./native/host-ipc` 与 `./rpc/jsonl-framing`，提供启动身份绑定、私有能力公告与有界 UTF-8 JSONL。IPC 版本为 1。 [双装配 SQLite 验收](../storage/tests/integration/native-ipc-sqlite.test.ts)
 
 - 2026-12-03 增加 Plan 草稿、确认和独立领域事件契约。节点复用单 Agent Workflow 定义。 [Plan](../plan/README.md)
@@ -2149,3 +2201,5 @@ RPC 运行时校验已采用 Zod `4.5.2`；后续应用与事件 Schema 随对�
 - 2026-12-02 新增 `diagnostics/export({ threadId, limit? })` 和 `./artifacts/reference`，沿用协议版本 1。结果的 `artifact` 只含不透明 UUID、`kind: 'thread-diagnostics'`、媒体类型、实际 UTF-8 字节数和到期时间。认证后向同一 Host 发起 `GET /harness/artifacts/:artifactId` 下载 JSON。正文由独立版本的 `manifest` 和原 `diagnostics/read` 投影组成，保留 `coverage` 与 `omittedInWindow`。Host 未启用导出时返回 `CAPABILITY_UNSUPPORTED`。授权拒绝使用 `PERMISSION_DENIED`，容量不足使用 `RESOURCE_EXHAUSTED`，仅暂时占满的容量可重试。 [导出 Schema](src/app/diagnostics.ts) · [ArtifactRef](src/artifacts/reference.ts) · [协议测试](tests/app/diagnostics-export.test.ts)
 
 - 2026-12-02 新增 `rollout/export({ threadId, throughSeq? })` 与 `./app/rollout`。省略上界时使用同一 SQLite 读取事务内的当前 Thread 水位。成功返回固定 `throughSeq` 和 `kind: 'thread-rollout'` 的 ArtifactRef。JSONL 首行是版本 1 的 manifest，其后逐行写公共生命周期事件。配置版本只含 Turn ID、接纳序号、配置及 Agent revision。附件字段 `references-only` 表示只导出事件已公开的附件引用，可用性未经核验。下载复用现有 HTTP 路由，重新认证并核对当前导出授权。协议版本保持 1。 [RPC 和 manifest](src/app/rollout.ts) · [公开样例](tests/app/fixtures/rollout.json)
+
+- 2026-12-05 增加 `workspace/read/thread/create`、`workspace/read/start` 和 `./app/workspace-read`。复用原 Thread 和 Turn 成功响应。测试覆盖严格字段校验、完整 envelope 和原结果类型，协议版本保持 1。 [方法验证](tests/app/methods.test.ts) · [Schema 验证](tests/app/schema.test.ts)

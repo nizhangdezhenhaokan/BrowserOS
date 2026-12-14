@@ -29,6 +29,8 @@
 
 `connectHarnessWebSocket` 创建单条连接，等 socket 打开后返回 `send(text)`、`close()` 和本地生命周期 `signal`。调用方提供 URL、构造 socket 的工厂、下行完整消息的字节上限和同步 `onMessage(text)` 回调。工厂可使用浏览器原生 WebSocket，也可注入测试用的 Bun WebSocket。
 
+工厂可异步发现端点和申请凭据，握手期限覆盖这一步。取消会结束原连接等待并关闭迟到的 socket。宿主可在发送 `initialized` 前校验本次 Host 身份，Windows 扩展用它核对 Chromium 取票回执中的 `hostEpoch`。
+
 传输按顺序向回调交付完整文本。每条连接直接调用 protocol 的 `createWebSocketMessageDecoder` 重组 UTF-8 分片，完整文本由 RPC 层解析和校验。连接故障、解码失败、显式关闭或调用方取消时，移除监听器并释放分片状态。返回的 `signal` 同步终止，供 RPC 层结束等待。 [传输入口](src/transports/websocket.ts) · [WebSocket 分片解码](../protocol/src/rpc/websocket-framing.ts)
 
 每条连接收到 `initialize` 成功响应后，Client 使用该次握手公布的 `maxMessageBytes` 校验完整上行 JSON 的 UTF-8 字节数。等于上限的消息正常发送，超限的普通 RPC 在本地以 `RangeError` 拒绝，其余挂起的请求和订阅继续使用当前连接。`maxReassembledBytes` 控制下行重组。 [发送入口](src/client.ts) · [上行大小回归](tests/client.test.ts)
@@ -56,6 +58,8 @@
 `appliedSeq` 在消费者应用成功后推进。回放失败时保留最后成功的位置，完整回放后才确认窗口的 `throughSeq`。回放重叠的完整窗口时，仍按事实身份和内容核对已覆盖区间里的事件，之后从当前游标接续新事实，允许跨过已确认的空区间。实时新事件要求投递的 `afterSeq` 等于当前游标，允许协议定义的稀疏序号。消费回调负责其视图更新的原子性。游标只保留成功事实的身份和 Web Crypto SHA-256 内容摘要。对象键顺序不影响摘要，数组元素顺序仍参与比较。每个游标同时处理一次应用，订阅层负责限制排队并核对当前连接和订阅 ID。 [游标测试](tests/event-cursor.test.ts)
 
 ## Thread 订阅
+
+签名扩展启用授予监听后可通过 `onNotification` 接收 `workspace/read/grant/changed`。公共 Client 按方法将 `thread/event` 交给 Thread 游标，将授予提示交给通知观察者。 [通知分派](src/client.ts)
 
 `client.subscribeThread({ threadId, afterSeq }, { applyEvent, installHistory? })` 返回句柄。`binding` 是当前连接上订阅凭据的副本，`appliedSeq` 是视图最后成功应用的位置。`binding.throughSeq` 表示服务端回补交接水位。成功响应同步换绑，失败则继续使用原绑定。句柄的 `unsubscribe()` 精确释放其当前绑定并移除恢复意图，旧句柄不会退掉新绑定。托管消费使用 `applyEvent`，`onNotification` 可观察独立的通知副本。同一 Thread 的订阅状态由同一个入口管理。 [订阅实现](src/subscriptions/thread-subscriptions.ts)
 
@@ -106,6 +110,10 @@
 实现后运行根命令 `bun run test:harness`，再进入 C6/CoreReady 总验收。 [根测试入口](../../../package.json) · [CoreReady 门槛](../../../GensideAI_Native_Harness_Implementation_V1.md)
 
 ## 变更记录
+
+- 2026-12-06 新增授予通知分流测试，核对同一连接收到空提示后可继续查询授权。 [Client 测试](tests/client.test.ts)
+
+- 2026-12-05 接入异步 WebSocket 工厂和 Host 身份校验。扩展在每次显式连接与重连前取新票。
 
 - 2026-11-26 核对两个固定上游、现有协议、服务端和 SQLite 联调夹具，记录首批 TS 文件、复用处置与验收顺序。当前交付为规划，运行验证留待实现。
 - 2026-11-26 实现 WebSocket 传输入口，直接复用 protocol 分片解码器。连接收发与清理按浏览器 WebSocket 接口实现。DeepSeek 的浏览器只读流和 Codex 的 Rust 压缩传输用作源码对照。通过包级 TypeScript 和真实 Bun WebSocket 传输测试。 [传输测试](tests/websocket.test.ts)

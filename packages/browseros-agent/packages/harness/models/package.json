@@ -11,11 +11,13 @@
   "dependencies": {
     "@browseros/harness-core-api": "workspace:*",
     "@browseros/harness-protocol": "workspace:*",
+    "@huggingface/jinja": "0.5.13",
     "eventsource-parser": "3.1.1"
   },
   "exports": {
     "./catalog/registry": "./src/catalog/registry.ts",
     "./catalog/model-service": "./src/catalog/model-service.ts",
+    "./deepseek-input-estimate": "./src/adapters/deepseek/input-token-estimate.ts",
     "./service": "./src/service.ts"
   }
 }

@@ -1,8 +1,8 @@
 diff --git a/extensions/browser/extension_function_histogram_value.h b/extensions/browser/extension_function_histogram_value.h
-index 8cb9d5c891..ae5ac0b36b 100644
+index 8cb9d5c891..dabab98325 100644
 --- a/extensions/browser/extension_function_histogram_value.h
 +++ b/extensions/browser/extension_function_histogram_value.h
-@@ -2040,6 +2040,40 @@ enum HistogramValue {
+@@ -2040,6 +2040,44 @@
    CONTEXTUALTASKSPRIVATE_LAUNCHPANELINNEWTAB = 1975,
    DICTATIONPRIVATE_UPDATETRANSCRIPTION = 1976,
    DICTATIONPRIVATE_SETSTREAMSTATE = 1977,
@@ -40,6 +40,10 @@ index 8cb9d5c891..ae5ac0b36b 100644
 +  BROWSER_OS_CANCELTEMPORARYCREDENTIALREQUEST = 2008,
 +  BROWSER_OS_CLEARTEMPORARYCREDENTIALS = 2009,
 +  BROWSER_OS_PROVIDETEMPORARYCREDENTIALS = 2010,
++  BROWSER_OS_GETHARNESSCONNECTION = 2011,
++  BROWSER_OS_CHOOSEHARNESSWORKSPACE = 2012,
++  BROWSER_OS_REVOKEHARNESSWORKSPACE = 2013,
++  BROWSER_OS_GRANTHARNESSBROWSERSNAPSHOT = 2014,
    // Last entry: Add new entries above, then run:
    // tools/metrics/histograms/update_extension_histograms.py
    ENUM_BOUNDARY

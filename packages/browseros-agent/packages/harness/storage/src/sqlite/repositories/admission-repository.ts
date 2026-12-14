@@ -213,12 +213,17 @@ function captureAdmission(input: unknown): PersistedTurnAdmission {
     data !== null &&
     typeof data === 'object' &&
     Object.hasOwn(data, 'toolTaskFingerprint')
+  const hasBrowser =
+    data !== null &&
+    typeof data === 'object' &&
+    Object.hasOwn(data, 'browserGrantFingerprint')
   const value = fields(data, [
     'request',
     'receipt',
     'configuration',
     'context',
     ...(hasToolTask ? ['toolTaskFingerprint' as const] : []),
+    ...(hasBrowser ? ['browserGrantFingerprint' as const] : []),
   ])
   const request = TurnStartParamsSchema.parse(value.request)
   const receipt = TurnStartResultSchema.parse(value.receipt)
@@ -226,6 +231,9 @@ function captureAdmission(input: unknown): PersistedTurnAdmission {
   const context = captureContext(value.context)
   const toolTaskFingerprint = hasToolTask
     ? reference(value.toolTaskFingerprint)
+    : undefined
+  const browserGrantFingerprint = hasBrowser
+    ? reference(value.browserGrantFingerprint)
     : undefined
   if (
     (configuration.driver.kind === 'tool-task') !== hasToolTask ||
@@ -235,6 +243,14 @@ function captureAdmission(input: unknown): PersistedTurnAdmission {
         !context.authorization.readOnly))
   )
     throw new Error('SQLite 工具任务接纳来源或请求摘要无效')
+  if (
+    browserGrantFingerprint !== undefined &&
+    (configuration.driver.kind !== 'native-loop' ||
+      configuration.agent.agentDefinitionId !== 'orchestrator' ||
+      context.lineage.type !== 'root' ||
+      !/^[a-f0-9]{64}$/.test(browserGrantFingerprint))
+  )
+    throw new Error('SQLite Browser Tab 接纳来源或摘要无效')
   if (
     receipt.threadId !== request.threadId ||
     receipt.acceptedSeq < 2 ||
@@ -258,6 +274,9 @@ function captureAdmission(input: unknown): PersistedTurnAdmission {
     configuration,
     context,
     ...(toolTaskFingerprint === undefined ? {} : { toolTaskFingerprint }),
+    ...(browserGrantFingerprint === undefined
+      ? {}
+      : { browserGrantFingerprint }),
   }
 }
 

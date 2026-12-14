@@ -49,6 +49,7 @@ export class WorkspaceReadError extends Error {
 export interface WorkspaceReadService {
   readonly grant: (
     input: WorkspaceReadGrant,
+    bindRoot?: BindWorkspaceRoot,
   ) => Promise<{ readonly revoke: () => void }>
   readonly readText: (
     intent: WorkspaceReadIntent,
@@ -56,3 +57,14 @@ export interface WorkspaceReadService {
     signal: AbortSignal,
   ) => Promise<WorkspaceReadResult>
 }
+
+/** 可信授予可在捕获根目录时核对原生选择凭据。 */
+export type BoundWorkspaceRead = (
+  relativePath: string,
+  maxBytes: number,
+  assertCurrent: () => void,
+) => Promise<{ readonly text: string; readonly bytes: number }>
+
+export type BindWorkspaceRoot = (
+  path: string,
+) => BoundWorkspaceRead | Promise<BoundWorkspaceRead>

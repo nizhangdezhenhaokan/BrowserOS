@@ -75,6 +75,7 @@ export type TurnAdmissionCoverage = [
       | 'request'
       | 'proposedExecution'
       | 'toolTaskFingerprint'
+      | 'browserGrantFingerprint'
     >
   >,
 ]

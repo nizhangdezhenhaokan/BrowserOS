@@ -19,7 +19,7 @@ import {
   type SqliteWriteTransactionContext,
 } from '../transaction-context'
 
-type ItemRead = Pick<PersistenceReadView['items'], 'read'>
+type ItemRead = Omit<PersistenceReadView['items'], 'history'>
 type ItemWrite = Omit<PersistenceTransaction['items'], 'history'>
 type AppendedEvents = ReturnType<
   typeof createSqliteEventStore
@@ -198,7 +198,7 @@ function assertProjection(
     throw new Error('SQLite Item 投影与本事务追加的事实不一致')
 }
 
-/** 点查当前投影，固定边界的历史由独立查询装配。 */
+/** 点查当前投影，同一快照可定位原 Turn 的最终助手正文。 */
 export function createSqliteItemReader(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
@@ -207,6 +207,8 @@ export function createSqliteItemReader(
   return Object.freeze<ItemRead>({
     read: (threadId, itemId) =>
       context.run(() => findItem(db, scope, threadId, itemId)),
+    lastCompletedAssistant: (threadId, turnId) =>
+      context.run(() => readLastAssistantMessage(db, scope, threadId, turnId)),
   })
 }
 

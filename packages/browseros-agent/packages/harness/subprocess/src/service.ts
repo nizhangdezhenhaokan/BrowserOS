@@ -3,6 +3,7 @@ import type { SandboxService } from '@browseros/harness-sandbox/api'
 import type {
   LocalCommand,
   LocalOutcome,
+  LocalStdioProcess,
   ProcessExit,
   StdioProcessAdmission,
   SubprocessGrant,
@@ -28,6 +29,11 @@ interface SubprocessOptions {
     command: LocalCommand,
     signal: AbortSignal,
   ) => Promise<LocalOutcome>
+  /** 双向协议入口由可信 Host 选择进程后端。 */
+  readonly startStdio?: (
+    command: LocalCommand,
+    signal: AbortSignal,
+  ) => LocalStdioProcess | null
 }
 
 const MAX_OUTPUT_BYTES = 1024 * 1024
@@ -129,6 +135,7 @@ export function createSubprocessService({
   scheduleDeadline,
   sandbox,
   run = (command, signal) => startLocalSubprocess(command, signal).finished,
+  startStdio = startLocalStdio,
 }: SubprocessOptions): SubprocessService {
   if (!Number.isSafeInteger(maxActive) || maxActive < 1)
     throw new Error('子进程并发限额无效')
@@ -318,7 +325,7 @@ export function createSubprocessService({
               processTimestamp(now) >= deadline ? 'deadline' : 'authorization',
           }
         }
-        const raw = startLocalStdio(grant.command, active)
+        const raw = startStdio(grant.command, active)
         if (!raw) {
           release()
           return { status: 'denied', reason: 'unavailable' }

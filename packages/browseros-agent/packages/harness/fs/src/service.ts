@@ -1,6 +1,8 @@
 import type { ExecutionResourceReference } from '@browseros/harness-core-api/execution-context'
 import type { SandboxService } from '@browseros/harness-sandbox/api'
 import {
+  type BindWorkspaceRoot,
+  type BoundWorkspaceRead,
   WorkspaceReadError,
   type WorkspaceReadGrant,
   type WorkspaceReadService,
@@ -13,12 +15,16 @@ import { captureWorkspaceRoot } from './scope/workspace-root'
 
 const MAX_FILE_BYTES = 1024 * 1024
 
-interface Options {
+export type { BindWorkspaceRoot, BoundWorkspaceRead } from './api'
+
+type Options = {
   readonly hostEpoch: string
   readonly now: () => number
   readonly sandbox: Pick<SandboxService, 'acquire'>
-  readonly openFile?: OpenWorkspaceFile
-}
+} & (
+  | { readonly bindRoot: BindWorkspaceRoot; readonly openFile?: never }
+  | { readonly bindRoot?: never; readonly openFile?: OpenWorkspaceFile }
+)
 
 function grantKey(
   workspace: ExecutionResourceReference,
@@ -46,18 +52,29 @@ export function createWorkspaceReadService({
   sandbox,
   now,
   openFile,
+  bindRoot = async (path) => {
+    const root = await captureWorkspaceRoot(path)
+    return (relativePath, maxBytes, assertCurrent) =>
+      readLocalWorkspaceText(
+        root,
+        relativePath,
+        maxBytes,
+        assertCurrent,
+        openFile,
+      )
+  },
 }: Options): WorkspaceReadService {
   const grants = new Map<
     string,
     {
-      readonly root: Awaited<ReturnType<typeof captureWorkspaceRoot>>
+      readonly read: BoundWorkspaceRead
       readonly maxBytes: number
       readonly isolation: WorkspaceReadGrant['isolation']
       readonly revoked: AbortController
     }
   >()
   return Object.freeze<WorkspaceReadService>({
-    async grant(input) {
+    async grant(input, bindSelection = bindRoot) {
       const key = grantKey(input.workspace, input)
       const { maxBytes, isolation } = input
       if (grants.has(key)) throw new WorkspaceReadError('authorization')
@@ -69,15 +86,16 @@ export function createWorkspaceReadService({
         throw new WorkspaceReadError('too-large')
       if (isolation !== 'trusted-local' && isolation !== 'required')
         throw new WorkspaceReadError('isolation')
-      const root = await captureWorkspaceRoot(input.root).catch(
-        (cause: unknown) => {
-          if (cause instanceof WorkspaceReadError) throw cause
-          throw new WorkspaceReadError('unavailable')
-        },
-      )
+      let read: BoundWorkspaceRead
+      try {
+        read = await bindSelection(input.root)
+      } catch (cause) {
+        if (cause instanceof WorkspaceReadError) throw cause
+        throw new WorkspaceReadError('unavailable')
+      }
       if (grants.has(key)) throw new WorkspaceReadError('authorization')
       const grant = {
-        root,
+        read,
         maxBytes,
         isolation,
         revoked: new AbortController(),
@@ -138,12 +156,10 @@ export function createWorkspaceReadService({
           if (rejected) throw new WorkspaceReadError(rejected)
         }
         assertCurrent()
-        const { text, bytes } = await readLocalWorkspaceText(
-          grant.root,
+        const { text, bytes } = await grant.read(
           relativePath,
           grant.maxBytes,
           assertCurrent,
-          openFile,
         )
         // 关闭句柄期间发生撤权时，仍禁止交付原读取结果。
         assertCurrent()

@@ -18,6 +18,7 @@ import {
 import { projectItemEvent } from '@browseros/harness-core/events/projectors/item-projector'
 import {
   type ApprovalRejection,
+  type ApprovalTargetGuard,
   createToolExecutionLedger,
   type ToolExecutionLedgerDependencies,
 } from '@browseros/harness-core/persistence/tool-execution-ledger'
@@ -61,7 +62,10 @@ import {
 } from '@browseros/harness-observability/diagnostics/export-store'
 import type { PlanService } from '@browseros/harness-plan/api'
 import type { PresetRegistry } from '@browseros/harness-preset/registry'
-import { ApprovalRespondParamsSchema } from '@browseros/harness-protocol/app/approval'
+import {
+  type ApprovalRespondParams,
+  ApprovalRespondParamsSchema,
+} from '@browseros/harness-protocol/app/approval'
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import type { SandboxService } from '@browseros/harness-sandbox/api'
 import type {
@@ -78,6 +82,10 @@ import {
   combineArtifactDownloads,
 } from './factories/artifact-export'
 import { type BrowserOptions, bindBrowser } from './factories/browser'
+import { bindBrowserTurnApprovalRead } from './factories/browser-turn-approval'
+import { bindBrowserTurnApprovalReceiptRead } from './factories/browser-turn-approval-receipt'
+import { bindBrowserTurnApprovalResponse } from './factories/browser-turn-approval-response'
+import { bindBrowserTurnResultRead } from './factories/browser-turn-result'
 import {
   bindDelegateAgent,
   isDelegateRegistry,
@@ -120,6 +128,11 @@ import {
   type NotifyToolApproval,
   type ToolApprovalLedger,
 } from './factories/tool-approval-waiter'
+import { bindWorkspaceReadAdmission } from './factories/workspace-read-admission'
+import {
+  bindWorkspaceReadResult,
+  type WorkspaceReadResultOptions,
+} from './factories/workspace-read-result'
 import { createShutdownTask } from './lifecycle/shutdown-task'
 
 type Drivers = HarnessCoreDependencies['drivers']
@@ -132,6 +145,8 @@ export type CoreBootstrapApprovals = ToolApprovalLedger
 export type CoreBootstrapTools = {
   /** 显式开放可信 Host 的单工具任务，借用同一 Executor。 */
   readonly toolTaskLimits?: ToolExecutionLimits
+  /** 与 Preset 共用 Boot 时，保留这一个可信 Host 定义的根 ToolTask。 */
+  readonly fixedToolTaskAgentDefinitionId?: string
   readonly externalMcp?: ExternalMcpAuthority
   /** 必须由当前 Host 提供权威查询，准备与最终派发共用这一个来源。 */
   readonly readCurrent: ResolveToolPolicyDependencies['readCurrent']
@@ -213,6 +228,8 @@ export type CoreBootstrapOptions = {
   readonly diagnosticsExport?: DiagnosticExportStoreOptions
   /** 显式启用公开会话日志导出。 */
   readonly rolloutExport?: RolloutExportOptions
+  /** 可选的固定工作区查询，借用本次 Boot 的 SQLite。 */
+  readonly workspaceReadResult?: WorkspaceReadResultOptions
   readonly hostEpoch: HarnessCoreDependencies['hostEpoch']
   readonly storage: Omit<
     SqliteStorageOptions,
@@ -255,6 +272,18 @@ export type BootstrapShutdownResult =
     })
 
 export interface CoreBootstrap {
+  readonly readWorkspaceResult: ReturnType<typeof bindWorkspaceReadResult>
+  readonly readWorkspaceAdmission: ReturnType<typeof bindWorkspaceReadAdmission>
+  readonly readBrowserTurnApproval: ReturnType<
+    typeof bindBrowserTurnApprovalRead
+  >
+  readonly readBrowserTurnApprovalReceipt: ReturnType<
+    typeof bindBrowserTurnApprovalReceiptRead
+  >
+  readonly respondBrowserTurnApproval: ReturnType<
+    typeof bindBrowserTurnApprovalResponse
+  >
+  readonly readBrowserTurnResult: ReturnType<typeof bindBrowserTurnResultRead>
   /** 仅可信 Host 借用。公开 App Server 不发布此入口。 */
   readonly jobs: JobsService | null
   readonly workflows: WorkflowService | null
@@ -264,6 +293,7 @@ export interface CoreBootstrap {
   readonly plans: PlanService | null
   readonly interaction: InteractionService | null
   readonly toolTasks: HarnessCore['owner']['toolTasks'] | null
+  readonly startBrowserTurn: HarnessCore['owner']['startBrowserTurn'] | null
   /** 仅由可信工具装配及 Host 查询借用。 */
   readonly admitLocalDelegation: HarnessCore['owner']['admitLocalDelegation']
   readonly reconcileLocalDelegation: HarnessCore['owner']['reconcileLocalDelegation']
@@ -483,7 +513,20 @@ function configurePresets(
     !registry?.describe
   )
     throw new Error('Preset 需要同一 Host 的模型目录与实际工具注册表')
-  return bindPresetRegistry(presets, registry.describe.bind(registry), acp)
+  const fixedAgent = tools?.fixedToolTaskAgentDefinitionId
+  if (fixedAgent !== undefined && (!fixedAgent || !tools?.toolTaskLimits))
+    throw new Error('固定 ToolTask 需要显式 Agent 和 ToolTask Driver')
+  return bindPresetRegistry(
+    presets,
+    registry.describe.bind(registry),
+    acp,
+    fixedAgent === undefined
+      ? undefined
+      : {
+          agentDefinitionId: fixedAgent,
+          resolveBinding: core.resolveBinding.bind(core),
+        },
+  )
 }
 
 /** 模型目录与默认解析共用同一个 Core 接纳入口。 */
@@ -734,8 +777,12 @@ export async function createCoreBootstrap(
     )
     const checkStartup = core.checkStartup.bind(core)
     const approvalSignal = new AbortController().signal
-    const respondApproval: CoreBootstrap['respondApproval'] = approvals
-      ? async (caller, input) => {
+    const respondApproval = approvals
+      ? async (
+          caller: Parameters<RuntimeFacade['respondApproval']>[0],
+          input: ApprovalRespondParams,
+          guard?: ApprovalTargetGuard,
+        ): ReturnType<RuntimeFacade['respondApproval']> => {
           const params = ApprovalRespondParamsSchema.parse(input)
           const access = await core.callerAccess.resolve(caller, {
             method: 'approval/respond',
@@ -750,6 +797,7 @@ export async function createCoreBootstrap(
             (code) => {
               rejection = code
             },
+            guard,
           )
           if (receipt.value) return { ok: true, value: receipt.value }
           if (receipt.status === 'failed') throw new Error('审批持久化失败')
@@ -856,6 +904,40 @@ export async function createCoreBootstrap(
       plans: orchestration.plans,
       interaction: interaction?.service ?? null,
       toolTasks: toolTask ? runtime.owner.toolTasks : null,
+      startBrowserTurn: browser ? runtime.owner.startBrowserTurn : null,
+      readBrowserTurnApproval: bindBrowserTurnApprovalRead(
+        core.callerAccess,
+        persistence,
+        browser,
+        delegateAgent,
+        clock.now,
+      ),
+      readBrowserTurnApprovalReceipt: bindBrowserTurnApprovalReceiptRead(
+        core.callerAccess,
+        persistence,
+        browser ? delegateAgent : undefined,
+      ),
+      respondBrowserTurnApproval: bindBrowserTurnApprovalResponse(
+        respondApproval,
+        browser,
+        delegateAgent,
+      ),
+      readBrowserTurnResult: bindBrowserTurnResultRead(
+        core.callerAccess,
+        persistence,
+        browser,
+        delegateAgent,
+      ),
+      readWorkspaceAdmission: bindWorkspaceReadAdmission(
+        core.callerAccess,
+        persistence,
+        options.workspaceReadResult,
+      ),
+      readWorkspaceResult: bindWorkspaceReadResult(
+        core.callerAccess,
+        persistence,
+        options.workspaceReadResult,
+      ),
       admitLocalDelegation: runtime.owner.admitLocalDelegation,
       reconcileLocalDelegation: runtime.owner.reconcileLocalDelegation,
       listModels: resolve.listModels,

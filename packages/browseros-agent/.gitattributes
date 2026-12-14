@@ -1,2 +1,4 @@
 third_party/bin/* filter=lfs diff=lfs merge=lfs -text
 third_party/bin/rcedit-x64.exe filter=lfs diff=lfs merge=lfs -text
+packages/harness/models/assets/deepseek-v41-flash-1017/* -text
+vendor/tokenizers-wasm/* -text

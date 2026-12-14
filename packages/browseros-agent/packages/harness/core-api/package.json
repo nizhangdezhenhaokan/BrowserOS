@@ -16,6 +16,7 @@
     "./preset-data": "./src/preset-data.ts",
     "./execution-driver": "./src/execution-driver.ts",
     "./runtime-facade": "./src/runtime-facade.ts",
+    "./text/utf8-prefix": "./src/text/utf8-prefix.ts",
     "./ports/interaction": "./src/ports/interaction.ts",
     "./ports/plan": "./src/ports/plan.ts",
     "./ports/persistence": "./src/ports/persistence.ts",

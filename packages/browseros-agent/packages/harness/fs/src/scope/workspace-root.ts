@@ -61,7 +61,8 @@ export async function captureWorkspaceRoot(
 const windowsDevice =
   /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?: *\.|$)/i
 
-function candidatePath(root: WorkspaceRoot, path: string) {
+/** 两个后端使用相同的模型相对路径校验。 */
+export function workspaceCandidatePath(rootPath: string, path: string) {
   if (
     typeof path !== 'string' ||
     !path.trim() ||
@@ -83,15 +84,15 @@ function candidatePath(root: WorkspaceRoot, path: string) {
     )
   )
     throw new WorkspaceReadError('outside-workspace')
-  const candidate = resolve(root.path, path)
-  if (!isPathInside(root.path, candidate))
+  const candidate = resolve(rootPath, path)
+  if (!isPathInside(rootPath, candidate))
     throw new WorkspaceReadError('outside-workspace')
   return candidate
 }
 
 /** 每次确认真实目标都核对原根目录的身份，覆盖 Windows 别名和 junction。 */
 export async function resolveWorkspaceFile(root: WorkspaceRoot, path: string) {
-  const input = candidatePath(root, path)
+  const input = workspaceCandidatePath(root.path, path)
   const canonical = await realpath(input)
   if (!isPathInside(root.path, canonical))
     throw new WorkspaceReadError('outside-workspace')

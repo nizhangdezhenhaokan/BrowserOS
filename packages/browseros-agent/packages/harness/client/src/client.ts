@@ -34,6 +34,8 @@ export interface HarnessClientOptions
     > {
   /** 从打开 socket 到发送 initialized 的总时限，默认 10 秒。 */
   readonly handshakeTimeoutMs?: number
+  /** 在把连接标为已初始化前，由宿主核对本次发现的身份。 */
+  readonly validateInitialization?: (initialization: InitializeResult) => void
   /** 同步接收当前就绪连接的已校验通知。 */
   readonly onNotification?: (notification: HarnessServerNotification) => void
   /** 每个 Thread 等待应用的事件数，默认 128。 */
@@ -58,6 +60,7 @@ export function createHarnessClient({
   clientInfo,
   capabilities,
   handshakeTimeoutMs = 10_000,
+  validateInitialization,
   onNotification,
   maxQueuedEventsPerThread = 128,
 }: HarnessClientOptions) {
@@ -116,7 +119,9 @@ export function createHarnessClient({
           if (!notification) return
           if (!connection.ready)
             throw new Error('Harness Client 在握手完成前收到通知')
-          subscriptions.receive(connection.ready, notification.params)
+          // 授予提示没有 Thread 游标，只交给通知观察者。
+          if (notification.method === 'thread/event')
+            subscriptions.receive(connection.ready, notification.params)
           onNotification?.(structuredClone(notification))
         },
       })
@@ -154,6 +159,7 @@ export function createHarnessClient({
               `Harness Client 不支持事件版本 ${initialization.eventSchemaVersion}`,
             )
           signal.throwIfAborted()
+          validateInitialization?.(initialization)
           maxMessageBytes =
             initialization.capabilities.transport.maxMessageBytes
           requests.notify(INITIALIZED_METHOD)

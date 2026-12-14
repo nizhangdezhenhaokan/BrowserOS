@@ -23,9 +23,15 @@ import {
 } from '../../src/access/admission-resolver'
 import { createCallerAccess } from '../../src/access/caller-access'
 import { createDriverRegistry } from '../../src/drivers/driver-registry'
+import { TOOL_TASK_CAPABILITIES } from '../../src/drivers/tool-task-driver'
 import { projectEvent } from '../../src/events/project-event'
 import {
+  captureToolTask,
+  type ToolTaskStart,
+} from '../../src/runtime/tool-task'
+import {
   createTurnAdmission,
+  findRootToolTaskAdmission,
   type TurnAdmissionDependencies,
 } from '../../src/runtime/turn-admission'
 
@@ -1207,6 +1213,81 @@ describe('异常确认与只读重放回归', () => {
     expect(h.calls.write).toBe(calls)
     expect(h.nextTurnId).toHaveBeenCalledTimes(1)
   })
+})
+
+test('根 ToolTask 凭据点查保留原完整输入、主体和注册版本边界', async () => {
+  const h = harness()
+  const first = await h.admit()
+  if (first.status !== 'accepted') throw new Error('缺少接纳测试前态')
+  const task: ToolTaskStart = {
+    principal: first.context.principal,
+    threadId: first.admission.request.threadId,
+    clientRequestId: first.admission.request.clientRequestId,
+    tool: {
+      registrationId: 'read-tool',
+      revision: '1',
+      toolName: 'workspace_read_text',
+    },
+    arguments: { path: 'original.txt' },
+    workspace: { namespace: 'workspace', resourceId: 'workspace-id' },
+  }
+  const captured = captureToolTask(task)
+  const stored: PersistedTurnAdmission = {
+    ...first.admission,
+    request: captured.params,
+    configuration: {
+      ...first.admission.configuration,
+      driver: { kind: 'tool-task', capabilities: TOOL_TASK_CAPABILITIES },
+    },
+    toolTaskFingerprint: captured.fingerprint,
+  }
+  const find = mock(async () => stored)
+  const view = { admissions: { find } }
+  expect(await findRootToolTaskAdmission(view, task)).toEqual({
+    ok: true,
+    value: first.admission.receipt,
+  })
+  expect(find).toHaveBeenCalledWith(task.threadId, task.clientRequestId)
+  for (const changed of [
+    { arguments: { path: 'other.txt' } },
+    { workspace: { namespace: 'workspace', resourceId: 'other' } },
+    { tool: { ...task.tool, revision: '2' } },
+  ])
+    expect(
+      await findRootToolTaskAdmission(view, { ...task, ...changed }),
+    ).toMatchObject({
+      ok: false,
+      error: { data: { code: 'REQUEST_ID_CONFLICT' } },
+    })
+  expect(
+    await findRootToolTaskAdmission(view, {
+      ...task,
+      principal: { ...task.principal, subjectId: 'another-subject' },
+    }),
+  ).toMatchObject({
+    ok: false,
+    error: { data: { code: 'PERMISSION_DENIED' } },
+  })
+  const absent = mock(async () => null)
+  expect(
+    await findRootToolTaskAdmission({ admissions: { find: absent } }, task),
+  ).toEqual({ ok: true, value: null })
+  expect(
+    await findRootToolTaskAdmission(
+      { admissions: { find: absent } },
+      {
+        ...task,
+        clientRequestId: 'workflow-tool:workflow:node',
+      },
+    ),
+  ).toMatchObject({
+    ok: false,
+    error: { data: { code: 'CAPABILITY_UNSUPPORTED' } },
+  })
+  // 核对复用原接纳比较，全部操作都没有再消费接纳端口。
+  expect(absent).toHaveBeenCalledTimes(1)
+  expect(h.calls.write).toBe(1)
+  expect(h.nextTurnId).toHaveBeenCalledTimes(1)
 })
 
 describe('可信端口消费绑定与严格输入', () => {

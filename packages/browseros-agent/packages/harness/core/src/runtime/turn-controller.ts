@@ -1,6 +1,9 @@
 /** Turn 的唯一运行控制者；具体服务、连接和 Driver 实例仍由外层 owner 持有。 */
 import type { TurnConfigurationSnapshot } from '@browseros/harness-core-api/configuration'
-import type { TurnExecutionContext } from '@browseros/harness-core-api/execution-context'
+import type {
+  ExecutionPrincipal,
+  TurnExecutionContext,
+} from '@browseros/harness-core-api/execution-context'
 import type { DriverExecutionTarget } from '@browseros/harness-core-api/execution-driver'
 import type {
   AgentJobExecution,
@@ -83,6 +86,7 @@ import {
 import { observeTurnFact } from './observations'
 import { captureToolTask, type ToolTaskExecution } from './tool-task'
 import type {
+  BrowserTurnSelection,
   TurnAdmission,
   TurnAdmissionOutcome,
   TurnAdmissionPending,
@@ -160,6 +164,12 @@ export interface TurnControllerObservation {
 export interface TurnControllerOwner {
   readonly agentJobs: AgentJobExecution
   readonly toolTasks: ToolTaskExecution
+  /** 只供可信 Host 固定原 Tab，不进入公共运行门面。 */
+  readonly startBrowserTurn: (
+    principal: ExecutionPrincipal,
+    params: Parameters<RuntimeFacade['startTurn']>[1],
+    selection: BrowserTurnSelection,
+  ) => ReturnType<RuntimeFacade['startTurn']>
   /** 实际构造时固定的 Host 标签，供 Core owner 在任何停止操作前核对。 */
   readonly hostEpoch: CoreDependencies['hostEpoch']
   readonly stop: () => void
@@ -1495,6 +1505,7 @@ export function createTurnController(
     job?: JobClaim,
     toolTask?: ReturnType<typeof captureToolTask>,
     workflow?: WorkflowRunTarget,
+    browser?: BrowserTurnSelection,
   ): ReturnType<RuntimeFacade['startTurn']> {
     if (!accepting)
       return Promise.resolve(
@@ -1530,6 +1541,8 @@ export function createTurnController(
           job,
           toolTask?.fingerprint,
           workflow,
+          toolTask?.workspace,
+          browser,
         )
       } catch (cause) {
         if (!job && !toolTask) throw cause
@@ -1707,8 +1720,17 @@ export function createTurnController(
       return readable || proof.signal.aborted ? result : null
     }
 
-  const owner: TurnControllerOwner = Object.freeze({
+  const owner = Object.freeze<TurnControllerOwner>({
     hostEpoch,
+    startBrowserTurn: (principal, params, { grantId, readTab }) =>
+      startTurn(
+        { type: 'internal', hostEpoch, principal },
+        params,
+        undefined,
+        undefined,
+        undefined,
+        Object.freeze({ grantId, readTab }),
+      ),
     toolTasks: Object.freeze<ToolTaskExecution>({
       start: async (request, source) => {
         const task = captureToolTask(request)

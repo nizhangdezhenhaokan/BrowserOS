@@ -63,6 +63,8 @@
     "upload:onboarding-video": "FORCE_COLOR=1 bun scripts/build/upload-onboarding-video.ts",
     "test": "bun run test:all",
     "test:all": "bun run ./scripts/run-test-suite.ts all",
+    "build:harness:native:windows": "bun build --compile --target=bun-windows-x64 --env=disable --no-compile-autoload-dotenv --no-compile-autoload-bunfig ./apps/server/src/harness/native-product-entry.ts --outfile ./dist/harness-native/harness-native-host.exe --metafile=./dist/harness-native/harness-native-host.exe.meta.json",
+    "verify:harness:native:windows": "bun ./packages/harness/storage/tests/acceptance/verify-native-host-product.ts ./dist/harness-native/harness-native-host.exe",
     "build:harness:c6": "bun build --compile --target=bun-windows-x64 --env=disable ./packages/harness/storage/tests/acceptance/host.ts --outfile ./dist/harness-c6/harness-host.exe --metafile=./dist/harness-c6/harness-host.exe.meta.json",
     "build:harness:c6:cordis": "bun build --compile --target=bun-windows-x64 --env=disable ./packages/harness/storage/tests/acceptance/host-cordis.ts --outfile ./dist/harness-c6/harness-host-cordis.exe --metafile=./dist/harness-c6/harness-host-cordis.exe.meta.json",
     "build:harness:cordis": "bun build --compile --target=bun-windows-x64 ./packages/harness/cordis/tests/acceptance/compiled-poc.ts --outfile ./dist/harness-cordis/cordis-poc.exe",

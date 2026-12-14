@@ -50,6 +50,12 @@ export type ApprovalRejection =
   | typeof HARNESS_ERROR_CODES.STALE_RESOURCE
   | typeof HARNESS_ERROR_CODES.APPROVAL_EXPIRED
   | typeof HARNESS_ERROR_CODES.REQUEST_ID_CONFLICT
+/** 产品在原写事务内证明审批归属，并提供原授权的同步提交复核。 */
+export type ApprovalTargetGuard = (
+  tx: PersistenceTransaction,
+  approval: PersistedToolApproval,
+  snapshot: ToolInvocationSnapshot | null,
+) => Promise<(() => boolean) | null>
 type AccessRequest =
   | { readonly method: 'tool/read'; readonly invocationId: string }
   | {
@@ -99,6 +105,63 @@ function checked<T extends ToolInvocationSnapshot>(input: T): T {
 
 function decide<T>(ok: boolean, value: T): PersistenceDecision<T> {
   return { action: ok ? 'commit' : 'rollback', value }
+}
+
+/** 原决定、公开事实和审批卡在同一事务中写入。 */
+async function recordApprovalDecision(
+  tx: PersistenceTransaction,
+  snapshot: ToolInvocationSnapshot,
+  approval: PersistedToolApproval,
+  params: ApprovalRespondParams,
+  at: number,
+) {
+  const projection = await bindThread(tx, turnOrigin(snapshot))
+  if (
+    projection.turn.status !== 'running' &&
+    projection.turn.status !== 'waiting_approval'
+  )
+    return null
+  const fact = await projection.append((position) => ({
+    ...position,
+    type: 'approval/decided',
+    turnId: params.turnId,
+    itemId: approval.itemId,
+    payload: {
+      result: {
+        ...params,
+        status: 'recorded',
+        decidedAt: at,
+        decidedSeq: position.seq,
+      },
+    },
+  }))
+  if (fact.type !== 'approval/decided') throw new Error('审批决定事实类型无效')
+  const decision = fact.payload.result
+  await projection.card(
+    approval.itemId,
+    {
+      type: 'approval',
+      status: 'decided',
+      request: approval.request,
+      resolution: decision,
+    },
+    true,
+  )
+  await tx.toolApprovals.decide(decision)
+  await projection.save()
+  return decision
+}
+
+function approvalCommitCheck(
+  now: () => number,
+  expiresAt: number,
+  canCommit: () => boolean,
+) {
+  return () => {
+    if (timestamp(now()) >= expiresAt)
+      return { value: HARNESS_ERROR_CODES.APPROVAL_EXPIRED }
+    if (!canCommit()) return { value: HARNESS_ERROR_CODES.STALE_RESOURCE }
+  }
 }
 
 /** 使用本次事务的记录和当前策略区分审批过期与原绑定失效。 */
@@ -228,6 +291,67 @@ export function createToolExecutionLedger({
   resolveAccess,
   verifyDispatchClaim,
 }: ToolExecutionLedgerDependencies) {
+  /** 幂等回执也要通过产品归属核验，只有新决定需要活授权。 */
+  async function decideApproval(
+    tx: PersistenceTransaction,
+    params: ApprovalRespondParams,
+    policyRevision: string,
+    guard: ApprovalTargetGuard | undefined,
+  ): Promise<PersistenceDecision<ApprovalRespondResult | ApprovalRejection>> {
+    const { STALE_RESOURCE, APPROVAL_EXPIRED, REQUEST_ID_CONFLICT } =
+      HARNESS_ERROR_CODES
+    const approval = await tx.toolApprovals.read(params.invocationId)
+    if (
+      !approval ||
+      approval.request.approvalId !== params.approvalId ||
+      approval.request.threadId !== params.threadId ||
+      approval.request.turnId !== params.turnId
+    )
+      return decide(false, STALE_RESOURCE)
+    const boundInvocation = guard
+      ? await tx.toolInvocations.read(params.invocationId)
+      : null
+    const canCommit = guard
+      ? await guard(tx, approval, boundInvocation)
+      : undefined
+    if (canCommit === null) return decide(false, STALE_RESOURCE)
+    if (approval.decision)
+      return decide(
+        false,
+        approval.decision.decision === params.decision
+          ? approval.decision
+          : REQUEST_ID_CONFLICT,
+      )
+    const at = timestamp(now())
+    const rejection = pendingApprovalRejection(approval, at, policyRevision)
+    if (rejection) return decide(false, rejection)
+    if (canCommit && !canCommit()) return decide(false, STALE_RESOURCE)
+    const snapshot =
+      boundInvocation ?? (await tx.toolInvocations.read(params.invocationId))
+    if (
+      snapshot?.status !== 'prepared' ||
+      snapshot.intent?.revision !== approval.intentRevision
+    )
+      return decide(false, STALE_RESOURCE)
+    const decision = await recordApprovalDecision(
+      tx,
+      snapshot,
+      approval,
+      params,
+      at,
+    )
+    if (!decision) return decide(false, STALE_RESOURCE)
+    const { expiresAt } = approval.request
+    if (timestamp(now()) >= expiresAt) return decide(false, APPROVAL_EXPIRED)
+    return {
+      action: 'commit',
+      value: decision,
+      ...(canCommit && {
+        checkCommit: approvalCommitCheck(now, expiresAt, canCommit),
+      }),
+    }
+  }
+
   async function access(
     input: CallerContext,
     request: AccessRequest,
@@ -546,6 +670,7 @@ export function createToolExecutionLedger({
       input: Readonly<ApprovalRespondParams>,
       signal: AbortSignal,
       onRejected?: (code: ApprovalRejection) => void,
+      guard?: ApprovalTargetGuard,
     ) {
       const params = Object.freeze(ApprovalRespondParamsSchema.parse(input))
       const scope = await access(
@@ -554,79 +679,10 @@ export function createToolExecutionLedger({
         signal,
       )
       if (scope.access !== 'write') throw new Error('审批答复需要写范围')
-      const { STALE_RESOURCE, APPROVAL_EXPIRED, REQUEST_ID_CONFLICT } =
-        HARNESS_ERROR_CODES
-      const receipt = await persistence.write<
-        ApprovalRespondResult | ApprovalRejection
-      >(
+      const receipt = await persistence.write(
         scope,
-        async (tx) => {
-          const approval = await tx.toolApprovals.read(params.invocationId)
-          if (
-            !approval ||
-            approval.request.approvalId !== params.approvalId ||
-            approval.request.threadId !== params.threadId ||
-            approval.request.turnId !== params.turnId
-          )
-            return decide(false, STALE_RESOURCE)
-          if (approval.decision)
-            return decide(
-              false,
-              approval.decision.decision === params.decision
-                ? approval.decision
-                : REQUEST_ID_CONFLICT,
-            )
-          const at = timestamp(now())
-          const rejection = pendingApprovalRejection(
-            approval,
-            at,
-            scope.authorization.policyRevision,
-          )
-          if (rejection) return decide(false, rejection)
-          const snapshot = await tx.toolInvocations.read(params.invocationId)
-          if (
-            snapshot?.status !== 'prepared' ||
-            snapshot.intent?.revision !== approval.intentRevision
-          )
-            return decide(false, STALE_RESOURCE)
-          const projection = await bindThread(tx, turnOrigin(snapshot))
-          if (
-            projection.turn.status !== 'running' &&
-            projection.turn.status !== 'waiting_approval'
-          )
-            return decide(false, STALE_RESOURCE)
-          const fact = await projection.append((position) => ({
-            ...position,
-            type: 'approval/decided',
-            turnId: params.turnId,
-            itemId: approval.itemId,
-            payload: {
-              result: {
-                ...params,
-                status: 'recorded',
-                decidedAt: at,
-                decidedSeq: position.seq,
-              },
-            },
-          }))
-          if (fact.type !== 'approval/decided')
-            throw new Error('审批决定事实类型无效')
-          const decision = fact.payload.result
-          await projection.card(
-            approval.itemId,
-            {
-              type: 'approval',
-              status: 'decided',
-              request: approval.request,
-              resolution: decision,
-            },
-            true,
-          )
-          await tx.toolApprovals.decide(decision)
-          await projection.save()
-          const stillValid = timestamp(now()) < approval.request.expiresAt
-          return decide(stillValid, stillValid ? decision : APPROVAL_EXPIRED)
-        },
+        (tx) =>
+          decideApproval(tx, params, scope.authorization.policyRevision, guard),
         { signal, priority: 'control' },
       )
       // 仅在确认回滚后报告拒绝原因，保留现有调用方的原提交收据形状。

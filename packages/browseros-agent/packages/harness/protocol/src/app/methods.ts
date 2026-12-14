@@ -4,7 +4,17 @@ import type {
   JsonRpcResponse,
   JsonRpcSuccessResponse,
 } from '../rpc/messages'
-import type { ApprovalRespondParams, ApprovalRespondResult } from './approval'
+import type {
+  ApprovalRespondParams,
+  ApprovalRespondResult,
+  ApprovalTarget,
+} from './approval'
+import type {
+  BrowserTurnApprovalReadResult,
+  BrowserTurnApprovalReceiptReadResult,
+  BrowserTurnResultReadResult,
+  BrowserTurnStartParams,
+} from './browser-turn'
 import type { CapabilitiesReadResult } from './capabilities'
 import type {
   DiagnosticsExportParams,
@@ -45,6 +55,13 @@ import type {
   TurnStartParams,
   TurnStartResult,
 } from './turn'
+import type {
+  WorkspaceReadAdmissionResult,
+  WorkspaceReadCurrentGrantResult,
+  WorkspaceReadGrantWatchResult,
+  WorkspaceReadResult,
+  WorkspaceReadStartParams,
+} from './workspace-read'
 
 /** Client 到 Host 的已知请求表；undefined 只表示消息必须省略 params。 */
 export type HarnessRequestMap = {
@@ -79,6 +96,59 @@ export type HarnessRequestMap = {
   'thread/resume': { params: ThreadResumeParams; result: ThreadResumeResult }
   /** 接纳一次执行并返回持久接纳凭据。 */
   'turn/start': { params: TurnStartParams; result: TurnStartResult }
+  /** 签名连接提交固定 Browser Turn，成功结果使用原接纳凭据。 */
+  'browser/turn/thread/create': {
+    params: undefined
+    result: ThreadCreateResult
+  }
+  'browser/turn/start': {
+    params: BrowserTurnStartParams
+    result: TurnStartResult
+  }
+  /** 只读取原 Browser Turn 的待决审批。 */
+  'browser/turn/approval/read': {
+    params: TurnReadParams
+    result: BrowserTurnApprovalReadResult
+  }
+  /** 按原审批身份只读核对持久决定。 */
+  'browser/turn/approval/receipt/read': {
+    params: ApprovalTarget
+    result: BrowserTurnApprovalReceiptReadResult
+  }
+  /** 原根 Turn 的已提交摘要。 */
+  'browser/turn/result/read': {
+    params: TurnReadParams
+    result: BrowserTurnResultReadResult
+  }
+  /** 仅向已兑换签名扩展票的连接读取当前授予 ID。 */
+  'workspace/read/grant/current': {
+    params: undefined
+    result: WorkspaceReadCurrentGrantResult
+  }
+  /** 签名连接启用当前授予的空载荷变更提示。 */
+  'workspace/read/grant/watch': {
+    params: undefined
+    result: WorkspaceReadGrantWatchResult
+  }
+  /** 签名扩展的定向工作区入口复用原 Thread 与 Turn 回执。 */
+  'workspace/read/thread/create': {
+    params: undefined
+    result: ThreadCreateResult
+  }
+  'workspace/read/start': {
+    params: WorkspaceReadStartParams
+    result: TurnStartResult
+  }
+  /** 核对原回执只读取当前已提交的接纳记录。 */
+  'workspace/read/admission': {
+    params: WorkspaceReadStartParams
+    result: WorkspaceReadAdmissionResult
+  }
+  /** 原工作区只读任务完成后的定向预览。 */
+  'workspace/read/result': {
+    params: TurnReadParams
+    result: WorkspaceReadResult
+  }
   /** 查询指定执行的快照。 */
   'turn/read': { params: TurnReadParams; result: TurnReadResult }
   /** 显式提交执行中断，不等同取消订阅。 */
@@ -153,6 +223,7 @@ export type HarnessClientNotificationMap = {
 export type HarnessServerNotificationMap = {
   /** 带订阅身份与接续边界的已提交事实。 */
   'thread/event': ThreadEventParams
+  'workspace/read/grant/changed': undefined
 }
 
 /** 全部已知通知的载荷映射；接收端仍应按方向选择通知类型。 */
@@ -182,7 +253,7 @@ export type HarnessNotification<
     method: TName
   } & ([HarnessNotificationParams<TName>] extends [undefined]
       ? {
-          /** 初始化完成通知不发送参数。 */
+          /** 无参通知省略 params。 */
           params?: never
         }
       : {

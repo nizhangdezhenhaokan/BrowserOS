@@ -70,7 +70,8 @@ export interface NativeLoopDriverDependencies
   ) => NativeLoopPresetBinding | undefined
 }
 
-const capabilities = Object.freeze({
+/** 可信 Host 接纳与实际 Driver 共用这一份能力声明。 */
+export const NATIVE_LOOP_CAPABILITIES = Object.freeze({
   interrupt: true,
   resume: false,
   steer: false,
@@ -280,7 +281,7 @@ export function createNativeLoopDriver(
   const active = new Map<string, AbortController>()
   return Object.freeze<CoreDriver<'native-loop'>>({
     kind: 'native-loop',
-    capabilities,
+    capabilities: NATIVE_LOOP_CAPABILITIES,
     execute(request) {
       const context = Object.freeze({
         ...captureToolContext(request.context),

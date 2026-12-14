@@ -4,6 +4,16 @@ import {
   ApprovalRespondSuccessResponseSchema,
 } from '../../src/app/approval'
 import {
+  BrowserTurnApprovalReadRequestSchema,
+  BrowserTurnApprovalReadSuccessResponseSchema,
+  BrowserTurnApprovalReceiptReadRequestSchema,
+  BrowserTurnApprovalReceiptReadSuccessResponseSchema,
+  BrowserTurnResultReadRequestSchema,
+  BrowserTurnResultReadSuccessResponseSchema,
+  BrowserTurnStartRequestSchema,
+  BrowserTurnThreadCreateRequestSchema,
+} from '../../src/app/browser-turn'
+import {
   CapabilitiesReadRequestSchema,
   CapabilitiesReadSuccessResponseSchema,
 } from '../../src/app/capabilities'
@@ -83,10 +93,24 @@ import {
   TurnStartSuccessResponseSchema,
 } from '../../src/app/turn'
 import {
+  WorkspaceReadAdmissionRequestSchema,
+  WorkspaceReadAdmissionSuccessResponseSchema,
+  WorkspaceReadCurrentGrantRequestSchema,
+  WorkspaceReadCurrentGrantSuccessResponseSchema,
+  WorkspaceReadGrantChangedNotificationSchema,
+  WorkspaceReadGrantWatchRequestSchema,
+  WorkspaceReadGrantWatchSuccessResponseSchema,
+  WorkspaceReadResultRequestSchema,
+  WorkspaceReadResultSuccessResponseSchema,
+  WorkspaceReadStartRequestSchema,
+  WorkspaceReadThreadCreateRequestSchema,
+} from '../../src/app/workspace-read'
+import {
   JsonRpcErrorResponseSchema,
   parseJsonRpcMessage,
 } from '../../src/rpc/schema'
 import approvalFixture from './fixtures/approval.json'
+import { browserTurnFixture } from './fixtures/browser-turn'
 import capabilitiesFixture from './fixtures/capabilities.json'
 import diagnosticsFixture from './fixtures/diagnostics.json'
 import diagnosticsExportFixture from './fixtures/diagnostics-export.json'
@@ -99,6 +123,7 @@ import pluginsFixture from './fixtures/plugins.json'
 import rolloutFixture from './fixtures/rollout.json'
 import threadFixture from './fixtures/thread.json'
 import turnFixture from './fixtures/turn.json'
+import { workspaceReadFixture } from './fixtures/workspace-read'
 
 /** 每个已知方法都必须有独立 Schema 产生的请求与结果，不能遗漏映射项。 */
 const samples = {
@@ -172,6 +197,94 @@ const samples = {
     request: TurnStartRequestSchema.parse(turnFixture.start.request),
     response: TurnStartSuccessResponseSchema.parse(turnFixture.start.response),
   },
+  'browser/turn/thread/create': {
+    request: BrowserTurnThreadCreateRequestSchema.parse(
+      browserTurnFixture.create.request,
+    ),
+    response: ThreadCreateSuccessResponseSchema.parse(
+      browserTurnFixture.create.response,
+    ),
+  },
+  'browser/turn/start': {
+    request: BrowserTurnStartRequestSchema.parse(
+      browserTurnFixture.start.request,
+    ),
+    response: TurnStartSuccessResponseSchema.parse(
+      browserTurnFixture.start.response,
+    ),
+  },
+  'browser/turn/approval/read': {
+    request: BrowserTurnApprovalReadRequestSchema.parse(
+      browserTurnFixture.approval.request,
+    ),
+    response: BrowserTurnApprovalReadSuccessResponseSchema.parse(
+      browserTurnFixture.approval.response,
+    ),
+  },
+  'browser/turn/approval/receipt/read': {
+    request: BrowserTurnApprovalReceiptReadRequestSchema.parse(
+      browserTurnFixture.approvalReceipt.request,
+    ),
+    response: BrowserTurnApprovalReceiptReadSuccessResponseSchema.parse(
+      browserTurnFixture.approvalReceipt.response,
+    ),
+  },
+  'browser/turn/result/read': {
+    request: BrowserTurnResultReadRequestSchema.parse(
+      browserTurnFixture.result.request,
+    ),
+    response: BrowserTurnResultReadSuccessResponseSchema.parse(
+      browserTurnFixture.result.response,
+    ),
+  },
+  'workspace/read/grant/current': {
+    request: WorkspaceReadCurrentGrantRequestSchema.parse(
+      workspaceReadFixture.grant.request,
+    ),
+    response: WorkspaceReadCurrentGrantSuccessResponseSchema.parse(
+      workspaceReadFixture.grant.response,
+    ),
+  },
+  'workspace/read/grant/watch': {
+    request: WorkspaceReadGrantWatchRequestSchema.parse(
+      workspaceReadFixture.watch.request,
+    ),
+    response: WorkspaceReadGrantWatchSuccessResponseSchema.parse(
+      workspaceReadFixture.watch.response,
+    ),
+  },
+  'workspace/read/thread/create': {
+    request: WorkspaceReadThreadCreateRequestSchema.parse(
+      workspaceReadFixture.create.request,
+    ),
+    response: ThreadCreateSuccessResponseSchema.parse(
+      workspaceReadFixture.create.response,
+    ),
+  },
+  'workspace/read/start': {
+    request: WorkspaceReadStartRequestSchema.parse(
+      workspaceReadFixture.start.request,
+    ),
+    response: TurnStartSuccessResponseSchema.parse(
+      workspaceReadFixture.start.response,
+    ),
+  },
+  'workspace/read/admission': {
+    request: WorkspaceReadAdmissionRequestSchema.parse(
+      workspaceReadFixture.admission.request,
+    ),
+    response: WorkspaceReadAdmissionSuccessResponseSchema.parse(
+      workspaceReadFixture.admission.response,
+    ),
+  },
+  'workspace/read/result': {
+    request: WorkspaceReadResultRequestSchema.parse(
+      workspaceReadFixture.result.request,
+    ),
+    response: WorkspaceReadResultSuccessResponseSchema.parse(
+      workspaceReadFixture.result.response,
+    ),
+  },
   'turn/read': {
     request: TurnReadRequestSchema.parse(turnFixture.read.request),
     response: TurnReadSuccessResponseSchema.parse(turnFixture.read.response),
@@ -225,6 +338,10 @@ const notifications = {
   'thread/event': ThreadEventNotificationSchema.parse(
     eventFixture.notifications[0],
   ),
+  'workspace/read/grant/changed':
+    WorkspaceReadGrantChangedNotificationSchema.parse(
+      workspaceReadFixture.watch.changed,
+    ),
 } satisfies {
   [TMethod in HarnessNotificationMethod]: HarnessNotification<TMethod>
 }
@@ -349,7 +466,7 @@ describe('方法映射与已有消息组合', () => {
     expectTypeOf<HarnessRequest>().toExtend<KnownRequests>()
     expectTypeOf<KnownRequests>().toExtend<HarnessRequest>()
     expectTypeOf<HarnessRequestMethod>().toEqualTypeOf<keyof typeof samples>()
-    expect(Object.keys(samples)).toHaveLength(20)
+    expect(Object.keys(samples)).toHaveLength(31)
   })
 
   test('按方法名取得参数与结果，无参标记不构成 JSON 载荷', () => {
@@ -399,9 +516,11 @@ describe('方法映射与已有消息组合', () => {
 })
 
 describe('通知映射与方向', () => {
-  test('客户端只有 initialized，服务端只有 thread/event', () => {
+  test('客户端确认握手，服务端通知 Thread 事件和授予变更', () => {
     expectTypeOf<HarnessClientNotificationMethod>().toEqualTypeOf<'initialized'>()
-    expectTypeOf<HarnessServerNotificationMethod>().toEqualTypeOf<'thread/event'>()
+    expectTypeOf<HarnessServerNotificationMethod>().toEqualTypeOf<
+      'thread/event' | 'workspace/read/grant/changed'
+    >()
     expectTypeOf<HarnessNotificationMethod>().toEqualTypeOf<
       keyof typeof notifications
     >()
@@ -411,7 +530,7 @@ describe('通知映射与方向', () => {
     expectTypeOf<HarnessNotificationParams<'thread/event'>>().toEqualTypeOf<
       (typeof notifications)['thread/event']['params']
     >()
-    expect(Object.keys(notifications)).toHaveLength(2)
+    expect(Object.keys(notifications)).toHaveLength(3)
   })
 
   test.each(Object.values(notifications))(

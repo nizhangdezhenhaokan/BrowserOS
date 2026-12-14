@@ -34,6 +34,40 @@ export function readPresetTurn(path: string, turnId: string) {
   return { admission, requests, dispatches }
 }
 
+/** 从独立 SQLite 连接取得终态验收所需的公开 Item 和水位。 */
+export function readPresetSummary(
+  path: string,
+  threadId: string,
+  turnId: string,
+) {
+  using db = new Database(path, { readonly: true })
+  return db
+    .query<
+      {
+        threadId: string
+        turnId: string
+        acceptedSeq: number
+        itemId: string
+        itemSeq: number
+        throughSeq: number
+        text: string
+      },
+      [string, string]
+    >(`
+      SELECT i.thread_id AS threadId, i.turn_id AS turnId, u.accepted_seq AS acceptedSeq,
+        i.item_id AS itemId, i.last_seq AS itemSeq, t.through_seq AS throughSeq,
+        json_extract(i.item_json, '$.payload.text') AS text
+      FROM harness_items i
+      JOIN harness_turns u USING(profile_id, thread_id, turn_id)
+      JOIN harness_threads t USING(profile_id, thread_id)
+      WHERE i.thread_id = ? AND i.turn_id = ? AND u.status = 'completed'
+        AND json_extract(i.item_json, '$.payload.type') = 'assistant_message'
+        AND json_extract(i.item_json, '$.payload.status') = 'completed'
+      ORDER BY i.created_seq DESC LIMIT 1
+    `)
+    .get(threadId, turnId)
+}
+
 export const rootPreset = {
   presetId: 'orchestrator',
   revision: 'preset-1',

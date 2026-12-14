@@ -353,6 +353,39 @@ async function openUnit(
   }
 }
 
+test('提交边界外部授权变化时回滚暂存写入', async () => {
+  const { unit, db, validateCommit, close } = await openUnit()
+  let current = true
+  try {
+    validateCommit.mockImplementationOnce(() => {
+      current = false
+      return []
+    })
+    const result = await unit.write(writeScope, async (tx) => {
+      await tx.threads.insert(thread)
+      return {
+        action: 'commit',
+        value: '已记录',
+        checkCommit: () => {
+          expect(db.inTransaction).toBe(true)
+          expect(validateCommit).toHaveBeenCalledTimes(1)
+          return current ? undefined : { value: '原授予撤回' }
+        },
+      }
+    })
+    expect(result).toEqual({
+      status: 'rolled-back',
+      value: '原授予撤回',
+      events: [],
+    })
+    expect(
+      await unit.read(readScope, (view) => view.threads.read(thread.threadId)),
+    ).toBeNull()
+  } finally {
+    await close()
+  }
+})
+
 test('统一入口读到事务内暂存记录，主动回滚跳过校验，提交才发布结果', async () => {
   const { unit, validateCommit, close } = await openUnit()
   let leaked!: PersistenceReadView['threads']['read']

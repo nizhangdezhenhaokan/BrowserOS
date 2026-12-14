@@ -59,6 +59,43 @@ function sameVersion(left: BigIntStats, right: BigIntStats) {
   )
 }
 
+/** 两个文件后端沿用同一字节上限，并且只为增长探测多读一字节。 */
+export async function readBoundedWorkspaceBytes(
+  read: ReadHandle['read'],
+  openedSize: bigint,
+  maxBytes: number,
+  assertCurrent: () => void,
+) {
+  if (openedSize > BigInt(maxBytes)) throw new WorkspaceReadError('too-large')
+  const size = Number(openedSize)
+  const buffer = Buffer.allocUnsafe(size + 1)
+  let bytes = 0
+  while (bytes < buffer.length) {
+    const length = Math.min(buffer.length - bytes, CHUNK_BYTES)
+    const { bytesRead } = await read(buffer, bytes, length, bytes)
+    assertCurrent()
+    if (bytesRead === 0) break
+    bytes += bytesRead
+  }
+  if (bytes !== size) throw new WorkspaceReadError('changed')
+  return buffer.subarray(0, bytes)
+}
+
+/** 文件版本确认后才解码，保留原 BOM、换行与字节计数。 */
+export function decodeWorkspaceText(content: Buffer) {
+  if (content.includes(0)) throw new WorkspaceReadError('not-text')
+  try {
+    return {
+      text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+        content,
+      ),
+      bytes: content.length,
+    }
+  } catch {
+    throw new WorkspaceReadError('not-text')
+  }
+}
+
 /** 提取 DeepSeek 的有界描述符读取。读前核对实际打开对象，读后复核路径与版本。 */
 export async function readLocalWorkspaceText(
   root: WorkspaceRoot,
@@ -96,40 +133,19 @@ export async function readLocalWorkspaceText(
     assertCurrent()
     if (!sameVersion(opened, fresh.info))
       throw new WorkspaceReadError('changed')
-    if (opened.size > BigInt(maxBytes))
-      throw new WorkspaceReadError('too-large')
-
-    // 一字节探测增长，且即使文件并发增长也不扩大缓冲。
-    const size = Number(opened.size)
-    const buffer = Buffer.allocUnsafe(size + 1)
-    let bytes = 0
-    while (bytes < buffer.length) {
-      const length = Math.min(buffer.length - bytes, CHUNK_BYTES)
-      const { bytesRead } = await handle.read(buffer, bytes, length, bytes)
-      assertCurrent()
-      if (bytesRead === 0) break
-      bytes += bytesRead
-    }
-    if (bytes !== size) throw new WorkspaceReadError('changed')
+    const content = await readBoundedWorkspaceBytes(
+      handle.read.bind(handle),
+      opened.size,
+      maxBytes,
+      assertCurrent,
+    )
 
     const handleAfter = await handle.stat({ bigint: true })
     assertCurrent()
     if (!sameVersion(opened, handleAfter))
       throw new WorkspaceReadError('changed')
 
-    const content = buffer.subarray(0, bytes)
-    if (content.includes(0)) throw new WorkspaceReadError('not-text')
-    try {
-      // 严格解码且保留原 BOM、换行与字节计数。
-      value = {
-        text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-          content,
-        ),
-        bytes,
-      }
-    } catch {
-      throw new WorkspaceReadError('not-text')
-    }
+    value = decodeWorkspaceText(content)
   } finally {
     await handle.close()
   }

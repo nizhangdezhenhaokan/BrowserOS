@@ -521,6 +521,9 @@ export function createSqliteToolInvocationReader(
   return Object.freeze<PersistenceReadView['toolInvocations']>({
     read: (input) =>
       context.run(() => readSqliteToolInvocation(db, scope, input)),
+    // 与 Workflow 交接共用原调用定位、主体范围和快照解码。
+    readTask: (threadId, turnId) =>
+      context.run(() => readSqliteTaskInvocations(db, scope, threadId, turnId)),
     readAudit: (target, revision) =>
       context.run(() => {
         if (

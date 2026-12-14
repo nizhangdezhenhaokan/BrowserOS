@@ -504,7 +504,8 @@ export async function dispatchTool(
       const dispatch = observation.ok
         ? observation.outcome.dispatch
         : observation.dispatch
-      if (dispatch !== 'not-dispatched')
+      // 远端已发送却未收到进入回执时，原唯一占用只允许记录未知。
+      if (dispatch !== 'not-dispatched' && dispatch !== 'unknown')
         return blocked('invalid-dispatch-binding')
     }
     return result

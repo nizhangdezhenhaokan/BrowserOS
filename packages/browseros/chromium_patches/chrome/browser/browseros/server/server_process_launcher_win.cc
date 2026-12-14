@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/server_process_launcher_win.cc b/chrome/browser/browseros/server/server_process_launcher_win.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de55788b64971
+index 0000000000..8123c20c5b
 --- /dev/null
 +++ b/chrome/browser/browseros/server/server_process_launcher_win.cc
-@@ -0,0 +1,338 @@
+@@ -0,0 +1,602 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -18,12 +18,15 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +#include <utility>
 +
 +#include "base/command_line.h"
++#include "base/containers/span.h"
 +#include "base/files/file_path.h"
 +#include "base/functional/bind.h"
 +#include "base/json/json_reader.h"
 +#include "base/json/json_writer.h"
 +#include "base/logging.h"
 +#include "base/process/launch.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
 +#include "base/task/bind_post_task.h"
 +#include "base/task/thread_pool.h"
 +#include "base/threading/scoped_blocking_call.h"
@@ -44,6 +47,13 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +constexpr char kHealth[] = "health/ping";
 +constexpr char kHandshakeId[] = "browser:1";
 +constexpr char kHealthId[] = "browser:2";
++constexpr char kGatewayCapability[] = "browser-snapshot-v1";
++constexpr char kClientCapability[] = "client-connection/v1";
++constexpr char kClientConnect[] = "native/client.connect";
++constexpr char kWorkspaceCapability[] = "workspace-read-grant/v1";
++constexpr char kWorkspaceGrant[] = "native/workspace.grant";
++constexpr char kWorkspaceRevoke[] = "native/workspace.revoke";
++constexpr size_t kMaxGatewayFrames = 8;
 +
 +bool OpenPipe(bool parent_reads,
 +              base::win::ScopedHandle& parent,
@@ -59,10 +69,18 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +  return ::SetHandleInformation(parent.get(), HANDLE_FLAG_INHERIT, 0);
 +}
 +
-+bool WriteRequest(HANDLE input,
-+                  const char* id,
-+                  const char* method,
-+                  base::DictValue params) {
++std::optional<std::string> EncodeFrame(base::DictValue message) {
++  auto line = base::WriteJson(message);
++  if (!line || line->size() > kMaxFrameBytes) {
++    return std::nullopt;
++  }
++  line->push_back('\n');
++  return line;
++}
++
++std::optional<std::string> EncodeRequest(const char* id,
++                                         const char* method,
++                                         base::DictValue params) {
 +  auto request = base::DictValue()
 +                     .Set("jsonrpc", "2.0")
 +                     .Set("id", id)
@@ -70,16 +88,7 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +  if (!params.empty()) {
 +    request.Set("params", std::move(params));
 +  }
-+  auto line = base::WriteJson(request);
-+  if (!line || line->size() >= kPipeBufferBytes / 2) {
-+    return false;
-+  }
-+  line->push_back('\n');
-+  // 整个探针只写两次短帧，总量小于空管道容量，且只有一个写入者。
-+  DWORD written = 0;
-+  return ::WriteFile(input, line->data(), static_cast<DWORD>(line->size()),
-+                     &written, nullptr) &&
-+         written == line->size();
++  return EncodeFrame(std::move(request));
 +}
 +
 +// 只有本泵读取这些句柄，Peek 后至多读取已在管道中的字节。
@@ -109,6 +118,24 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +  return value && *value == expected;
 +}
 +
++base::DictValue EncodePrincipal(const NativeHostPrincipal& principal) {
++  return base::DictValue()
++      .Set("profileId", principal.profile_id)
++      .Set("subjectId", principal.subject_id);
++}
++
++bool ProfileBindingMatches(
++    const base::DictValue& result,
++    const std::optional<NativeHostPrincipal>& principal) {
++  if (!principal) {
++    return !result.contains("profileBinding");
++  }
++  const auto* actual = result.FindDict("profileBinding");
++  return actual && actual->size() == 2 &&
++         StringIs(*actual, "profileId", principal->profile_id) &&
++         StringIs(*actual, "subjectId", principal->subject_id);
++}
++
 +std::optional<base::DictValue> ReadResult(std::string_view line,
 +                                          const char* id) {
 +  auto response = base::JSONReader::ReadDict(line, base::JSON_PARSE_RFC);
@@ -125,28 +152,90 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +
 +std::string ReadHostEpoch(std::string_view line,
 +                          const base::Uuid& browser_epoch,
-+                          const base::Uuid& launch_id) {
++                          const base::Uuid& launch_id,
++                          const std::optional<NativeHostPrincipal>& principal,
++                          bool offer_gateway,
++                          bool offer_client,
++                          bool offer_workspace,
++                          bool& gateway_negotiated,
++                          bool& client_negotiated,
++                          bool& workspace_negotiated) {
 +  auto result = ReadResult(line, kHandshakeId);
-+  if (!result || result->size() != 5 ||
++  if (!result || result->size() != (principal ? 6u : 5u) ||
 +      result->FindInt("ipcVersion") != kIpcVersion ||
 +      !StringIs(*result, "browserEpoch", browser_epoch.AsLowercaseString()) ||
-+      !StringIs(*result, "launchId", launch_id.AsLowercaseString())) {
++      !StringIs(*result, "launchId", launch_id.AsLowercaseString()) ||
++      !ProfileBindingMatches(*result, principal)) {
 +    return {};
 +  }
 +  const auto* caps = result->FindDict("capabilities");
 +  const auto* methods = caps ? caps->FindList("methods") : nullptr;
 +  const auto* epoch = result->FindString("hostEpoch");
-+  if (!caps || caps->size() != 2 ||
++  const bool gateway_ack = caps && caps->contains("browserGateway");
++  const bool client_ack = caps && caps->contains("clientConnection");
++  const bool workspace_ack = caps && caps->contains("workspaceGrant");
++  if (!caps || caps->size() != 2u + gateway_ack + client_ack + workspace_ack ||
++      (gateway_ack && (!offer_gateway ||
++                       !StringIs(*caps, "browserGateway", kGatewayCapability))) ||
++      (client_ack && (!offer_client ||
++                      !StringIs(*caps, "clientConnection", kClientCapability))) ||
++      (workspace_ack &&
++       (!offer_workspace ||
++        !StringIs(*caps, "workspaceGrant", kWorkspaceCapability))) ||
 +      caps->FindInt("maxFrameBytes") != static_cast<int>(kMaxFrameBytes) ||
 +      !methods || methods->size() != 1 || !(*methods)[0].is_string() ||
 +      (*methods)[0].GetString() != kHealth || !epoch ||
 +      !base::Uuid::ParseLowercase(*epoch).is_valid()) {
 +    return {};
 +  }
++  gateway_negotiated = gateway_ack;
++  client_negotiated = client_ack;
++  workspace_negotiated = workspace_ack;
 +  return *epoch;
 +}
 +
 +}  // namespace
++
++std::optional<std::string> ReadNativeWorkspaceDirectoryIdentity(
++    const base::FilePath& path) {
++  const auto& value = path.value();
++  if (value.size() < 3 || !base::IsAsciiAlpha(value[0]) || value[1] != L':' ||
++      (value[2] != L'\\' && value[2] != L'/')) {
++    return std::nullopt;
++  }
++  const std::wstring drive_root{value[0], L':', L'\\'};
++  const UINT drive_type = ::GetDriveTypeW(drive_root.c_str());
++  if (drive_type != DRIVE_FIXED && drive_type != DRIVE_REMOVABLE) {
++    return std::nullopt;
++  }
++  // 只读取目录元数据，Host 在严格原生打开同一个根时比对这份身份。
++  base::win::ScopedHandle directory(::CreateFileW(
++      path.value().c_str(), FILE_READ_ATTRIBUTES,
++      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
++      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
++      nullptr));
++  FILE_ATTRIBUTE_TAG_INFO tag{};
++  FILE_ID_INFO info{};
++  static_assert(sizeof(FILE_ID_INFO) == 24);
++  if (!directory.is_valid() ||
++      !::GetFileInformationByHandleEx(directory.get(), FileAttributeTagInfo,
++                                      &tag, sizeof(tag)) ||
++      !(tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
++      (tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
++      !::GetFileInformationByHandleEx(directory.get(), FileIdInfo, &info,
++                                      sizeof(info))) {
++    return std::nullopt;
++  }
++  return base::ToLowerASCII(base::HexEncode(base::byte_span_from_ref(info)));
++}
++
++bool NativeHostPrincipal::IsValid() const {
++  const auto valid = [](const std::string& id) {
++    return !id.empty() && id.size() <= 256 &&
++           id.find('\0') == std::string::npos && base::IsStringUTF8(id);
++  };
++  return valid(profile_id) && valid(subject_id);
++}
 +
 +base::Process LaunchServerProcess(const base::CommandLine& command_line) {
 +  base::win::StartupInformation startup_info;
@@ -168,11 +257,17 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +  return base::Process(process_info.TakeProcessHandle());
 +}
 +
-+NativeHostLaunch LaunchNativeHarnessHost(const base::FilePath& executable,
-+                                         const base::FilePath& database,
-+                                         const base::Uuid& browser_epoch) {
++NativeHostLaunch LaunchNativeHarnessHost(
++    const base::FilePath& executable,
++    const base::FilePath& database,
++    const base::Uuid& browser_epoch,
++    std::optional<NativeHostPrincipal> principal,
++    std::optional<std::string> client_extension_id) {
 +  if (!executable.IsAbsolute() || !database.IsAbsolute() ||
-+      !browser_epoch.is_valid()) {
++      !browser_epoch.is_valid() || (principal && !principal->IsValid()) ||
++      (client_extension_id &&
++       (!principal || client_extension_id->size() != 32 ||
++        !base::ContainsOnlyChars(*client_extension_id, "abcdefghijklmnop")))) {
 +    return {};
 +  }
 +
@@ -183,6 +278,15 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +  command_line.AppendArgPath(database);
 +  command_line.AppendArg(browser_epoch.AsLowercaseString());
 +  command_line.AppendArg(launch_id.AsLowercaseString());
++  // 非秘密主体随可信启动描述交给子进程，与握手声明分别核对。
++  if (principal) {
++    command_line.AppendArg(principal->profile_id);
++    command_line.AppendArg(principal->subject_id);
++  }
++  if (client_extension_id) {
++    command_line.AppendArg("--client-extension-id");
++    command_line.AppendArg(*client_extension_id);
++  }
 +
 +  base::win::ScopedHandle input, output, error;
 +  base::win::ScopedHandle child_input, child_output, child_error;
@@ -190,6 +294,12 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +      !OpenPipe(true, output, child_output) ||
 +      !OpenPipe(true, error, child_error)) {
 +    PLOG(ERROR) << "browseros: Cannot create Harness IPC pipes";
++    return {};
++  }
++  // 只切换父写端。单后台泵分段写，阻塞的子进程读端仍可收到 EOF。
++  DWORD write_mode = PIPE_NOWAIT;
++  if (!::SetNamedPipeHandleState(input.get(), &write_mode, nullptr, nullptr)) {
++    PLOG(ERROR) << "browseros: Cannot set Harness IPC write mode";
 +    return {};
 +  }
 +
@@ -206,25 +316,34 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +  }
 +  return {std::move(process), base::MakeRefCounted<NativeHostChannel>(
 +                                  std::move(input), std::move(output),
-+                                  std::move(error), browser_epoch, launch_id)};
++                                  std::move(error), browser_epoch, launch_id,
++                                  std::move(principal))};
 +}
 +
 +NativeHostChannel::NativeHostChannel(base::win::ScopedHandle input,
 +                                     base::win::ScopedHandle output,
 +                                     base::win::ScopedHandle error,
 +                                     const base::Uuid& browser_epoch,
-+                                     const base::Uuid& launch_id)
++                                     const base::Uuid& launch_id,
++                                     std::optional<NativeHostPrincipal> principal)
 +    : input_(std::move(input)),
 +      output_(std::move(output)),
 +      error_(std::move(error)),
 +      browser_epoch_(browser_epoch),
-+      launch_id_(launch_id) {}
++      launch_id_(launch_id),
++      principal_(std::move(principal)) {}
 +
 +NativeHostChannel::~NativeHostChannel() = default;
 +
 +void NativeHostChannel::Start(base::Process process,
 +                              ReadyCallback ready,
-+                              base::OnceClosure exited) {
++                              base::OnceClosure exited,
++                              GatewayCallback gateway,
++                              bool offer_client_connection) {
++  offer_client_connection = offer_client_connection && gateway && principal_;
++  if (gateway) {
++    gateway = base::BindPostTaskToCurrentDefault(std::move(gateway));
++  }
 +  base::ThreadPool::PostTask(
 +      FROM_HERE,
 +      {base::MayBlock(), base::TaskPriority::USER_BLOCKING,
@@ -232,10 +351,53 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +      base::BindOnce(&NativeHostChannel::Pump, base::WrapRefCounted(this),
 +                     std::move(process),
 +                     base::BindPostTaskToCurrentDefault(std::move(ready)),
-+                     base::BindPostTaskToCurrentDefault(std::move(exited))));
++                     base::BindPostTaskToCurrentDefault(std::move(exited)),
++                     std::move(gateway), offer_client_connection));
++}
++
++bool NativeHostChannel::SendGatewayFrame(base::DictValue message) {
++  return QueueFrame(std::move(message), gateway_ready_);
++}
++
++bool NativeHostChannel::RequestClientConnection(const std::string& id,
++                                               const std::string& extension_id) {
++  return QueueFrame(base::DictValue()
++                        .Set("jsonrpc", "2.0")
++                        .Set("id", id)
++                        .Set("method", kClientConnect)
++                        .Set("params", base::DictValue().Set("extensionId", extension_id)),
++                    client_connection_ready_);
++}
++
++bool NativeHostChannel::RequestWorkspace(const std::string& id,
++                                         bool revoke,
++                                         base::DictValue params) {
++  // 工作区授予与连接票使用同一个有界写队列，能力单独协商。
++  return QueueFrame(
++      base::DictValue()
++          .Set("jsonrpc", "2.0")
++          .Set("id", id)
++          .Set("method", revoke ? kWorkspaceRevoke : kWorkspaceGrant)
++          .Set("params", std::move(params)),
++      workspace_ready_);
++}
++
++bool NativeHostChannel::QueueFrame(base::DictValue message,
++                                   const std::atomic<bool>& ready) {
++  auto frame = EncodeFrame(std::move(message));
++  base::AutoLock lock(outgoing_lock_);
++  if (!frame || !ready.load() || close_input_.IsSignaled() ||
++      outgoing_.size() >= kMaxGatewayFrames) {
++    return false;
++  }
++  outgoing_.push_back(std::move(*frame));
++  return true;
 +}
 +
 +void NativeHostChannel::CloseInput() {
++  gateway_ready_.store(false);
++  client_connection_ready_.store(false);
++  workspace_ready_.store(false);
 +  close_input_.Signal();
 +}
 +
@@ -245,24 +407,104 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +
 +void NativeHostChannel::Pump(base::Process process,
 +                             ReadyCallback ready,
-+                             base::OnceClosure exited) {
++                             base::OnceClosure exited,
++                             GatewayCallback gateway,
++                             bool offer_client_connection) {
 +  base::ScopedBlockingCall blocking(FROM_HERE, base::BlockingType::WILL_BLOCK);
 +  std::string host_epoch;
++  bool negotiated = false;
++  bool client_negotiated = false;
++  bool workspace_negotiated = false;
++  const bool offer_workspace = gateway && principal_;
 +  std::string frame;
 +  uint64_t stderr_bytes = 0;
 +  bool protocol_ok = true;
 +  bool process_exited = false;
-+  const auto deadline = base::TimeTicks::Now() + base::Seconds(10);
-+  if (!close_input_.IsSignaled()) {
-+    protocol_ok = WriteRequest(
-+        input_.get(), kHandshakeId, kHandshake,
-+        base::DictValue()
-+            .Set("ipcVersion", kIpcVersion)
-+            .Set("browserEpoch", browser_epoch_.AsLowercaseString())
-+            .Set("launchId", launch_id_.AsLowercaseString()));
++  const auto startup_deadline = base::TimeTicks::Now() + base::Seconds(10);
++  auto params = base::DictValue()
++                    .Set("ipcVersion", kIpcVersion)
++                    .Set("browserEpoch", browser_epoch_.AsLowercaseString())
++                    .Set("launchId", launch_id_.AsLowercaseString());
++  if (principal_) {
++    params.Set("profileBinding", EncodePrincipal(*principal_));
 +  }
++  if (gateway) {
++    params.Set("browserGateway", kGatewayCapability);
++  }
++  if (offer_client_connection) {
++    params.Set("clientConnection", kClientCapability);
++  }
++  if (offer_workspace) {
++    params.Set("workspaceGrant", kWorkspaceCapability);
++  }
++  auto writing = EncodeRequest(kHandshakeId, kHandshake, std::move(params));
++  size_t written = 0;
++  auto write_deadline = base::TimeTicks::Now() + base::Seconds(2);
 +
-+  // 每次分别读 stdout 和 stderr，stderr 即使持续输出也不会饿死握手。
++  const auto receive = [&](std::string_view line, bool closing) -> bool {
++    if (ready) {
++      if (host_epoch.empty()) {
++        host_epoch = ReadHostEpoch(line, browser_epoch_, launch_id_, principal_,
++                                   !!gateway, offer_client_connection,
++                                   offer_workspace, negotiated,
++                                   client_negotiated, workspace_negotiated);
++        if (host_epoch.empty() || writing || closing) {
++          return false;
++        }
++        writing = EncodeRequest(kHealthId, kHealth, {});
++        written = 0;
++        write_deadline = base::TimeTicks::Now() + base::Seconds(2);
++        return writing.has_value();
++      }
++      auto ping = ReadResult(line, kHealthId);
++      if (!ping || ping->size() != 2 || !StringIs(*ping, "status", "ok") ||
++          !StringIs(*ping, "hostEpoch", host_epoch)) {
++        return false;
++      }
++      gateway_ready_.store(negotiated && !closing);
++      client_connection_ready_.store(client_negotiated && !closing);
++      workspace_ready_.store(workspace_negotiated && !closing);
++      std::move(ready).Run(host_epoch);
++      return true;
++    }
++    auto message = base::JSONReader::ReadDict(line, base::JSON_PARSE_RFC);
++    if (!message || !StringIs(*message, "jsonrpc", "2.0")) {
++      return false;
++    }
++    const std::string* id = message->FindString("id");
++    const bool client_reply = client_negotiated && id &&
++                              id->starts_with("browser:client:") &&
++                              !message->contains("method");
++    const bool workspace_reply = workspace_negotiated && id &&
++                                 id->starts_with("browser:workspace:") &&
++                                 !message->contains("method");
++    // 扩展的授予请求只在原 Browser Gateway 连接接收回执。
++    const bool browser_grant_reply = negotiated && id &&
++                                     id->starts_with("browser:grant:") &&
++                                     !message->contains("method");
++    const bool browser_request = negotiated &&
++        (StringIs(*message, "method", "native/browser.snapshot") ||
++         StringIs(*message, "method", "native/browser.cancel"));
++    if (!client_reply && !workspace_reply && !browser_grant_reply &&
++        !browser_request) {
++      return false;
++    }
++    if (closing) {
++      return true;
++    }
++    // UI 积压达到上限就关连接，不保留无界任务。
++    if (gateway_frames_.fetch_add(1) >= static_cast<int>(kMaxGatewayFrames)) {
++      gateway_frames_.fetch_sub(1);
++      return false;
++    }
++    gateway.Run(std::move(*message), base::ScopedClosureRunner(base::BindOnce(
++        [](scoped_refptr<NativeHostChannel> channel) {
++          channel->gateway_frames_.fetch_sub(1);
++        }, base::WrapRefCounted(this))));
++    return true;
++  };
++
++  // 每轮交替处理两条输出与父写入，背压不阻止 stderr 排空或关闭。
 +  for (;;) {
 +    const bool closing = close_input_.IsSignaled();
 +    if (closing) {
@@ -271,34 +513,51 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +    char buffer[kPipeBufferBytes];
 +    const auto err = ReadAvailable(error_, buffer);
 +    stderr_bytes += err.size();
-+    const auto bytes = ReadAvailable(output_, buffer);
-+    const size_t newline = bytes.find('\n');
-+    if (!bytes.empty() && protocol_ok) {
-+      const auto data = bytes.substr(0, newline);
-+      protocol_ok = ready && data.size() <= kMaxFrameBytes - frame.size();
-+      if (protocol_ok) {
-+        frame.append(data);
++    auto bytes = ReadAvailable(output_, buffer);
++    const bool idle = bytes.empty() && err.empty();
++    while (protocol_ok && !bytes.empty()) {
++      const auto newline = bytes.find('\n');
++      const auto part = bytes.substr(0, newline);
++      protocol_ok = part.size() <= kMaxFrameBytes - frame.size();
++      if (!protocol_ok) {
++        break;
 +      }
-+      if (protocol_ok && newline != std::string_view::npos) {
-+        // 请求按回执串行发送，额外输出或同一响应之后的字节均为协议错误。
-+        protocol_ok = newline + 1 == bytes.size();
-+        if (protocol_ok && input_.is_valid() && host_epoch.empty()) {
-+          host_epoch = ReadHostEpoch(frame, browser_epoch_, launch_id_);
-+          protocol_ok = !host_epoch.empty() &&
-+                        WriteRequest(input_.get(), kHealthId, kHealth, {});
-+        } else if (protocol_ok && !host_epoch.empty()) {
-+          auto ping = ReadResult(frame, kHealthId);
-+          protocol_ok = ping && ping->size() == 2 &&
-+                        StringIs(*ping, "status", "ok") &&
-+                        StringIs(*ping, "hostEpoch", host_epoch);
-+          if (protocol_ok) {
-+            std::move(ready).Run(host_epoch);
-+          }
++      frame.append(part);
++      if (newline == std::string_view::npos) {
++        break;
++      }
++      protocol_ok = receive(frame, closing || process_exited);
++      frame.clear();
++      bytes.remove_prefix(newline + 1);
++    }
++    if (input_.is_valid() && protocol_ok && !process_exited) {
++      // 仅协商 Client 的 Host 也须排空同一个出站队列。
++      if (!writing &&
++          (GatewayReady() || ClientConnectionReady() || WorkspaceReady())) {
++        base::AutoLock lock(outgoing_lock_);
++        if (!outgoing_.empty()) {
++          writing = std::move(outgoing_.front());
++          outgoing_.pop_front();
++          written = 0;
++          write_deadline = base::TimeTicks::Now() + base::Seconds(2);
 +        }
-+        frame.clear();
++      }
++      if (writing) {
++        DWORD amount = 0;
++        protocol_ok = base::TimeTicks::Now() < write_deadline &&
++                      ::WriteFile(input_.get(), writing->data() + written,
++                                  static_cast<DWORD>(writing->size() - written),
++                                  &amount, nullptr);
++        written += amount;
++        if (written == writing->size()) {
++          writing.reset();
++        }
 +      }
 +    }
 +    if (!protocol_ok || !output_.is_valid()) {
++      gateway_ready_.store(false);
++      client_connection_ready_.store(false);
++      workspace_ready_.store(false);
 +      input_.Close();
 +      if (!closing && !ready && exited) {
 +        std::move(exited).Run();
@@ -306,26 +565,31 @@ index 0000000000000000000000000000000000000000..168b6a2f351924c951209b58661de557
 +    }
 +    if (ready && !closing &&
 +        (!protocol_ok || !output_.is_valid() ||
-+         base::TimeTicks::Now() >= deadline)) {
++         base::TimeTicks::Now() >= startup_deadline)) {
 +      input_.Close();
 +      std::move(ready).Run({});
 +    }
 +    if (process_exited) {
-+      break;
++      if (idle) {
++        break;
++      }
++      continue;
 +    }
 +    HANDLE handles[] = {process.Handle(), close_input_.handle()};
 +    const DWORD count = closing ? 1 : 2;
-+    const DWORD interval = bytes.empty() && err.empty() ? 20 : 0;
-+    const auto wait = ::WaitForMultipleObjects(count, handles, FALSE, interval);
++    const auto wait = ::WaitForMultipleObjects(count, handles, FALSE,
++                                               idle ? 20 : 0);
 +    if (wait == WAIT_FAILED) {
 +      break;
 +    }
-+    // 观察原进程的退出信号，再收集两个管道在退出前留下的字节。
 +    process_exited = wait == WAIT_OBJECT_0;
 +  }
 +  if (ready && !close_input_.IsSignaled()) {
 +    std::move(ready).Run({});
 +  }
++  gateway_ready_.store(false);
++  client_connection_ready_.store(false);
++  workspace_ready_.store(false);
 +  input_.Close();
 +  output_.Close();
 +  error_.Close();

@@ -261,7 +261,12 @@ export async function withSqliteFile<T>(run: (path: string) => Promise<T>) {
   try {
     return await run(join(dir, 'harness.sqlite'))
   } finally {
-    await rm(dir, { force: true, recursive: true })
+    await rm(dir, {
+      force: true,
+      recursive: true,
+      maxRetries: 8,
+      retryDelay: 50,
+    })
   }
 }
 

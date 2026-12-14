@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import type { PresetDefinition } from '@browseros/harness-preset/schema'
 import type { SandboxRequirement } from '@browseros/harness-sandbox/api'
 import { createSandboxService } from '@browseros/harness-sandbox/service'
+import { startWindowsJobStdio } from '@browseros/harness-subprocess/backends/windows-job-stdio'
 import { createSubprocessService } from '@browseros/harness-subprocess/service'
 import { scope } from './core-sqlite-harness'
 import type { loopFixture } from './native-loop'
@@ -24,16 +25,28 @@ export const fixtureAcpPreset = {
   },
 } satisfies PresetDefinition
 
+// Job 场景会额外启动一个真实 Bun/exe 进程，单独为验收预留冷启动预算。
+const jobFixtureTimeoutMs = 40_000
+export const fixtureJobAcpPreset = {
+  ...fixtureAcpPreset,
+  agent: {
+    ...fixtureAcpPreset.agent,
+    budget: { timeoutMs: jobFixtureTimeoutMs },
+  },
+} satisfies PresetDefinition
+
 /** 源码与编译 Host 使用同一个真实子进程协议夹具。 */
 export function attachFixtureAcp(
   fixture: ReturnType<typeof loopFixture>,
   tracePath: string,
   {
     compiled = false,
+    windowsJob = false,
     mode = 'complete',
     isolation = 'trusted-local',
   }: {
     readonly compiled?: boolean
+    readonly windowsJob?: boolean
     readonly mode?: string
     readonly isolation?: SandboxRequirement
   } = {},
@@ -48,6 +61,7 @@ export function attachFixtureAcp(
     maxActive: 2,
     now: core.clock.now,
     scheduleDeadline: core.scheduleDeadline,
+    ...(windowsJob && { startStdio: startWindowsJobStdio }),
   })
   const commandId = 'fixture-acp-command'
   const entry = compiled
@@ -58,12 +72,17 @@ export function attachFixtureAcp(
     commandId,
     principal: own,
     authorization: scope(hostEpoch, 'write').authorization,
-    timeoutMs: 15_000,
+    timeoutMs: windowsJob ? jobFixtureTimeoutMs : 15_000,
     command: {
       executable: process.execPath,
       args: [...entry, ACP_FIXTURE_ARGUMENT, tracePath],
       cwd: dirname(tracePath),
-      env: { HARNESS_FIXTURE_ACP_MODE: mode },
+      env: {
+        HARNESS_FIXTURE_ACP_MODE: mode,
+        ...(windowsJob && { HARNESS_FIXTURE_ACP_JOB_ROLE: 'root' }),
+        ...(windowsJob && entry[0] && { HARNESS_FIXTURE_ACP_ENTRY: entry[0] }),
+        ...(process.env.SystemRoot && { SystemRoot: process.env.SystemRoot }),
+      },
       maxOutputBytes: 1024,
     },
   })

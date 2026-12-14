@@ -13,7 +13,10 @@ import {
 export const origin = 'http://127.0.0.1:8080'
 
 /** 正式 Client 管理 RPC，测试工厂只注入身份、记录帧和模拟分片断线。 */
-export function connectWire(url: URL, credential: string) {
+export function connectWire(
+  url: URL,
+  credential: string | Record<string, string>,
+) {
   // DOM 类型没有 Bun 原生客户端的握手字头重载。
   const BunWebSocket = WebSocket as unknown as new (
     url: URL,
@@ -30,7 +33,10 @@ export function connectWire(url: URL, credential: string) {
     clientInfo: { name: 'sqlite-wire-test', version: '1' },
     createSocket(target) {
       const current = new BunWebSocket(new URL(target), {
-        headers: { origin, authorization: credential },
+        headers:
+          typeof credential === 'string'
+            ? { origin, authorization: credential }
+            : credential,
       })
       socket = current
       const decode = createWebSocketMessageDecoder(1024 * 1024)

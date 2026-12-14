@@ -152,6 +152,8 @@ export interface PersistedTurnAdmission {
   readonly request: ReadonlyData<TurnStartParams>
   /** 仅内部工具任务保存原注册与参数的摘要。历史文本接纳省略此字段。 */
   readonly toolTaskFingerprint?: string
+  /** 原 Tab 授予的私有摘要。重放不恢复活授权。 */
+  readonly browserGrantFingerprint?: string
   /** 原 created 接纳凭据，不随当前 Turn 状态更新。 */
   readonly receipt: Readonly<TurnStartResult>
   /** 接纳时固定的非秘密配置引用。 */
@@ -320,6 +322,15 @@ export interface PersistenceReadView {
       threadId: Thread['threadId'],
       itemId: ThreadItem['itemId'],
     ) => Promise<ReadonlyData<ThreadItem> | null>
+    /** 在当前读视图点查原 Turn 最后一条已完成的助手正文。 */
+    readonly lastCompletedAssistant?: (
+      threadId: Thread['threadId'],
+      turnId: Turn['turnId'],
+    ) => Promise<Readonly<{
+      itemId: string
+      itemSeq: number
+      text: string
+    }> | null>
     /** 旧 throughSeq 须读取其历史版本或重建，不能简单过滤掉已被更新的当前 Item。 */
     readonly history: (
       params: ReadonlyData<HistoryReadParams>,
@@ -370,6 +381,16 @@ export interface PersistenceReadView {
     readonly read: (
       invocationId: string,
     ) => Promise<ToolInvocationSnapshot | null>
+    /** 用同一读视图定位固定任务的原调用，最多返回两条以识别歧义。 */
+    readonly readTask?: (
+      threadId: Thread['threadId'],
+      turnId: Turn['turnId'],
+    ) => Promise<
+      readonly {
+        readonly snapshot: ToolInvocationSnapshot
+        readonly claimed: boolean
+      }[]
+    >
     /** 私有审计能力由支持独立调用的后端提供。客户端来自已认证连接，Storage 另核对当前授权。 */
     readonly readAudit?: (
       target: { readonly clientId: string; readonly auditId: string },
@@ -397,6 +418,13 @@ export interface PersistenceReadView {
     readonly read: (
       invocationId: string,
     ) => Promise<PersistedToolApproval | null>
+    /** 读取本代 Turn 中原工具的待决候选，最多两条以检出歧义。 */
+    readonly pendingForTurn?: (
+      threadId: Thread['threadId'],
+      turnId: Turn['turnId'],
+      toolName: PendingApproval['toolName'],
+      now: number,
+    ) => Promise<readonly PersistedToolApproval[]>
   }
   /** 只读取公共投影检查点，恢复/回放仍由 Core 选择并校验事件后缀。 */
   readonly checkpoints: {
@@ -555,6 +583,8 @@ export interface PersistenceDecision<TValue> {
   readonly action: 'commit' | 'rollback'
   /** 仅返回已物化数据；不得返回事务句柄或把未提交事实提前广播。 */
   readonly value: TValue
+  /** 提交前同步复核外部授权。返回替换值时回滚，且不发布本轮事实。 */
+  readonly checkCommit?: () => { readonly value: TValue } | undefined
 }
 
 /** 已观察到的事务结果；unknown cause 只供内部诊断，不能原样发送给 Client。 */

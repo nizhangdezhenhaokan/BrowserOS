@@ -136,8 +136,12 @@ test('最终派发检查等待期间重登记父作用域，旧句柄零 I/O', a
       verifying.resolve()
       await proceed.promise
     },
-    () => {
-      throw new Error('不得报告真正派发')
+    {
+      invocationId: 'original-invocation',
+      expiresAt: 180,
+      markEntered() {
+        throw new Error('不得报告真正派发')
+      },
     },
   )
   await verifying.promise

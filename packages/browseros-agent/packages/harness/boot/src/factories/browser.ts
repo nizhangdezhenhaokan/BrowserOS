@@ -93,6 +93,7 @@ export function bindBrowser(
   }
   return {
     matches,
+    grantFor: policy.grantFor,
     readCurrent: policy.readCurrent,
     bindAdmission(resolvePlan: AdmissionPlanResolver): AdmissionPlanResolver {
       return async (request, signal) => {
@@ -132,8 +133,20 @@ export function bindBrowser(
         }
         if (request.parent || thread.agentDefinitionId !== 'orchestrator')
           return plan
-        const ref = selectTab(request)
+        // 可信 Browser Turn 一旦指定原 Tab，换授后不能退回当前选择。
+        const ref = request.browserTab ?? selectTab(request)
         const grant = ref && service.resolve(ref, request.principal)
+        if (request.browserTab && !grant)
+          return {
+            ok: false,
+            error: {
+              message: '原 Browser Tab 授予已失效',
+              data: {
+                code: HARNESS_ERROR_CODES.STALE_RESOURCE,
+                retryable: false,
+              },
+            },
+          }
         return {
           ok: true,
           value: {

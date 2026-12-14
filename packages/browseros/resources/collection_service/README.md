@@ -7,7 +7,9 @@ python_runtime/python.exe
 CollectionService/launcher.py
 ```
 
-浏览器主进程启动后异步执行 Python，传入 `--browser-executable-path` 和当前进程的可执行文件绝对路径。工作目录为 `<浏览器用户数据目录>/CollectionService`，不依赖启动浏览器时的当前目录。BrowserClaw 和其他平台不启动此服务。
+传统模式下，浏览器主进程启动后异步执行 Python，传入 `--browser-executable-path` 和当前进程的可执行文件绝对路径。工作目录为 `<浏览器用户数据目录>/CollectionService`，不依赖启动浏览器时的当前目录。BrowserClaw 和其他平台不启动此服务。
+
+Windows Native 模式在 Chromium 启动阶段跳过旧取数服务的管理器。Native Host 就绪或启动失败都不会启动服务、占用 `127.0.0.1:27084` 或创建取数服务日志目录。签名设置页读取旧状态偏好会收到偏好不可用，卡片显示“当前不可用”。 [启动门禁](../../chromium_patches/chrome/browser/chrome_browser_main.cc) · [状态偏好](../../chromium_patches/chrome/browser/extensions/api/browser_os/browser_os_api.cc)
 
 服务正常就绪后，`GET /health` 每 10 分钟请求一次；启动及异常恢复阶段每次检查完成后间隔 2 秒再检查。管理器始终每 2 秒检查一次自己持有的进程句柄，进程退出检测和有限重启不受健康请求间隔影响。所有磁盘、HTTP 和进程操作均在独立工作序列执行。通过 `127.0.0.1:27084` 的监听 PID、`service=unified-data-service`、`protocol_version=1`、`port=27084`、`status=ok` 和四个指定队列的 `accepting_requests=true` 确认就绪。HTTP 使用直连、有限超时和 64 KiB 响应上限。
 
@@ -15,7 +17,7 @@ CollectionService/launcher.py
 
 启动前使用排他绑定检查固定端口，启动后核对监听 PID，发现其他进程占用时报告冲突，不接管、不关闭占用者，也不换端口。只有管理器创建的进程进入其私有 Windows Job Object，原子创建时绑定，设置 `KILL_ON_JOB_CLOSE`，句柄不继承给子进程。正常退出先对通过身份和 PID 校验的服务请求 `POST /shutdown?force=true`，短暂等待后关闭 Job 并等待子进程退出；后台清理任务在浏览器关闭期间完成。浏览器异常退出时，操作系统关闭 Job 句柄并回收其中的进程。
 
-启动失败、持续失败或重启耗尽仅更新设置页状态，不阻塞浏览器启动，不弹窗。MCP 设置页“可用技能”下方的“取数服务”卡片每 2 秒读取一次原生管理器发布的内存状态，不额外请求 `/health`，展示四个队列、PID、重启次数、最近错误和日志位置；此状态只读，不持久保存上次的就绪状态。
+传统模式下，启动失败、持续失败或重启耗尽仅更新设置页状态，不阻塞浏览器启动，不弹窗。MCP 设置页“可用技能”下方的“取数服务”卡片每 2 秒读取一次原生管理器发布的内存状态，展示四个队列、PID、重启次数、最近错误和日志位置。这项状态只读，由内存发布，卡片无需请求 `/health`。
 
 ## 日志和数据
 
@@ -73,6 +75,10 @@ python smoke_test.py `
 ```
 
 `--offline` 要求服务目录没有完整的本地配置对。省略该参数将使用服务现有部署配置，可用于区分依赖问题与配置服务连接问题。检查只使用固定端口 27084 的健康及关闭接口；若端口已被占用就退出，不操作占用进程。
+
+## 变更记录
+
+- 2026-12-09 Windows Native 模式停用取数服务自动启动。产品专项在 BrowserOS Agent 工作目录运行 `bun run verify:harness:native:windows <chrome.exe> <签名扩展ID> --collection-service`。专项使用带真实取数服务和内嵌 Python 的同一 Windows x64 构建，以隔离配置验证传统模式的 PID、端口归属与退出回收，以及 Native Host 就绪和启动失败时的零监听、零运行目录和签名状态拒绝。 [验收入口](../../../browseros-agent/packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
 
 Python 包与真实服务回归：
 

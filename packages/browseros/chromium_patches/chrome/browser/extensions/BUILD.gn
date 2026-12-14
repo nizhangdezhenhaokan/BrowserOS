@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
-index 7f94b49042c431f867493942fafb855ece96f14a..96a8ee956b53c6a382f513c999f751922756d052 100644
+index 7f94b49042c431f867493942fafb855ece96f14a..ef9e22101e 100644
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -351,6 +351,12 @@ source_set("extensions") {
+@@ -351,6 +351,12 @@
      "external_install_manager.h",
      "external_install_manager_factory.cc",
      "external_install_manager_factory.h",
@@ -15,7 +15,7 @@ index 7f94b49042c431f867493942fafb855ece96f14a..96a8ee956b53c6a382f513c999f75192
      "external_policy_loader.cc",
      "external_policy_loader.h",
      "external_pref_loader.cc",
-@@ -757,6 +763,14 @@ source_set("extensions") {
+@@ -757,6 +763,14 @@
        "api/automation_internal/chrome_automation_internal_api_delegate.h",
        "api/bookmark_manager_private/bookmark_manager_private_api.cc",
        "api/bookmark_manager_private/bookmark_manager_private_api.h",
@@ -30,13 +30,14 @@ index 7f94b49042c431f867493942fafb855ece96f14a..96a8ee956b53c6a382f513c999f75192
        "api/chrome_device_permissions_prompt.h",
        "api/enterprise_reporting_private/conversion_utils.cc",
        "api/enterprise_reporting_private/conversion_utils.h",
-@@ -1029,6 +1043,9 @@ source_set("extensions") {
+@@ -1029,6 +1043,10 @@
        "//components/language/core/common",
        "//components/language/core/language_model",
        "//components/live_caption:constants",
 +      "//chrome/browser/browseros/core",
 +      "//chrome/browser/browseros/core:prefs",
 +      "//chrome/browser/browseros/metrics",
++      "//chrome/browser/browseros/server",
        "//components/media_device_salt",
        "//components/navigation_interception",
        "//components/net_log",

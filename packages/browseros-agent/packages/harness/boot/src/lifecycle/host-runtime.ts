@@ -75,6 +75,14 @@ export interface HostLifecycle {
   /** 问答入口只交给持有 Host 生命周期的可信调用方。 */
   readonly interaction: CoreBootstrap['interaction']
   readonly toolTasks: CoreBootstrap['toolTasks']
+  readonly startBrowserTurn: CoreBootstrap['startBrowserTurn']
+  /** 只借给就绪的可信产品入口。 */
+  readonly readWorkspaceResult: CoreBootstrap['readWorkspaceResult']
+  readonly readWorkspaceAdmission: CoreBootstrap['readWorkspaceAdmission']
+  readonly readBrowserTurnApproval: CoreBootstrap['readBrowserTurnApproval']
+  readonly readBrowserTurnApprovalReceipt: CoreBootstrap['readBrowserTurnApprovalReceipt']
+  readonly respondBrowserTurnApproval: CoreBootstrap['respondBrowserTurnApproval']
+  readonly readBrowserTurnResult: CoreBootstrap['readBrowserTurnResult']
   readonly phase: () => HostPhase
   readonly start: () => Promise<void>
   readonly shutdown: (
@@ -218,6 +226,27 @@ export async function createHostRuntime(
     },
     get toolTasks() {
       return phase === 'ready' ? boot.toolTasks : null
+    },
+    get startBrowserTurn() {
+      return phase === 'ready' ? boot.startBrowserTurn : null
+    },
+    get readWorkspaceResult() {
+      return phase === 'ready' ? boot.readWorkspaceResult : null
+    },
+    get readWorkspaceAdmission() {
+      return phase === 'ready' ? boot.readWorkspaceAdmission : null
+    },
+    get readBrowserTurnApproval() {
+      return phase === 'ready' ? boot.readBrowserTurnApproval : null
+    },
+    get readBrowserTurnApprovalReceipt() {
+      return phase === 'ready' ? boot.readBrowserTurnApprovalReceipt : null
+    },
+    get respondBrowserTurnApproval() {
+      return phase === 'ready' ? boot.respondBrowserTurnApproval : null
+    },
+    get readBrowserTurnResult() {
+      return phase === 'ready' ? boot.readBrowserTurnResult : null
     },
     phase: () => phase,
     start,

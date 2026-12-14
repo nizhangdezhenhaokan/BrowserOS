@@ -1,12 +1,6 @@
 /** 本地协议对端和真实冒烟共同使用 Native Loop 与只读计数工具。 */
-import { Database } from 'bun:sqlite'
 import type { ModelSelectionReference } from '@browseros/harness-core-api/configuration'
-import type { ModelRequestSnapshot } from '@browseros/harness-core-api/ports/model'
-import type { ModelAttemptSettlement } from '@browseros/harness-core-api/ports/persistence'
-import {
-  type CredentialSource,
-  credentialRef,
-} from '@browseros/harness-credentials/api'
+import type { CredentialSource } from '@browseros/harness-credentials/api'
 import { createCredentialResolver } from '@browseros/harness-credentials/service'
 import { createCatalogModelService } from '@browseros/harness-models/catalog/model-service'
 import {
@@ -23,9 +17,19 @@ import {
 import { createPluginBootstrap } from '../../../boot/src/plugin-bootstrap'
 import { createScopeRegistry } from '../../../core/src/scopes/scope-registry'
 import { caller, requireSuccess, scope } from './core-sqlite-harness'
+import { deepSeekCredentialRef } from './deepseek-sse'
 import { loopFixture } from './native-loop'
 
-export const deepSeekCredentialRef = credentialRef('HARNESS_DEEPSEEK_API_KEY')
+export {
+  deepSeekCredentialRef,
+  done,
+  frame,
+  readDeepSeekAttempts,
+  sseHeaders,
+  toolEnd,
+  toolStart,
+  usage,
+} from './deepseek-sse'
 
 type Endpoint = Pick<DeepSeekModelOptions, 'baseURL' | 'idleTimeoutMs'> & {
   modelId: string
@@ -228,64 +232,3 @@ export async function openDeepSeekLoop(
     },
   }
 }
-
-export function readDeepSeekAttempts(path: string) {
-  const db = new Database(path, { readonly: true })
-  try {
-    return db
-      .query<{ request_json: string; settlement_json: string | null }, []>(
-        `SELECT request_json, settlement_json FROM harness_model_attempts
-       ORDER BY json_extract(request_json, '$.call.purpose.step'), attempt`,
-      )
-      .all()
-      .map(({ request_json, settlement_json }) => ({
-        request: JSON.parse(request_json) as ModelRequestSnapshot,
-        settlement:
-          settlement_json === null
-            ? null
-            : (JSON.parse(settlement_json) as ModelAttemptSettlement),
-        requestJson: request_json,
-      }))
-  } finally {
-    db.close()
-  }
-}
-
-/** 本地 SSE 夹具按真实 wire 发送分片、用量和结束标记。 */
-export const toolStart = {
-  choices: [
-    {
-      delta: {
-        tool_calls: [
-          { index: 0, id: 'call-7', function: { arguments: '{"val' } },
-        ],
-      },
-    },
-  ],
-}
-export const toolEnd = {
-  choices: [
-    {
-      delta: {
-        tool_calls: [
-          { index: 0, function: { name: 'echo-count', arguments: 'ue":7}' } },
-        ],
-      },
-      finish_reason: 'tool_calls',
-    },
-  ],
-}
-export const usage = {
-  choices: [],
-  usage: {
-    prompt_tokens: 30,
-    completion_tokens: 10,
-    prompt_cache_hit_tokens: 5,
-  },
-}
-export const done = 'data: [DONE]\n\n'
-export const sseHeaders = {
-  'content-type': 'text/event-stream',
-  'x-request-id': 'provider-test-1',
-}
-export const frame = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`

@@ -22,9 +22,11 @@ export const MCPServerHeader: FC<MCPServerHeaderProps> = ({
 }) => {
   const [isCopied, setIsCopied] = useState(false)
   const [isRestarting, setIsRestarting] = useState(false)
+  // 只有本轮确认的旧端点才可以复制、编辑或请求重启。
+  const canUseEndpoint = Boolean(serverUrl) && !isLoading && !error
 
   const handleCopy = async () => {
-    if (!serverUrl) return
+    if (!canUseEndpoint || !serverUrl) return
     try {
       await navigator.clipboard.writeText(serverUrl)
       setIsCopied(true)
@@ -35,6 +37,7 @@ export const MCPServerHeader: FC<MCPServerHeaderProps> = ({
   }
 
   const handleRestart = async () => {
+    if (!canUseEndpoint || isRestarting) return
     setIsRestarting(true)
     try {
       const { getBrowserOSAdapter } = await import('@/lib/browseros/adapter')
@@ -82,7 +85,7 @@ export const MCPServerHeader: FC<MCPServerHeaderProps> = ({
             variant="outline"
             size="icon"
             onClick={handleCopy}
-            disabled={!serverUrl || isLoading}
+            disabled={!canUseEndpoint}
             className="shrink-0"
             title="复制 URL"
           >
@@ -96,7 +99,7 @@ export const MCPServerHeader: FC<MCPServerHeaderProps> = ({
             variant="outline"
             size="icon"
             onClick={handleRestart}
-            disabled={isLoading || isRestarting}
+            disabled={!canUseEndpoint || isRestarting}
             className="shrink-0"
             title="重启服务器"
           >
@@ -106,7 +109,9 @@ export const MCPServerHeader: FC<MCPServerHeaderProps> = ({
               <RefreshCw className="h-4 w-4" />
             )}
           </Button>
-          <ServerPortEditor onPortChanged={onServerRestart} />
+          {canUseEndpoint && (
+            <ServerPortEditor onPortChanged={onServerRestart} />
+          )}
         </div>
       </div>
     </div>

@@ -44,7 +44,17 @@ diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
    ]
 
    deps = [
-@@ -394,14 +406,17 @@
+@@ -300,6 +312,9 @@
+       "//ui/views",
+       "//ui/views/controls/webview",
+     ]
++    if (is_win) {
++      deps += [ "//chrome/browser/browseros/server" ]
++    }
+     if (is_mac || is_win || is_linux || is_chromeos) {
+       deps += [ "//components/webapps/isolated_web_apps:scheme" ]
+     }
+@@ -394,14 +409,17 @@
        "//chrome/browser/first_party_sets",
        "//chrome/browser/ui/media_router",
        "//chrome/browser/ui/startup",
@@ -62,7 +72,7 @@ diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
        "//components/web_package",
        "//components/webapps/browser",
        "//third_party/blink/public/common:headers",
-@@ -419,6 +434,8 @@
+@@ -419,6 +437,8 @@
        "protocol/ads_handler.h",
        "protocol/autofill_handler.cc",
        "protocol/autofill_handler.h",
@@ -71,7 +81,7 @@ diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
        "protocol/browser_handler.cc",
        "protocol/browser_handler.h",
        "protocol/cast_handler.cc",
-@@ -427,6 +444,8 @@
+@@ -427,6 +447,8 @@
        "protocol/emulation_handler.h",
        "protocol/extensions_handler.cc",
        "protocol/extensions_handler.h",
@@ -80,7 +90,7 @@ diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
        "protocol/page_handler.cc",
        "protocol/page_handler.h",
        "protocol/pwa_handler.cc",
-@@ -461,6 +480,14 @@
+@@ -461,6 +483,14 @@
      }
    }
 
@@ -95,7 +105,7 @@ diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
    sources += rebase_path(_protocol_generated, ".", target_gen_dir)
 
    if (enable_extensions) {
-@@ -718,3 +745,24 @@
+@@ -718,3 +748,24 @@
      }
    }
  }

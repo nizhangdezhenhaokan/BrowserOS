@@ -22,6 +22,16 @@
 
 `@browseros/server/harness/native-host` 由可信入口传入启动身份、Boot 装配与独占管道。Host 就绪后处理 `native/handshake` 和 `health/ping`。响应逐帧等待异步写完，写入期限为 2 秒。Windows 的 stdout fd 使用异步文件写入，管道阻塞期间 Boot 仍可排空并关闭 SQLite。stdout 专用于协议，启动和失败诊断进入 stderr。 [协议](../../packages/harness/protocol/src/native/host-ipc.ts) · [启动与关闭](src/harness/native-host.ts)
 
+可信入口可传入 `clientControl`，为已绑定启动主体的 Native Host 启用 `/harness/ws`。配置沿用 `createHarnessWebSocket()` 的端口、Origin 白名单、认证器和容量限制。`hostEpoch` 取自同一个 Boot。WebSocket 升级和附件下载都要求认证器返回与启动绑定相同的 `profileId`、`subjectId`。可用 `onListening(url)` 在 Host 就绪后向可信调用方发布监听地址。 [双入口接线](src/harness/native-control-plane.ts)
+
+Client 断线会回收该连接的 RPC 和订阅，已接纳的 Turn 由原 Host 持有。Chromium 私有管道 EOF 触发两个入口和 SQLite 的有序关闭。WebSocket 绑定失败时，Boot 回滚已挂载的入口和 SQLite owner。Tab 快照仍经私有管道取得 Chromium 的实时授予和退出证据。
+
+2026-12-05 Windows 可信装配可在 `clientControl` 中配置单一扩展 ID 与对应 Origin。Chromium 通过私有握手协商的接口发现实绑端口并取票。Host 在内存中保留至多 16 份未消费票的摘要，单次升级后即消费。扩展重连重新取票。附件下载沿用独立认证器。 [Host 票务](src/harness/native-client-ticket.ts) · [扩展连接入口](../app/lib/browseros/harness-connection.ts)
+
+验收时将 `HARNESS_C6_NATIVE_EXTENSION_ID` 设为该 Chromium 构建实际配套安装的签名扩展 ID。现有实进程脚本会额外运行扩展取票场景，`HARNESS_C6_NATIVE_EXTENSION_ONLY=1` 可单独运行该场景。
+
+2026-12-05 静态和 Cordis 编译 Host 都通过真实 Chromium 与正式 Harness Client 的提交、断线重连、审批及单 Tab 快照验证。该执行场景的验收认证器使用父进程提供的单次运行凭据。 [双装配 SQLite 测试](../../packages/harness/storage/tests/integration/native-control-plane-sqlite.test.ts) · [Chromium 实进程验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
 2026-12-04 静态与 Cordis C6 exe 增加 `--native-stdio <SQLite 路径> <browserEpoch> <launchId>`。在 Windows 上运行 `bun run test:harness:composition:windows` 可验证同一对私有管道上的握手、健康查询、干净 EOF、写入阻塞和后继 SQLite owner 接管。
 
 Chromium 的 `--harness-native-host=<独立 exe 绝对路径>` 显式选择私有 Host。用新用户数据目录启动会在该目录的 `.browseros/harness-native.sqlite` 保存验收库。在本包目录运行以下命令，由 Chromium manager 启动两个 exe，核对原进程退出和资源回收。
@@ -242,3 +252,99 @@ git push origin agent-server/v0.0.123
 * 可选的 `instance.*` 元数据
 
 开发环境、dogfood 环境以及由 Chromium 管理的启动流程，都会在启动二进制文件之前生成该配置文件。
+
+## Harness 私有 Native Host
+
+Windows 专用 `runNativeHost` 支持 v1 健康探针。可信装配启用 `browserGateway` 后，可与 Chromium 协商 `browser-snapshot-v1`，借用现有 ScopeRegistry 和 Browser 委派链路。出站快照、精确取消和回执走同一有界 stdout 写入者。运行时从私有管道取得 Chromium 授予。 [Host 接线](src/harness/native-host.ts) · [私有契约](../../packages/harness/protocol/src/native/browser-gateway.ts)
+
+- 2026-12-04 接入 Windows 单 Tab 的主文档 AX 快照与原调用结算。
+- 2026-12-04 Windows Gateway 从可信启动描述捕获主体。握手声明、授予和 SQLite 访问都核对该主体，合法范围继续交给 Boot 的原授权。 [启动处理](src/harness/native-host.ts)
+
+### Windows x64 单 Profile 产品入口
+
+在仓库根目录运行 `bun run build:harness:native:windows`，生成 `dist/harness-native/harness-native-host.exe` 和构建元数据。可信 Chromium 调用方使用 `StartNativeHostForProfile(exe, profile, principal, true)`。manager 从选中 Profile 派生 `.browseros/harness-native.sqlite`，并在私有启动描述中传入本构建指定的内置扩展 ID。Host 启动参数为 `--native-stdio <database> <browserEpoch> <launchId> <profileId> <subjectId> --client-extension-id <id>`。 [入口](src/harness/native-product-entry.ts) · [启动描述](src/harness/native-launch-config.ts)
+
+独立产物通过 `runNativeHost()` 启动静态 Boot。应用侧开放 `initialize`、`health/ping`、`thread/list` 和 `thread/read`。扩展经 Chromium 取得一次性票后，Core 及 SQLite 使用同一启动主体核对读取范围。启动前检查投影版本、旧 writer 和非终态 Turn。私有管道 EOF 后，Host 依次关闭 Client 入口并释放 SQLite writer。产品安装与默认切换沿用 PR-18 的交付边界。 [产品装配](src/harness/native-product-bootstrap.ts)
+
+- 2026-12-05 新增独立产品入口和验收命令 `bun run verify:harness:native:windows <chrome.exe> <签名扩展ID>`。脚本核对编译依赖、真实扩展取票、Profile 读取范围、禁止写入和退出交接。 [验收脚本](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+该产品入口启用一份当前只读工作区授予。受信扩展在绑定的常规 Profile 下，凭用户手势调用 `chrome.browserOS.chooseHarnessWorkspace` 打开系统文件夹选择器，成功回调返回 `workspaceId`。取消保留原授予。扩展可凭用户手势调用 `revokeHarnessWorkspace` 撤回当前授予。Host 用真实 NTFS 根句柄核对目录身份，按启动主体与原授权范围登记到文件服务，替换或断开私有管道即撤回旧授予。产品 WebSocket 继续提供原 Profile 的线程读取。 [Host 授予](src/harness/native-workspace.ts) · [文件后端](../../packages/harness/fs/src/backends/windows-read.ts)
+
+编译管道验收使用 `browseros_server_launcher_tests.exe --gtest_filter=ServerProcessLauncherTest.NativeProductWorkspaceReceipts --harness-native-workspace-host=<harness-native-host.exe>`，检查真实目录身份、错误身份拒绝、显式撤权和 EOF 退出。
+
+#### 单次工作区只读 ToolTask
+
+已兑换签名扩展票的连接可用 `workspace/read/result` 查询完成的原 Turn。产品 Boot 从 SQLite 读取原结算，复核原工作区授予，由 WebSocket 写入者在发布第一帧前再核对。成功响应包含最多 8 KiB 文本及原文件和省略字节数。 [定向查询](../../packages/harness/boot/src/factories/workspace-read-result.ts) · [发送门禁](src/harness/websocket.ts)
+
+同一签名连接可用 `workspace/read/grant/current` 从本代 Host 查询当前授予 UUID 或空值。等待写出期间发生授予替换、撤销或 Host 关闭时，首帧门禁以原 RPC ID 返回 `STALE_RESOURCE`。新代 Host 初始为空，须从当前 Chromium 重新获得有效授予。 [原授予所有者](src/harness/native-workspace.ts) · [签名扩展验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+2026-12-06 签名连接可启用授予提示。Native Host 在安装、替换或撤销实际生效后通知订阅者。提示通过现有连接写入队列交付，独立于发起页的原生回执。 [原生授予接线](src/harness/native-host.ts) · [编译产物验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+同一条签名连接有两个订阅名额，可同时监听授予变更，并通过 `thread/subscribe` 按游标读取一条当前 Profile 的专用工作区只读根 Thread。两类订阅可以任意顺序启用。普通 Thread 返回 `PERMISSION_DENIED`，跨 Profile Thread 返回 `STALE_RESOURCE`，订阅第二条专用 Thread 返回 `HOST_UNAVAILABLE`。撤权后仍可读取原执行状态，文件正文继续通过带原授予校验的 `workspace/read/result` 交付。 [专用入口](src/harness/native-workspace-task.ts) · [产品装配](src/harness/native-product-bootstrap.ts)
+
+签名扩展由用户点击发起 `chrome.browserOS.revokeHarnessWorkspace(workspaceId)`，Chromium 将撤销绑定到原 Profile、Host 代和授予 ID。已撤销的授予无法提交新任务或读取旧结果，已接纳的原 Turn 和幂等回执仍可查询。正在退出的文件读继续由原 Host 持有。 [原 Host 授予管理](src/harness/native-workspace.ts) · [签名扩展探针](../../packages/harness/storage/tests/acceptance/native-extension-page.ts)
+
+- 2026-12-05 真实 Chromium 签名扩展重载后换票恢复当前授予，并通过正式卡片撤权。原预览随后返回失效，原接纳回执仍可查询。 [页面验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+- 2026-12-05 编译产品验收验证跨 Profile 拒绝、有效授予下的原预览和撤权拒绝。随附签名扩展在真实 Windows 目录选择器下提交读取、查看预览并换票重复查询。 [编译与签名扩展验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+可信进程内装配使用 `@browseros/server/harness/native-product` 的 `createNativeProductOptions()`，将结果交给 `runNativeHost()`。通过 `onWorkspaceTaskReady` 取得本次 Host 的固定读取入口。调用方用 `createThread()` 创建专用根 Thread，再以 `start({ threadId, clientRequestId, workspaceId, path })` 启动一次 `workspace_read_text`。路径是所授予工作区内的相对路径。用 `readTurn()` 查看原 Turn 状态，或用 `interruptTurn()` 中断该次执行。工具正文保存在原 SQLite 工具账本。产品 WebSocket 继续提供已授权的线程读取。 [可信入口](src/harness/native-workspace-task.ts) · [产品装配](src/harness/native-product-bootstrap.ts)
+
+产品选项在 Boot 保留 `native-workspace-read` 作为固定根 ToolTask。可信装配可以显式添加 Profile 的 Preset、模型目录、委派策略和私有 Browser Gateway，沿用同一 ScopeRegistry、Executor 和 SQLite owner。产品入口默认提供工作区 ToolTask，Browser 路径需要独立配置与当前 Tab 授予。 [产品装配](src/harness/native-product-bootstrap.ts) · [Boot Preset](../../packages/harness/boot/README.md#preset-与-agent-定义)
+
+可信进程内调用方可用 `createNativeProductOptions(launch, browserOptions)` 为启动绑定的 Profile 装配一个精确 Provider 和模型版本。选项接收私有凭据引用、凭据来源和可信 token 计量器。Context 在上界未知时于网络派发前停止。工厂返回原私有 Browser Gateway 选项，调用方可在当前 Tab 授予生效后借用已就绪服务。Orchestrator 提交的委派仍须经原审批，Browser 子 Turn 使用原父预算账户和自己的只读 Tab 作用域。产品签名连接沿用原工作区入口。 [Browser 装配](src/harness/native-product-browser.ts) · [产品工厂](src/harness/native-product-bootstrap.ts)
+
+对确认使用指定词表和模板的 `DeepSeek-V4.1-Flash-1017` 文本部署，使用 `createDeepSeekV41FlashInputEstimator` 作为 `browserOptions.estimateTokens`，传入与该 Provider 配置一致的模型和适配器版本。 [Models 计量契约](../../packages/harness/models/README.md#固定-deepseek-文本输入计量)
+
+#### 显式启用固定模型 Browser Preset
+
+独立产品入口默认启用工作区模式。受信启动方可在 Chromium 进程环境中设置以下变量，由 Chromium 启动的单 Profile Host 读取。
+
+| 变量 | 值 |
+| --- | --- |
+| `HARNESS_NATIVE_BROWSER_PRESET` | `1` 启用。缺省或 `0` 使用工作区模式。 |
+| `HARNESS_NATIVE_BROWSER_BASE_URL` | 受信固定部署的 Chat Completions 基础地址，例如 `https://provider.example/v1`。适配器追加 `/chat/completions`，支持 HTTPS 及本机环回 HTTP。 |
+| `HARNESS_NATIVE_BROWSER_PROMPT_REVISION` | `08c8657f02291e11b6f6b63e0e16014f8e748518`。设置此值表示已核对服务端使用同一模板、词表和消息封装。 |
+| `HARNESS_NATIVE_BROWSER_API_KEY` | 从受信启动环境注入部署凭据。Host 通过原凭据来源按引用捕获。 |
+
+启动方需在 Chromium 启动前注入环境。编译产物关闭 `.env` 和 `bunfig.toml` 自动加载。启用后配置缺失或无效时，Host 在获取 SQLite writer 前退出，启动错误写入 stderr。Provider 版本随规范化端点变化。Gateway 仍需同一 Profile 的当前 Tab 授予，并与工作区共用一个 SQLite owner。授予仅建立快照能力，当前签名设置页仍提供工作区入口。 [固定启动配置](src/harness/native-product-browser-config.ts) · [正式产物验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+内置签名扩展可凭用户手势调用 `chrome.browserOS.grantHarnessBrowserSnapshot(tabId, callback)`。Chromium 按启动绑定的普通 Profile 定位实际窗口中的 HTTP(S) Tab，固定当前主文档和 30 秒期限。Host 通过同一私有管道确认登记。扩展只取得不透明授予 UUID 和到期时间。回执前原文档失效、超时或 Host 退出时，原授予撤回。签发授予只建立快照能力。 [Host 回执接线](src/harness/native-stdio.ts) · [Chromium API 补丁](../../../browseros/chromium_patches/chrome/browser/extensions/api/browser_os/browser_os_api.cc)
+
+固定模型 Browser Preset 启用后，Native Host 可在就绪时向可信调用方交付 `NativeBrowserTurn`。调用方创建专用 Orchestrator 根 Thread，再提交 `threadId`、`clientRequestId`、文本和原 `grantId`。参数中的原授予绑定当前 Profile 的原 Tab 与主文档，模型、预算和审批使用启动时的可信装配。相同请求重试返回 SQLite 中原 `created` 凭据。入口由 Host 内部持有。 [可信入口](src/harness/native-browser-turn.ts) · [双装配联调](../../packages/harness/storage/tests/integration/native-browser-turn-admission-sqlite.test.ts)
+
+成功兑换一次性签名票的连接可调用 `browser/turn/thread/create` 和 `browser/turn/start`。Native Host 在 Boot 就绪后绑定该入口，使用启动绑定的 Profile 和主体转交原接纳事务。已接纳的请求可在原授予撤回后显式重送以取得原回执。 [签名连接接线](src/harness/native-control-plane.ts) · [WebSocket 升级](src/harness/websocket.ts)
+
+签名 Browser 入口以 `approval/respond` 记录对原委派的批准或拒绝。首次决定沿用原 Tab 授予复核，同决定返回原 SQLite 回执。原页面可换票只读核对决定与记录序号。 [可信入口](src/harness/native-browser-turn.ts) · [审批答复工厂](../../packages/harness/boot/src/factories/browser-turn-approval-response.ts)
+
+签名 Browser 入口以 `browser/turn/result/read` 读取原根 Turn 已提交的网页摘要。产品装配的独立正文权限绑定原 Profile、主体和 Host 代，原 Tab 授予用于快照执行。该读入口由就绪 Host 借出。 [可信入口](src/harness/native-browser-turn.ts) · [产品授权](src/harness/native-product-bootstrap.ts)
+
+- 2026-12-05 Windows 产品装配启用单次工作区只读 ToolTask。原授权、文件句柄和 SQLite 写入资格由同一 Host 管理。已有非终态 Turn 时沿用产品启动拒绝和原记录保留。可使用 `bun run verify:harness:native:windows --stdio-only <签名扩展ID>` 验证编译入口、私有握手和 writer 交接。 [双装配联调](../../packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+成功兑换 Chromium 一次性连接票的产品 WebSocket 才取得固定 ToolTask 入口。用 `workspace/read/thread/create` 创建专用 Thread，用 `workspace/read/start` 提交相对路径，沿用 `turn/read` 和 `turn/interrupt` 查询和取消原 Turn。连接断开只释放 RPC 等待。新连接可凭原 Thread、请求键、授予和路径调用 `workspace/read/admission`，只读取已提交的接纳凭据。工具正文仍保存在原 SQLite 工具账本。 [WebSocket 门禁](src/harness/websocket.ts) · [固定工具入口](src/harness/native-workspace-task.ts)
+
+同一代签名扩展重开设置页后，用已确认的原 Thread 与 Turn 通过 `turn/read` 接续状态。查询沿用专用工作区 Thread 的归属校验，原授予撤回后仍可查看任务结算。显式 `turn/interrupt` 继续绑定原 Turn。 [固定任务入口](src/harness/native-workspace-task.ts) · [SQLite 联调](../../packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+- 2026-12-05 编译产品验收通过私有授予、正式 Client 换票与接纳回执重查、跨 Profile 和非工作区 Thread 拒绝，以及 EOF 后端口和 SQLite writer 接管。重链 Chromium 与随附签名扩展已通过真实目录选择、读取、重连与退出。使用 `bun run verify:harness:native:windows <chrome.exe> <签名扩展ID> --workspace` 可复跑交互选择器。 [编译产品验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+- 2026-12-05 增加签名扩展原接纳回执核对入口。该入口借用就绪 Boot 的只读查询，授权限于原主体和专用 Thread，工作区撤权后仍可核对已提交回执。 [产品绑定](src/harness/native-product-bootstrap.ts) · [查询工厂](../../packages/harness/boot/src/factories/workspace-read-admission.ts)
+
+- 2026-12-07 双装配联调在一次 Native Host 生命周期内，以原产品工作区入口读取 NTFS 文件，再经可信 Harness 入口审批 Browser 委派。Gateway 测试对端按原 `invocationId` 回送进入及退出证据。 [混合联调](../../packages/harness/storage/tests/integration/native-workspace-browser-coexistence-sqlite.test.ts)
+
+- 2026-12-07 Windows 单 Profile 产品工厂支持可选 Browser Preset 装配，沿用原 Native Loop 和 DeepSeek 适配器。同一可信装配通过真实 Chromium 与本地 Provider SSE 验收，独立产品入口默认使用工作区模式。 [编译探针](../../packages/harness/storage/tests/acceptance/compiled-native-ipc.ts)
+- 2026-12-07 Windows 独立产品入口支持按可信启动环境显式启用固定模型 Browser Preset。正式 exe 与 Chromium 协商 Gateway 的同时保留签名连接与工作区能力，EOF 后原 writer 可交接。 [正式入口](src/harness/native-product-entry.ts) · [真实 Chromium 验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+- 2026-12-07 签名扩展发起的单 Tab 只读授予使用原私有 Gateway 的登记回执。 [授予接线](src/harness/native-stdio.ts)
+- 2026-12-07 可信 Native Host 可按原 Tab 授予接纳固定 Browser Turn，沿用原 Core 接纳及同键回执。 [可信入口](src/harness/native-browser-turn.ts)
+- 2026-12-07 Windows 签名 Harness 连接可提交固定 Browser Turn 并取得原接纳回执。 [双装配联调](../../packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+- 2026-12-08 签名连接可按原 Browser Turn 查询当前待决委派。Native Host 用原 Profile、主体和 Host 代访问同一 Boot 读服务，普通连接无该入口。 [可信入口](src/harness/native-browser-turn.ts)
+- 2026-12-08 签名 Browser 连接可对原委派提交一次性批准，返回 SQLite 中的原审批回执。Host 只将其绑定的主体和当前产品审批入口交给签名连接。 [可信入口](src/harness/native-browser-turn.ts)
+- 2026-12-08 签名 Browser 连接可只读核对原审批回执。就绪 Host 按当前 Profile、主体、Host 代和原审批身份借出读取范围。 [可信入口](src/harness/native-browser-turn.ts)
+- 2026-12-08 签名 Browser 连接可显式拒绝原委派。编译产品验收覆盖真实设置页直接取得回执，以及丢回执并导航后只读核对。 [产品验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+- 2026-12-08 签名 Browser 连接可读取原网页摘要。产品验收核对原根 Item，重复查回及导航后读取。 [产品验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+- 2026-12-08 Windows Chromium 使用 `--harness-native-host=<绝对路径>` 与 `--harness-native-browser-gateway` 显式启用产品入口。从 Chromium 启动结果取得一个普通 Profile，并在本地偏好保存其主体 UUID。该 Profile 的数据库位于 `.browseros/harness-native.sqlite`。签名设置页沿用原取票、Tab 授予和摘要入口。访客、无痕或尚未选定 Profile 的启动不会启动此 Host。 [Chromium 启动补丁](../../../browseros/chromium_patches/chrome/browser/chrome_browser_main.cc) · [产品验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+- 2026-12-08 Chromium 将 `browseros.harness_native_profile_id` 保留给原生主体初始化。通用扩展 `getPref` 和 `setPref` 对这个键返回偏好不可用，签名 Harness Client 仍通过原 `initialize` 获得本次绑定的主体。 [扩展 API 补丁](../../../browseros/chromium_patches/chrome/browser/extensions/api/browser_os/browser_os_api.cc) · [启动 Profile 验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 Windows Native 启动模式按启动开关关闭旧 BrowserOS 服务的扩展端口发现与控制。旧 CDP、MCP、代理、HTTPS 代理、sidecar 端口及旧重启和远程 MCP 设置保存在 Local State，传统模式仍可使用。Native Host 启动失败或退出后仍适用相同门禁，Native 端点由原签名票发现。设置页发现失败时清空旧地址并关闭复制、编辑端口和重启。 [扩展 API 补丁](../../../browseros/chromium_patches/chrome/browser/extensions/api/browser_os/browser_os_api.cc) · [启动 Profile 验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 Windows Native 模式在 Chromium 分派前关闭 BrowserOS 增加的 26 个 `Browser.*` 命令，覆盖 Tab、窗口、分组和两种目标映射。门禁沿用启动模式并对原请求返回 CDP 错误。传统模式继续处理这组命令，标准 DevTools 保留独立的调试边界。签名网页摘要继续使用私有 Gateway。 [DevTools 补丁](../../../browseros/chromium_patches/chrome/browser/devtools/chrome_devtools_session.cc) · [产品验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 Windows Native 模式按启动开关跳过旧 `Bookmarks.*` 和 `History.*` 域的注册。浏览器根连接和 Tab 会话对这 10 个方法返回 CDP `MethodNotFound`，Host 启动失败时同样适用。传统模式继续使用原书签和历史处理器。 [DevTools 补丁](../../../browseros/chromium_patches/chrome/browser/devtools/chrome_devtools_session.cc) · [产品验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 Windows Native 模式按启动开关省略 `TargetInfo` 中 BrowserOS 增加的 `tabId` 和 `windowId`。目标查询与通知共用这一映射门禁，Host 启动失败时同样适用。标准 DevTools 目标字段及操作继续可用，传统模式保留原 Tab 和窗口 ID。 [DevTools 补丁](../../../browseros/chromium_patches/chrome/browser/devtools/chrome_devtools_manager_delegate.cc) · [产品验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 Windows Native 模式按启动开关跳过旧 `Python` 域注册。浏览器级 CDP 的执行、结果、终止和临时凭据方法返回 `MethodNotFound`，Host 启动失败时门禁同样适用。传统模式保留原受信浏览器级注册条件。使用含 Python 的 Windows x64 BrowserOS 构建运行 `bun run verify:harness:native:windows <chrome.exe> <签名扩展ID> --python-domain`，同一构建的传统模式作为阳性对照。 [DevTools 补丁](../../../browseros/chromium_patches/chrome/browser/devtools/chrome_devtools_session.cc) · [产品验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+- 2026-12-09 Windows Native 模式在 Chromium 扩展 API 层关闭六个旧临时凭据方法。Host 就绪和启动失败时，签名扩展均收到 `chrome.runtime.lastError`。传统模式沿用原 Profile 凭据生命周期。使用包含旧凭据绑定和 Python 域的 Windows x64 产物运行 `bun run verify:harness:native:windows <chrome.exe> <签名扩展ID> --temporary-credentials`。 [发行补丁](../../../browseros/chromium_patches/chrome/browser/extensions/api/browser_os/browser_os_api.cc) · [产品验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)

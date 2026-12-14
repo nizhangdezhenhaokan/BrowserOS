@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto'
-import type { ExecutionPrincipal } from '@browseros/harness-core-api/execution-context'
+import type {
+  ExecutionPrincipal,
+  ExecutionResourceReference,
+} from '@browseros/harness-core-api/execution-context'
 import type { DriverToolTaskInput } from '@browseros/harness-core-api/execution-driver'
 import type { RuntimeResult } from '@browseros/harness-core-api/runtime-facade'
 import {
@@ -8,7 +11,7 @@ import {
   type TurnStartResult,
 } from '@browseros/harness-protocol/app/turn'
 import type { WorkflowRunTarget } from '@browseros/harness-protocol/domain/workflow'
-import { freeze } from '../access/execution-data'
+import { captureResource, freeze } from '../access/execution-data'
 import { captureToolReference } from '../tools/tool-context'
 import { compactToolJson, snapshotToolJson } from '../tools/tool-json'
 
@@ -20,6 +23,8 @@ export interface ToolTaskStart {
   readonly budget?: TurnStartParams['budget']
   readonly tool: DriverToolTaskInput['tool']
   readonly arguments: DriverToolTaskInput['arguments']
+  /** 本次请求固定的工作区引用，由可信 Host 提供。 */
+  readonly workspace?: ExecutionResourceReference
 }
 
 export interface ToolTaskExecution {
@@ -36,6 +41,12 @@ export interface ToolTaskExecution {
 
 export function captureToolTask(task: ToolTaskStart) {
   const tool = Object.freeze(captureToolReference(task.tool))
+  const workspace =
+    task.workspace === undefined
+      ? undefined
+      : Object.freeze(captureResource(task.workspace))
+  if (workspace && workspace.namespace !== 'workspace')
+    throw new Error('工具任务需要工作区资源引用')
   const args = snapshotToolJson(task.arguments)
   if (args === undefined) throw new Error('工具任务要求有效 JSON 参数')
   const params = TurnStartParamsSchema.parse({
@@ -55,5 +66,15 @@ export function captureToolTask(task: ToolTaskStart) {
   for (const chunk of compactToolJson(args)) digest.update(chunk)
   digest.update('\n')
   for (const chunk of compactToolJson(tool)) digest.update(chunk)
-  return { params: freeze(params), input, fingerprint: digest.digest('hex') }
+  // 只有携带工作区的任务扩充摘要，保留既有任务的持久重试键。
+  if (workspace) {
+    digest.update('\n')
+    for (const chunk of compactToolJson(workspace)) digest.update(chunk)
+  }
+  return {
+    params: freeze(params),
+    input,
+    fingerprint: digest.digest('hex'),
+    workspace,
+  }
 }

@@ -14,6 +14,14 @@ Host 以 `createModelCatalog({ hostEpoch, isAllowed, resolveCredential })` 创�
 
 Preset 接纳可向 `select(principal, exact)` 提供精确模型引用，仍经同一 Profile 路由和当前主体策略。引用失效时明确拒绝，即使该 Profile 的默认模型仍可用。 [Boot 接线](../boot/src/factories/model-catalog.ts) · [SSE 验收](../storage/tests/integration/preset-sqlite.test.ts)
 
+## 固定 DeepSeek 文本输入计量
+
+可信 Host 可从 `@browseros/harness-models/deepseek-input-estimate` 引入 `createDeepSeekV41FlashInputEstimator`，把返回的函数交给 Context 的 `estimateTokens`。配置绑定精确 Provider 引用、模型 `DeepSeek-V4.1-Flash-1017`、适配器版本、请求字节上限和固定 `promptRevision`。选用该版本表示部署确认使用同版模板、词表及消息封装。仅识别托管别名或模型名时，上界依然未知。 [计量实现](src/adapters/deepseek/input-token-estimate.ts) · [固定模型资产](assets/deepseek-v41-flash-1017/LICENSE)
+
+计量借用实际 Chat Completions 序列化，按固定文本非思考模板编码指令、对话、工具定义和原调用反馈，再用本地 WASM tokenizer 计数。资产随 Bun 产物嵌入，首次使用时核对 SHA-256。超出字节限制、版本不符、不受支持的数值 JSON、文本或模板失败时返回未知。已知结果进入原 Context 和 SQLite 输入预留，结算继续使用 Provider 报告的真实用量。 [请求编码](src/adapters/deepseek/serialize.ts) · [计量回归](tests/deepseek-input-token-estimate.test.ts)
+
+Windows 正式入口使用同一个 DeepSeek 请求地址及 API key 格式校验，预先检查受信启动配置。发送前的原授权、凭据版本和值继续由模型服务复核。 [模型服务](src/service.ts) · [产品启动配置](../../../apps/server/src/harness/native-product-browser-config.ts)
+
 ## 源码复用
 
 - DeepSeek Harness `47f943859b` 的 `resolveModels()` 与 `registerConfigurableProviders()` 提供模型去重、正容量、元数据复制和整批替换逻辑。这里按 Profile 分区，并为可执行 Provider 增加版本身份和新的接纳选择。Codex `67f0994b53` 的 Rust 实现用于核对刷新与原执行独立、热目录读取复核政策的语义。本地执行沿用 TypeScript 模型、作用域与凭据端口。 [源码提取及测试映射](../../../vendor/deepseek-harness/UPSTREAM.json) · [Codex 目录生命周期](../../../../../../codex/codex-rs/app-server/src/model_catalog.rs)
@@ -37,6 +45,10 @@ bun --no-env-file ./packages/harness/storage/tests/acceptance/deepseek-provider-
 2026-11-29 在 Windows x64 / Bun 1.4.2 用官方端点的 `deepseek-flash` 通过上述两种源码装配。每种装配各收到两个模型响应，执行一次只读计数工具并回传反馈，SQLite 保存文本增量与完成终态。两次运行均退出 0。
 
 ## 变更记录
+
+- 2026-12-07 启动配置与 DeepSeek 模型服务共用端点和凭据格式校验，独立 Windows Host 可启用已有的固定文本计量。 [来源台账](../../../vendor/deepseek-harness/UPSTREAM.json)
+
+- 2026-12-07 接入固定 DeepSeek 文本输入计量，六组用例与独立 Python Jinja／Rust tokenizer 计数一致。Windows Native Browser Preset 双装配复用新计量器，验证一个 Turn 内各次模型请求先提交有效预算再派发。 [Browser 联调](../storage/tests/integration/native-workspace-browser-coexistence-sqlite.test.ts) · [来源台账](../../../vendor/deepseek-harness/UPSTREAM.json)
 
 - 2026-12-02 原模型目录允许按已选 Preset 授权精确版本，保留 Profile 默认模型的既有接纳路径。
 

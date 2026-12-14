@@ -3,7 +3,15 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { copyFile } from 'node:fs/promises'
+import {
+  copyFile,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { basename, dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -26,6 +34,24 @@ import { HarnessLifecycleEventSchema } from '@browseros/harness-protocol/events/
 import { HARNESS_PROTOCOL_VERSION } from '@browseros/harness-protocol/rpc/version'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import { createHarnessClient } from '../../../client/src/client'
+import {
+  deployWindowsLpacProbe,
+  openWindowsLpacLoopbackPeer,
+  openWindowsLpacUdpLoopbackPeer,
+  stageWindowsLpacCombinedProbe,
+  stageWindowsLpacFileProbe,
+  stageWindowsLpacOutputProbe,
+  verifyWindowsLpacLoopbackEndpointReleased,
+  type WindowsLpacLoopbackProbe,
+  windowsLpacChildResult,
+  windowsLpacIcmpEchoDenied,
+  windowsLpacIcmpEchoProbes,
+  windowsLpacIcmpEchoTarget,
+  windowsLpacLoopbackDenial,
+  windowsLpacParentHandleDenied,
+  windowsLpacUdpDenial,
+  windowsOrdinaryChildResult,
+} from '../../../subprocess/tests/fixtures/windows-lpac-probe'
 import { harnessMigrations } from '../../src/migrations/manifest'
 import { fixtureAcpPreset } from '../fixtures/acp'
 import { sqliteOptions, withSqliteFile } from '../fixtures/core-sqlite-harness'
@@ -50,6 +76,7 @@ import { fixtureModel, readPresetTurn, rootPreset } from '../fixtures/preset'
 import {
   ACP_FIXTURE_SESSION,
   ACP_FIXTURE_STDERR,
+  readAcpJobMember,
 } from '../fixtures/stdio-acp-agent'
 import { verifyCompiledNativeIpc } from './compiled-native-ipc'
 import type { C6Composition } from './host-fixture'
@@ -70,6 +97,301 @@ if (cordisArtifact) {
   assert.deepEqual(await verifyHost(cordisArtifact, 'cordis'), transcript)
   console.log(
     'CordisReady PASS: 两种 exe 的审批、派发、持久事实、投影和观察回执一致',
+  )
+}
+
+/** 从独立部署目录确认两种令牌结果及父端收尾证据。 */
+async function verifyCompiledWorkspaceWrite(
+  executable: string,
+  directory: string,
+) {
+  const comparison = join(directory, 'workspace-write-control.txt')
+  for (const mode of ['ordinary', 'restricted'] as const) {
+    const workspace = join(directory, `workspace-write-${mode}`)
+    await mkdir(workspace)
+    const result = spawnSync(
+      executable,
+      ['--workspace-write', mode, workspace, comparison],
+      {
+        cwd: directory,
+        encoding: 'utf8',
+        timeout: 45_000,
+      },
+    )
+    assert.ifError(result.error)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout.trim(), mode === 'ordinary' ? 'wrote' : 'denied')
+    assert.deepEqual(await readdir(workspace), ['result.txt'])
+    assert.equal(
+      await Bun.file(join(workspace, 'result.txt')).text(),
+      'work product',
+    )
+    if (mode === 'ordinary') {
+      assert.equal(await Bun.file(comparison).text(), 'control write')
+      await rm(comparison)
+    } else assert.equal(await Bun.file(comparison).exists(), false)
+  }
+}
+
+/** 独立 exe 读取真实 UTF-8 文件，并拒绝同一工作区里的 junction。 */
+async function verifyCompiledWorkspaceRead(
+  executable: string,
+  directory: string,
+) {
+  const root = join(directory, 'workspace-read')
+  const outside = join(directory, 'workspace-read-outside')
+  const nested = join(root, 'nested')
+  await Promise.all([mkdir(nested, { recursive: true }), mkdir(outside)])
+  const text = '\ufeffWindows 原生文件\r\n'
+  await Promise.all([
+    writeFile(join(nested, 'text.txt'), text),
+    writeFile(join(outside, 'text.txt'), 'outside'),
+    symlink(outside, join(root, 'escape'), 'junction'),
+  ])
+  const child = spawnSync(executable, ['--workspace-read', root], {
+    cwd: directory,
+    encoding: 'utf8',
+    timeout: 20_000,
+  })
+  assert.ifError(child.error)
+  assert.equal(child.status, 0, child.stderr)
+  assert.deepEqual(JSON.parse(child.stdout), {
+    text,
+    bytes: Buffer.byteLength(text),
+  })
+}
+
+/** 每条带回执的回环用例各自绑定地址并独立计数。 */
+async function verifyCompiledLpacLoopbackChallenge(
+  run: (args: string[]) => Promise<string>,
+  hostname: '127.0.0.1' | '::1',
+  protocol: 'TCP' | 'UDP',
+) {
+  const udp = protocol === 'UDP'
+  using peer = udp
+    ? await openWindowsLpacUdpLoopbackPeer(hostname)
+    : openWindowsLpacLoopbackPeer(hostname)
+  assert.equal(peer.url.hostname, hostname === '::1' ? '[::1]' : hostname)
+  let denial = ''
+  for (const [mode, hits] of [
+    ['ordinary', 1],
+    ['lpac', 1],
+    ['ordinary', 2],
+  ] as const) {
+    const stdout = await run([mode, peer.url.href])
+    if (mode === 'ordinary') {
+      assert.equal(stdout, udp ? 'echoed' : 'connected')
+    } else {
+      assert.match(stdout, udp ? windowsLpacUdpDenial : /^(EACCES|EPERM)$/)
+      denial = stdout
+    }
+    assert.deepEqual(
+      peer.requests,
+      Array.from({ length: hits }, () => hostname),
+    )
+  }
+  console.log(
+    `Windows LPAC ${hostname === '::1' ? 'IPv6' : 'IPv4'} loopback ${protocol} PASS: ${denial}; peer received only the two ordinary Job requests`,
+  )
+}
+
+/** 核对固定命令的端点建立拒绝以及普通 Job 退出后的独占复绑。 */
+async function verifyCompiledLpacLoopbackEndpoint(
+  run: (args: string[]) => Promise<string>,
+  probe: WindowsLpacLoopbackProbe,
+  label: string,
+) {
+  await verifyWindowsLpacLoopbackEndpointReleased(
+    probe,
+    await run([probe, 'ordinary']),
+  )
+  const denial = await run([probe, 'lpac'])
+  assert.match(denial, windowsLpacLoopbackDenial(probe))
+  await verifyWindowsLpacLoopbackEndpointReleased(
+    probe,
+    await run([probe, 'ordinary']),
+  )
+  console.log(
+    `Windows LPAC ${label} PASS: ${denial}; both ordinary Job ports rebound`,
+  )
+}
+
+/** 已编译镜像的普通 Job 阳性对照和 LPAC 都访问同一个真实监听者。 */
+async function verifyCompiledLpac(executable: string, directory: string) {
+  const cwd = join(directory, 'lpac-deployment')
+  const deployed = await deployWindowsLpacProbe(cwd, executable)
+  let accepted = 0
+  using listener = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch() {
+      accepted++
+      return new Response('control')
+    },
+  })
+  async function run(args: string[]) {
+    const child = Bun.spawn([deployed, '--lpac-probe', ...args], {
+      cwd,
+      env: {
+        SystemRoot: process.env.SystemRoot,
+        LOCALAPPDATA: process.env.LOCALAPPDATA,
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
+      signal: AbortSignal.timeout(45_000),
+      windowsHide: true,
+    })
+    const [exit, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ])
+    assert.equal(exit, 0, stderr)
+    return stdout.trim()
+  }
+  for (const mode of ['ordinary', 'lpac'] as const) {
+    const stdout = await run([mode, listener.url.href])
+    if (mode === 'ordinary') assert.equal(stdout, 'connected')
+    else assert.match(stdout, /^(EACCES|EPERM)$/)
+    assert.equal(accepted, 1)
+  }
+  console.log(
+    'Windows LPAC PASS: ordinary Job connected, verified LPAC TCP access denied',
+  )
+  await verifyCompiledLpacLoopbackChallenge(run, '127.0.0.1', 'UDP')
+  await verifyCompiledLpacLoopbackChallenge(run, '::1', 'TCP')
+  await verifyCompiledLpacLoopbackChallenge(run, '::1', 'UDP')
+  await verifyCompiledLpacLoopbackEndpoint(run, 'tcp-listen', 'IPv4 TCP listen')
+  await verifyCompiledLpacLoopbackEndpoint(
+    run,
+    'tcp-listen6',
+    'IPv6 TCP listen',
+  )
+  await verifyCompiledLpacLoopbackEndpoint(run, 'udp-bind', 'IPv4 UDP bind')
+  await verifyCompiledLpacLoopbackEndpoint(run, 'udp-bind6', 'IPv6 UDP bind')
+  // 同一编译镜像对两个协议分别核对前后普通 Job 的 Echo 回执。
+  for (const probe of windowsLpacIcmpEchoProbes) {
+    const { family, address, openApi } = windowsLpacIcmpEchoTarget(probe)
+    for (const mode of ['ordinary', 'lpac', 'ordinary'] as const) {
+      const challenge = crypto.randomUUID()
+      const expected =
+        mode === 'lpac'
+          ? windowsLpacIcmpEchoDenied(probe)
+          : `echo ${address} ${challenge}`
+      assert.equal(await run([probe, mode, challenge]), expected)
+    }
+    console.log(
+      `Windows LPAC ${family} ICMP Echo PASS: ${openApi} ERROR_ACCESS_DENIED (5), both ordinary Job replies verified`,
+    )
+  }
+
+  // 信任编译验收入口核对原生错误、客户端 PID 和载荷，父端回执验证连接计数。
+  assert.deepEqual(JSON.parse(await run(['named-pipe'])), [
+    { mode: 'ordinary', connected: true },
+    { mode: 'lpac', connected: false },
+    { mode: 'ordinary', connected: true },
+  ])
+  console.log(
+    'Windows LPAC named pipe PASS: CreateFileW ERROR_ACCESS_DENIED (5), zero LPAC connections, both ordinary Job payloads verified',
+  )
+  // 编译镜像核对 AF_UNIX 原生拒绝、前后载荷和监听路径收尾。
+  assert.deepEqual(JSON.parse(await run(['unix-socket'])), [
+    { mode: 'ordinary', connected: true },
+    { mode: 'lpac', connected: false },
+    { mode: 'ordinary', connected: true },
+  ])
+  console.log(
+    'Windows LPAC AF_UNIX PASS: connect WSAEACCES (10013), zero LPAC connections, both ordinary Job payloads verified',
+  )
+  // 编译镜像核对同一映射的前后读取、原生打开拒绝及最后句柄关闭后的对象释放。
+  assert.deepEqual(JSON.parse(await run(['named-mapping'])), [
+    { mode: 'ordinary', read: true },
+    { mode: 'lpac', read: false },
+    { mode: 'ordinary', read: true },
+  ])
+  console.log(
+    'Windows LPAC named mapping PASS: OpenFileMappingW ERROR_ACCESS_DENIED (5), both ordinary Job payloads verified, mapping released',
+  )
+  // 编译镜像核对同一实际父 PID，并逐项独立断言 WinSDK 掩码。
+  for (const [probe, name, accessMask] of [
+    ['parent-read-handle', 'PROCESS_VM_READ', 0x0010],
+    ['parent-dup-handle', 'PROCESS_DUP_HANDLE', 0x0040],
+    ['parent-write-handle', 'PROCESS_VM_WRITE', 0x0020],
+    ['parent-vm-operation-handle', 'PROCESS_VM_OPERATION', 0x0008],
+    ['parent-terminate-handle', 'PROCESS_TERMINATE', 0x0001],
+  ] as const) {
+    assert.deepEqual(JSON.parse(await run([probe])), [
+      { mode: 'ordinary', accessMask, closed: true },
+      { mode: 'lpac', accessMask, ...windowsLpacParentHandleDenied },
+      { mode: 'ordinary', accessMask, closed: true },
+    ])
+    console.log(
+      `Windows LPAC ${name} PASS: OpenProcess ERROR_ACCESS_DENIED (5), both ordinary Job handles closed`,
+    )
+  }
+
+  const files = await stageWindowsLpacFileProbe(
+    cwd,
+    join(directory, 'outside-lpac.txt'),
+  )
+  for (const mode of ['ordinary', 'lpac'] as const) {
+    const stdout = await run(['files', mode, ...files.paths])
+    assert.deepEqual(JSON.parse(stdout), files[mode])
+  }
+  console.log(
+    'Windows LPAC file PASS: fixed input read and two native access denials',
+  )
+  for (const mode of ['ordinary', 'lpac'] as const) {
+    const outputs = await stageWindowsLpacOutputProbe(
+      cwd,
+      join(directory, 'outside-lpac-write.txt'),
+    )
+    const stdout = await run(['writes', mode, ...outputs.paths])
+    assert.deepEqual(JSON.parse(stdout), outputs[mode])
+    assert.deepEqual(
+      await Promise.all(outputs.paths.map((path) => Bun.file(path).text())),
+      mode === 'ordinary'
+        ? outputs.paths.map(() => outputs.written)
+        : [outputs.written, ...outputs.original.slice(1)],
+    )
+  }
+  console.log(
+    'Windows LPAC output PASS: fixed output written, two controls denied and preserved',
+  )
+  // 两种模式使用同一编译镜像启动自身并观察原生返回值。
+  for (const mode of ['ordinary', 'lpac'] as const) {
+    const stdout = await run(['process', mode])
+    assert.deepEqual(
+      JSON.parse(stdout),
+      mode === 'ordinary' ? windowsOrdinaryChildResult : windowsLpacChildResult,
+    )
+  }
+  console.log(
+    'Windows LPAC process PASS: ordinary descendant exited, LPAC CreateProcessW denied with 1816',
+  )
+  const previousHits = accepted
+  for (const mode of ['ordinary', 'lpac'] as const) {
+    const files = await stageWindowsLpacCombinedProbe(cwd, directory)
+    const stdout = await run([
+      'combined',
+      mode,
+      listener.url.href,
+      ...files.paths,
+    ])
+    const { pid, loopback, ...evidence } = JSON.parse(stdout)
+    assert(Number.isInteger(pid) && pid > 0)
+    assert.deepEqual(evidence, files[mode].evidence)
+    if (mode === 'ordinary') assert.equal(loopback, 'connected')
+    else assert.match(loopback, /^(EACCES|EPERM)$/)
+    assert.equal(accepted, previousHits + 1)
+    // 独立进程按磁盘字节验证根进程生成结果及对照文件。
+    assert.deepEqual(
+      await Promise.all(files.paths.map((path) => readFile(path))),
+      files[mode].contents.map((text) => Buffer.from(text)),
+    )
+  }
+  console.log(
+    'Windows LPAC combined PASS: one root transformed its input and Windows denied ungranted files, loopback TCP and direct child creation',
   )
 }
 
@@ -202,7 +524,7 @@ async function verifyCompiledAcp(
     clientRequestId: 'compiled-acp',
     input,
   })
-  const wait = AbortSignal.timeout(8000)
+  const wait = AbortSignal.timeout(35_000)
   for (;;) {
     wait.throwIfAborted()
     const { turn } = await client.request('turn/read', {
@@ -246,6 +568,9 @@ async function verifyCompiledAcp(
     ],
   )
   assert.notEqual(evidence[0]?.data, hostPid)
+  const member = readAcpJobMember(`${path}.acp.jsonl`)
+  assert(member && member !== evidence[0]?.data && member !== hostPid)
+  assert.throws(() => process.kill(member, 0), { code: 'ESRCH' })
   return {
     kinds: evidence.map(({ event }) => event),
     configuration: admission.configuration.driver,
@@ -264,6 +589,9 @@ async function verifyHost(artifact: string, composition: C6Composition) {
     const directory = dirname(path)
     const executable = join(directory, basename(artifact))
     await copyFile(resolve(artifact), executable)
+    await verifyCompiledWorkspaceWrite(executable, directory)
+    await verifyCompiledWorkspaceRead(executable, directory)
+    await verifyCompiledLpac(executable, directory)
     const mcpKey = crypto.randomUUID()
     const mcpEvidence: unknown[] = []
     const mcp = createMcpFixtureServer(mcpKey, (name, args) => {
@@ -374,7 +702,8 @@ async function verifyHost(artifact: string, composition: C6Composition) {
     const earlyExit = exited.then(([code]) => {
       throw new Error(`Host 在验收过程中提前退出: ${code}`)
     })
-    const timeout = setTimeout(() => child.kill(), 20000)
+    // 组合验收还启动同一编译 exe 的 ACP 根进程及其 Job 成员。
+    const timeout = setTimeout(() => child.kill(), 60_000)
     const lines = createInterface({ input: child.stdout })
     const output: string[] = []
     lines.on('line', (line) => output.push(line))
@@ -796,7 +1125,7 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       )
       await verifyCompiledNativeIpc(executable, directory)
       console.log(
-        `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, Orchestrator Preset and committed model input, ACP stdio Turn and child exit, Goal with original Job/Turn/Item evidence, Plan confirmation and original Workflow/Job/Turn, durable Interaction answer on original Turn, plugin and Thread diagnostics snapshots, authorized diagnostics and JSONL rollout downloads, approval, outbound MCP, HTTPS expert discovery and task send/get/cancel, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
+        `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, Orchestrator Preset and committed model input, ACP stdio Turn and child exit, NTFS workspace write restriction and native read, Goal with original Job/Turn/Item evidence, Plan confirmation and original Workflow/Job/Turn, durable Interaction answer on original Turn, plugin and Thread diagnostics snapshots, authorized diagnostics and JSONL rollout downloads, approval, outbound MCP, HTTPS expert discovery and task send/get/cancel, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
       )
       return normalizeTranscript(
         {

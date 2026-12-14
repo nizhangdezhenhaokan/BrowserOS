@@ -1,5 +1,22 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: Browser API type definitions require flexible types
 declare namespace chrome.browserOS {
+  /** 用户手势取得已由当前 Host 登记的单文档只读授予。 */
+  function grantHarnessBrowserSnapshot(
+    tabId: number,
+    callback: (grant?: { grantId: string; expiresAt: number }) => void,
+  ): void
+  function chooseHarnessWorkspace(
+    callback: (workspace?: { workspaceId: string }) => void,
+  ): void
+  function revokeHarnessWorkspace(
+    workspaceId: string,
+    callback: (revoked: boolean) => void,
+  ): void
+  function getHarnessConnection(
+    callback: (
+      connection?: import('@browseros/harness-protocol/native/client-connection').NativeClientConnection,
+    ) => void,
+  ): void
   interface TemporaryCredentialRequest {
     requestId: string
     conversationId: string

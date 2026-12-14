@@ -15,6 +15,10 @@
   "exports": {
     "./api": "./src/api.ts",
     "./backends/local": "./src/backends/local.ts",
+    "./backends/windows-job": "./src/backends/windows-job.ts",
+    "./backends/windows-job-appcontainer": "./src/backends/windows-job-appcontainer.ts",
+    "./backends/windows-job-stdio": "./src/backends/windows-job-stdio.ts",
+    "./backends/windows-job-write-restricted": "./src/backends/windows-job-write-restricted.ts",
     "./service": "./src/service.ts"
   }
 }

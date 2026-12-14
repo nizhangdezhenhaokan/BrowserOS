@@ -286,12 +286,14 @@ Core 须保证队列有界、等待期间可取消、当前权限变更会停止
 | `ThreadProjectionCheckpoint` | 有版本的完整公共 Thread/Turn/Item 投影检查点 |
 | `PersistenceReadView` | 同一读取快照中的受控只读仓储 |
 | `PersistenceTransaction` | 同一写事务中的事件追加及类型化仓储写入 |
-| `PersistenceDecision` | 回调显式选择 commit 或 rollback，并返回已物化的业务值 |
+| `PersistenceDecision` | 回调显式选择 commit 或 rollback，并返回已物化的业务值。提交可以附加同步授权检查。 |
 | `PersistenceWriteResult` | 已提交、主动回滚、确认失败或提交结果未知的明确结果 |
 | `HarnessPersistence` | 统一一致读取/写事务入口，管理事务连接及视图生命周期 |
 | `PersistedLocalDelegation` / `LocalDelegationReader` | 私有父调用、原授权版本和实际子执行。按父调用或子执行定位，查询范围同时覆盖父子 Thread |
 
 ### 访问范围与统一事务
+
+`toolInvocations.readTask` 是可选的私有读取端口。按原 Thread 与 Turn 返回最多两条调用快照及核销事实，供消费者判定所需调用是否唯一。结果消费方在同一视图中核对原 Turn 状态和工具注册引用。
 
 PersistenceScope 绑定 hostEpoch、principal、持久化授权 scopeId/policyRevision 和 access。授权关联复用执行上下文的字段类型，但应解析为实际持久记录的访问范围；引用和普通字符串都不能充当凭据。Storage 必须在查询中限定 Profile，并落实获准的 Thread/资源范围，Core/策略服务仍须核对当前权限。hostEpoch 字符串不能代替实际单 Host 写入隔离、锁或租约，旧 owner 必须被拒绝。
 
@@ -336,6 +338,12 @@ Core 计算状态与投影，Storage 在提交前保证事实、Thread/Turn/Item
 ### 接纳、历史与检查点
 
 PersistedTurnAdmission 保存完整已解析 TurnStartParams，包括原请求预算，以及原 created 凭据、固定配置和实际执行身份/父子关联、有效预算、期限、历史授权关联。Core 比较完整请求，不能只比较文本，也不能用最新默认配置重新解释原请求；相同请求返回原凭据，冲突不得覆盖记录。记录与 created Turn、输入所需公共事实及接纳事件同事务存在，在约定重试窗口内不得因清理内存或 Turn 结束而丢失。
+
+可选的 `browserGrantFingerprint` 绑定可信 Browser Turn 的原授予。该字段只承载摘要，用于核对同一请求的原接纳。历史接纳记录可省略此字段。 [持久化端口](src/ports/persistence.ts)
+
+支持最终助手正文点查的后端可实现 `items.lastCompletedAssistant(threadId, turnId)`。视图按原 Thread 和 Turn 返回最后一条已完成的公开助手 Item 标识、序号及正文。调用方在同一授权视图核对业务证据和读水位。 [持久化端口](src/ports/persistence.ts)
+
+存储可实现 `toolApprovals.pendingForTurn`，在当前读视图中按原 Turn、工具和查询时间返回最多两条待决候选。调用方用两条候选检出歧义，并核对原调用及存储中的审批投影。 [持久化端口](src/ports/persistence.ts)
 
 模型尝试须在派发前取得首次提交确认。结算可保留取消后收到的规范回复与用量，监督状态单独表达。结算缺失时保留原请求，派发和计费可能仍未知。读取历史事实时以同一快照的事件水位和当前授权主体归属为界。`modelAttempts.history(threadId, maxRecords, 'effective')` 返回仍生效的检查点及未覆盖记录，二者合计超限时失败。省略第三个参数时按原始记录计数。Core 将这些事实投影为 `ContextHistorySnapshot`。 [SQLite 模型仓储](../storage/README.md#私有模型调用仓储)
 
@@ -757,6 +765,15 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 观察适配器、工具注册、领域实现、内部任务/子委派与 Job/Workflow 来源按对应 owner 的真实消费点扩展。本包没有剩余空占位，也不按目录完整度推导运行时已完成；后续接口变更继续补正文、消费者、窄导出和记录。
 
 ## 变更记录
+
+- 2026-12-08 持久化事务决定支持可选的同步提交检查。返回回滚值会撤销暂存写入，SQLite 用例核对真实事务和回滚结果。 [持久化端口](src/ports/persistence.ts) · [事务测试](../storage/tests/unit-of-work.test.ts)
+
+- 2026-12-08 增加可选的按 Turn 查询待决审批端口，SQLite 静态和 Cordis 联调使用同一实现。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-07 可信 Browser Turn 的私有接纳记录可保存原授予摘要，静态和 Cordis 使用同一 SQLite 核对。 [双装配联调](../storage/tests/integration/native-browser-turn-admission-sqlite.test.ts)
+- 2026-12-08 受控读视图增加原 Turn 最终助手 Item 的可选点查，供签名 Browser 摘要读取。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-05 私有读视图可按原 Thread 和 Turn 读取固定工具任务的结果候选及核销事实，最多两条用于检出歧义。共享 `./text/utf8-prefix` 供进程输出和结果预览保留 UTF-8 边界。 [读取端口](src/ports/persistence.ts) · [复用函数](src/text/utf8-prefix.ts)
 
 - 2026-12-03 增加 Plan 持久化视图及确认关联契约。 [Plan](../plan/README.md)
 

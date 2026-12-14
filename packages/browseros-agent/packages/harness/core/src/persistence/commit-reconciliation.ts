@@ -134,12 +134,21 @@ function capturePending(input: TurnAdmissionPending): TurnAdmissionPending {
     'request',
     'proposedExecution',
     ...(value.toolTaskFingerprint === undefined ? [] : ['toolTaskFingerprint']),
+    ...(value.browserGrantFingerprint === undefined
+      ? []
+      : ['browserGrantFingerprint']),
   ])
   if (
     value.toolTaskFingerprint !== undefined &&
     !/^[a-f0-9]{64}$/.test(value.toolTaskFingerprint)
   )
     throw new Error('工具任务核对摘要无效')
+  if (
+    value.browserGrantFingerprint !== undefined &&
+    (value.toolTaskFingerprint !== undefined ||
+      !/^[a-f0-9]{64}$/.test(value.browserGrantFingerprint))
+  )
+    throw new Error('Browser Tab 核对摘要无效')
   keys(value.principal, ['profileId', 'subjectId'])
   keys(value.proposedExecution, ['threadId', 'turnId', 'agentInstanceId'])
   identity(value.hostEpoch)
@@ -212,12 +221,23 @@ function captureAdmission(
     'configuration',
     'context',
     ...(value.toolTaskFingerprint === undefined ? [] : ['toolTaskFingerprint']),
+    ...(value.browserGrantFingerprint === undefined
+      ? []
+      : ['browserGrantFingerprint']),
   ])
   if (
     (value.configuration.driver.kind === 'tool-task') !==
     (value.toolTaskFingerprint !== undefined)
   )
     throw new Error('工具任务接纳记录的来源无效')
+  if (
+    value.browserGrantFingerprint !== undefined &&
+    (value.configuration.driver.kind !== 'native-loop' ||
+      value.configuration.agent.agentDefinitionId !== 'orchestrator' ||
+      value.context.lineage.type !== 'root' ||
+      !/^[a-f0-9]{64}$/.test(value.browserGrantFingerprint))
+  )
+    throw new Error('Browser Tab 接纳记录的来源无效')
   keys(value.context, [
     'hostEpoch',
     'principal',
@@ -506,7 +526,12 @@ export function createCommitReconciliation(
           await verifyAdmissionDelegations(view, admission, checkQuery)
           if (
             !same(admission.request, pending.request) ||
-            admission.toolTaskFingerprint !== pending.toolTaskFingerprint
+            admission.toolTaskFingerprint !== pending.toolTaskFingerprint ||
+            admission.browserGrantFingerprint !==
+              pending.browserGrantFingerprint ||
+            (pending.browserGrantFingerprint !== undefined &&
+              admission.context.principal.subjectId !==
+                pending.principal.subjectId)
           )
             return complete({
               status: 'conflict',

@@ -2426,7 +2426,559 @@ Windows Chromium 用 `--harness-native-host` 选择编译验收 exe。原 launch
 
 Windows x64 上，`bun run test:harness:composition:windows` 通过。静态产物写入 414 个模块，其中 Cordis 为 0，Cordis 产物写入 438 个模块，其中 Cordis 为 8。两种 exe 都在真实 stdout 阻塞时按期限退出并释放 SQLite owner。用本地 Chromium GN 编译及链接参数重链包含本片代码的 `chrome.dll`，再通过真实浏览器各运行一次静态和 Cordis Host。两次均核对握手与健康回执的 epoch，完整排空 131,099 字节的 stderr，校验 stdout，记录原进程 EOF 退出码 0，并由独立 SQLite 后继 owner 接管。协议、事件和投影版本为 1，迁移为 23。 [C6](packages/harness/storage/tests/acceptance/verify-host.ts) · [Chromium 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
 
+**2026-12-04 PR-15 首片。** Windows Native Host 在私有 IPC v1 可协商 `browser-snapshot-v1`。Chromium 可信调用方显式选择普通 Profile、Tab 和主体。Gateway 在一次 Host 启动代次固定 Profile 的原生令牌和逻辑标识，按当前主文档的 `WeakDocumentPtr` 签发限时只读授予。快照使用 Chromium 的 AX 树组合器和仅主文档策略，只提取 role/name。原授予失效时丢弃本次正文。 [私有契约](packages/harness/protocol/src/native/browser-gateway.ts) · [Chromium Gateway 补丁](../browseros/chromium_patches/chrome/browser/browseros/server/browseros_server_manager.cc) · [主文档补丁](../browseros/chromium_patches/content/browser/web_contents/web_contents_impl.cc)
+
+Host 继续使用 Orchestrator 的 `delegate_agent`、原审批、Browser 子 Turn、`ScopeRegistry` 和 SQLite 工具账本。Chromium 进入 AX 操作后报告原 `invocationId`，最终回执由 AX 回调退出产生。发出后丢失进入回执记录 `indeterminate/unknown`，进入后丢失退出回执记录 `indeterminate/dispatched`。取消沿同一调用传递，断线零重派。协议、事件和投影版本为 1，SQLite 迁移为 23。 [SQLite 联调](packages/harness/storage/tests/integration/native-browser-gateway-sqlite.test.ts) · [上游复用与哈希](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows x64 使用原 GN 参数编译改动的 C++ 对象并重链 `chrome.dll`。真实 Chromium 分别启动静态及 Cordis 编译 Host，每种装配通过 v1 健康探针及六项原生场景。实际 AX 正文只取获准主文档，排除同源 iframe。跨 Profile 与换文档零快照派发，在途撤权和超限零正文，断线只留下原调用。14 次均核对 stderr 完整排空、stdout 协议、原进程 EOF 退出码 0 和 SQLite 后继 owner 接管。 [Chromium 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [Launcher 测试补丁](../browseros/chromium_patches/chrome/browser/browseros/server/server_process_launcher_unittest.cc)
+
+`bun run test:harness` 通过 28 个包类型检查和 151 个文件的 4,063 项测试。Windows C6 静态产物为 421 个模块，其中 Cordis 为 0，Cordis 产物为 445 个模块，其中 Cordis 为 8。Launcher 测试 3 项和 CI 套件映射 18 项通过。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [CI 映射](ci/affected-suites.test.ts)
+
+**2026-12-04 PR-15 第二片。** 可信 Chromium 调用方经 `StartNativeHostForProfile()` 在启动前提供选定的普通 Profile 和认证主体。manager 在 UI 序列观察该 Profile 并持有其原生令牌，launcher 从该 Profile 路径打开 `.browseros/harness-native.sqlite`。启动参数、私有 v1 握手和每份 Tab 授予核对同一对 `profileId`、`subjectId`。Host 的 SQLite 范围先核对启动主体，再由原 Storage 解析器授权。Profile 销毁时，Chromium 撤回原授予并关闭该代管道，Host 经原 shutdown 排空执行与释放 writer owner。纯健康探针使用原 v1 启动参数和消息。 [Chromium Profile 绑定](../browseros/chromium_patches/chrome/browser/browseros/server/native_profile_binding.cc) · [私有主体 Schema](packages/harness/protocol/src/native/profile-binding.ts) · [Host 接线](apps/server/src/harness/native-host.ts)
+
+静态与 Cordis 的 7 项启动绑定测试核对握手、错误主体授予、SQLite 授权和拒绝前置。Windows 使用本地 GN 参数重新编译并重链 Chromium，16 次实进程验收均通过。两种装配各验证一个独立普通 Profile 的真实卸载通知，以及浏览器仍运行时原 Host 的 EOF 退出和 SQLite writer 交接。原单 Tab 快照、跨 Profile 拒绝、换文档、在途撤权、超限、断线和 v1 健康探针继续通过。应用协议、私有 IPC、事件和投影版本为 1，SQLite 迁移为 23。 [实进程验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [双装配绑定测试](packages/harness/storage/tests/integration/native-profile-binding-sqlite.test.ts) · [上游复用台账](vendor/deepseek-harness/UPSTREAM.json)
+
+`bun run test:harness` 通过 28 个包类型检查和 152 个文件的 4,070 项测试。Windows C6 静态产物为 422 个模块，其中 Cordis 为 0，Cordis 产物为 446 个模块，其中 Cordis 为 8。Launcher 4 项和 CI 套件映射 18 项通过。累计 12 份 Chromium 补丁正向应用后复现实测源码。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [CI 映射](ci/affected-suites.test.ts)
+
+**2026-12-05 PR-15 第三片。** 已绑定 Profile 的 Windows Native Host 可由可信装配启用 Harness WebSocket。私有 stdio 和 loopback Client 共用一个 Boot、`hostEpoch` 及 SQLite writer owner。WebSocket 升级和 HTTP 下载都核对启动主体。Client 断线后仍可接续原 Turn，Chromium 关闭私有管道时 Host 一并释放监听端口与 SQLite。应用、私有协议、事件和投影沿用版本 1，SQLite 迁移为 23。 [双入口接线](apps/server/src/harness/native-control-plane.ts) · [SQLite 联调](packages/harness/storage/tests/integration/native-control-plane-sqlite.test.ts)
+
+Windows 静态和 Cordis 编译 Host 各运行 9 个真实 Chromium 场景。新增场景由正式 Client 提交 Turn、在审批点断线并重连、批准原调用，再从公开事件核对父子 Turn 和快照 `invocationId`。同一个快照在 SQLite 与 Chromium 各有一份派发证据，返回获准主文档的 AX 内容。两种装配均通过错误主体拒绝、端口冲突回滚、EOF 后端口重绑和 writer 接管。扩展的生产凭据签发和端点发现留待产品装配。 [实进程脚本](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [上游复用台账](vendor/deepseek-harness/UPSTREAM.json)
+
+`bun run test:harness` 通过 28 个包的类型检查及全量测试，新增双入口 SQLite 用例 5 项。Windows C6、两个编译产物的 launcher 各 4 项、CI 套件映射 18 项和改动范围 Biome 均通过。Server 包单独类型检查仍报告 Browser 与 Workflow 模块中既有的 4 处 `TS7030`。
+
+**2026-12-05 PR-15 第四片。** 受信任的内置扩展通过 `chrome.browserOS.getHarnessConnection()` 从当前 Profile 的 Native Host 获取实绑端点及短期连接票。Chromium 核验扩展安装来源和 Profile，按请求 ID 和进程代次接收回执。Host 保留待兑付票摘要，15 秒内仅允许一次 WebSocket 升级。Client 连接和重连重新取票，确认初始化前核验 `hostEpoch`。沿用应用协议、私有 IPC、事件和投影版本 1，SQLite 迁移 23。 [私有契约](packages/harness/protocol/src/native/client-connection.ts) · [Host 票务](apps/server/src/harness/native-client-ticket.ts)
+
+静态和 Cordis 编译 Host 均用真实 Chromium 及该构建配套的签名 CRX 验证取票、重放拒绝、正式 Client 重连及 `health/ping`，扩展 CSP 保持启用。独立源树的签名验收扩展 ID 与产品提交补丁使用的 GensideAI ID 由各自装配确定。 [实进程脚本](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [上游复用台账](vendor/deepseek-harness/UPSTREAM.json)
+
+双装配真实 Chromium 20 个场景、Windows C6、Launcher 每个产物 4 项、CI 映射 18 项和扩展包类型检查均通过。全量 Harness 通过 28 个包的类型检查和 153 个文件中的 4,079 项测试。10 份 Chromium 补丁通过正向应用检查。Server 包单独类型检查仍报告既有的 4 处 `TS7030`。
+
+**2026-12-05 PR-15 第五片。** 新增 Windows x64 的 `harness-native-host.exe`。Chromium 可信调用方通过 `StartNativeHostForProfile()` 指定普通 Profile、主体和独立可执行文件。manager 将该构建签名扩展的 ID 连同原启动绑定交给 Host。私有管道泵在仅协商 Client 能力时也会发送取票请求。Host 使用静态 Boot、私有 IPC v1 和 SQLite 迁移 23。 [产品入口](apps/server/src/harness/native-product-entry.ts) · [Chromium 启动补丁](../browseros/chromium_patches/chrome/browser/browseros/server/server_process_launcher_win.cc)
+
+签名扩展使用一次性票连接和重连。产品装配开放初始化、健康查询和同 Profile 的 Thread 列表及读取，执行驱动集合为空。遇到仍持有写资格的旧 owner 或待恢复的非终态 Turn，启动拒绝并保留原记录。安装与默认切换属于 PR-18。 [装配策略](apps/server/src/harness/native-product-bootstrap.ts) · [复用台账](vendor/deepseek-harness/UPSTREAM.json) · [Windows 产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+真实 Chromium 和本构建配套签名扩展验证了一次性票重放拒绝、重连、读取持久 Thread、跨 Profile 查询与写操作拒绝。关闭浏览器后，Host 经原私有管道 EOF 以 0 退出，端口可重绑，SQLite owner 可由后继接管。编译图确认产物中有 239 个模块，Cordis 模块为 0。 [扩展验收](packages/harness/storage/tests/acceptance/native-extension-page.ts) · [编译图核对](packages/harness/storage/tests/acceptance/verify-host-graph.ts)
+
+静态和 Cordis C6 通过编译验收及修正后 Chromium 的原 20 个场景。全量 Harness 通过 28 个包的类型检查和 153 个测试文件。扩展包类型检查、18 项 CI 套件映射和本片 6 份 Chromium 补丁的应用检查通过。Server 包单独类型检查仍报告既有的 4 处 `TS7030`。
+
+**2026-12-05 PR-15 第六片。** Windows x64 的可信 Host 可经原 `SubprocessService.execute()` 为已授权的固定命令选用 Job 后端。通过 `CreateProcessW` 的 Job 属性在创建时确立进程树归属，受管根进程在归属后才运行。原调用在取消、撤权、期限或根进程正常退出时统一收尾，核对根与成员的真实退出及双管道排空后再释放原租约。Host 硬退出时通过 Job 最后句柄回收。该后端声明 `trusted-local`，`required` 在实际 I/O 前拒绝。 [Windows Job 后端](packages/harness/subprocess/src/backends/windows-job.ts) · [Win32 绑定](packages/harness/subprocess/src/backends/windows-job-ffi.ts)
+
+真实 Windows 进程验收覆盖正常根退出后仍运行的两代后代、在途取消、内核拒绝 Job 归属时零启动、宿主硬退出、原始 argv 与双管道限额，以及独立 Bun 编译 exe。静态与 Cordis 用同一 SQLite 经原 Executor 检查在途撤权、`required` 拒绝、限时 shutdown 和写入资格交接。 [编译与进程专项](packages/harness/subprocess/tests/windows-job.test.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts) · [复用台账](vendor/deepseek-harness/UPSTREAM.json)
+
+全量 Harness 通过 28 个包的类型检查及 154 个文件的 4,091 项测试。Windows SDK x64 ABI、双装配 C6、18 项 CI 套件映射及第五片真实 Chromium 产品入口复验均通过。
+
+**2026-12-05 PR-15 第七片。** Windows x64 单轮 ACP 可经原 `SubprocessService.openStdio()` 选用 Job owner。Job 创建时绑定，父端保留异步 stdin 写入、受背压的协议 stdout 和限量 stderr。撤权时取消在途原写入并等实际完成，空闲写端可在宽限内向原会话发送取消及 EOF。宽限到期独立推进回收，根及 Job 成员退出并且管道收尾后才释放租约。应用协议、私有协议、投影仍为版本 1，SQLite 迁移 23。 [stdio 后端](packages/harness/subprocess/src/backends/windows-job-stdio.ts) · [ACP 联调](packages/harness/storage/tests/integration/acp-driver-sqlite.test.ts) · [复用台账](vendor/deepseek-harness/UPSTREAM.json)
+
+4 项真实 Win32 管道测试覆盖异步写入、EOF 后输出交付、阻塞写入取消与 stdout 背压。8 项真实 SQLite 联调覆盖静态和 Cordis 装配下的原会话撤权、关闭后写入资格交接、硬退出后零重派与 `required` 隔离拒绝。静态和 Cordis 编译 Host 均通过 C6，验收确认 ACP 根进程及 Job 后代实际退出。全量 Harness 通过 28 个包的类型检查和 155 个文件的 4,103 项测试。Windows SDK x64 ABI、18 项 CI 套件映射及改动范围 Biome 均通过。
+
+**2026-12-05 PR-15 第八片。** Windows x64 单次受管命令可经原 `SubprocessService.execute()` 显式选择 NTFS 工作区写入约束。Host 为固定命令指定独立空目录。后端用原目录句柄授予本次 SID，携 `WRITE_RESTRICTED` 令牌在进程创建时绑定原 Job。原根进程、成员与两路管道收尾后撤回本次目录 ACE。原授权仍为 `trusted-local`，`required` 在实际启动前拒绝。应用与私有协议、事件及投影仍为 1，SQLite 迁移 23。 [写入后端](packages/harness/subprocess/src/backends/windows-job-write-restricted.ts) · [上游及改动](vendor/deepseek-harness/UPSTREAM.json)
+
+3 项原生进程测试覆盖普通与受限令牌写入对照、根与后代实际退出、子文件继承 ACE 撤回、重解析路径拒绝及启动失败回收。6 项真实 SQLite 联调覆盖静态与 Cordis 的撤权、同请求零重派、关闭后 writer 接管及 `required` 零启动。两套 C6 编译 Host 的真实写入对照通过，静态产物含 0 个 Cordis 模块。全量 Harness 通过 28 个包的类型检查及 156 个文件的 4,112 项测试。Windows SDK x64 ABI、18 项 CI 映射及改动范围 Biome 均通过。 [Windows 专项](packages/harness/subprocess/tests/windows-job-write-restricted.test.ts) · [SQLite 联调](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts) · [C6](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+**2026-12-05 PR-15 第九片。** Windows x64 可信 Host 可为现有 `workspace_read_text` 选择本地 NTFS 原生读取后端。工作区授予绑定原卷序号和目录文件 ID，目标按已核对根句柄相对打开，内核拒绝重解析点。后端按原文件句柄读取有界 UTF-8，核对目录项与文件版本，撤权后丢弃正文并等待 I/O 和句柄收尾。原授权为 `trusted-local`，`required` 在读取前拒绝。沿用应用与私有协议、事件及投影版本 1 和 SQLite 迁移 23。 [文件后端](packages/harness/fs/src/backends/windows-read.ts) · [共用 Win32 打开](packages/harness/sandbox/src/backends/windows-no-reparse.ts) · [复用记录](vendor/deepseek-harness/UPSTREAM.json)
+
+4 项真实 NTFS 专项验证有界读取、重解析点拒绝、并发写句柄冲突和根及目标替换。静态与 Cordis 新增 16 项真实 SQLite 联调，验证原授权、撤权和取消后的正文丢弃、目录句柄关闭及按原 `invocationId` 交接 writer。两套 C6 编译产物通过原生读取、junction 拒绝和 NTFS 写入约束回归。全量 Harness 通过 28 个包的类型检查和 157 个文件中的 4,132 项测试。Windows SDK x64 ABI、18 项 CI 映射及改动范围 Biome 均通过。 [Windows 专项](packages/harness/fs/tests/windows-read.test.ts) · [SQLite 联调](packages/harness/storage/tests/integration/workspace-read-sqlite.test.ts) · [C6](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+**2026-12-05 PR-15 第十片。** Windows 单 Profile 产品 Host 增加原生工作区授予。Chromium 受信扩展凭用户手势打开系统文件夹选择器，按当前 Profile 和 Host 代次发送所选目录与文件身份。Host 核对同一个原生 NTFS 根句柄后才发布不透明引用，以原主体和授权范围登记一份只读授予。替换失败或取消保留原授予，成功替换、显式撤销和私有管道关闭撤回旧授予。应用协议、私有 IPC、事件及投影沿用版本 1，SQLite 迁移 23。 [私有契约](packages/harness/protocol/src/native/workspace-grant.ts) · [产品授予](apps/server/src/harness/native-workspace.ts) · [真实 SQLite 联调](packages/harness/storage/tests/integration/native-workspace-grant-sqlite.test.ts) · [复用台账](vendor/deepseek-harness/UPSTREAM.json)
+
+静态与 Cordis 用真实 SQLite 和本地 NTFS 验证跨 Profile、旧代、同名目录替换、撤权和 EOF 后 writer 交接。新增的关闭中授予用例确认晚到候选会被撤回。Chromium 管理器、扩展 API 和生成注册表通过定向编译，真实 launcher 与编译产品 Host 验证目录身份、拒绝与撤权回执和 EOF 退出。静态与 Cordis 的 C6 和 18 项 CI 映射通过。全量回归覆盖 28 个包的类型检查、158 个文件和 4,135 项测试，其中两个超时文件单独复跑通过。整浏览器的交互式目录弹窗尚未实测。
+
+**2026-12-05 PR-15 第十一片。** Windows 单 Profile 产品 Host 的可信进程内入口可针对当前工作区授予提交一次 `workspace_read_text` ToolTask。原接纳摘要固定工作区、路径和精确工具版本，原权限与资源注册贯穿接纳、派发、已打开句柄的读取及 SQLite 结算。撤权或取消期间保留原执行，等文件句柄关闭后丢弃未交付的正文。Host 收到 EOF 后等待原调用退出再交接 writer。公开线程读取沿用原连接授权。应用协议、私有 IPC、事件及投影版本 1，SQLite 迁移 23。 [可信入口](apps/server/src/harness/native-workspace-task.ts) · [产品装配](apps/server/src/harness/native-product-bootstrap.ts) · [真实 SQLite 联调](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts) · [复用台账](vendor/deepseek-harness/UPSTREAM.json)
+
+静态和 Cordis 的 6 项产品联调覆盖错 Profile 零派发、公开连接拒绝启动、同授予重试、替换冲突、干净重启后的原凭据，以及撤权和中断时的真实文件句柄退出。编译的可信 Host 调用方通过 NTFS 读取、原凭据重试、SQLite 原调用结算和 EOF 写入资格交接。独立产品的启动和 stdio 验收、真实 Chromium launcher、静态与 Cordis 的 C6、18 项 CI 映射均通过。 全量 Harness 通过 28 个包的类型检查及 159 个测试文件的回归。
+
+**2026-12-05 PR-15 第十二片。** Windows 签名扩展可在「设置 → 工具与技能」选择目录并提交单次工作区只读 ToolTask。一次性票兑换成功后，产品 Host 仅向该 WebSocket 借出原固定读取入口。扩展用 `workspace/read/thread/create` 和 `workspace/read/start` 提交请求，再用 `turn/read` 与 `turn/interrupt` 跟踪和取消原 Turn。断线后，同一 Thread、请求键、工作区授予及路径返回原回执。正文仅留在原 SQLite 工具账本。应用协议、私有 IPC、事件、投影版本均为 1，SQLite 迁移为 23。 [扩展入口](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [协议](packages/harness/protocol/src/app/workspace-read.ts) · [票据门禁](apps/server/src/harness/websocket.ts)
+
+Static 和 Cordis 双装配的真实 SQLite 回归覆盖同主体普通连接拒绝、票据重放、Win32 句柄进入后丢弃回执、换票查询、精确取消及撤权后原回执重查。独立 Windows 产品 Host 通过成功读取、跨 Profile 拒绝、单次账本派发、EOF 后端口和 writer 接管。复用已适配的 DeepSeek 等待表及原 ToolTask。Codex 的连接回执与精确取消用作行为参考。 [真实 SQLite 联调](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts) · [编译验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+重链独立 Chromium 验收构建并运行其随附签名扩展。通过真实 Windows 目录选择、原生 NTFS 读取、重连换票、原接纳回执、完成状态、SQLite 中唯一的工具派发，以及浏览器关闭后原进程、端口和 SQLite writer 交接。扩展探针复用产品 Client 适配器。全量 Harness 通过 28 个包的类型检查及 159 个文件的 4,154 项测试。C6 双装配、Chromium launcher、扩展开发构建和 18 项 CI 映射均通过。 [签名扩展探针](packages/harness/storage/tests/acceptance/native-extension-page.ts) · [真实 Chromium 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+**2026-12-05 PR-15 第十三片。** 「工作区只读任务」的完成态提供「查看结果」。`workspace/read/result` 以原 Thread 和 Turn 查询 SQLite 已提交结算，只向已兑换签名扩展票的连接交付最多 8 KiB 的纯文本预览。原工作区授予在快照读取后和 WebSocket 发送首帧前均受复核。字节计量保留 BOM 与换行，并准确报告截断量。应用协议沿用版本 1，SQLite 迁移为 23。 [扩展入口](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [Boot 查询](packages/harness/boot/src/factories/workspace-read-result.ts) · [协议](packages/harness/protocol/src/app/workspace-read.ts)
+
+Static 和 Cordis 使用真实 SQLite、WebSocket 和 Win32 文件后端验证换票、文件改写后重查原结算、撤权竞态和唯一派发。使用重链 Chromium 随附的签名扩展和正式 Client 适配器验证真实选择器、预览、换票重查与 EOF 接管。DeepSeek 已提取的 UTF-8 前缀函数由进程与预览共用，Codex 的持久 Turn 精确定位作为行为参考。 [双装配](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts) · [签名扩展探针](packages/harness/storage/tests/acceptance/native-extension-page.ts) · [复用台账](vendor/deepseek-harness/UPSTREAM.json)
+
+全量 Harness 通过 28 个包的类型检查和 159 个文件的 4,163 项测试。Windows C6 双装配、独立产品、Chromium launcher、扩展类型检查及开发构建、18 项 CI 映射通过。Server 独立类型检查仍报告 Browser 和 Workflow 的 4 处 `TS7030`。改动范围内的 Biome 检查退出码为 0，并报告 Bootstrap 的一处复杂度告警。
+
+**2026-12-05 PR-15 第十四片。** 「工作区只读任务」由用户点击撤销卡片持有的授予。扩展立即清除已展示的预览并放弃在途预览等待。Chromium 对原授予返回成功或失效，回执未确认时允许重试同一 ID。原 Turn 查询与原接纳回执继续可用，撤销后的旧授予无法接纳新任务或查询旧预览。应用协议版本 1、SQLite 迁移 23。 [扩展卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [Chromium 适配器](apps/app/lib/browseros/harness-workspace-task.ts)
+
+双装配 SQLite 测试覆盖待发送预览被拒、旧授予重复撤销保留后继授予、原接纳回执和唯一派发、原文件句柄关闭后才交接 SQLite writer。复用 BrowserOS 已适配的 DeepSeek 请求等待清理及原生授予和 ToolTask。Codex 的精确身份匹配和原 owner 退出用作行为参考。 [双装配测试](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts) · [来源账本](vendor/deepseek-harness/UPSTREAM.json)
+
+真实 Chromium 和随附签名扩展使用正式适配器，验证真实目录选择、页面激活失效后的撤销拒绝、用户手势撤销成功和重复撤销的旧授予回执。撤权后换票读取原 Turn、核对原接纳回执，原预览查询返回 `STALE_RESOURCE`。浏览器正常关闭，Host 退出并交接 SQLite owner。 [签名扩展验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+本片全量 Harness 通过 28 个包的类型检查及 159 个文件的 4,163 项测试。Windows C6 双装配、Chromium launcher、扩展类型检查和开发构建、8 项扩展测试及 18 项 CI 映射均通过。
+
+**2026-12-05 PR-15 第十五片。** 重开设置页后，签名扩展通过新连接查询当前 Host 代的工作区授予。应用协议方法 `workspace/read/grant/current` 省略参数，返回 UUID 或 `null`。从既有 Native Host 授予所有者读取，沿用签名票和 WebSocket 首帧门禁。卡片恢复授予后使用原 Chromium 手势入口撤销。页面卸载或本地操作替代查询时丢弃其迟到结果。应用协议版本 1、SQLite 迁移 23。 [当前授予契约](packages/harness/protocol/src/app/workspace-read.ts) · [设置卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+Static 和 Cordis 的 SQLite 联调覆盖同 Profile 普通凭据拒绝、跨 Profile 票拒绝、授予替换、撤销及同 Profile 新代空状态，查询期间工具账本保持为空。沿用已适配的 DeepSeek Client 等待清理，参考其迟到查询测试和 Codex 的运行时状态投影。 [SQLite 联调](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+真实 Chromium 使用随附签名扩展选择工作区。重载扩展页面后，用正式卡片查询并撤销原授予，复核当前授予为空、原预览失效与原回执保留。签名扩展直接撤销仍要求用户手势。浏览器关闭后已确认原 Host EOF 退出和 SQLite owner 交接。 [签名扩展验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+本片全量 Harness 通过 28 个包的类型检查及 159 个文件的 4,173 项测试。Windows C6 双装配、Chromium 产品 launcher、扩展类型检查及开发构建、11 项扩展测试和 18 项 CI 映射均通过。
+
+**2026-12-05 PR-15 第十六片。** 扩展用 Chromium 会话存储保留最近一条已确认接纳回执，重开设置页后可点击「查看上次读取」。扩展先核对签名连接的 Profile、主体和 Host 代，再通过 `turn/read` 校验原 Thread、Turn 和接纳序号并展示实际状态。恢复后的轮询及显式取消沿用同一绑定。会话存储故障只影响重开接续，当前页仍可查看已接纳任务。应用协议版本 1、SQLite 迁移 23。 [回执存储](apps/app/lib/browseros/harness-workspace-receipt.ts) · [设置卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+Static 和 Cordis 联调通过原回执定位在途 Win32 读取，换票后的观察阶段保持单次工具派发。显式取消和撤权后继续查询原 Turn 的终态。直接沿用项目的 WXT 会话存储及 Harness Client，参考 DeepSeek 的重新校验和 Codex 的精确历史查询。 [SQLite 联调](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts) · [复用记录](vendor/deepseek-harness/UPSTREAM.json)
+
+真实 Chromium 关闭原签名扩展标签页后打开新页，核对原授予并撤权。正式卡片点击「查看上次读取」只发出一次精确的 `turn/read`，显示原 Turn 的完成状态。原任务在 SQLite 中保留唯一派发证据，浏览器关闭后 Host 正常 EOF 退出并交接 SQLite owner。 [签名扩展验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+本片全量 Harness 通过 28 个包的类型检查及 159 个文件的 4,175 项测试。Windows C6 双装配、Chromium 产品 launcher、扩展类型检查和开发构建、18 项 CI 映射均通过。
+
+扩展全量测试通过 86 个文件中的 82 个。另四个文件单独运行也可复现失败，涉及中文产品文案的英文断言、Windows 文件 URL 路径和 WXT 配置解析。本片涉及的 26 项扩展测试全部通过。
+
+**2026-12-05 PR-15 第十七片。** 签名扩展在当前设置页保留未确认任务的原 Thread、请求键、工作区授予和相对路径。点击「核对原回执」通过 `workspace/read/admission` 读取当前授权 SQLite 视图。匹配时接续原 Turn 并保存确认回执，查空时保留原请求供再次核对。同键变更路径或授予会冲突。用户仍可在原授予有效时显式重试。应用协议版本 1、SQLite 迁移 23。 [设置卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [只读查询工厂](packages/harness/boot/src/factories/workspace-read-admission.ts)
+
+Static 和 Cordis 的真实 SQLite 联调覆盖提交前查空、提交后丢失回执换票核对、同 Profile 普通凭据拒绝、输入冲突及撤权后核对原回执。两种装配均验证只读查询没有新增 Turn 或派发。沿用已适配的 DeepSeek RPC 等待和断连清理，复用项目的根 ToolTask 指纹比较与原 SQLite 接纳仓储。Codex 的独立幂等键查询提供只读事务参考。 [双装配联调](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts) · [来源与改动台账](vendor/deepseek-harness/UPSTREAM.json)
+
+真实 Chromium 与重新编译的产品 Host 验证签名扩展换票找回已提交回执。验收夹具截断另一次提交的发送，核对正式设置卡片随后只发送一次只读查询。当前 Profile 的普通 Thread 及跨 Profile Thread 都无法用于工作区回执查询。关闭 Chromium 后确认 Host EOF 退出及 SQLite owner 交接。 [签名扩展验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+本片全量 Harness 通过 28 个包的类型检查和 159 个文件中的 4,182 项测试。Windows C6 双装配、Chromium 产品 launcher、扩展类型检查和开发构建、29 项扩展定向测试及 18 项 CI 映射均通过。
+
+**2026-12-05 PR-15 第十八片。** Windows 签名扩展提交前在 WXT 会话存储中保留最近一条待核对请求，绑定 Profile、主体和 Host 代。「核对上次未确认的读取」换票后按完整原请求查询接纳，取得回执再核对原 Thread、Turn 和接纳序号。查询为空时保留待核对记录。确认回执保存成功后只清理匹配的原记录。同源 Web Locks 串行化设置页之间的保存与清理，故障时仍保留当前页追踪。应用协议版本 1、SQLite 迁移 23。 [待核对存储](apps/app/lib/browseros/harness-workspace-pending-admission.ts) · [正式查询入口](apps/app/lib/browseros/harness-workspace-task.ts)
+
+复用已适配的 DeepSeek RPC 等待清理、现有签名连接绑定及原 SQLite 接纳查询。DeepSeek 新客户端验证会话选择提供恢复行为参考，Codex 按同一消息 ID 释放待确认输入提供清理条件。 [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+真实 Chromium 由验收夹具分别截住提交帧和 Host 已生成的接纳回执。两次关闭并重开签名扩展标签页后，正式卡片分别发送一次原接纳查询，取得回执时再查询原 Turn。SQLite 核对未发送请求为零 Turn、已接纳请求只有原工具派发。转为已确认回执后再重开并撤销授予，仍能查看原终态。浏览器关闭后确认 Host EOF 退出及 SQLite owner 交接。 [真实 Chromium 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+本片全量 Harness 通过 28 个包的类型检查及 159 个文件的 4,182 项测试。Windows C6 双装配、Chromium 产品 launcher、扩展类型检查和开发构建、42 项扩展定向测试及 18 项 CI 映射均通过。
+
+**2026-12-05 PR-15 第十九片。** Windows 签名扩展的确认回执保存原工作区授予 ID。通过「查看上次读取」或「核对上次未确认的读取」恢复已完成 Turn 后，原授予仍有效时可以手动预览。Client 换票后重新核对原 Profile、主体和 Host 代，并核对返回的 Thread 和 Turn。旧格式回执继续支持状态恢复和显式取消。预览沿用原 SQLite 结算、8 KiB UTF-8 前缀及发送首帧前的 Host 授权检查。应用协议版本 1，SQLite 迁移 23。 [设置入口](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [Client 查询](apps/app/lib/browseros/harness-workspace-task.ts)
+
+真实 Chromium 从两条恢复入口逐条发送一次预览 RPC。测试原文件改写后仍显示原结算，撤权后丢弃已到达的迟到响应，同目录重授后原终态仍可读而原预览失效。独立 SQLite 连接核对原读取只派发一次，浏览器关闭后确认 Host EOF 退出和 writer 交接。本片沿用从 DeepSeek 提取的 UTF-8 截断函数，参考 DeepSeek 历史读结果展示与 Codex 按原 Turn 查询持久 Item。 [真实 Chromium 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+本片全量 Harness 通过 28 个包的类型检查及 159 个文件的 4,182 项测试。Windows C6 双装配、Chromium 产品 launcher、扩展类型检查和开发构建、52 项扩展定向测试及 18 项 CI 映射均通过。
+
+**2026-12-06 PR-15 第二十片。** 原生目录选择获准或显式撤销确认后，Windows 签名扩展通过 WXT 会话存储向同一 Profile 的其他设置页发布变化提示。提示只含页面来源和随机变更 ID。接收页先清除旧预览和在途等待，再通过签名连接查询本代 Host 授予。设置页先监听再查询，新的提示取消旧授权查询，本页操作在途时在原生回执后刷新。应用协议版本 1、SQLite 迁移 23。 [跨页提示](apps/app/lib/browseros/harness-workspace-grant-invalidation.ts) · [设置卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx)
+
+真实 Chromium 使用发起设置页和两个接收页。发起页以原生手势更换同一目录，再撤销后继授予。两个接收页分别核对已显示的正文被清理、在途预览被丢弃。撤销后释放迟到的旧授予快照，页面继续显示无授予和原 Turn 终态。独立 SQLite 连接确认原工具只派发一次，关闭浏览器后确认 Host EOF 退出并交接写入资格。测试保留产品两条 WebSocket 连接上限，发起页在初始查询后关闭其测试连接，原生操作继续走当前页面的正式入口。 [真实 Chromium 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+本片沿用已适配的 DeepSeek Client 等待清理和项目已有的跨页 revision 监听方式。DeepSeek 的设置失效订阅及 Codex 的空载荷变更通知提供行为参考。 [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+**2026-12-06 PR-15 第二十一片。** Windows 签名设置页观察本次握手的连接结束信号，断线后清除活动授予、正文和在途查询，保留原接纳回执及待核对输入。显式换票先核对当前授予，只在原 Profile、主体、Host 代及授予 ID 同时匹配时开放原结果预览。原提交已开始等待存储时仍绑定原连接，后继连接不会发送该提交。应用协议版本 1、SQLite 迁移 23。 [扩展适配器](apps/app/lib/browseros/harness-workspace-task.ts) · [设置卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+真实 Chromium 在无授予的签名设置页关闭 WebSocket，核对断线后零请求、显式换票后一次只读查询，以及 Host EOF 退出和 SQLite 写入资格交接。扩展定向回归覆盖迟到回执、待核对输入及原身份复核。编译 Host 通过有授予时的原回执、预览和 SQLite 单次派发检查。该轮交互式验收等待原生目录选择回执超时。带正文的断线场景在第二十二片的无界面验收中通过。 [浏览器验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [定向测试](apps/app/lib/browseros/harness-workspace-task.test.ts)
+
+全量 Harness、Windows C6 静态和 Cordis 编译验收、扩展类型检查和开发构建通过。扩展定向回归 65 项及 CI 套件映射 18 项通过。
+
+**2026-12-06 PR-15 第二十二片。** Native Host 在授予实际生效后向已兑换签名票并启用监听的连接发空提示。连接先交付启用回执，合并发送期间的变更，断线释放订阅。设置页收到提示后清理预览，再由原查询核对当前授予。旧 Host 沿用扩展会话提示。应用协议 1，SQLite 迁移 23。 [Host 所有者](apps/server/src/harness/native-workspace.ts) · [连接监听](packages/harness/app-server/src/subscriptions/workspace-grant-subscription.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+独立编译的产品 Host 在验收进程读取私有回执前，向已启用的签名连接发出通知。未启用的连接保持零通知。无界面 Chromium 通过临时 Host 夹具预置真实 NTFS 授予，签名设置页实际关闭和重连 WebSocket，清理已显示和迟到正文。发起页丢弃 Chromium 撤销回执后，两个打开的签名页都清除旧预览并查询当前授权。独立 SQLite 连接确认原工具仅派发一次，浏览器关闭后确认 EOF 退出和 writer 交接。交互式系统目录选择器沿用单独的 `--workspace` 验收。 [签名扩展验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+全量 Harness 通过 28 个包的类型检查及 4,192 项测试。Windows C6 Static、Cordis、扩展类型检查和开发构建通过，扩展定向回归 67 项及 CI 映射 18 项通过。正式产品 EXE 的无授予签名连接也在真实 Chromium 中通过断线和显式换票验收。
+
+**2026-12-06 PR-15 第二十三片。** Windows 签名设置页在取消结果未确认时可显式核对原 Turn。原取消只在当前连接发送，换票后的续查使用原 Profile、主体、Host 代及接纳回执，只调用 `turn/read`。状态以原 Turn 的已提交 `throughSeq` 为准。仍在运行时保留未确认提示，收尾和终态分别显示实际状态。沿用应用协议 1 和 SQLite 迁移 23。 [扩展适配器](apps/app/lib/browseros/harness-workspace-task.ts) · [设置卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+静态与 Cordis 的四项 SQLite 联调使用原 Win32 读取句柄，核对取消未发送时原任务继续完成，丢回执时原任务在句柄退出前保持正在取消，之后以同一调用结算。真实 Chromium 通过 `--workspace-cancel` 截住原状态和取消回执，撤权后换票只发一次 `turn/read`，仍显示原任务已完成。迟到回执未改变该状态，SQLite 只记录一次派发，EOF 后交接写入资格。第二十二片的 `--workspace-seeded` 同轮回归通过。 [SQLite 联调](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts) · [签名设置页验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+全量 Harness 通过 28 个包的类型检查和 159 个文件的 4,196 项测试。Windows C6 静态与 Cordis、扩展类型检查和开发构建、72 项扩展定向测试及 18 项 CI 映射均通过。
+
+**2026-12-06 PR-15 第二十四片。** 同一浏览器会话内，Windows 签名设置页重开后可显式核对上一次未确认的取消。「查看上次读取」指向同一 Turn 时走相同的只读路径。扩展发送取消前先记录原接纳回执、Profile、主体、Host 代与独立尝试 ID。重开只通过签名连接读取原 Turn，撤权后仍可查询实际状态。确认时以原尝试 ID 在同源锁内清理。沿用应用协议 1 和 SQLite 迁移 23。 [取消记录](apps/app/lib/browseros/harness-workspace-pending-interrupt.ts) · [查询入口](apps/app/lib/browseros/harness-workspace-task.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+真实 Chromium 在取消帧未送达和 Host 回执未交付两种场景中，撤权后关闭并重开签名设置页。两个恢复入口各只发出一次原 `turn/read`，显示原任务已完成。再次重开验证已清理对应记录，原接纳回执仍可用。SQLite 始终只记录原派发，Native Host EOF 退出后交接写入资格。静态和 Cordis 的编译 C6、扩展开发构建、84 项扩展定向测试及 18 项 CI 映射通过。 [编译产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [存储测试](apps/app/lib/browseros/harness-workspace-pending-interrupt.test.ts)
+
+第二十二片的 `--workspace-seeded` 和第二十三片的 `--workspace-cancel` 回归通过。全量 Harness 通过 28 个包的类型检查和 159 个文件的 4,196 项测试。
+
+**2026-12-06 PR-15 第二十五片。** Windows 已打开的空闲签名设置页监听原会话取消槽，随写入、替换和清理更新「核对上次未确认的取消」。监听先于初始读取，读取代次和卸载回收约束交付。用户点击时绑定页面所见尝试 ID，签名连接就绪后再核对该记录。已替换或清理的旧入口产生零 Turn 请求。已发出的查询仍交付原 Turn 状态，条件清理保留后续尝试。沿用应用协议 1 和 SQLite 迁移 23。 [监听与清理](apps/app/lib/browseros/harness-workspace-pending-interrupt.ts) · [签名查询](apps/app/lib/browseros/harness-workspace-task.ts) · [上游台账](vendor/deepseek-harness/UPSTREAM.json)
+
+真实 Chromium 双页验收通过。空闲页在原页等待取消回执时显示核对入口，发出原查询前零 Turn 请求。夹具写入后续尝试，再交付原取消回执及原查询响应，两个旧响应均保留新记录。显式核对后另一页自动收起入口且零 Turn 请求。SQLite 只记录原派发，Chrome 关闭后 Native Host 经 EOF 释放写入资格。 [真实签名页验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [监听测试](apps/app/lib/browseros/harness-workspace-pending-interrupt.test.ts)
+
+第二十二至二十四片的签名 Chromium 回归通过。全量 Harness 通过 28 个包的类型检查和 159 个文件的 4,196 项测试。Windows C6 静态与 Cordis、扩展构建、90 项扩展定向测试及 18 项 CI 映射通过。
+
+**2026-12-06 PR-15 第二十六片。** Windows 两个签名设置页跟踪同一原 Turn 时同步待核对取消。仅当 Profile、主体、Host 代、Thread、Turn 和接纳序号相符时采用共享记录。发送前在原 Web Lock 内比较并登记，匹配的另一页继续核对同一次尝试。显式再取消须持有对当前尝试的只读核对，迟到旧快照只能交付原 Turn 状态。沿用应用协议 1 和 SQLite 迁移 23。 [会话槽](apps/app/lib/browseros/harness-workspace-pending-interrupt.ts) · [签名状态核对](apps/app/lib/browseros/harness-workspace-task.ts) · [上游与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+签名 Chromium 夹具在两个页面回放原接纳水位，并使两次点击先在同源锁排队。真实 Host 收到一帧取消，另一页只发送一次原 `turn/read`。迟到接纳快照交付后仍显示 Host 实际终态。SQLite 只有原派发，Chrome 关闭后 Native Host 经 EOF 交接写入资格。物理读句柄的取消收尾继续由双装配 SQLite 联调验证。 [签名页验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [真实句柄联调](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+第二十二至二十五片的签名 Chromium 回归通过。全量 Harness 通过 28 个包的类型检查和 159 个文件的 4,196 项测试。Windows C6 静态与 Cordis、扩展构建、95 项扩展定向测试及 18 项 CI 映射通过。
+
+本片全量 Harness 通过 28 个包的类型检查及 159 个文件的 4,182 项测试。Windows C6 双装配、Chromium 产品 launcher、扩展类型检查和开发构建、58 项扩展定向测试及 18 项 CI 映射均通过。
+
 `browseros_server_launcher_tests` 对两个编译 Host 各通过 3 项测试，包括用无关的可继承管道验证句柄白名单。`bun run test:harness` 通过 28 个包的类型检查、150 个文件的 4,054 项测试，其中私有 IPC 与 JSONL 新增 11 项。18 项 CI 套件映射、改动范围 Biome、Chromium 补丁的 `git apply --check --whitespace=error` 和 `git diff --check` 通过。 [launcher 测试](../browseros/chromium_patches/chrome/browser/browseros/server/server_process_launcher_unittest.cc)
+
+**2026-12-06 PR-15 第二十七片。** Windows 签名设置页在原 WXT 会话键下并行保留多个原 Turn 的待核对取消，首次读取兼容旧单条记录。原 Web Lock 内按 Profile、主体、Host 代、Thread、Turn 和接纳序号比较与登记。正在跟踪任务的页面匹配原接纳回执，重开页先显示最近一次未确认取消，点击后按当时显示的尝试 ID 定位原 Turn。只读结果和迟到的取消回执只能结清匹配的记录。沿用应用协议 1 和 SQLite 迁移 23。 [会话存储](apps/app/lib/browseros/harness-workspace-pending-interrupt.ts) · [签名页核对](apps/app/lib/browseros/harness-workspace-task.ts) · [上游与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+签名 Chromium 在两个原任务实际完成后延迟真实 Host 的取消回执，先核对后登记的 Turn，再重开设置页核对先登记的 Turn。两次核对分别查询原 `turn/read`，SQLite 每个原调用各有一次派发，Chrome 关闭后 Host 经 EOF 退出并释放写入资格。物理读句柄的取消收尾由静态和 Cordis 两种 SQLite 联调覆盖。 [签名页验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [真实句柄联调](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+第二十二至二十六片的签名 Chromium 回归通过。全量 Harness 通过 28 个包的类型检查和 159 个文件的 4,196 项测试。Windows C6 静态与 Cordis、扩展类型检查和开发构建、98 项扩展定向测试、18 项 CI 映射、改动范围 Biome 及 `git diff --check` 均通过。
+
+**2026-12-06 PR-15 第二十八片。** Windows 签名设置页在原会话键下按 Profile、主体、Host 代、Thread 和请求键保留并行的待核对接纳。原 Web Lock 串行记录和清理，兼容旧单条记录。多个待核对请求可分别选择，换票后按点击时的记录、原授予和路径查询 `workspace/read/admission`。查空保留该请求。已有原回执时续读原 Turn 并仅结清该条。最近确认回执使用提交前的登记顺序，晚到的较早回执仍可续查自己的 Turn。沿用应用协议 1 和 SQLite 迁移 23。 [会话记录](apps/app/lib/browseros/harness-workspace-pending-admission.ts) · [签名查询](apps/app/lib/browseros/harness-workspace-task.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+签名 Chromium 截住 A 的真实接纳回执。B 回执交付前核对两份待核对输入共存，B 确认后重开设置页按原请求查回 A，随后从「查看上次读取」查回 B。SQLite 核对两个原 Turn 各派发一次，Host 经 EOF 退出并释放写入资格。 [并行接纳验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+第二十二至二十七片的签名 Chromium 回归通过。全量 Harness 日志记录 28 个包通过类型检查，159 个文件共 4,196 项测试通过。扩展类型检查、开发构建、100 项扩展定向测试、Windows C6 静态与 Cordis、18 项 CI 映射、改动范围 Biome 和 `git diff --check` 均通过。
+
+**2026-12-06 PR-15 第二十九片。** Windows 签名设置页重开后查空会恢复所选原请求的只读路径。用户点击「重试原请求」才在原签名连接上核对 Profile、主体、Host 代及当前授予，以原 Thread、请求键、授予、路径和登记顺序继续。另一页已经结清该登记时只读核对原回执。原授予变更时保留核对和返回待核对列表入口，返回列表保留原记录。沿用应用协议 1 和 SQLite 迁移 23。 [重试与核对](apps/app/lib/browseros/harness-workspace-task.ts) · [设置入口](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+签名 Chromium 截住首次提交帧。重开核对后 SQLite 的原 Thread 有零 Turn，显式重试后原 Thread 有一个 Turn 和一次派发。双页场景延迟第一页的授予响应，第二页先确认接纳，第一页随后只读查回同一 Turn。浏览器关闭后 Native Host 经 EOF 退出并释放 SQLite 写入资格。 [产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+真实签名 Chromium 的旧接纳核对、并行接纳及并行取消回归通过。全量 Harness 通过 28 个包的类型检查和 159 个文件的 4,196 项测试。扩展类型检查、开发构建、109 项扩展定向测试、Windows C6 静态与 Cordis、18 项 CI 映射、改动范围 Biome 和 `git diff --check` 均通过。
+
+**2026-12-06 PR-15 第三十片。** Windows 签名设置页支持显式移除一条待核对接纳记录。原 WXT 会话键和 Web Lock 按 Profile、主体、Host 代、原请求和登记序号识别该条，其他设置页通过已有监听更新。全清后会话键只保留分配过的最大序号。提交和只读核对在发送前固定对应的登记，迟到回执只结清该登记。旧恢复入口查不到所选登记时只读核对原请求。兼容旧单条记录和旧列表。 [会话存储](apps/app/lib/browseros/harness-workspace-pending-admission.ts) · [签名接线](apps/app/lib/browseros/harness-workspace-task.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+真实签名 Chromium 在两张设置页逐条移除未送达及已接纳丢回执的恢复记录。移除动作产生零业务 RPC，同步更新两页的列表，空列表在重开后保持。SQLite 核对未送达请求零 Turn、已接纳请求保留原 Turn 和一次原派发。Native Host 经 EOF 后释放 SQLite 写入资格。 [产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+真实签名 Chromium 的原接纳核对、原请求重试、并行接纳与并行取消回归通过。全量 Harness 通过 28 个包的类型检查和 159 个文件的 4,196 项测试。扩展类型检查、开发构建、116 项扩展定向测试、Windows C6 静态与 Cordis、18 项 CI 映射、改动范围 Biome 和 `git diff --check` 均通过。
+
+**2026-12-06 PR-15 第三十一片。** Windows 签名设置页列出可核对的取消尝试。选择按点击时捕获的尝试 ID，现有签名客户端取票后重读该条并校验原 Profile、主体和 Host 代，只读查询原 Turn。缺失或已替换的尝试产生零 Turn 请求。返回待核对列表只结束本页观察，剩余记录继续由会话监听更新。 [设置卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [签名客户端](apps/app/lib/browseros/harness-workspace-task.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+`--workspace-cancel-select` 在真实签名 Chromium 中保留两条待核对取消，先选较早一条，再返回列表核对剩余一条。两个原 Turn 各收到一次只读查询，回到列表产生零业务 RPC。SQLite 逐一核对原派发和结算，Native Host 退出后交接写入资格。适配器定向测试覆盖换票时尝试已移除或替换，同时保留另一条记录。 [产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [适配器测试](apps/app/lib/browseros/harness-workspace-task.test.ts)
+
+真实签名 Chromium 共通过 7 个场景，包含选择记录、跨页、并行取消、重开后核对未送达取消和丢失回执、活动页竞争及接纳记录移除。全量 Harness 通过 28 个包类型检查及 159 个文件的 4,196 项测试。扩展类型检查、开发构建、116 项定向测试、18 项 CI 映射、Windows C6 静态与 Cordis、改动范围 Biome 和 BrowserOS `git diff --check` 均通过。
+
+**2026-12-06 PR-15 第三十二片。** Windows 签名设置页可将一条待核对取消移出默认列表。在原同源会话锁内按尝试 ID 和原接纳身份写入可见性标记，另一页与重开页通过原监听读取。隐藏记录仍被原取消防重和结清路径使用。展开后仍可用签名连接按原尝试只读核对。旧尝试晚到的隐藏或清理只处理原记录。 [会话存储](apps/app/lib/browseros/harness-workspace-pending-interrupt.ts) · [设置卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+`--workspace-cancel-hide` 在真实签名 Chromium 中先隐藏较早一条，核对另一页与重开页的默认列表及原会话记录。隐藏和展开均产生零业务 RPC。展开后逐条查询两个原 Turn，SQLite 核对各自的唯一派发及结算，Native Host 经 EOF 交接写入资格。扩展定向测试覆盖隐藏后防重、原回执清理、写入失败及同 Turn 新尝试竞争。 [产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [会话存储测试](apps/app/lib/browseros/harness-workspace-pending-interrupt.test.ts)
+
+真实签名 Chromium 共通过 8 个场景，覆盖隐藏、选择、跨页、并行取消、重开后核对未送达取消和丢失回执、活动页竞争及接纳记录移除。全量 Harness 通过 28 个包类型检查及 159 个文件的 4,196 项测试。扩展类型检查、开发构建、119 项扩展定向测试、18 项 CI 映射、Windows C6 静态与 Cordis、改动范围 Biome 和 BrowserOS `git diff --check` 均通过。
+
+**2026-12-06 PR-15 第三十三片。** Windows 签名设置页可将一条已隐藏的待核对取消移回默认列表。隐藏和移回按原尝试 ID 及接纳身份在原会话锁内更新可见性，保留原登记位置及其他尝试。本页写入后的重读与跨页通知共用原监听读取代次。移回后仍按原尝试防重和结清，用户点击核对时才查询原 Turn。 [会话记录](apps/app/lib/browseros/harness-workspace-pending-interrupt.ts) · [共享监听](apps/app/lib/browseros/harness-workspace-receipt.ts) · [设置卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+`--workspace-cancel-unhide` 使用两条各有一次原派发的真实 Turn，隐藏两条后只移回较早的一条。在原设置页、另一页和重开页核对显示与原尝试。移回产生零业务 RPC，随后只读核对两个原 Turn。会话存储测试覆盖重复操作、同 Turn 尝试替换、存储写入失败和迟到读取。 [产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [会话存储测试](apps/app/lib/browseros/harness-workspace-pending-interrupt.test.ts)
+
+真实签名 Chromium 共通过 9 个场景，覆盖移回、隐藏、选择核对、并行取消、跨页更新、重开核对未送达取消和丢失回执、活动页竞争及接纳记录移除。SQLite 核对两个原派发和 Native Host EOF 后的写入资格交接。全量 Harness 通过 28 个包的类型检查及 159 个文件的 4,196 项测试。扩展类型检查、开发构建、122 项扩展定向测试、18 项 CI 映射、Windows C6 静态与 Cordis、改动范围 Biome 和 BrowserOS `git diff --check` 均通过。
+
+**2026-12-06 PR-15 第三十四片。** Windows 签名设置页观察到原取消尝试从共享槽消失且无替换项时，仍在线且暂停轮询的原 Turn 跟踪页使用当前签名连接补查一次。会话读取失败保留上次有效观测。客户端按尝试 ID 记住本页已经收到的权威结果，使本页核对和随后的清理通知只交付同一份状态。Host 返回的快照按原接纳身份和 `throughSeq` 更新状态。后继尝试或页面离开终止补查等待。 [设置卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [原连接查询](apps/app/lib/browseros/harness-workspace-task.ts) · [会话监听](apps/app/lib/browseros/harness-workspace-pending-interrupt.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+`--workspace-cancel-peer-refresh` 让两个真实签名设置页跟踪同一原 Turn。观察页暂停轮询后，发起页消费真实取消回执，观察页只用原已握手连接读取一次。线路核对一帧原取消和观察页一次 `turn/read`，两页最终均显示同一原 Turn 的实际状态。SQLite 检查原工具唯一派发，Native Host 经 EOF 释放写入资格。定向测试覆盖存储读取失败、补查在途时出现后继尝试和本页清理通知与手动核对竞争。 [产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [会话监听测试](apps/app/lib/browseros/harness-workspace-pending-interrupt.test.ts) · [只读补查测试](apps/app/lib/browseros/harness-workspace-task.test.ts)
+
+最终版本通过 10 个真实签名 Chromium 场景，包含跨页补查及原并行取消、双页竞争、跨页清理、重开核对、隐藏、移回、选择核对和接纳记录移除。全量 Harness 通过 28 个包类型检查及 159 个文件的 4,196 项测试。扩展类型检查、开发构建、125 项扩展定向测试、18 项 CI 映射、Windows C6 静态与 Cordis、改动范围 Biome 和 BrowserOS `git diff --check` 均通过。
+
+**2026-12-06 PR-15 第三十五片。** Windows Native Host 允许同一条已兑换签名票的连接同时启用工作区授予提示，并按原 SQLite 游标订阅一条当前 Profile 的专用工作区只读根 Thread。Host 为两类订阅各留一个名额。沿用原订阅的响应先行、精确退订和断线排空。授予撤回后，原 Turn 状态仍可查看，预览继续由原授予门禁控制。沿用应用协议、私有 IPC、事件及投影版本 1，SQLite 迁移 23。 [产品装配](apps/server/src/harness/native-product-bootstrap.ts) · [专用入口](apps/server/src/harness/native-workspace-task.ts) · [连接订阅](packages/harness/app-server/src/server.ts) · [复用台账](vendor/deepseek-harness/UPSTREAM.json)
+
+`--workspace-subscription-budget` 验证编译产品先启用授予监听再回补原 Turn，真实 Chromium 签名连接先订阅 Thread 再启用监听并收到实时结算与撤权提示。验收覆盖普通和跨 Profile 线程拒绝、超额拒绝、精确退订及复用名额。事件中核对无测试文件正文，SQLite 核对唯一原派发和 Native Host EOF 后的写入资格交接。 [编译产品](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [签名扩展探针](packages/harness/storage/tests/acceptance/native-extension-page.ts)
+
+本片通过 13 个真实签名 Chromium 场景、Windows C6 静态与 Cordis、Chromium 产品 launcher、扩展类型检查和开发构建、123 项扩展定向测试及 18 项 CI 映射。全量 Harness 通过 28 个包的类型检查及 159 个文件的 4,196 项测试。改动范围通过 Biome 和 `git diff --check`。Server 独立类型检查仍报告 Browser 和 Workflow 中原有的 4 处 `TS7030`。
+
+**2026-12-06 PR-15 第三十六片。** 签名设置页首次提交成功后，在原签名连接上从 `acceptedSeq` 订阅专用 Thread。仅原 Turn 的已提交状态事件唤醒现有只读快照，按 `throughSeq` 合并在途提示。现有快照继续决定界面状态及精确取消尝试的结清。旧 Host 使用原轮询，重开和显式续查使用原查询入口。终态、离开或断线释放观察与精确订阅。沿用协议、事件和投影版本 1，SQLite 迁移 23。 [观察入口](apps/app/lib/browseros/harness-workspace-task.ts) · [设置卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+`--workspace-turn-events` 在正式签名卡片上暂缓 Thread 事件超过旧轮询周期，核对零定时读取及同连接撤权提示。交付事件后只查询一次原 Turn，按快照显示已完成并精确退订。SQLite 核对唯一派发，Chromium 关闭后确认 EOF 退出及写入资格交接。 [签名验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+本片通过 17 个真实签名 Chromium 场景。双页取消回归同时核对原取消、只读补查及原绑定退订。全量 Harness 通过 28 个包的类型检查及 159 个文件的 4,196 项测试。扩展类型检查、开发构建、134 项扩展定向测试、18 项 CI 映射、Windows C6 静态与 Cordis、Chromium 产品 launcher、Biome 和 `git diff --check` 均通过。
+
+**2026-12-06 PR-15 第三十七片。** Windows 签名设置页重开后，点击「查看上次读取」先按原接纳回执读取 Turn。若快照仍为非终态，卡片在取得该快照的签名连接上从 `throughSeq` 订阅专用 Thread，并用第三十六片的观察器合并原 Turn 查询。连接换代或页面离开会丢弃迟到结果。终态快照直接显示，旧 Host 沿用轮询。沿用协议、事件和投影版本 1，SQLite 迁移 23。 [恢复入口](apps/app/lib/browseros/harness-workspace-task.ts) · [设置卡片](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+`--workspace-restored-turn-events` 在真实签名 Chromium 上读取持久运行快照，并在向页面交付快照前用 SQLite 确认原 Turn 已结算。验收核对从原水位回补终态，零定时读取，一次原补查与精确退订。再次重开查看已结束任务只读一次原 Turn。SQLite 确认唯一派发与 Native Host EOF 后的后继 owner 接管。 [已恢复任务验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+本片通过 18 个真实签名 Chromium 场景、136 项扩展定向测试、扩展类型检查和开发构建、Windows C6 静态与 Cordis、Chromium 产品 launcher 及 18 项 CI 映射。全量 Harness 通过 28 个包的类型检查和 159 个文件的 4,196 项测试。改动范围通过 Biome 与 `git diff --check`。
+
+**2026-12-06 PR-15 第三十八片。** 签名设置页重开后，「核对上次未确认的读取」按原登记输入只读核对接纳。若原 Turn 快照仍是非终态，在取得快照的同一签名连接上从 `throughSeq` 续接。已结算快照直接显示，查空保留原输入，较早的确认继续按原登记结清。复用第三十七片的观察器，沿用协议、事件和投影版本 1，SQLite 迁移 23。 [恢复入口](apps/app/lib/browseros/harness-workspace-task.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+`--workspace-admission-turn-events` 截断真实接纳回执并重开签名设置页。原 Turn 在交付运行快照前结算，恢复页按该快照水位补到终态，只补查原 Turn 一次并精确退订。SQLite 验证原工具仅派发一次，Chromium 关闭后 Host 通过 EOF 交接写入资格。 [签名验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+本片通过 19 个真实签名 Chromium 场景、138 项扩展定向测试、扩展类型检查和开发构建、Windows C6 静态与 Cordis、Chromium 产品 launcher 及 18 项 CI 映射。全量 Harness 通过 28 个包的类型检查和 159 个文件的 4,196 项测试。改动范围通过 Biome 与 `git diff --check`。
+
+**2026-12-06 PR-15 第三十九片。** Windows 签名设置页重开后，「核对上次未确认的取消」按原尝试只读查询精确的 Turn。非终态复用取得原快照的签名连接，从 `throughSeq` 接续专用 Thread。运行中保留原尝试，取消收尾结清对应尝试并继续观察原 Turn，终态释放精确订阅。旧 Host 沿用轮询。沿用协议、事件及投影版本 1，SQLite 迁移 23。 [恢复入口](apps/app/lib/browseros/harness-workspace-task.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+`--workspace-cancel-turn-events` 截住真实签名页发出的原取消请求。在重开页取得持久的运行快照后释放原派发，核对终态在交接窗口回补，零重发且一次原 Turn 补查。恢复页精确退订并清理原尝试。SQLite 验证原工具唯一派发与 Native Host EOF 后写入资格交接。 [签名验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+2026-12-07 完成验收。20 个真实签名 Chromium 场景、138 项扩展定向测试、扩展类型检查和开发构建、Windows C6 静态与 Cordis、Chromium 产品 launcher 及 18 项 CI 映射均通过。全量 Harness 通过 28 个包的类型检查和 159 个文件的 4,196 项测试。改动范围通过 Biome 与 `git diff --check`。
+
+**2026-12-07 PR-15 第四十片。** Windows 签名设置页保持打开，断线换票后通过「继续查询状态」或「核对原任务状态」只读续查原 Turn。非终态在取得快照的同一连接上从 `throughSeq` 接续，在同连接已有活跃观察时复用原订阅。旧连接的结果不交付，取消核对结果仅对应原尝试。终态由已采纳的快照交付，旧 Host 沿用轮询。协议、事件及投影版本为 1，SQLite 迁移 23。 [原页面续查](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+`--workspace-resume-turn-events` 在真实 Chromium 中只关闭旧签名 WebSocket，再在原文档显式换票并续查。普通续查验证快照交接期间的终态回补，取消核对验证零重发并在再次核对时保留活跃订阅。两种场景核对无定时读取、一次事件触发的原 Turn 补查、精确退订、SQLite 唯一派发及 EOF 后写入资格交接。 [签名验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+本片通过 22 个真实签名 Chromium 场景、140 项扩展定向测试、扩展类型检查和开发构建、Windows C6 静态与 Cordis、Chromium 产品 launcher 及 18 项 CI 映射。全量 Harness 通过 28 个包的类型检查。测试进程在完成 139 个文件后中断，使用原逐文件执行器续跑其余 20 个文件，两段合计 159 个文件、4,196 项测试，零失败。改动范围通过 Biome 与 `git diff --check`。
+
+**2026-12-07 PR-15 第四十一片。** Windows 签名设置页保留原请求，换票后用「核对原回执」只读恢复原接纳及原 Turn 快照。非终态在取得快照的同一签名连接上从 `throughSeq` 接续，终态直接显示。查空或快照查询中断时保留原输入，确认只按原登记结清，较早回执不覆盖较新的最近任务。会话存储不可用时当前页仍可核对。沿用协议、事件及投影版本 1 和 SQLite 迁移 23。 [本页核对](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+`--workspace-check-admission-turn-events` 截住真实 Chromium 接纳回执并保留原文档。原页按原输入核对接纳和运行快照，待 SQLite 提交终态后按原水位回补。恢复线上零重发、零定时读取，只补查原 Turn 一次并精确退订。SQLite 验证原工具唯一派发，Native Host 经 EOF 后交接写入资格。 [签名验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+本片通过 23 个真实签名 Chromium 场景、143 项扩展定向测试、扩展类型检查和开发构建、Windows C6 静态与 Cordis、Chromium 产品 launcher 及 18 项 CI 映射。全量 Harness 通过 28 个包的类型检查和 159 个文件的 4,196 项测试。改动范围通过 Biome 与 `git diff --check`。
+
+**2026-12-07 PR-15 第四十二片。** Windows 单 Profile Native Host 的可信装配可让固定工作区 ToolTask 与 Browser Preset 共用同一 Boot。显式的 `native-workspace-read` 根线程继续由产品绑定与授权，原文件任务不进入模型目录。Orchestrator 和 Browser 仍按原 Preset、委派审批、当前 Tab 授予和快照退出证据结算。产品入口默认启用工作区 ToolTask。协议、事件及投影版本为 1，SQLite 迁移为 23。 [Boot 分流](packages/harness/boot/src/factories/preset.ts) · [产品装配](apps/server/src/harness/native-product-bootstrap.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+静态与 Cordis 均在一次 Native Host 运行中使用真实 NTFS 与 SQLite。独立读连接核对工作区读取、委派和快照各派发一次，工作区零模型请求，以及 Browser 父子接纳的精确 Preset 和资源边界。测试用 Gateway 私有管道对端核对原快照 ID 的进入和退出，并验证 EOF 后后继 writer 接管。 [双装配混合联调](packages/harness/storage/tests/integration/native-workspace-browser-coexistence-sqlite.test.ts)
+
+Windows C6 双装配、真实 Chromium 的 18 个 Gateway 和健康探针场景、编译产品签名连接及预置工作区恢复、Chromium 产品 launcher 和 18 项 CI 映射均通过。全量 Harness 通过 28 个包的类型检查及 160 个文件的 4,198 项测试。 [Gateway 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+**2026-12-07 PR-15 第四十三片。** Windows 单 Profile Native Host 的正式工厂可由可信进程内调用方显式装配一份 Provider 配置。精确模型和凭据受众限定于启动绑定的主体，根与 Browser 子 Turn 共用原预算账户。可信 token 计量上界未知时，原 Context 在 Provider 派发前停止。固定工作区任务沿原 ToolTask 入口执行，Browser 委派沿原审批和私有 Tab 授予按原 `invocationId` 结算。独立产品入口默认使用工作区模式。协议、事件和投影版本为 1，SQLite 迁移 23。 [产品装配](apps/server/src/harness/native-product-browser.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+双装配联调沿用真实 NTFS、SQLite、HTTP/SSE 和私有 JSONL，检查工作区零模型请求、父子精确 Provider／模型版本、审批拒绝及撤权零快照、未知上界零网络请求。编译探针复用同一工厂和本地 SSE 对端，从真实 Chromium 取得当前主文档的 AX 快照，验证原派发及 EOF 后 SQLite writer 接管。 [联调](packages/harness/storage/tests/integration/native-workspace-browser-coexistence-sqlite.test.ts) · [真实 Chromium 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+20 项真实 Chromium 探针、Windows C6 双装配、编译产品签名工作区连接、Chromium 产品 launcher 和 18 项 CI 映射均通过。静态 C6 与独立产品编译图均核实没有 Cordis 运行时依赖。全量 Harness 通过 28 个包的类型检查及 160 个文件的 4,198 项测试。Server 独立类型检查仍报告 Browser 与 Workflow 的四处既有 TS7030。 [产物核对](packages/harness/storage/tests/acceptance/verify-host-graph.ts) · [产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+**2026-12-07 PR-15 第四十四片。** Windows Native Browser Preset 的可信装配可为固定的 `DeepSeek-V4.1-Flash-1017` 非思考文本路由注入本地输入 token 计量。计量复用生成请求的 Chat Completions 序列化，校验嵌入的官方模板、词表和 WASM，并用精确 Provider／模型／适配器绑定决定是否提供上界。超预算或未知上界时沿原 Context 阻止生成请求，已知上界在派发前写入原模型 attempt。沿用协议、事件及投影版本 1 和 SQLite 迁移 23。独立产品入口默认启用工作区模式。 [固定计量](packages/harness/models/src/adapters/deepseek/input-token-estimate.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+六组文本与工具样本对照独立 Python Jinja／Rust tokenizer 参考计数。静态与 Cordis 的真实 SQLite／HTTP/SSE 验证各 attempt 的预留和生成请求对应、预算不足及上界未知时零生成请求。部署方须确认服务端使用同一模板与词表，托管模型别名的服务端封装待验证。 [计量测试](packages/harness/models/tests/deepseek-input-token-estimate.test.ts) · [双装配联调](packages/harness/storage/tests/integration/native-workspace-browser-coexistence-sqlite.test.ts)
+
+全量 Harness 通过 28 个包的类型检查及 161 个文件的 4,206 项测试。Windows C6 双装配、20 项真实 Chromium 探针、独立产品签名工作区连接、Chromium 产品 launcher 和 18 项 CI 映射均通过。两种编译装配各完成一次产品 Browser 快照，分别在 SQLite 留下四条输入 token 预留。 [Chromium 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+**2026-12-07 PR-15 第四十五片。** Windows 独立 Native Host 支持按受信启动环境为绑定的单 Profile 启用固定 Browser Preset。正式 exe 默认使用工作区模式。开启后，模板确认、部署端点和凭据在打开 SQLite 前检查，合格配置交给原产品工厂及第四十四片计量器。Bun 编译关闭环境内联和运行时本地配置自动加载。沿用私有 IPC 与应用协议、事件及投影版本 1、SQLite 迁移 23。签名扩展的工作区入口继续可用，Browser Turn 的产品接纳另行接入。 [产品入口](apps/server/src/harness/native-product-entry.ts) · [启动配置](apps/server/README.md#显式启用固定模型-browser-preset)
+
+同一正式 exe 已由真实 Chromium 分别以默认和显式启用模式运行。启用模式确认 Chromium 为当前 Tab 签发原生授予，签名连接和工作区能力共存。两种模式均从私有 stdout 交付协议帧、在 EOF 退出并移交 SQLite writer。启动阶段的错误配置和单纯授予均产生零 Provider 请求。 [正式产物验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+Windows C6 双装配、20 项真实 Chromium 探针、Chromium 产品 launcher、4 项启动配置测试和 18 项 CI 映射通过。两种编译探针使用正式启动配置完成 Browser 快照，合成 Provider 在响应前读取同一请求的已提交 token 预留。全量 Harness 通过 28 个包的类型检查及 161 个文件的 4,206 项测试。Server 独立类型检查使用全新增量文件，仍报告 Browser 与 Workflow 的四处既有 `TS7030`。 [Browser 联调](packages/harness/storage/tests/integration/native-workspace-browser-coexistence-sqlite.test.ts) · [Chromium 探针](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+**2026-12-07 PR-15 第四十六片。** Windows 签名扩展可凭用户手势用 `tabId` 申请同一普通 Profile 中一个实际 HTTP(S) Tab 主文档的限时快照授予。Chromium 固定当前 `WeakDocumentPtr` 和 30 秒期限。Host 在原私有 Gateway 安装授予后返回同代回执，Chromium 核对原请求、授予和主文档后交付扩展。换文档、Tab 关闭、到期、待回执超时或 Host 停止撤回原授予。沿用 `browser-snapshot-v1`、私有 IPC 版本 1、原 ScopeRegistry 和 SQLite 迁移 23。签发授予保持零模型请求和零 Turn，签名设置页的 Browser Turn 接纳留作后续入口。 [私有接线](apps/server/src/harness/native-stdio.ts) · [Chromium 补丁](../browseros/chromium_patches/chrome/browser/browseros/server/browseros_server_manager.cc)
+
+重链 Chromium 后，用真实内置签名扩展和正式 exe 核对无手势与非 HTTP(S) Tab 拒绝、相继两次授予的独立回执、跨文档导航撤权及 EOF 后 SQLite writer 交接。另用同装配验收 exe 暂缓首个成功回执，证明先换文档会拒绝原请求，迟到回执无法结清新授予。双装配的 20 项原生 Chromium 探针及 34 项 Gateway、Profile 与 CI 定向检查通过，扩展类型检查通过，八份补丁通过应用检查。 [签名扩展验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [迟到回执夹具](packages/harness/storage/tests/acceptance/native-browser-grant-host.ts)
+
+全量 Harness 的 28 个包类型检查通过。161 个测试文件中 4,205 项通过，Cordis 混合 Workflow 的 `binding-ack-lost` 硬退出恢复用例在等待旧进程握手时超时。独立重跑该文件，20 项全部通过。 [混合 Workflow 回归](packages/harness/storage/tests/integration/mixed-workflow-sqlite.test.ts)
+
+**2026-12-07 PR-15 第四十七片。** 单 Profile Native Host 的可信入口按原 `grantId` 接纳一个固定模型 Orchestrator Turn。该入口沿用 Core 的根 Turn 接纳事务，绑定已握手管道中的原 Tab 引用，并在提交决定前再次校验。准备期间重授或提交前失效会阻止新接纳。相同请求按原主体、Thread、请求键、文本和授予摘要返回原 `created` 凭据。同键提交不同授予返回 `REQUEST_ID_CONFLICT`。SQLite 只保存授予摘要，沿用迁移 23 和现有 IPC。提交确认丢失时核对原提交并完成原 Turn 的未派发结算。签名扩展仍使用第四十六片的授予入口。 [Host 入口](apps/server/src/harness/native-browser-turn.ts) · [接纳事务](packages/harness/core/src/runtime/turn-admission.ts)
+
+静态和 Cordis 的真实 SQLite 联调覆盖授予替换、提交前失效、同键并发、审批等待时撤权，以及提交确认丢失后的零重派。真实 Chromium 通过双装配 20 项原生 IPC 探针，其中固定模型探针从原授予接纳、复核原回执、批准精确委派，再取得 AX 快照。两种 Windows C6 产物、正式 Native Host 的 stdio 及签名扩展授予验收通过。 [接纳联调](packages/harness/storage/tests/integration/native-browser-turn-admission-sqlite.test.ts) · [真实 Chromium 探针](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [复用台账](vendor/deepseek-harness/UPSTREAM.json)
+
+全量 Harness 的 28 个包类型检查和 162 个测试文件通过，18 项 CI 映射通过。独立 Server 全包类型检查报告四处既有 Browser 和 Workflow 文件的 `TS7030`。
+
+**2026-12-07 PR-15 第四十八片。** 固定模型 Browser Preset 启用时，成功兑换签名票的连接可以创建固定 Orchestrator 根 Thread，再用原 `grantId`、请求键和文本提交 Browser Turn。Host 按 P47 原主体和原 Tab 接纳，返回 SQLite 中同一份 `created` 回执。客户端保留冻结的原请求，断线只结束本次等待。审批与快照仍由已接纳的 Turn 进入原委派流程。应用协议保持 1，SQLite 迁移保持 23。 [签名接线](apps/server/src/harness/websocket.ts) · [扩展客户端](apps/app/lib/browseros/harness-browser-turn.ts) · [双装配联调](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+真实 Chromium 的签名页用原 Tab 授予提交固定 Browser Turn。正式 exe 返回原回执，独立 SQLite 连接核对同一 `turnId`、`acceptedSeq` 和请求键。重复提交保持一个 Turn，等待原审批期间派发为零，EOF 后后继 Host 接管 writer。静态与 Cordis 联调另覆盖跨 Profile、过期、重授、同键冲突以及回执丢失后的零自动重派。 [正式产物验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [上游复用台账](vendor/deepseek-harness/UPSTREAM.json)
+
+全量 Harness 的 28 个包通过类型检查，163 个文件的 4,221 项测试通过。扩展类型检查、Windows C6 双装配、20 项真实 Chromium IPC 探针、正式产品 stdio 验收及 18 项 CI 映射通过。独立 Server 全包类型检查仍报告四处既有 `TS7030`。
+
+**2026-12-07 PR-15 第四十九片。** Windows 签名设置页的「网页摘要」卡片让用户显式选择一个普通窗口中的 HTTP(S) Tab。按钮先用本次手势签发原 Tab 授予，再沿用 P48 签名连接创建固定 Thread 并提交。收到原 `created` 回执后显示「已接纳」及原 Turn ID。等待期间阻止重复提交，页面卸载结束本次等待。回执丢失显示「接纳未确认」，本页保留冻结原请求。 [卡片](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.tsx) · [P48 客户端](apps/app/lib/browseros/harness-browser-turn.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+正式 Windows exe 与真实 Chromium 已验证两种卡片回执路径。关闭选中项会清除选择并保持零提交，等待授予时离开页面会丢弃迟到的本地结果。切换前台 Tab 后双击仍只向原选中 Tab 申请一次授予并接纳一个 Turn。页面显示的 Turn ID、原授予摘要和接纳水位可由独立 SQLite 连接核对。丢弃已提交回执后，卡片显示未确认并保持零重派。两个场景均在原审批等待期间保持零派发，EOF 后写入资格可交接。 [产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [卡片探针](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.probe.tsx)
+
+Harness 全量通过 28 个包的类型检查和 163 个文件的 4,221 项测试。扩展类型检查、设置页定向测试和 18 项 CI 映射通过。扩展全量测试有 4 个文件失败，单独重跑可复现，涉及云同步测试的 Windows 路径、WXT 源码映射测试及两个模型设置测试的断言。
+
+**2026-12-08 PR-15 第五十片。** Windows 签名设置页收到原 Browser Turn 的 `created` 回执后，可以点击「查看待审批」。卡片使用新签名票，按原 Thread、Turn 和接纳水位核对查询结果，并展示原 Browser 委派的原因、操作摘要、资源范围及有效期。查询只接收原 Thread 和 Turn，接纳回执未确认时不显示入口。 [设置卡片](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.tsx) · [签名客户端](apps/app/lib/browseros/harness-browser-turn.ts)
+
+Host 在同一 SQLite 授权读视图核对原 Browser 接纳、Turn 快照、模型侧 `delegate_agent` 的固定注册、原 invocation 和待决审批投影。已有决定、关闭、消费或过期的审批不属于待决结果。发送首帧前复核原 Tab 授予与审批期限，授予撤回时仍返回原快照，审批字段为空。查询不写入审批决定，也不派发 Browser 子 Turn 或 AX 请求。应用协议、事件及迁移保持原版本。 [应用契约](packages/harness/protocol/src/app/browser-turn.ts) · [Boot 查询](packages/harness/boot/src/factories/browser-turn-approval.ts) · [SQLite 审批仓储](packages/harness/storage/src/sqlite/repositories/approval-repository.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+双装配联调以 SQLite 独立读连接核对审批原件、撤权和零派发，并检查普通连接、错误 Thread 和 Turn。发送队列回归验证首帧前撤权仍返回原 RPC ID。编译 Windows Host 配合真实 Chromium 验证设置页在原 Tab 导航前后读取同一个 Turn，查询期间没有新增授予、提交或审批决定。 [双装配联调](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts) · [首帧回归](packages/harness/app-server/tests/server.test.ts) · [Windows 产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+**2026-12-08 PR-15 第五十一片。** Windows 签名设置页可对当前展示的原 Browser 委派点击「批准一次」。卡片换签名票，发送固定的 `approve_once` 和原 Thread、Turn、调用与审批身份。回执只有与原身份匹配才显示「已记录批准」和审批记录序号。已发出但结果未知时，本页保留原目标并显示「批准结果未确认」。 [设置卡片](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.tsx) · [签名客户端](apps/app/lib/browseros/harness-browser-turn.ts)
+
+Host 在原审批账本写事务中核对原接纳、注册、intent 和审批身份。首次决定写入原事实和投影后，SQLite 在 `COMMIT` 前同步复核原 Tab 授予和期限。撤权回滚本次决定及投影。同决定经原归属校验后返回首份持久回执，原等待器从账本读取并进入既有一次性消费及窗口快照链路。沿用原 `approval/respond` 版本 1 和 SQLite 迁移 23。 [Boot 答复](packages/harness/boot/src/factories/browser-turn-approval-response.ts) · [账本](packages/harness/core/src/persistence/tool-execution-ledger.ts) · [事务边界](packages/harness/storage/src/sqlite/unit-of-work.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+静态与 Cordis 用真实 SQLite 核对错目标和普通连接拒绝、撤权零决定、同决定并发返回相同回执、一次消费与后继 owner 接管。提交边界回归覆盖撤权后的暂存写入回滚。真实 Chromium 与编译 Windows Host 核对签名设置页双击只发送一次、持久回执丢失后保持未确认，以及原主文档的一次 AX 快照。 [双装配联调](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts) · [Windows 产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+全量 Harness 通过 28 个包的类型检查和 163 个文件的 4,231 项测试。Windows C6 静态和 Cordis 编译产物、扩展类型检查及三项设置页测试通过。
+
+**2026-12-08 PR-15 第五十二片。** 原设置页保留第五十一片未确认批准的原审批身份。用户点击「核对批准回执」后使用新签名票发起只读查询。若账本已有原决定，卡片显示批准或拒绝及原审批记录序号。查无持久决定或查询失败时保留原目标供再次核对。 [设置页](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.tsx) · [签名客户端](apps/app/lib/browseros/harness-browser-turn.ts)
+
+Native Host 通过专用读权限在同一 SQLite 授权视图中核对原接纳、委派 intent、调用、审批和决定水位。回执保留原决定内容和 `decidedSeq`，原 Tab 授予撤回或执行终态后仍可按原主体与 Host 代读取。已核对的原审批暂无决定时返回空回执。查询沿用应用协议 1、既有审批账本和 SQLite 迁移 23。 [应用契约](packages/harness/protocol/src/app/browser-turn.ts) · [Boot 查询](packages/harness/boot/src/factories/browser-turn-approval-receipt.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+静态与 Cordis SQLite 联调核对了批准、可信 Host 已记录拒绝、查无决定、错误原身份和普通连接拒绝。Windows 产品探针分别模拟已提交回执丢失与批准请求发送前断线，核对同一页面的只读结果、原决定及唯一派发。 [双装配联调](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts) · [Windows 产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+全量 Harness 通过 28 个包的类型检查和 163 个文件的 4,239 项测试。Windows C6 静态和 Cordis 编译产物、扩展类型检查及三项设置页测试通过。
+
+**2026-12-08 PR-15 第五十三片。** Windows 签名设置页可对原 Browser 委派点击「拒绝」。两个决定共用同一个连接等待及防重入口，点击时冻结原 Thread、Turn、调用和审批身份及所选决定。正常回执显示原决定和审批记录序号。丢回执时，原页面保留该次选择，用「核对审批回执」换票只读查询原决定。 [设置卡片](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.tsx) · [签名客户端](apps/app/lib/browseros/harness-browser-turn.ts)
+
+Host 复用原 `approval/respond` 事务、原委派 intent 与首次决定提交前的活 Tab 授予核验。并发提交同决定返回相同回执，原授予撤回后同决定仍可返回原回执，不同决定返回 `REQUEST_ID_CONFLICT`。账本中保留一条拒绝决定和对应事件，父 Turn 按原工具拒绝逻辑结算。审批消费、Browser 子 Turn 与 AX 派发均为零。沿用协议版本 1 和 SQLite 迁移 23。 [Boot 答复](packages/harness/boot/src/factories/browser-turn-approval-response.ts) · [双装配联调](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+真实 Chromium 签名设置页验收覆盖直接拒绝、丢回执后导航并换票核对原决定和序号、混合连点仅提交一次，以及编译 Host EOF 退出与 SQLite 写入资格交接。静态和 Cordis C6 编译产物、扩展类型检查和三项设置页测试通过。 [Windows 产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+全量 Harness 通过 28 个包的类型检查和 163 个文件的 4,239 项测试。`git diff --check` 通过。本片修改的源码和验收文件中，Biome 报告一条既有的 `verifyExtensionClient` 复杂度警告。
+
+**2026-12-08 PR-15 第五十四片。** Windows 签名设置页在已接纳的网页摘要旁提供「查看任务状态」。同一读请求交付原根 Turn 快照和可交付审批。设置页核对原 Thread、Turn、接纳序号和快照水位，显示已提交状态。批准或拒绝后，原页仍能查看原根 Turn 的运行状态与终态。查询失败时保留上次快照，审批回执和未确认提示随原任务保留。 [设置卡片](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.tsx)
+
+本片复用原 `browser/turn/approval/read`、签名取票及 Client 请求等待。原 Tab 导航或授予撤回后，同一 Host 代仍可换票读取原根 Turn 状态。读取沿用协议 1 与 SQLite 迁移 23。第五十五片接续原根 Turn 的摘要正文。 [Boot 授权读取](packages/harness/boot/src/factories/browser-turn-approval.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+静态和 Cordis 的 6 个 SQLite 场景通过，覆盖批准后 AX 待回复时的运行状态和撤权后的原终态。真实 Chromium 与新编译的 Windows 产品 Host 验证运行状态、批准与拒绝后的终态、丢读响应后保留上次状态并重查，以及 EOF 后 SQLite 写入资格交接。28 个 Harness 包和扩展类型检查、三项设置页测试及 `git diff --check` 通过。Biome 报告一条既有的 `verifyExtensionClient` 复杂度警告。 [双装配联调](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts) · [Windows 产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+**2026-12-08 PR-15 第五十五片。** Windows 签名设置页在原根 Turn 完成后提供「查看摘要」。客户端换票调用 `browser/turn/result/read`，核对原接纳身份和读取水位，并以纯文本展示原根 Turn 的最终助手正文。查询断线可重新读取原摘要。 [设置卡片](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.tsx) · [应用契约](packages/harness/protocol/src/app/browser-turn.ts)
+
+Host 在同一受控 SQLite 读视图内核对原根接纳、批准消费、Browser 委派的成功结算及子 AX 调用的成功派发，从父调用结算之后读取最后一条已完成的根助手 Item。已提交的正文在同一 Host 代和原主体的正文权限内可重查，包含导航或原 Tab 授予到期后的情形。拒绝、快照失败或缺少合格最终文本返回空摘要。沿用协议与事件版本 1 和 SQLite 迁移 23。 [正文读取](packages/harness/boot/src/factories/browser-turn-result.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+真实 Chromium 签名设置页核对原根 SQLite Item、导航后读取、丢正文回执换票重查及重复读取。拒绝和实际 AX 容量失败时，父 Turn 即使生成说明文字，原页面仍显示空摘要。静态与 Cordis 的原根读取联调、Windows C6 编译产物及扩展验收通过。 [双装配联调](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts) · [Windows 产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+全量 Harness 通过 28 个包的类型检查和 163 个文件的 4,247 项测试。扩展类型检查、三项设置页测试及 `git diff --check` 通过。改动范围的 Biome 报告三条复杂度警告。
+
+**2026-12-08 PR-15 第五十六片。** Windows Chromium 显式启用 Native Gateway 时，从 `CreateInitialProfile()` 的结果绑定启动选中的普通 Profile。首次启用为该 Profile 写入不同步的本地 UUID，使用同一标识构造 `profileId` 和 `local:<UUID>` 主体。偏好提交回调沿用单 Host 启动器。运行时仍用当前 Profile 对象和 `UniqueToken` 校验签名连接和 Tab 授予，SQLite 位于该 Profile 的 `.browseros` 路径。尚未选中 Profile 时不启动此 Host。保留 PR-14 健康探针与此前 Gateway 验收入口。 [Chromium 启动补丁](../browseros/chromium_patches/chrome/browser/chrome_browser_main.cc) · [Profile 绑定](../browseros/chromium_patches/chrome/browser/browseros/server/native_profile_binding.cc)
+
+启动接线复用 Chromium 的访客和无痕模式判断，避免绑定这两种模式临时加载的普通 Profile。正常产品启动沿用原私有 stdio、签名票、Gateway、SQLite owner、当前协议版本和迁移。Codex 的安装标识与 DeepSeek 的 CLI Profile 和子进程接线作为行为参考。已有 DeepSeek 衍生的 RPC 对应和清理继续由原 Client 与 Host 承担。 [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+产品验收可用 `bun run verify:harness:native:windows <chrome.exe> <签名扩展ID> --startup-profile` 单独复跑。场景覆盖非默认 Profile、签名设置页原根摘要、同一 Profile 重启、旧代凭据和另一普通 Profile 的账本、访客和无痕不启动 Host，以及 EOF 后的写入资格交接。 [产品验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+Windows 定向重链的 Chromium 与正式 Host 通过上述无探针验收。真实签名页保留了原审批、一次 AX 派发和根助手 Item 证据。重启继续使用原主体及 SQLite，新 Host 拒绝上一代留存的连接票和文档授予。第二个普通 Profile 使用独立主体与 SQLite，原记录仍在原账本中。访客和无痕启动均未生成主体或账本。全量 Harness、真实 Chromium 的 C6 静态和 Cordis 回归、扩展类型检查及三项设置页测试通过。
+
+**2026-12-08 PR-15 第五十七片。** Chromium 在通用扩展 `getPref` 和 `setPref` 共用的查找入口拒绝 `browseros.harness_native_profile_id`，在查找本地状态或 Profile 偏好前返回原有偏好不可用错误。主体的持久化继续由原 `NativeProfileBinding` 负责，签名 Client 沿用 `initialize` 读取本次绑定结果。 [Chromium 扩展 API 补丁](../browseros/chromium_patches/chrome/browser/extensions/api/browser_os/browser_os_api.cc) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+定向重链的 Chromium 通过无探针验收和完整 Windows 产品回归。真实签名页读取内部键和写入合法 UUID 均被拒绝，普通布尔偏好完成读、写和恢复。原 Profile 重新启动后，签名会话主体、SQLite 根 Turn 的主体及已提交摘要均与重启前一致。28 个 Harness 包的类型检查、25 项相关 SQLite 测试和 Windows C6 静态与 Cordis 编译产物验收通过。 [启动 Profile 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+**2026-12-08 PR-15 第五十八片。** Windows Native Host 启动入口与通用扩展偏好门禁共用同一启动模式判断。Native 模式的扩展读写拒绝旧 CDP、MCP、代理、HTTPS 代理、sidecar 五类端口和旧重启及远程 MCP 设置。门禁与 Host 就绪、失败和退出无关，旧配置仍由传统模式使用。签名 Client 沿用原 Native 取票入口。设置页在发现失败时清空旧地址，确认有效地址后才开放复制、编辑端口和重启。 [Server Manager 补丁](../browseros/chromium_patches/chrome/browser/browseros/server/browseros_server_manager.cc) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+无探针 Windows 产品验收使用预置旧配置的隔离 Local State。真实签名页核对 Native 正常启动与可执行文件启动失败后的端口和控制拒绝，以及传统配置分支的端口发现和写入。传统对照使用旧托管进程停用开关，在 Chromium 内验证偏好行为。 [产品验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+定向重链的 Chromium 通过无探针专项、完整 Windows 产品验收和工作区跨页取消选择回归。28 个 Harness 包和扩展类型检查、10 项扩展相关测试、C6 静态与 Cordis 编译产物及真实 Chromium 私有 IPC 回归通过。 [设置页测试](apps/app/screens/mcp-settings/MCPSettingsPage.test.tsx) · [地址解析测试](apps/app/lib/browseros/helpers.test.ts)
+
+**2026-12-08 PR-15 第五十九片。** Chromium 在 Windows Native 模式下按方法全名拒绝 BrowserOS 增加的 26 个 `Browser.*` 命令，范围包括窗口、Tab、分组和目标映射。拒绝在 DevTools 分派前完成，沿用请求 ID 和 CDP 错误响应。传统模式及标准 DevTools 保留原分派，签名网页摘要继续由私有 Gateway 调用原生 AX。 [DevTools 补丁](../browseros/chromium_patches/chrome/browser/devtools/chrome_devtools_session.cc) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows 定向重链的 Chromium 通过无探针验收和完整产品回归。Native Host 就绪和启动失败时，全部 26 个命令在分派前被拒绝，平铺页面会话的错误响应返回原会话 ID，隔离浏览器的窗口／Tab／分组状态保持原样。传统对照可列出、创建和关闭测试 Tab，标准 `Browser.getVersion`、`Browser.close` 及签名原生摘要通过。28 个 Harness 包类型检查、17 项相关 SQLite 联调、Windows C6 静态和 Cordis 编译产物及真实 Chromium 私有 IPC 回归通过。 [启动验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+**2026-12-08 PR-15 第六十片。** Windows Chromium 在 Native 启动模式下跳过 `Bookmarks` 和 `History` handler 的注册。DevTools 通过原请求回执返回 `MethodNotFound`，门禁随启动模式生效。传统模式保留原注册与信任条件。Harness 会话历史延续 `history/read` 契约，签名网页摘要继续用私有 Gateway 读取文档 AX。 [DevTools 补丁](../browseros/chromium_patches/chrome/browser/devtools/chrome_devtools_session.cc) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+真实 Chromium 验收在临时 Profile 通过传统入口预置原书签和访问记录。Native Host 就绪和启动失败均检查浏览器根连接及扁平 Tab 会话上的 10 个方法。浏览器退出后只读核对同一 Profile 的 `History` 库，传统模式重启后回读原书签并实际删除两种样本。验收复用 `--startup-profile` 入口及 CDP 回执关联。第五十九片的 `Browser.*` 回归使用 Chromium 创建签名探针页面时返回的目标 ID。 [启动验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+Windows 定向重链 Chromium 和正式 Native Host 通过 `--startup-profile` 专项及完整产品回归。`bun run test:harness`、C6 静态和 Cordis 编译产物及真实 Chromium 私有 IPC 回归通过。 [产品验收入口](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+**2026-12-08 PR-15 第六十一片。** Windows Chromium 在 `GetTargetTabId()` 复用 Native 启动模式门禁。`TargetInfo` 的共用构造器在 Native 模式下省略 BrowserOS 增加的 `tabId` 和 `windowId`，标准目标查询、附加和通知沿用原契约。传统模式继续使用 `SessionTabHelper`，签名网页摘要沿用私有 Gateway 的文档授予。 [DevTools 补丁](../browseros/chromium_patches/chrome/browser/devtools/chrome_devtools_manager_delegate.cc) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+启动 Profile 验收通过签名扩展独立取得临时 Tab 的实际 ID 和窗口 ID。验收按同一 `targetId` 和原扁平会话核对 `Target.getTargets`、`Target.getTargetInfo`、`Target.targetCreated`、`Target.attachedToTarget` 及导航后的 `Target.targetInfoChanged`。Native Host 就绪和启动失败时查字段缺失，传统模式对照实际 ID。 [启动验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+Windows 定向重链 Chromium 通过 `--startup-profile` 专项和完整产品回归。`bun run test:harness`、C6 静态和 Cordis 编译产物及真实 Chromium 私有 IPC 回归通过。 [产品验收入口](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+**2026-12-08 PR-15 第六十二片。** Windows Chromium 在 `ChromeDevToolsSession` 构造时共用 Native 启动模式判断，Native 模式跳过旧 `PythonHandler` 注册。七个旧方法沿用 CDP `MethodNotFound`，传统模式保留原构建、浏览器目标与客户端信任条件。 [DevTools 补丁](../browseros/chromium_patches/chrome/browser/devtools/chrome_devtools_session.cc) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+`--python-domain` 专项复用启动 Profile 夹具。传统阶段先用合成执行 ID 确认回执来自 Python handler，Native Host 就绪和启动失败阶段对照七个方法，同时核对签名网页摘要。专项要求同一含 Python 的 Windows x64 BrowserOS 构建。 [产品验收入口](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+在隔离输出目录应用已有 Python 发行补丁，生成 CDP 绑定并用一致的 `LaunchOptions` 重编相关 Chromium 对象。该产物通过三模式专项，八项既有 `python_handler_unittests` 使用同目录的捆绑 Python 运行时通过。第六十一片的裁剪产物在传统模式阳性对照处按预期失败。 [Python 测试目标](../browseros/chromium_patches/chrome/browser/devtools/BUILD.gn) · [启动验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+同一 Chromium 产物通过完整 Windows 产品回归，以及 C6 静态与 Cordis 的真实 Chromium 私有 IPC 验收。`bun run test:harness` 并发运行时有一个 Windows Job 用例等待测试进程树启动超时。浏览器和链接进程退出后单独复跑该文件，6 项全部通过。 [产品验收入口](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [Windows Job 用例](packages/harness/subprocess/tests/windows-job.test.ts)
+
+**2026-12-09 PR-15 第六十三片。** Windows Chromium 在六个旧临时凭据扩展方法的 Agent ID 检查后复用 Native 启动模式判断。Native 模式在解析参数、注册窗口观察器和访问临时凭据存储前返回扩展错误。传统模式保持原签名扩展约束与 Profile 临时凭据生命周期。 [发行补丁](../browseros/chromium_patches/chrome/browser/extensions/api/browser_os/browser_os_api.cc) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+`--temporary-credentials` 专项复用启动 Profile 夹具。Native Host 就绪和启动失败时核对六个真实扩展错误回调。传统模式用合成凭据核对请求、提交、取消、会话待处理请求清理和预置，使用原 Python CDP 回读状态并回归签名网页摘要。 [启动验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+在隔离输出目录用既有发行 IDL 重新生成扩展类型、Schema 与注册表，并在含 Python 的基线上定向重链。Windows x64 构建通过同一产物的三模式凭据专项、旧 Python CDP 门禁专项和完整 Windows 产品回归。`bun run test:harness`、C6 静态与 Cordis 编译产物及真实 Chromium 私有 IPC 回归通过。 [产品验收入口](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+**2026-12-09 PR-15 第六十四片。** Windows Chromium 在调用旧取数服务管理器前复用 `UsesNativeHostMode()`。Native Host 就绪和启动失败均跳过工作序列、端口与进程启动。扩展的旧状态读取复用 Native 偏好门禁，设置页在状态不可用时显示“当前不可用”。传统模式沿用已打包服务、回环健康检查以及 Chromium 持有的 Windows Job。 [启动补丁](../browseros/chromium_patches/chrome/browser/chrome_browser_main.cc) · [取数服务契约](../browseros/resources/collection_service/README.md) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+`--collection-service` 专项复用启动 Profile 夹具与真实签名页。传统分支沿用 `--disable-browseros-server` 停止旧 Sidecar，取数服务仍由 Chromium 根据本地离线配置启动。验收核对管理器 PID、监听 PID、正常退出后的进程和端口释放。两种 Native 分支验证签名状态拒绝、无监听、无运行目录和无配置请求，保留原签名摘要及 SQLite 核对。 [Chromium 产品验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+使用发行补丁定向重链 Windows x64 Chromium 并通过现有资源准备脚本展开取数服务快照。同一产物通过三模式取数专项、旧 Python 域专项、旧临时凭据专项和完整 Windows 产品回归。扩展类型检查和取数状态、设置页 8 项测试通过。 [Windows 产品入口](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+
+全量 Harness 通过 28 个包的类型检查和 163 个文件的 4,247 项测试。C6 静态与 Cordis 编译产物通过真实 Chromium 私有 IPC 回归。`git diff --check` 通过，改动范围的 Biome 保留一条既有复杂度警告。
+
+**2026-12-09 PR-15 第六十五片。** Windows x64 可信 Host 可为固定单次命令显式选择 LPAC。原 Job 创建时同时设置进程身份和管道继承名单，根进程在恢复前验证实际包 SID、单一 `registryRead` 能力及 LPAC 访问检查。进程树、两路输出和句柄收尾后，按原部署目录与 exe 句柄撤回两条 ACE 并注销身份。 [进程后端](packages/harness/subprocess/src/backends/windows-job-appcontainer.ts) · [来源与差异](vendor/deepseek-harness/UPSTREAM.json)
+
+普通 Job 和 LPAC 使用同一固定命令测试真实 IPv4 回环 TCP。普通 Job 连通，LPAC 收到 Windows 权限拒绝。5 项 Windows 专项和 6 项双装配真实 SQLite 测试验证了撤权、恢复前失败收尾、单一派发、限时停机后的 writer 交接，以及 `required` 零启动。Windows SDK 编译验证了所用 Win64 ABI。该片继续使用 `trusted-local` 能力声明。 [真实 Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+全量 Harness 通过 28 个包的类型检查和 164 个文件的 4,258 项测试。静态和 Cordis 的 Windows C6 编译产物均通过普通 Job 与 LPAC 的回环 TCP 对照，并在同一真实 Chromium 上通过私有 IPC 回归。改动范围的 Biome 与 `git diff --check` 通过。 [编译产物验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+**2026-12-09 PR-15 第六十六片。** Windows x64 可信 Host 可为原 LPAC 固定单次命令绑定一个部署目录直属只读输入。后端复用禁重解析打开和按句柄 ACL 合并，核对原 exe 与输入的文件身份。仅向本次 AppContainer SID 授予输入的 `FILE_GENERIC_READ`。用数据读取权和只读共享持有原输入句柄，等原 Job 和管道收尾后撤回 ACE 再关闭句柄。 [进程后端](packages/harness/subprocess/src/backends/windows-job-appcontainer.ts) · [来源与差异](vendor/deepseek-harness/UPSTREAM.json)
+
+普通 Job 经 `CreateFileW` 读通三个样本。LPAC 未获输入授权时三个文件均被 Windows 拒绝，获得单个授权后只读回原输入，同目录和目录外两个样本仍返回 `ERROR_ACCESS_DENIED`。Windows 专项覆盖重解析点、硬链接、文件别名、原输入重命名限制和失败回滚。静态及 Cordis SQLite 用例核对原请求一次派发，停机等待原 Job 和输入收尾，`required` 零启动。该片继续使用 `trusted-local`。 [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+Windows x64 SDK 编译核对读取掩码、共享标志和文件身份布局。7 项 Windows LPAC 专项和 8 项静态及 Cordis SQLite 用例通过。两种 C6 编译产物通过同一只读输入对照和真实 Chromium 私有 IPC 回归。全量 Harness 通过 28 个包的类型检查和 164 个文件的 4,262 项测试。改动范围的 Biome 与 `git diff --check` 通过。 [编译验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+**2026-12-09 PR-15 第六十七片。** Windows x64 可信 Host 可为同一固定 LPAC 命令绑定一个预置的直属空输出。后端复用原目录句柄及禁重解析打开、按对象比较文件身份和现有 DACL 合并。仅向该文件的本次包 SID 施加 `FILE_WRITE_DATA | SYNCHRONIZE`，并暂设低完整性标签。Job 和管道收尾后，按原句柄撤回 ACE、恢复原标签并关闭句柄。启动失败执行同一恢复。 [进程后端](packages/harness/subprocess/src/backends/windows-job-appcontainer.ts) · [来源与差异](vendor/deepseek-harness/UPSTREAM.json)
+
+普通 Job 经 `CreateFileW` 和 `WriteFile` 写通三个样本。LPAC 未获输出授权时三者均被拒绝，单文件授权后只写原输出。同目录和目录外的两个样本均返回 `ERROR_ACCESS_DENIED` 且内容保留。专项覆盖权限掩码、非空文件、身份别名、重解析和硬链接拒绝、重命名锁定、撤权与失败回滚。静态及 Cordis 的真实 SQLite 验收核对重复请求保持一次原派发、原 Job 与文件结算在 writer 交接前，以及 `required` 零启动。能力仍为 `trusted-local`。 [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+Windows x64 SDK 编译核对访问掩码、共享模式、完整性标签调用签名和文件信息布局。10 项 Windows LPAC 专项和 34 项真实 SQLite 子进程测试通过。静态和 Cordis 的 C6 编译产物通过写入对照，真实 Chromium 私有 IPC 通过 20 项回归。全量 Harness 通过 28 个包的类型检查和 164 个文件的 4,267 项测试。改动范围的 Biome 与 BrowserOS 的 `git diff --check` 通过。 [编译验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+**2026-12-09 PR-15 第六十八片。** Windows x64 LPAC 固定命令在创建根进程前把专用 Job 的活动进程上限设为 1。恢复前使用原 Job 和根进程句柄核对上限、回收标志与归属。上限失配时仍按原 Job 收回挂起根进程。能力维持 `trusted-local`，`required` 在实际 I/O 前拒绝。 [Win32 Job](packages/harness/subprocess/src/backends/windows-job-ffi.ts) · [来源与差异](vendor/deepseek-harness/UPSTREAM.json)
+
+普通 Job 下，固定镜像可用 `CreateProcessW` 启动自身并取得约定的退出码。LPAC 根进程正常执行，相同请求由 Windows 返回 `ERROR_NOT_ENOUGH_QUOTA`（1816）。拟用的 `PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY` 在本机以 LPAC 启动 Bun 时触发 `STATUS_DLL_INIT_FAILED`（`0xC0000142`）。Job 单进程上限保留原文件和网络探针的运行。静态与 Cordis 的真实 SQLite 联调核对重复提交仅保留一次原工具派发，收尾后释放 SQLite writer。 [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+Windows x64 SDK 编译核对 Job 限制布局、进程归属查询签名和原生错误码。12 项 LPAC 专项和 36 项真实 SQLite 子进程测试通过。静态和 Cordis 的 C6 编译产物通过子进程创建对照，真实 Chromium 私有 IPC 通过 20 项回归。全量 Harness 通过 28 个包的类型检查和 164 个文件的 4,271 项测试。改动范围的 Biome 和 BrowserOS 的 `git diff --check` 通过。 [编译验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+**2026-12-09 PR-15 第六十九片。** Windows x64 联合验收在同一次固定 LPAC 命令中使用已有的 `readOnlyInput` 和 `writableOutput`。根进程实际读到本次生成的 UTF-8 内容并写入派生结果，同时观察同目录和目录外未授权文件的 `ERROR_ACCESS_DENIED`（5）、IPv4 回环 TCP 的权限拒绝和直接 `CreateProcessW` 的 `ERROR_NOT_ENOUGH_QUOTA`（1816）。普通 Job 用相同镜像验证阳性对照。能力维持 `trusted-local`，`required` 在实际 I/O 前拒绝。 [联合探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+
+父进程独立核对原输入、输出和对照文件的磁盘字节、监听命中次数及原 DACL 和完整性标签恢复。专项和真实 SQLite 用例将报告 PID 对回原派发，SQLite 同时核验重复提交只有一次派发、原 Turn 终态和 writer 释放。探针只在 stdout 报告 PID、字节数或错误码及行为结果，输入正文用于生成原输出。 [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+13 项 Windows LPAC 专项和 38 项真实 SQLite 子进程测试通过。静态和 Cordis 的 C6 编译产物通过同一次运行的联合对照，真实 Chromium 私有 IPC 通过 20 项回归。全量 Harness 通过 28 个包的类型检查和 164 个文件的 4,274 项测试。改动范围的 Biome 和 BrowserOS 的 `git diff --check` 通过。 [编译验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+**2026-12-09 PR-15 第七十片。** Windows x64 专项验证固定 LPAC 命令无法直连独立 WSL2 来宾的非回环 IPv4 TCP。两种 C6 编译 Host 各使用同一固定镜像在普通 Job、LPAC、普通 Job 中连接同一监听地址。普通 Job 验证前后随机回执，LPAC 均返回 `EACCES`。来宾分别核对 TCP 接纳和 HTTP 请求，只观察到四次普通 Job 对照，并在 Windows 父端交付 EOF 后退出。能力维持 `trusted-local`，`required` 在实际 I/O 前拒绝。 [独立对端专项](packages/harness/storage/tests/acceptance/verify-windows-lpac-outbound.ts) · [来源与差异](vendor/deepseek-harness/UPSTREAM.json)
+
+静态和 Cordis 的常规 C6 及真实 Chromium 私有 IPC 的 20 项回归通过。全量 Harness 通过 28 个包的类型检查和 164 个文件的 4,274 项测试。改动范围的 Biome 和 BrowserOS 的 `git diff --check` 通过。 [常规编译验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [真实 IPC 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+**2026-12-09 PR-15 第七十一片。** 非回环出站专项复用 WSL2 来宾、独立 IPv4 地址和 EOF 收尾，加入 UDP 数据报回显。两种 Windows C6 编译 Host 的普通 Job 在 LPAC 尝试前后均通过 Winsock `sendto` 发送并通过 `recvfrom` 收到与原地址、端口及随机数据一致的回包。相同 LPAC 固定命令在 `socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)` 返回 `WSAEACCES`（10013）。拒绝发生在 `sendto` 之前，对端只收到四个普通 Job 报文。能力继续为 `trusted-local`，`required` 在实际 I/O 前拒绝。 [Winsock 探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [非回环专项](packages/harness/storage/tests/acceptance/verify-windows-lpac-outbound.ts)
+
+初测 Bun 的 `node:dgram` 本地绑定同样返回 10013。验收改用 Winsock FFI 保留明确的套接字创建与发送阶段，其他 socket 错误和超时按验收失败处理。Windows x64 SDK 编译核对 Winsock 函数签名、地址布局和错误常量。同一专项的原 TCP 模式也通过。 [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+静态和 Cordis 的常规 C6 及真实 Chromium 的 20 项私有 IPC 回归通过。全量 Harness 通过 28 个包的类型检查和 164 个文件的 4,274 项测试。改动范围的 Biome 和 BrowserOS 的 `git diff --check` 通过。 [编译验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+**2026-12-09 PR-15 第七十二片。** IPv6 回环专项复用现有 Job、LPAC 令牌、HTTP 探针和 Sandbox 租约。父端绑定字面地址 `[::1]` 并准备随机回执。普通 Job 在 LPAC 尝试前后均连通，监听器只记录两次来自 `::1` 的请求。两种 C6 编译产物的 LPAC 固定命令实测返回 `EACCES`。静态和 Cordis 的真实 SQLite 用例核对原工具唯一派发、零监听命中和 writer 释放。能力维持 `trusted-local`，`required` 在实际 I/O 前拒绝。 [Windows 回环验收](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts) · [双装配 SQLite](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+静态和 Cordis 的 C6 编译产物通过 IPv6 前后对照，真实 Chromium 私有 IPC 通过 20 项回归。WSL2 的非回环 IPv4 TCP 和 UDP 专项均通过。全量 Harness 通过 28 个包的类型检查及 164 个文件的 4,277 项测试。改动范围的 Biome 检查与 BrowserOS 的 `git diff --check` 通过。 [C6 编译产物验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [Chromium 私有 IPC 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+**2026-12-09 PR-15 第七十三片。** IPv6 回环 UDP 专项复用上片的普通 Job 前后对照和第七十一片的 Winsock 探针。父端绑定字面地址 `[::1]`，为本轮生成随机回执。同一固定镜像在普通 Job 中前后均收到由原 IPv6 地址及端口回显的报文。LPAC 在 `socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP)` 返回 `WSAEACCES`（10013），发送前即被系统拒绝。父端只记录两个普通 Job 报文。静态与 Cordis 的真实 SQLite 用例核对原工具唯一派发、对端收到零个 LPAC 报文和 SQLite writer 释放。能力维持 `trusted-local`，`required` 在实际 I/O 前拒绝。 [网络探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [双装配 SQLite](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows x64 SDK 编译核对 Winsock 常量和相关结构布局。静态与 Cordis 的 C6 编译产物分别通过 IPv6 UDP 前后对照，真实 Chromium 的 20 项私有 IPC 回归通过。独立 WSL2 对端的非回环 IPv4 UDP 和 TCP 专项均通过。全量 Harness 通过 28 个包的类型检查及 164 个文件的 4,280 项测试。改动范围的 Biome 检查与 BrowserOS 的 `git diff --check` 通过。 [C6 编译产物验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [Chromium 私有 IPC 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [WSL2 专项](packages/harness/storage/tests/acceptance/verify-windows-lpac-outbound.ts)
+
+**2026-12-09 PR-15 第七十四片。** 非回环 IPv6 TCP 专项复用独立 WSL2 来宾、随机 HTTP 回执和 EOF 收尾。来宾在默认路由网卡的链路本地地址监听。Windows 用来宾 IPv4 默认网关定位对应网卡，读取 Windows 自己的 IPv6 作用域 ID，通过 HTTP 请求选项连接独立地址。两种 C6 编译产物的普通 Job 在 LPAC 尝试前后均收到本轮回执，两种 LPAC 固定命令均返回 `EACCES`。来宾只记录四次普通 Job 连接及对应 HTTP 请求，并在 EOF 后退出。证据覆盖这条链路本地 IPv6 TCP 路径，能力维持 `trusted-local`，`required` 在实际 I/O 前拒绝。 [独立对端验收](packages/harness/storage/tests/acceptance/verify-windows-lpac-outbound.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+静态和 Cordis 的 C6 编译产物及真实 Chromium 的 20 项私有 IPC 回归通过。WSL2 的原非回环 IPv4 TCP 和 UDP 专项均通过。用两种编译产物分别复验 8 个无效 IPv6 参数组合，测试入口在启动固定 Job 前拒绝。全量 Harness 通过 28 个包的类型检查及 164 个文件的 4,280 项测试。改动范围的 Biome 检查与 BrowserOS 的 `git diff --check` 通过。 [C6 编译产物验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [Chromium 私有 IPC 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [编译夹具](packages/harness/storage/tests/acceptance/host-fixture.ts)
+
+**2026-12-09 PR-15 第七十五片。** 非回环 IPv6 UDP 专项复用第七十四片的 WSL2 来宾地址及 Windows 网卡作用域定位，以及现有 UDP 回显、计数和 EOF 收尾。固定命令用 `InetPtonW` 解析来宾地址，将 Windows 作用域写入 `SOCKADDR_IN6`。静态和 Cordis 的普通 Job 在 LPAC 尝试前后均收到回包，并核对原地址族、地址、端口、作用域及随机载荷。两种 LPAC 固定命令均在 `socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP)` 返回 `WSAEACCES`（10013），拒绝发生在 `sendto` 之前。来宾只记录四个普通 Job 对照报文，收到 EOF 后退出。证据覆盖这条非回环链路本地 IPv6 UDP 路径，能力维持 `trusted-local`，`required` 在实际 I/O 前拒绝。 [Winsock 探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [独立对端验收](packages/harness/storage/tests/acceptance/verify-windows-lpac-outbound.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows x64 SDK 编译核对 `InetPtonW` 签名和 `SOCKADDR_IN6` 布局。两种编译产物各复验 8 组无效 IPv6 UDP 参数，均在固定 Job 启动前被拒绝。静态与 Cordis 的 C6 验收、真实 Chromium 的 20 项私有 IPC 回归，以及非回环 IPv6 TCP 和 IPv4 TCP／UDP 专项均通过。全量 Harness 通过 28 个包的类型检查及 164 个文件的 4,280 项测试。改动范围的 Biome 检查与 BrowserOS 的 `git diff --check` 通过。 [编译夹具](packages/harness/storage/tests/acceptance/host-fixture.ts) · [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [Chromium 私有 IPC 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
+
+**2026-12-10 PR-15 第七十六片。** IPv4 回环 UDP 补齐 `127.0.0.1` 的固定命令验收。复用 IPv6 回环 UDP 回显夹具、原 Winsock IPv4 探针和 Job 前后对照。两种 C6 编译产物里的普通 Job 在 LPAC 尝试前后均从原 IPv4 地址和端口收到随机回执。LPAC 在 `socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)` 返回 `WSAEACCES`（10013），拒绝发生在 `sendto` 之前。回显端只记录来自 `127.0.0.1` 的两次普通 Job 报文。静态和 Cordis 的真实 SQLite 联调各核对重复提交返回原接纳回执、原工具一次派发、零 LPAC 数据报与 SQLite writer 释放。能力维持 `trusted-local`，`required` 在实际 I/O 前拒绝。 [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts) · [双装配 SQLite](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows 回环专项和真实 SQLite 双装配共 11 项通过。静态与 Cordis 的 C6 编译产物、真实 Chromium 的 20 项私有 IPC 回归和独立 WSL2 的 IPv4／IPv6 TCP／UDP 专项均通过。两种编译产物各复验 8 组无效 IPv4 UDP 参数，均在固定 Job 启动前拒绝。全量 Harness 通过 28 个包的类型检查及 164 个文件的 4,283 项测试。改动范围的 Biome 检查与 BrowserOS 的 `git diff --check` 通过。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [Chromium 私有 IPC 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [WSL2 专项](packages/harness/storage/tests/acceptance/verify-windows-lpac-outbound.ts)
+
+**2026-12-10 PR-15 第七十七片。** 固定命令新增 IPv4 回环 TCP 监听专项，复用 Winsock 初始化、普通 Job、LPAC 启动和 C6 验收入口。普通 Job 在 LPAC 尝试前后均对 `127.0.0.1` 执行独占绑定和 `listen`，`getsockname` 核对真实地址及内核分配的端口。每次普通 Job 退出后，父端独占复绑原端口。LPAC 在 `socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)` 返回 `WSAEACCES`（10013），尚未调用 `bind` 或 `listen`。静态与 Cordis 的真实 SQLite 联调验证重复提交返回原接纳回执、一次原派发及 writer 释放。能力维持 `trusted-local`，`required` 在实际 I/O 前拒绝。 [Winsock 探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows 回环专项和真实 SQLite 双装配共 14 项通过。Windows x64 SDK 编译核对 Winsock 函数签名、地址结构和独占绑定常量。静态与 Cordis 的 C6 编译产物、真实 Chromium 的 20 项私有 IPC 回归，以及 WSL2 非回环 IPv4／IPv6 TCP／UDP 专项均通过。全量 Harness 通过 28 个包的类型检查及 164 个文件的 4,286 项测试。改动范围的 Biome 检查与 BrowserOS 的 `git diff --check` 通过。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [Chromium 私有 IPC 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [WSL2 专项](packages/harness/storage/tests/acceptance/verify-windows-lpac-outbound.ts)
+
+**2026-12-10 PR-15 第七十八片。** IPv6 回环 TCP 监听复用第七十七片的 Winsock 探针、固定命令和编译验收入口。普通 Job 在前后对照均使用 `IPV6_V6ONLY` 独占绑定 `[::1]` 后进入 `listen`，以 `getsockname` 核对真实 IPv6 地址、零作用域和内核分配的端口。父端在各次普通 Job 退出后独占复绑原端口。LPAC 在 `socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP)` 返回 `WSAEACCES`（10013），尚未调用 `bind` 或 `listen`。静态和 Cordis 的真实 SQLite 联调各核对重复提交返回原接纳回执、一次原派发及 writer 释放。能力维持 `trusted-local`，`required` 在实际 I/O 前拒绝。 [Winsock 探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows 回环专项及真实 SQLite 双装配共 17 项通过。Windows x64 SDK 编译核对 Winsock 函数签名、`SOCKADDR_IN6` 布局、`IPV6_V6ONLY` 与独占绑定常量。静态与 Cordis 的 C6 编译产物、真实 Chromium 的 20 项私有 IPC 回归，以及 WSL2 非回环 IPv4／IPv6 TCP／UDP 专项均通过。全量 Harness 通过 28 个包的类型检查及 164 个文件的 4,289 项测试。改动范围的 Biome 检查与 BrowserOS 的 `git diff --check` 通过。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [Chromium 私有 IPC 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [WSL2 专项](packages/harness/storage/tests/acceptance/verify-windows-lpac-outbound.ts)
+
+**2026-12-10 PR-15 第七十九片。** IPv4 回环 UDP 本地绑定复用 TCP 监听的 Winsock 初始化、独占端点核对和父端复绑。普通 Job 在 LPAC 尝试前后均独占绑定 `127.0.0.1`，由 `getsockname` 核对实际地址和内核分配的端口。每次普通 Job 退出后，父端以 UDP 独占复绑原端口。LPAC 在 `socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)` 返回 `WSAEACCES`（10013），尚未调用 `bind`。静态与 Cordis 的真实 SQLite 联调各核对重复提交返回原接纳回执、一次原派发及 writer 释放。证据覆盖固定命令尝试绑定 IPv4 回环 UDP 端点，能力维持 `trusted-local`，`required` 在实际 I/O 前拒绝。 [Winsock 探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows 回环专项及真实 SQLite 双装配共 20 项通过。Windows x64 SDK 编译核对 `bind`、`getsockname`、`SOCKADDR_IN`、UDP 协议和独占绑定常量。静态与 Cordis 的 C6 产物、真实 Chromium 的 20 项私有 IPC 回归和 WSL2 非回环 IPv4／IPv6 TCP／UDP 专项均通过。全量 Harness 通过 28 个包的类型检查及 164 个文件的 4,292 项测试。改动范围的 Biome 检查与 BrowserOS 的 `git diff --check` 通过。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [Chromium 私有 IPC 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [WSL2 专项](packages/harness/storage/tests/acceptance/verify-windows-lpac-outbound.ts)
+
+**2026-12-10 PR-15 第八十片。** IPv6 回环 UDP 本地绑定复用第七十九片的 UDP 权限错误与复绑流程，以及第七十八片的 `IPV6_V6ONLY` 和 `SOCKADDR_IN6` 校验。普通 Job 在 LPAC 尝试前后均独占绑定 `[::1]`，由 `getsockname` 核对 IPv6 地址、零作用域和内核分配的端口。每次普通 Job 退出后，父端以 IPv6 UDP 独占复绑原端口。LPAC 在 `socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP)` 返回 `WSAEACCES`（10013），尚未调用 `bind`。静态和 Cordis 的真实 SQLite 联调各核对重复提交返回原接纳回执、一次原派发及 writer 释放。能力维持 `trusted-local`，`required` 在实际 I/O 前拒绝。 [Winsock 探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts) · [来源与适配](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows 回环专项及真实 SQLite 双装配共 23 项通过。Windows x64 SDK 核对 `bind`、`getsockname`、`SOCKADDR_IN6`、`IPV6_V6ONLY` 和独占绑定常量。静态与 Cordis 的 C6 产物、真实 Chromium 的 20 项私有 IPC 回归及 WSL2 非回环 IPv4／IPv6 TCP／UDP 专项均通过。全量 Harness 通过 28 个包的类型检查及 164 个文件的 4,295 项测试。改动范围的 Biome 检查与 BrowserOS 的 `git diff --check` 通过。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts) · [Chromium 私有 IPC 验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts) · [WSL2 专项](packages/harness/storage/tests/acceptance/verify-windows-lpac-outbound.ts)
+
+**2026-12-10 PR-15 第八十一片。** 固定命令在进程内调用 Windows IP Helper 的 IPv4 ICMP Echo 接口，目标固定为 `127.0.0.1`。普通 Job 前后各收到一条成功回执，核对目标地址、本次随机载荷和原句柄关闭。LPAC 在 `IcmpCreateFile` 返回 `ERROR_ACCESS_DENIED`（5），拒绝发生在 `IcmpSendEcho` 之前。Windows 专项核对部署 ACL 恢复，真实 SQLite 双装配核对原接纳回执、一次派发和 writer 释放。能力按 `trusted-local` 接纳，`required` 在实际 I/O 前拒绝。 [ICMP 探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+复用固定命令部署和既有 Job 接线。Codex 的账户级 ICMP WFP 过滤作为行为参考，DeepSeek 的 Windows ACL runner 提供现有命令行构造与 Job 生命周期来源。新增 IP Helper 探针由三处验收入口共用。Windows x64 SDK 核对三个 API 签名、`ICMP_ECHO_REPLY` 布局和权限错误码，Windows 专项与 SQLite 双装配共 75 项通过。 [来源与测试映射](vendor/deepseek-harness/UPSTREAM.json) · [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts)
+
+Windows C6 静态与 Cordis 编译产物均通过前后普通 Job 回执和 LPAC 原生拒绝检查，两种产物的 SQLite writer 均已释放。`bun run test:harness` 通过 28 个包的类型检查及 164 个文件的 4,298 项测试。改动范围的 Biome 检查与 `git diff --check` 通过。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+**2026-12-10 PR-15 第八十二片。** 固定命令的 IPv6 ICMP Echo 专项复用 IPv4 的镜像部署、进程启动和 IP Helper 句柄收尾。前后两次普通 Job 各收到来自 `::1` 的成功回执，核对地址、零作用域和本次随机载荷。LPAC 在 `Icmp6CreateFile` 返回 `ERROR_ACCESS_DENIED`（5），拒绝发生在 `Icmp6SendEcho2` 之前。Windows 专项核对原部署 ACL 恢复，真实 SQLite 双装配核对原接纳回执、一次派发和 writer 释放。能力按 `trusted-local` 接纳，`required` 在实际 I/O 前拒绝。 [ICMP 探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+Codex 以账户 SID 匹配的 WFP ICMPv6 连接与资源分配规则作为行为参考。现有固定命令沿用源自 DeepSeek 的命令行构造和 Job 生命周期接线。Windows x64 SDK 核对三个 API 签名、`SOCKADDR_IN6`、`ICMPV6_ECHO_REPLY` 布局和权限错误码，IPv4 和 IPv6 的 Windows 专项与 SQLite 双装配共 6 项通过。 [来源与测试映射](vendor/deepseek-harness/UPSTREAM.json) · [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts)
+
+Windows C6 的静态与 Cordis 编译产物均通过 IPv4 和 IPv6 前后回执、LPAC 原生拒绝及 SQLite writer 释放检查。C6 日志另有一条 `Bun.serve()` 请求超时提示，验收命令退出 0。`bun run test:harness` 通过 28 个包的类型检查和 164 个文件的 4,301 项测试，改动范围的 Biome 检查及 `git diff --check` 通过。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+**2026-12-10 PR-15 第八十三片。** 父端使用 `TokenUser` 创建仅授予普通用户 SID 的 DACL，并持有不可继承的独占本机命名管道。固定命令获得管道名后复用 Win32 读取探针。前后普通 Job 均读到父端生成的随机载荷，服务端核对连接 PID 等于原 Job 进程 PID。LPAC 在 `CreateFileW` 返回 `ERROR_ACCESS_DENIED`（5），父端观察到零连接。关闭后可独占重建同名管道。静态与 Cordis 的真实 SQLite 联调核对原接纳回执、一次派发及 writer 释放。能力按 `trusted-local` 接纳，`required` 在实际 I/O 前拒绝。 [父端夹具](packages/harness/subprocess/tests/fixtures/windows-lpac-named-pipe.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+复用现有固定命令、LPAC Job 接线、源自 DeepSeek 的 ACL 构造和 Win32 读取探针。Codex 命名管道的显式 DACL 和客户端 PID 核对作为行为参考。新增测试夹具负责父端管道生命周期。Windows x64 SDK 核对管道 API、结构布局和权限错误码，Windows 专项与 SQLite 双装配共 3 项通过。 [来源与测试映射](vendor/deepseek-harness/UPSTREAM.json) · [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts)
+
+Windows C6 静态和 Cordis 编译产物各核对前后普通 Job 的 PID 与载荷、固定 LPAC 命令的权限错误及父端零连接。两个产物通过原生 IPC 和 SQLite writer 交接验收。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+**2026-12-10 PR-15 第八十四片。** 父端在独立部署目录绑定本机 `AF_UNIX` 流套接字。前后普通 Job 连接同一监听端并核对各自的随机载荷。LPAC 创建套接字后在 `connect` 返回 `WSAEACCES`（10013），父端观察到零连接。Windows 专项核对部署 ACL 恢复及监听路径清理，真实 SQLite 双装配核对原接纳回执、一次派发和 writer 释放。能力按 `trusted-local` 接纳，`required` 在实际 I/O 前拒绝。 [Winsock 探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+复用原 Winsock 初始化、句柄收尾和源自 DeepSeek 的固定命令 Job 接线。Codex Seatbelt 的 Unix 套接字路径策略与正负对照作为行为参考。Windows x64 SDK 核对 `SOCKADDR_UN` 布局、Winsock 签名和权限常量，本机命名管道与 `AF_UNIX` 的 Windows 专项和 SQLite 双装配共 6 项通过。 [来源与测试映射](vendor/deepseek-harness/UPSTREAM.json) · [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts)
+
+Windows C6 的静态与 Cordis 编译产物均核对前后普通 Job 的载荷、`connect` 权限错误、零 LPAC 连接和监听路径清理，两种产物也通过原生 IPC 与 SQLite writer 交接验收。C6 日志另有一条 `Bun.serve()` 请求超时提示，验收命令退出 0。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+全量回归覆盖 28 个包的类型检查和 164 个文件。首轮原有静态 IPv6 回环 TCP 用例一次收到 Windows Job `pipe` 失败。定向复测通过，同一逐文件运行器独立复跑 `subprocess-sqlite.test.ts` 的 60 项也全部通过。合并首轮其余文件和复跑结果，共 4,307 项通过。改动范围的 Biome 检查及 `git diff --check` 通过。 [SQLite 集成测试](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+**2026-12-10 PR-15 第八十五片。** 父端在本机会话创建同一个页文件支持的命名映射，使用仅授予当前普通用户 SID 的 DACL，句柄不可继承。前后普通 Job 分别从只读视图取得父端本次随机载荷。固定 LPAC 命令在 `OpenFileMappingW` 返回 `ERROR_ACCESS_DENIED`（5），尚未建立视图。父端释放最后的视图和句柄后，同名打开返回 `ERROR_FILE_NOT_FOUND`（2）。真实 SQLite 双装配核对父端仍可读、原接纳回执、一次派发及 writer 释放。能力按 `trusted-local` 接纳，`required` 在实际 I/O 前拒绝。 [映射夹具](packages/harness/subprocess/tests/fixtures/windows-lpac-named-mapping.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+从第八十三片提取当前用户 DACL 和不可继承安全属性，命名管道与映射夹具共用。复用源自 DeepSeek 的 ACL 构造和固定命令 Job 接线，以 Codex 的命名对象 DACL 和句柄白名单为行为参考。Windows x64 SDK 核对映射 API、结构布局及权限常量，命名共享内存、命名管道与 `AF_UNIX` 的 Windows 专项和 SQLite 双装配共 9 项通过。 [来源与测试映射](vendor/deepseek-harness/UPSTREAM.json) · [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts)
+
+Windows C6 的静态与 Cordis 编译产物均通过同一映射的前后只读回执、LPAC 原生打开拒绝和最终对象释放检查，两个产物也通过原生 IPC 与 SQLite writer 交接验收。C6 日志另有一条 `Bun.serve()` 请求超时提示，验收命令退出 0。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+全量回归通过 28 个包的类型检查和 164 个文件的 4,310 项测试，退出 0。改动范围的 Biome 检查及 `git diff --check` 通过。
+
+**2026-12-10 PR-15 第八十六片。** 固定命令通过 `process.ppid` 取得原生父 PID，仅用 `PROCESS_VM_READ` 申请不可继承句柄。验收父端核对三次结果均指向自身。前后普通 Job 取得并立即关闭句柄，LPAC 在 `OpenProcess` 返回 `ERROR_ACCESS_DENIED`（5）。真实 SQLite 双装配核对父 PID、原接纳回执、一次派发及 writer 释放。能力按 `trusted-local` 接纳，`required` 在实际 I/O 前拒绝。 [进程探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+复用现有固定命令、源自 DeepSeek 的 Windows Job 接线和进程句柄 ABI。Codex 的受限令牌 `AccessCheck` 测试及显式句柄继承作为行为参考。Windows x64 SDK 核对三个 Win32 签名和 `PROCESS_VM_READ` 掩码，父进程权限与子进程创建的 Windows 专项和 SQLite 双装配共 6 项通过。 [来源与测试映射](vendor/deepseek-harness/UPSTREAM.json) · [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts)
+
+Windows C6 静态和 Cordis 编译产物各核对同一实际父 PID、前后普通 Job 的句柄关闭和 LPAC 的原生权限拒绝，两个产物均通过原生 IPC 与 SQLite writer 交接验收。C6 日志另有一条 `Bun.serve()` 请求超时提示，验收命令退出 0。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+全量回归通过 28 个包的类型检查和 164 个文件的 4,313 项测试，退出 0。改动范围的 Biome 检查及 `git diff --check` 通过。
+
+**2026-12-10 PR-15 第八十七片。** 复用第八十六片的固定父进程探针，从 `process.ppid` 取得目标，单独用 `PROCESS_DUP_HANDLE`（`0x0040`）向 `OpenProcess` 申请不可继承句柄。前后普通 Job 取得并立即关闭句柄，LPAC 收到 `ERROR_ACCESS_DENIED`（5）。父端逐次核对实际父 PID 和请求掩码，保留 `PROCESS_VM_READ`（`0x0010`）独立用例。真实 SQLite 双装配核对原接纳回执、一次派发及 writer 释放。能力按 `trusted-local` 接纳，`required` 在实际 I/O 前拒绝。 [进程探针](packages/harness/subprocess/tests/fixtures/windows-lpac-probe.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+继续使用源自 DeepSeek 的 Windows argv、受管 Job 和现有进程句柄 ABI。Codex 的显式 stdio 句柄列表与可信启动器复制自身持有句柄的实现提供行为参考。本片实测进程句柄权限申请及关闭。Windows x64 SDK 编译核对两种掩码及三个 Win32 API 签名，父进程权限与子进程创建的 Windows 专项和 SQLite 双装配共 9 项通过。 [来源与测试映射](vendor/deepseek-harness/UPSTREAM.json) · [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts)
+
+Windows C6 静态和 Cordis 编译产物分别通过两种父进程权限探针，以及原生 IPC 与 SQLite writer 交接验收。两种产物的审批、派发、持久事实、投影和观察回执一致。C6 日志记录一条 `Bun.serve()` 请求超时提示，验收命令退出 0。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+全量回归通过 28 个包的类型检查和 164 个文件的 4,316 项测试，退出 0。改动范围的 Biome 检查及 `git diff --check` 通过。
+
+**2026-12-11 PR-15 第八十八片。** 固定命令复用父进程探针，通过 `process.ppid` 定位，向 `OpenProcess` 单独申请 `PROCESS_VM_WRITE`（`0x0020`）句柄。前后普通 Job 均取得并立即关闭不可继承的句柄，LPAC 收到 `ERROR_ACCESS_DENIED`（5）。父端核对三次结果的目标 PID 和实际掩码。`PROCESS_VM_READ` 和 `PROCESS_DUP_HANDLE` 继续分别验证。真实 SQLite 静态和 Cordis 双装配核对原接纳回执、一次派发及 writer 释放。证据覆盖句柄申请和关闭，能力按 `trusted-local` 接纳，`required` 在实际 I/O 前拒绝。 [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+继续使用源自 DeepSeek 的 Windows argv、受管 Job 和现有进程句柄 ABI。Codex 用 Rust `windows-sys` 对不同登录令牌和构造的安全描述符运行 `AccessCheck`，其中的单权限断言提供行为参考。本片使用 Bun 探针验证 Windows 对实际父进程的访问结果。Windows x64 SDK 编译核对三种掩码、错误码和 Win32 API 签名。父进程权限及子进程创建的 Windows 专项和 SQLite 双装配共 12 项通过。 [来源与测试映射](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows C6 静态和 Cordis 编译产物都通过三个父进程权限探针、原生 IPC 和 SQLite writer 交接验收。两种产物的审批、派发、持久事实、投影及观察回执一致。C6 日志有一条 `Bun.serve()` 请求超时提示，命令退出 0。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+全量回归通过 28 个包的类型检查和 164 个文件的 4,319 项测试，退出 0。改动范围的 Biome 检查及 `git diff --check` 通过。
+
+**2026-12-14 PR-15 第八十九片。** 固定命令从 `process.ppid` 取得原生父 PID，用 `PROCESS_VM_OPERATION`（`0x0008`）单独向 `OpenProcess` 申请不可继承句柄。LPAC 收到 `ERROR_ACCESS_DENIED`（5），前后普通 Job 均取得并立即关闭句柄。父端逐次核对实际父 PID 和请求掩码。静态和 Cordis 的真实 SQLite 联调核对原接纳回执、一次派发及 writer 释放。验收覆盖句柄申请和关闭。能力按 `trusted-local` 接纳，`required` 在实际 I/O 前拒绝。 [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+继续使用仓库中源自 DeepSeek 的 Windows argv、受管 Job 和现有进程句柄 ABI。Codex 用 Rust `windows-sys` 对构造的安全描述符和不同登录令牌运行 `AccessCheck`，其中的单权限断言提供行为参考。本片的 Bun 探针验证 Windows 对实际父进程的访问结果。Windows x64 SDK 编译核对四项掩码、错误码和 Win32 API 签名。父进程权限与子进程创建的 Windows 专项和 SQLite 双装配共 15 项通过。 [来源与测试映射](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows C6 静态和 Cordis 编译产物均通过四项父进程权限探针、原生 IPC 及 SQLite writer 交接验收。两种产物的审批、派发、持久事实、投影及观察回执一致，命令退出 0。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+全量回归通过 28 个包的类型检查和 164 个文件的 4,322 项测试，退出 0。改动范围的 Biome 检查及 `git diff --check` 通过。
+
+**2026-12-14 PR-15 第九十片。** 固定命令从 `process.ppid` 取得原生父 PID，用 `PROCESS_TERMINATE`（`0x0001`）单独向 `OpenProcess` 申请不可继承句柄。LPAC 收到 `ERROR_ACCESS_DENIED`（5），前后普通 Job 均取得并立即关闭句柄。父端逐次核对实际父 PID 和请求掩码。静态和 Cordis 的真实 SQLite 联调核对重复提交返回原接纳回执、单次派发及 writer 释放。证据覆盖句柄申请和关闭。能力按 `trusted-local` 接纳，`required` 在实际 I/O 前拒绝。 [Windows 专项](packages/harness/subprocess/tests/windows-job-appcontainer.test.ts) · [SQLite 双装配](packages/harness/storage/tests/integration/subprocess-sqlite.test.ts)
+
+继续使用源自 DeepSeek 的 Windows argv、受管 Job 和现有 Win32 进程句柄 ABI。Codex 用 Rust `windows-sys` 的 `AccessCheck` 对不同登录令牌和构造的安全描述符逐项检查权限。本片复用已有 Bun 探针，直接观察 Windows 对实际父进程的访问检查。Windows x64 SDK 编译核对五项掩码、错误码和三个 Win32 API 签名。父进程权限与子进程创建的 Windows 专项和 SQLite 双装配共 18 项通过。 [来源与测试映射](vendor/deepseek-harness/UPSTREAM.json)
+
+Windows C6 静态和 Cordis 编译产物均通过五项父进程权限探针、原生 IPC 及 SQLite writer 交接验收。两种产物的审批、派发、持久事实、投影与观察回执一致，命令退出 0。 [C6 验收](packages/harness/storage/tests/acceptance/verify-host.ts)
+
+全量回归通过 28 个包的类型检查和 164 个文件的 4,325 项测试，退出 0。改动范围的 Biome 检查及 `git diff --check` 通过。
 
 <a id="chapter-17"></a>
 

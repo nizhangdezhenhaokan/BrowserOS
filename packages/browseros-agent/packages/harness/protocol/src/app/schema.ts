@@ -14,6 +14,16 @@ import {
   ApprovalRespondSuccessResponseSchema,
 } from './approval'
 import {
+  BrowserTurnApprovalReadRequestSchema,
+  BrowserTurnApprovalReadSuccessResponseSchema,
+  BrowserTurnApprovalReceiptReadRequestSchema,
+  BrowserTurnApprovalReceiptReadSuccessResponseSchema,
+  BrowserTurnResultReadRequestSchema,
+  BrowserTurnResultReadSuccessResponseSchema,
+  BrowserTurnStartRequestSchema,
+  BrowserTurnThreadCreateRequestSchema,
+} from './browser-turn'
+import {
   CapabilitiesReadRequestSchema,
   CapabilitiesReadSuccessResponseSchema,
 } from './capabilities'
@@ -83,6 +93,19 @@ import {
   TurnStartRequestSchema,
   TurnStartSuccessResponseSchema,
 } from './turn'
+import {
+  WorkspaceReadAdmissionRequestSchema,
+  WorkspaceReadAdmissionSuccessResponseSchema,
+  WorkspaceReadCurrentGrantRequestSchema,
+  WorkspaceReadCurrentGrantSuccessResponseSchema,
+  WorkspaceReadGrantChangedNotificationSchema,
+  WorkspaceReadGrantWatchRequestSchema,
+  WorkspaceReadGrantWatchSuccessResponseSchema,
+  WorkspaceReadResultRequestSchema,
+  WorkspaceReadResultSuccessResponseSchema,
+  WorkspaceReadStartRequestSchema,
+  WorkspaceReadThreadCreateRequestSchema,
+} from './workspace-read'
 
 /** 完整请求校验表，编译时要求与全部已知方法一一对应。 */
 export const HarnessRequestSchemas = Object.freeze({
@@ -99,6 +122,18 @@ export const HarnessRequestSchemas = Object.freeze({
   'thread/list': ThreadListRequestSchema,
   'thread/resume': ThreadResumeRequestSchema,
   'turn/start': TurnStartRequestSchema,
+  'browser/turn/thread/create': BrowserTurnThreadCreateRequestSchema,
+  'browser/turn/start': BrowserTurnStartRequestSchema,
+  'browser/turn/approval/read': BrowserTurnApprovalReadRequestSchema,
+  'browser/turn/approval/receipt/read':
+    BrowserTurnApprovalReceiptReadRequestSchema,
+  'browser/turn/result/read': BrowserTurnResultReadRequestSchema,
+  'workspace/read/grant/current': WorkspaceReadCurrentGrantRequestSchema,
+  'workspace/read/grant/watch': WorkspaceReadGrantWatchRequestSchema,
+  'workspace/read/thread/create': WorkspaceReadThreadCreateRequestSchema,
+  'workspace/read/start': WorkspaceReadStartRequestSchema,
+  'workspace/read/admission': WorkspaceReadAdmissionRequestSchema,
+  'workspace/read/result': WorkspaceReadResultRequestSchema,
   'turn/read': TurnReadRequestSchema,
   'turn/interrupt': TurnInterruptRequestSchema,
   'approval/respond': ApprovalRespondRequestSchema,
@@ -125,6 +160,20 @@ export const HarnessSuccessResponseSchemas = Object.freeze({
   'thread/list': ThreadListSuccessResponseSchema,
   'thread/resume': ThreadResumeSuccessResponseSchema,
   'turn/start': TurnStartSuccessResponseSchema,
+  'browser/turn/thread/create': ThreadCreateSuccessResponseSchema,
+  'browser/turn/start': TurnStartSuccessResponseSchema,
+  'browser/turn/approval/read': BrowserTurnApprovalReadSuccessResponseSchema,
+  'browser/turn/approval/receipt/read':
+    BrowserTurnApprovalReceiptReadSuccessResponseSchema,
+  'browser/turn/result/read': BrowserTurnResultReadSuccessResponseSchema,
+  'workspace/read/grant/current':
+    WorkspaceReadCurrentGrantSuccessResponseSchema,
+  'workspace/read/grant/watch': WorkspaceReadGrantWatchSuccessResponseSchema,
+  // 成功回执保持原 Thread 快照和持久 Turn 接纳格式。
+  'workspace/read/thread/create': ThreadCreateSuccessResponseSchema,
+  'workspace/read/start': TurnStartSuccessResponseSchema,
+  'workspace/read/admission': WorkspaceReadAdmissionSuccessResponseSchema,
+  'workspace/read/result': WorkspaceReadResultSuccessResponseSchema,
   'turn/read': TurnReadSuccessResponseSchema,
   'turn/interrupt': TurnInterruptSuccessResponseSchema,
   'approval/respond': ApprovalRespondSuccessResponseSchema,
@@ -148,6 +197,7 @@ export const HarnessClientNotificationSchemas = Object.freeze({
 /** Host 到 Client 的完整通知校验表。 */
 export const HarnessServerNotificationSchemas = Object.freeze({
   'thread/event': ThreadEventNotificationSchema,
+  'workspace/read/grant/changed': WorkspaceReadGrantChangedNotificationSchema,
 } satisfies {
   [TMethod in HarnessServerNotificationMethod]: z.ZodType<
     HarnessServerNotification<TMethod>

@@ -1,6 +1,8 @@
 import { type FC, useCallback, useEffect, useState } from 'react'
 import { getMcpServerUrl } from '@/lib/browseros/helpers'
 import { CollectionServiceCard } from './CollectionServiceCard'
+import { HarnessBrowserTurnCard } from './HarnessBrowserTurnCard'
+import { HarnessWorkspaceReadCard } from './HarnessWorkspaceReadCard'
 import { IntegrationsSection } from './IntegrationsSection'
 import { MCPServerHeader } from './MCPServerHeader'
 import { MCPToolsSection } from './MCPToolsSection'
@@ -18,6 +20,8 @@ export const MCPSettingsPage: FC = () => {
     try {
       setServerUrl(await getMcpServerUrl())
     } catch (err) {
+      // 端口发现失败后，撤下上一轮发布的旧地址。
+      setServerUrl(null)
       setUrlError(err instanceof Error ? err.message : '加载失败')
     } finally {
       setUrlLoading(false)
@@ -39,6 +43,8 @@ export const MCPSettingsPage: FC = () => {
 
       <IntegrationsSection />
 
+      <HarnessWorkspaceReadCard />
+      <HarnessBrowserTurnCard />
       <MCPToolsSection />
       <SkillsSection />
       <CollectionServiceCard />

@@ -9,7 +9,24 @@ import {
   type HostIpcLaunchIdentity,
   HostIpcLaunchIdentitySchema,
 } from '@browseros/harness-protocol/native/host-ipc'
-import { createNativeStdio } from './native-stdio'
+import { sameNativeProfileBinding } from '@browseros/harness-protocol/native/profile-binding'
+import {
+  createNativeBrowserTurn,
+  type NativeBrowserTurn,
+} from './native-browser-turn'
+import {
+  createNativeControlPlane,
+  type NativeClientControlOptions,
+} from './native-control-plane'
+import {
+  createNativeStdio,
+  type NativeBrowserGatewayOptions,
+} from './native-stdio'
+import type { NativeWorkspace } from './native-workspace'
+import type {
+  NativeWorkspaceTask,
+  NativeWorkspaceTaskFactory,
+} from './native-workspace-task'
 
 /** Bun 的标准输出流在 Windows 上同步阻塞，fd 写入交给后台 I/O。 */
 function nativeStdout() {
@@ -46,6 +63,12 @@ export async function runNativeHost({
   output,
   onReady,
   writeTimeoutMs,
+  browserGateway,
+  clientControl,
+  workspace,
+  workspaceTask,
+  onWorkspaceTaskReady,
+  onBrowserTurnReady,
 }: {
   identity: HostIpcLaunchIdentity
   bootstrap: HostRuntimeOptions['bootstrap']
@@ -54,30 +77,104 @@ export async function runNativeHost({
   output?: Writable
   onReady?: () => void
   writeTimeoutMs?: number
+  /** 由可信装配启用，只在私有握手接受 Chromium 授予。 */
+  browserGateway?: NativeBrowserGatewayOptions
+  /** 可选 Client 入口，与私有管道共用原 Host 生命周期。 */
+  clientControl?: NativeClientControlOptions
+  workspace?: NativeWorkspace
+  workspaceTask?: NativeWorkspaceTaskFactory
+  /** 原 Boot 就绪后只把固定读取入口交给可信进程内调用方。 */
+  onWorkspaceTaskReady?: (task: NativeWorkspaceTask) => void
+  /** Browser Turn 仍由可信 Host 调用方显式提交。 */
+  onBrowserTurnReady?: (browser: NativeBrowserTurn) => void
 }): Promise<void> {
+  const launch = HostIpcLaunchIdentitySchema.parse(identity)
+  const principal = launch.profileBinding
+  const { storage } = bootstrap
+  const hostEpoch = HostIpcHandshakeResultSchema.shape.hostEpoch.parse(
+    bootstrap.hostEpoch,
+  )
+  let control: ReturnType<typeof createNativeControlPlane> | undefined
+  let boundWorkspaceTask: NativeWorkspaceTask | undefined
+  let boundBrowserTurn: NativeBrowserTurn | undefined
   const transport = createNativeStdio(
-    {
-      ...HostIpcLaunchIdentitySchema.parse(identity),
-      hostEpoch: HostIpcHandshakeResultSchema.shape.hostEpoch.parse(
-        bootstrap.hostEpoch,
-      ),
-    },
+    { ...launch, hostEpoch },
     input,
     output ?? nativeStdout(),
     writeTimeoutMs,
+    browserGateway && { bootstrap, ...browserGateway },
+    clientControl?.extensionId === undefined
+      ? undefined
+      : (extensionId) => control?.issueTicket(extensionId) ?? null,
+    workspace,
   )
+  if (clientControl)
+    control = createNativeControlPlane(
+      transport.controlPlane,
+      hostEpoch,
+      principal,
+      clientControl,
+      // 只向本代已兑换签名票的连接交付已就绪入口。
+      () => ({
+        ...(boundWorkspaceTask && {
+          workspaceRead: workspace
+            ? {
+                ...boundWorkspaceTask,
+                watchGrantChanges: workspace.watchChanges,
+              }
+            : boundWorkspaceTask,
+        }),
+        ...(boundBrowserTurn && { browserTurn: boundBrowserTurn }),
+      }),
+    )
   const host = await createHost({
-    bootstrap,
-    controlPlane: transport.controlPlane,
+    bootstrap: {
+      ...bootstrap,
+      ...(principal && {
+        storage: {
+          ...storage,
+          // 启动绑定收紧原 Storage 授权，合法主体仍须通过原策略。
+          async resolveAccess(scope, options) {
+            if (!sameNativeProfileBinding(principal, scope.principal))
+              throw new Error('Native Host storage principal mismatch')
+            return storage.resolveAccess(scope, options)
+          },
+        },
+      }),
+      ...(transport.browser && { browser: transport.browser }),
+    },
+    controlPlane: control?.controlPlane ?? transport.controlPlane,
     startupRollbackTimeoutMs: 5_000,
   })
   let failure: { cause: unknown } | undefined
   try {
     await host.start()
+    // 签名扩展和可信进程内调用都使用本次 Boot 的同一个入口。
+    if (workspaceTask) {
+      boundWorkspaceTask = workspaceTask(
+        transport.getFacade,
+        () => host.toolTasks,
+        () => host.readWorkspaceResult,
+        () => host.readWorkspaceAdmission,
+      )
+      onWorkspaceTaskReady?.(boundWorkspaceTask)
+    }
+    if (principal && browserGateway && host.startBrowserTurn) {
+      boundBrowserTurn = createNativeBrowserTurn(
+        { type: 'internal', hostEpoch, principal },
+        transport.getFacade,
+        host,
+        transport.readBrowserTab,
+      )
+      onBrowserTurnReady?.(boundBrowserTurn)
+    }
     onReady?.()
+    control?.publishEndpoint()
     await transport.run()
   } catch (cause) {
     failure = { cause }
+  } finally {
+    control?.closeTickets()
   }
   const result = await host.shutdown({
     signal: AbortSignal.timeout(5_000),

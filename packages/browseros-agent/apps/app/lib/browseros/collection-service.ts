@@ -6,7 +6,7 @@ export const COLLECTION_QUEUE_NAMES = [
 ] as const
 
 export const COLLECTION_SERVICE_STATES = {
-  unavailable: '当前版本不支持',
+  unavailable: '当前不可用',
   starting: '正在启动',
   ready: '运行正常',
   unhealthy: '健康检查异常',

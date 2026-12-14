@@ -225,6 +225,8 @@ features:
     files:
       - base/threading/thread_restrictions.h
       - chrome/browser/browseros/server/
+      - content/browser/web_contents/web_contents_impl.cc
+      - content/public/browser/web_contents.h
       - third_party/libxml/BUILD.gn
 
   metrics:

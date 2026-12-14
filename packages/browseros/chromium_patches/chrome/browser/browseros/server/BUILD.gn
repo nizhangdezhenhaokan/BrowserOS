@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/BUILD.gn b/chrome/browser/browseros/server/BUILD.gn
 new file mode 100644
-index 0000000000000000000000000000000000000000..95bc951e17396bcac8abb0a49fefb53a56492d6d
+index 0000000000..d05b6e9ccb
 --- /dev/null
 +++ b/chrome/browser/browseros/server/BUILD.gn
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,211 @@
 +# Copyright 2024 The Chromium Authors
 +# Use of this source code is governed by a BSD-style license that can be
 +# found in the LICENSE file.
@@ -71,7 +71,11 @@ index 0000000000000000000000000000000000000000..95bc951e17396bcac8abb0a49fefb53a
 +  ]
 +
 +  if (is_win) {
-+    sources += [ "server_process_launcher_win.cc" ]
++    sources += [
++      "native_profile_binding.cc",
++      "native_profile_binding.h",
++      "server_process_launcher_win.cc",
++    ]
 +  } else {
 +    sources += [ "server_process_launcher.cc" ]
 +  }
@@ -90,7 +94,15 @@ index 0000000000000000000000000000000000000000..95bc951e17396bcac8abb0a49fefb53a
 +    "//third_party/boringssl",
 +    "//third_party/libxml:xml_reader",
 +    "//third_party/zlib/google:zip",
++    "//ui/accessibility:ax_base",
 +  ]
++  if (is_win) {
++    deps += [
++      "//chrome/browser/browseros/core",
++      "//chrome/browser/profiles:profile",
++      "//chrome/browser/profiles:profile_manager",
++    ]
++  }
 +}
 +
 +source_set("test_support") {
@@ -134,7 +146,6 @@ index 0000000000000000000000000000000000000000..95bc951e17396bcac8abb0a49fefb53a
 +    "browseros_server_config_unittest.cc",
 +    "browseros_server_manager_unittest.cc",
 +    "browseros_server_proxy_unittest.cc",
-+    "browseros_server_request_lifecycle_unittest.cc",
 +    "browseros_server_utils_unittest.cc",
 +    "server_process_launcher_unittest.cc",
 +  ]
@@ -149,7 +160,6 @@ index 0000000000000000000000000000000000000000..95bc951e17396bcac8abb0a49fefb53a
 +    "//components/prefs:test_support",
 +    "//net",
 +    "//net:test_support",
-+    "//services/network:test_support",
 +    "//testing/gmock",
 +    "//testing/gtest",
 +  ]

@@ -1,13 +1,24 @@
+import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createPresetRegistry } from '@browseros/harness-preset/registry'
 import { isTerminalTurnStatus } from '@browseros/harness-protocol/app/turn'
+import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import { createHarnessWebSocket } from '../../../../../apps/server/src/harness/websocket'
 import { createHostLifecycle } from '../../../boot/src/lifecycle/host-lifecycle'
 import { createCallerAccess } from '../../../core/src/access/caller-access'
-import { attachFixtureAcp, fixtureAcpPreset } from '../fixtures/acp'
-import { scope, withSqliteFile } from '../fixtures/core-sqlite-harness'
+import { watchProcesses } from '../../../subprocess/tests/fixtures/windows-job-host'
+import {
+  attachFixtureAcp,
+  fixtureAcpPreset,
+  fixtureJobAcpPreset,
+} from '../fixtures/acp'
+import {
+  scope,
+  sqliteOptions,
+  withSqliteFile,
+} from '../fixtures/core-sqlite-harness'
 import { loopFixture, modelFixture } from '../fixtures/native-loop'
 import {
   fixtureModelCatalog,
@@ -17,6 +28,7 @@ import {
 import {
   ACP_FIXTURE_SESSION,
   ACP_FIXTURE_STDERR,
+  readAcpJobMember,
 } from '../fixtures/stdio-acp-agent'
 import { connectWire, origin } from '../fixtures/wire-client'
 
@@ -28,6 +40,160 @@ const input = [
   { type: 'text', text: 'ACP 第一段🙂' },
   { type: 'text', text: ' ACP 第二段' },
 ] as const
+
+function sqliteOwner(path: string) {
+  using db = new Database(path, { readonly: true })
+  return db.query('SELECT host_epoch FROM harness_host_ownership').get()
+}
+
+const windowsAcp = test.skipIf(
+  process.platform !== 'win32' || process.arch !== 'x64',
+)
+
+for (const composition of ['static', 'cordis'] as const) {
+  for (const stop of ['revoke', 'shutdown'] as const) {
+    windowsAcp(
+      `${composition} ACP Job ${stop} 等待原会话及后代退出`,
+      async () => {
+        await withSqliteFile(async (path) => {
+          const fixture = await openFixture(
+            path,
+            composition,
+            'prompt-hang',
+            undefined,
+            true,
+          )
+          let target: Target
+          try {
+            target = await fixture.start()
+            // 已收到审批答复时，stdin 空闲，可向原会话发送取消。
+            const pids = await until(() => {
+              const trace = fixture.trace()
+              const root = trace.find(({ event }) => event === 'spawn')?.data
+              const member = fixture.jobMember()
+              if (
+                typeof root === 'number' &&
+                member &&
+                trace.some(({ event }) => event === 'permission')
+              )
+                return [root, member]
+            }, 33_000)
+            using tree = watchProcesses(pids)
+            expect(tree.exited()).toEqual([false, false])
+            if (stop === 'revoke') fixture.grant.revoke()
+            else {
+              const limited = await fixture.host.shutdown({
+                signal: new AbortController().signal,
+                deadlineAt: Date.now() + 20,
+              })
+              expect(limited.status).toBe('incomplete')
+            }
+            await until(() =>
+              fixture.trace().find(({ event }) => event === 'stdin-eof'),
+            )
+            expect(sqliteOwner(path)).toEqual({ host_epoch: fixture.hostEpoch })
+            expect(tree.exited()).toEqual([false, false])
+            expect(
+              fixture.trace().filter(({ event }) => event === 'session/cancel'),
+            ).toEqual([
+              {
+                event: 'session/cancel',
+                data: { sessionId: ACP_FIXTURE_SESSION },
+              },
+            ])
+            expect(
+              fixture.trace().filter(({ event }) => event === 'session/prompt'),
+            ).toHaveLength(1)
+            if (stop === 'revoke') {
+              fixture.release()
+              expect((await terminal(fixture, target)).status).toBe(
+                'interrupted',
+              )
+              expect(fixture.trace().at(-1)?.event).toBe('exit')
+            } else {
+              fixture.release()
+              expect(
+                (
+                  await fixture.host.shutdown({
+                    signal: AbortSignal.timeout(7000),
+                    deadlineAt: Date.now() + 7000,
+                  })
+                ).status,
+              ).toBe('stopped')
+            }
+            expect(tree.exited()).toEqual([true, true])
+          } finally {
+            await fixture.close()
+          }
+          const nextHost = 'acp-job-successor'
+          const successor = await createSqliteStorage(
+            sqliteOptions(path, nextHost),
+          )
+          try {
+            expect(sqliteOwner(path)).toEqual({ host_epoch: nextHost })
+            expect(
+              readPresetTurn(path, target.turnId).admission.configuration.driver
+                .kind,
+            ).toBe('acp')
+            expect(
+              fixture.trace().filter(({ event }) => event === 'session/prompt'),
+            ).toHaveLength(1)
+          } finally {
+            await successor.owner.close()
+          }
+        })
+      },
+      55_000,
+    )
+  }
+
+  for (const mode of ['crash', 'isolation'] as const) {
+    windowsAcp(
+      `${composition} ACP Job ${mode} 保留原结果和零重派`,
+      async () => {
+        await withSqliteFile(async (path) => {
+          const fixture = await openFixture(
+            path,
+            composition,
+            mode,
+            undefined,
+            true,
+          )
+          try {
+            const target = await fixture.start()
+            const state = await until(async () => {
+              const { turn } = await fixture.owner.result('turn/read', {
+                threadId: target.threadId,
+                turnId: target.turnId,
+              })
+              return isTerminalTurnStatus(turn.status) ? turn : undefined
+            }, 36_000)
+            expect(state.status).toBe(
+              mode === 'crash' ? 'interrupted' : 'failed',
+            )
+            await target.submit()
+            if (mode === 'isolation') {
+              expect(fixture.jobMember()).toBeUndefined()
+              expect(fixture.trace()).toEqual([])
+            } else {
+              const member = fixture.jobMember()
+              assert(member)
+              assert.throws(() => process.kill(member, 0), { code: 'ESRCH' })
+              expect(
+                fixture
+                  .trace()
+                  .filter(({ event }) => event === 'session/prompt'),
+              ).toHaveLength(1)
+            }
+          } finally {
+            await fixture.close()
+          }
+        })
+      },
+      55_000,
+    )
+  }
+}
 
 function readTrace(path: string): Trace[] {
   try {
@@ -42,8 +208,11 @@ function readTrace(path: string): Trace[] {
   }
 }
 
-async function until<T>(read: () => T | undefined | Promise<T | undefined>) {
-  const signal = AbortSignal.timeout(11_000)
+async function until<T>(
+  read: () => T | undefined | Promise<T | undefined>,
+  timeoutMs = 11_000,
+) {
+  const signal = AbortSignal.timeout(timeoutMs)
   for (;;) {
     signal.throwIfAborted()
     const value = await read()
@@ -67,6 +236,7 @@ async function openFixture(
   composition: Composition,
   mode = 'complete',
   beforeDispatch?: () => Promise<void>,
+  windowsJob = false,
 ) {
   const hostEpoch = `acp-${crypto.randomUUID()}`
   const model = modelFixture()
@@ -75,6 +245,7 @@ async function openFixture(
   const tracePath = `${path}.acp.jsonl`
   const bound = attachFixtureAcp(fixture, tracePath, {
     mode,
+    windowsJob,
     isolation: mode === 'isolation' ? 'required' : 'trusted-local',
   })
   const presets = createPresetRegistry(hostEpoch)
@@ -82,7 +253,9 @@ async function openFixture(
     presets.publish(own.profileId, {
       revision,
       defaultRootAgentId: 'orchestrator',
-      agents: authorized ? [rootPreset, fixtureAcpPreset] : [rootPreset],
+      agents: authorized
+        ? [rootPreset, windowsJob ? fixtureJobAcpPreset : fixtureAcpPreset]
+        : [rootPreset],
     })
   publish(1, true)
   const callerAccess = createCallerAccess(hostEpoch, async ({ caller }) => {
@@ -146,9 +319,12 @@ async function openFixture(
     owner,
     outsider,
     capabilities,
+    hostEpoch,
+    host,
     grant: bound.grant,
     withdraw: () => publish(2, false),
     trace: () => readTrace(tracePath),
+    jobMember: () => readAcpJobMember(tracePath),
     model,
     release: () => writeFileSync(`${tracePath}.release`, ''),
     async start() {

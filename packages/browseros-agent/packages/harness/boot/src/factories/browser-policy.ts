@@ -282,5 +282,5 @@ export function bindBrowserPolicy(
       }
     }
   }
-  return { track, readCurrent, readParent }
+  return { track, readCurrent, readParent, grantFor }
 }

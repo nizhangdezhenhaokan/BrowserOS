@@ -57,6 +57,11 @@ export function readSqliteToolApproval(
       ...(ownerOnly ? [hostEpoch] : []),
     )
   if (row === null) return null
+  return decodeApproval(row)
+}
+
+/** 点查与当前待决查询沿用原请求、决定和消费校验。 */
+function decodeApproval(row: ApprovalRow): PersistedToolApproval {
   const request = PendingApprovalSchema.parse(JSON.parse(row.request_json))
   const decision =
     row.decision_json === null
@@ -98,6 +103,39 @@ export function readSqliteToolApproval(
     closed: row.closed,
     consumption,
   }
+}
+
+function readSqlitePendingToolApprovals(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  threadId: string,
+  turnId: string,
+  toolName: string,
+  now: number,
+) {
+  const filter = scope.whereThread(threadId, 'i')
+  const { hostEpoch, principal } = scope.scope
+  return db
+    .query<ApprovalRow, (string | number)[]>(`
+    SELECT a.*, i.profile_id, i.thread_id, i.turn_id
+    FROM harness_tool_invocations AS i
+    JOIN harness_tool_approvals AS a ON a.invocation_id = i.invocation_id
+    WHERE ${filter.sql} AND i.turn_id = ? AND i.subject_id = ?
+      AND i.host_epoch = ? AND i.source = 'model' AND i.dispatch_claimed = 0
+      AND json_extract(i.snapshot_json, '$.tool.toolName') = ?
+      AND json_extract(i.snapshot_json, '$.status') = 'prepared'
+      AND a.decision_json IS NULL AND a.closed IS NULL AND a.consumption_id IS NULL
+      AND json_extract(a.request_json, '$.expiresAt') > ?
+    LIMIT 2`)
+    .all(
+      ...filter.bindings,
+      sqliteIdentity(turnId),
+      sqliteIdentity(principal.subjectId),
+      hostEpoch,
+      toolName,
+      now,
+    )
+    .map(decodeApproval)
 }
 
 function matchesDecision(
@@ -170,6 +208,17 @@ export function createSqliteApprovalReader(
   return Object.freeze<PersistenceReadView['toolApprovals']>({
     read: (invocationId) =>
       context.run(() => readSqliteToolApproval(db, scope, invocationId)),
+    pendingForTurn: (threadId, turnId, toolName, now) =>
+      context.run(() =>
+        readSqlitePendingToolApprovals(
+          db,
+          scope,
+          threadId,
+          turnId,
+          toolName,
+          now,
+        ),
+      ),
   })
 }
 

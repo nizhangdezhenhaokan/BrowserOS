@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_manager.h b/chrome/browser/browseros/server/browseros_server_manager.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..42126dca59daf05757f9e6748706bb1dc807f4db
+index 0000000000..93dcd2e75e
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_manager.h
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,311 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -15,6 +15,7 @@ index 0000000000000000000000000000000000000000..42126dca59daf05757f9e6748706bb1d
 +#include <memory>
 +#include <optional>
 +#include <set>
++#include <string>
 +
 +#include "base/files/file.h"
 +#include "base/files/file_path.h"
@@ -31,6 +32,13 @@ index 0000000000000000000000000000000000000000..42126dca59daf05757f9e6748706bb1d
 +
 +class PrefChangeRegistrar;
 +class PrefService;
++class Profile;
++
++namespace content {
++class BrowserContext;
++class RenderFrameHost;
++class WebContents;
++}
 +
 +namespace network {
 +class SimpleURLLoader;
@@ -43,6 +51,7 @@ index 0000000000000000000000000000000000000000..42126dca59daf05757f9e6748706bb1d
 +namespace browseros {
 +class BrowserOSServerProxy;
 +class HealthChecker;
++class NativeProfileBinding;
 +class ProcessController;
 +class ServerStateStore;
 +class ServerUpdater;
@@ -56,6 +65,9 @@ index 0000000000000000000000000000000000000000..42126dca59daf05757f9e6748706bb1d
 +  // Production singleton (uses real implementations)
 +  static BrowserOSServerManager* GetInstance();
 +
++  // 只依据本次启动选项，供启动入口和旧服务偏好门禁共用。
++  static bool UsesNativeHostMode();
++
 +  // Test constructor (dependency injection)
 +  BrowserOSServerManager(std::unique_ptr<ProcessController> process_controller,
 +                         std::unique_ptr<ServerStateStore> state_store,
@@ -66,7 +78,7 @@ index 0000000000000000000000000000000000000000..42126dca59daf05757f9e6748706bb1d
 +  BrowserOSServerManager(const BrowserOSServerManager&) = delete;
 +  BrowserOSServerManager& operator=(const BrowserOSServerManager&) = delete;
 +
-+  void Start();
++  void Start(Profile* startup_profile = nullptr);
 +  void Stop();
 +  bool IsRunning() const;
 +
@@ -106,9 +118,41 @@ index 0000000000000000000000000000000000000000..42126dca59daf05757f9e6748706bb1d
 +  void MaybeActivateReadyVersion();
 +  void InvalidateDownloadedServer();
 +
++#if BUILDFLAG(IS_WIN)
++  // 可信 Chromium 调用者在启动前提供 Profile 以及认证后的主体。
++  bool StartNativeHostForProfile(const base::FilePath& executable,
++                                 Profile& profile,
++                                 NativeHostPrincipal principal,
++                                 bool enable_client_connection = false);
++  using NativeClientConnectionCallback =
++      base::OnceCallback<void(std::optional<base::DictValue>)>;
++  bool RequestNativeClientConnection(content::BrowserContext* profile,
++                                     const std::string& extension_id,
++                                     NativeClientConnectionCallback callback);
++  using NativeWorkspaceCallback = NativeClientConnectionCallback;
++  std::optional<std::string> NativeWorkspaceEpoch(
++      content::BrowserContext* profile) const;
++  bool GrantNativeWorkspace(content::BrowserContext* profile,
++                            const std::string& host_epoch,
++                            const base::FilePath& root,
++                            const std::string& directory_identity,
++                            NativeWorkspaceCallback callback);
++  bool RevokeNativeWorkspace(content::BrowserContext* profile,
++                             const std::string& workspace_id,
++                             NativeWorkspaceCallback callback);
++  bool GrantNativeSnapshot(content::BrowserContext* profile,
++                           content::WebContents* tab,
++                           base::TimeDelta ttl);
++  using NativeBrowserGrantCallback = NativeClientConnectionCallback;
++  bool RequestNativeSnapshotGrant(content::BrowserContext* profile,
++                                  content::WebContents* tab,
++                                  content::RenderFrameHost* requester,
++                                  NativeBrowserGrantCallback callback);
++  void RevokeNativeSnapshot();
++#endif
++
 + private:
 +  friend base::NoDestructor<BrowserOSServerManager>;
-+  friend class BrowserOSServerManagerRequestLifecycleTest;
 +
 +  BrowserOSServerManager();
 +  ~BrowserOSServerManager();
@@ -134,8 +178,23 @@ index 0000000000000000000000000000000000000000..42126dca59daf05757f9e6748706bb1d
 +  void LaunchBrowserOSProcess();
 +  void OnProcessLaunched(LaunchResult result);
 +#if BUILDFLAG(IS_WIN)
++  class NativeBrowserGateway;
++  bool StartNativeHost(const base::FilePath& executable,
++                       std::unique_ptr<NativeProfileBinding> binding,
++                       bool enable_client_connection = false);
++  void FinishNativeClientConnection(std::optional<base::DictValue> connection);
++  void StartNativeSnapshotProbe(const base::FilePath& executable,
++                                base::TimeTicks deadline);
++  void OnNativeProbeProfileCreated(const base::FilePath& executable,
++                                   Profile* profile);
++  void OnNativeProfileDestroyed();
 +  void OnNativeHostReady(uint64_t generation, std::string host_epoch);
 +  void OnNativeHostExited(uint64_t generation);
++  void OnNativeGatewayFrame(uint64_t generation,
++                            base::DictValue message,
++                            base::ScopedClosureRunner slot);
++  void SelectNativeSnapshotProbe(uint64_t generation,
++                                 base::TimeTicks deadline);
 +#endif
 +  void OnVersionsInitialized();
 +  void OnVersionStoreStopped();
@@ -162,7 +221,6 @@ index 0000000000000000000000000000000000000000..42126dca59daf05757f9e6748706bb1d
 +
 +  void OnProcessExited(int exit_code);
 +  void CheckServerHealth();
-+  void CancelPendingRequests();
 +  void OnAllowRemoteInMCPChanged();
 +  void OnProxyPortChanged();
 +  void OnRestartServerRequestedChanged();
@@ -224,6 +282,28 @@ index 0000000000000000000000000000000000000000..42126dca59daf05757f9e6748706bb1d
 +  base::FilePath native_host_executable_;
 +  const base::Uuid browser_epoch_ = base::Uuid::GenerateRandomV4();
 +  scoped_refptr<NativeHostChannel> native_host_channel_;
++  std::unique_ptr<NativeProfileBinding> native_profile_binding_;
++  std::unique_ptr<NativeBrowserGateway> native_browser_gateway_;
++  base::OneShotTimer native_probe_timer_;
++  bool native_client_connection_enabled_ = false;
++  std::string native_client_host_epoch_;
++  std::string native_client_request_id_;
++  NativeClientConnectionCallback native_client_callback_;
++  base::OneShotTimer native_client_timer_;
++  struct NativeWorkspaceRequest {
++    std::string id;
++    int revision = 0;
++    std::string workspace_id;
++    NativeWorkspaceCallback callback;
++  };
++  bool SendNativeWorkspaceRequest(NativeWorkspaceRequest request,
++                                  base::DictValue params);
++  void OnNativeWorkspaceResponse(const base::DictValue& message);
++  void FinishNativeWorkspaceRequest(std::optional<base::DictValue> result);
++  std::string native_workspace_host_epoch_;
++  int native_workspace_revision_ = 0;
++  std::optional<NativeWorkspaceRequest> native_workspace_request_;
++  base::OneShotTimer native_workspace_timer_;
 +#endif
 +
 +  base::WeakPtrFactory<BrowserOSServerManager> weak_factory_{this};

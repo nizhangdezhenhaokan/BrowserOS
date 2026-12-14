@@ -7,15 +7,26 @@ import type {
 export const BROWSER_TAB_NAMESPACE = 'harness.browser.tab'
 export const BROWSER_SNAPSHOT_CAPABILITY = 'harness.browser.snapshot'
 
+/** 发送后缺少可信退出证据，交由原账本保留未知结果。 */
+export class BrowserSnapshotUncertainError extends Error {}
+
+export interface BrowserSnapshotDispatch {
+  readonly invocationId: string
+  readonly expiresAt: number
+  readonly markEntered: () => void
+}
+
 /** 后端只借出当前 Tab 的只读句柄。打开或执行拒绝时也须等待原 I/O 退出。 */
 export interface BrowserTabBackend {
   readonly openTab: (
     target: string,
     signal: AbortSignal,
   ) => Promise<{
+    readonly reportsDispatch?: true
     readonly snapshot: (
       maxBytes: number,
       signal: AbortSignal,
+      dispatch: BrowserSnapshotDispatch,
     ) => Promise<string>
     readonly close: () => Promise<void>
   }>
@@ -36,7 +47,7 @@ export interface BrowserTabLease {
     maxBytes: number,
     signal: AbortSignal,
     verify: () => Promise<void>,
-    markEntered: () => void,
+    dispatch: BrowserSnapshotDispatch,
   ) => Promise<string>
 }
 

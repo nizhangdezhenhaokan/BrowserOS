@@ -15,6 +15,7 @@
   "exports": {
     "./api": "./src/api.ts",
     "./backends/local-read": "./src/backends/local-read.ts",
+    "./backends/windows-read": "./src/backends/windows-read.ts",
     "./scope/workspace-root": "./src/scope/workspace-root.ts",
     "./scope/path-boundary": "./src/scope/path-boundary.ts",
     "./service": "./src/service.ts",

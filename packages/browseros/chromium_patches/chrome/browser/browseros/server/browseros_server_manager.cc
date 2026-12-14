@@ -1,17 +1,20 @@
 diff --git a/chrome/browser/browseros/server/browseros_server_manager.cc b/chrome/browser/browseros/server/browseros_server_manager.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f99fb268f4
+index 0000000000..1de98460f0
 --- /dev/null
 +++ b/chrome/browser/browseros/server/browseros_server_manager.cc
-@@ -0,0 +1,1556 @@
+@@ -0,0 +1,2340 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
 +
 +#include "chrome/browser/browseros/server/browseros_server_manager.h"
 +
++#include <cmath>
++#include <limits>
 +#include <optional>
 +#include <set>
++#include <utility>
 +
 +#include "base/check.h"
 +#include "base/command_line.h"
@@ -23,6 +26,7 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +#include "base/path_service.h"
 +#include "base/rand_util.h"
 +#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
 +#include "base/system/sys_info.h"
 +#include "base/task/thread_pool.h"
 +#include "base/threading/thread_restrictions.h"
@@ -63,6 +67,23 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +#include "net/traffic_annotation/network_traffic_annotation.h"
 +#include "services/network/public/cpp/resource_request.h"
 +#include "services/network/public/cpp/simple_url_loader.h"
++
++#if BUILDFLAG(IS_WIN)
++#include "base/task/single_thread_task_runner.h"
++#include "base/unguessable_token.h"
++#include "chrome/browser/browseros/core/browseros_constants.h"
++#include "chrome/browser/browseros/server/native_profile_binding.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/profiles/profile_manager.h"
++#include "content/public/browser/browser_context.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/weak_document_ptr.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "ui/accessibility/ax_enum_util.h"
++#include "ui/accessibility/ax_mode.h"
++#include "ui/accessibility/ax_tree_update.h"
++#endif
 +
 +#if BUILDFLAG(IS_POSIX)
 +#include <errno.h>
@@ -202,6 +223,333 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +}  // namespace
 +
 +namespace browseros {
++
++#if BUILDFLAG(IS_WIN)
++namespace {
++
++constexpr char kSnapshotProbeUrl[] = "harness-native-snapshot-probe-url";
++constexpr char kSnapshotProbeAction[] = "harness-native-snapshot-probe-action";
++constexpr char kNativeClientConnectionProbe[] = "harness-native-client-connection";
++constexpr size_t kSnapshotMaxBytes = 8 * 1024;
++constexpr size_t kSnapshotMaxNodes = 256;
++
++// 仅编译 Host 验收探针提供固定主体。产品调用方显式注入自己的可信主体。
++NativeHostPrincipal SnapshotProbePrincipal() {
++  return {"integration-profile", "integration-subject"};
++}
++
++GURL SnapshotProbeUrl() {
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  const GURL url(command->GetSwitchValueASCII(kSnapshotProbeUrl));
++  return url.SchemeIsHTTPOrHTTPS() && url.host() == "127.0.0.1" ? url : GURL();
++}
++
++content::WebContents* FindSnapshotProbeTab(const GURL& url) {
++  content::WebContents* selected = nullptr;
++  for (const auto& target : content::DevToolsAgentHost::GetOrCreateAll()) {
++    auto* tab = target->GetWebContents();
++    if (!tab || tab->GetLastCommittedURL() != url ||
++        tab->GetBrowserContext()->GetPath().BaseName().value() !=
++            FILE_PATH_LITERAL("Default")) {
++      continue;
++    }
++    if (selected && selected != tab) {
++      return nullptr;
++    }
++    selected = tab;
++  }
++  return selected;
++}
++
++bool ValidGatewayIdentity(const std::string& id) {
++  return !id.empty() && id.size() <= 256;
++}
++
++base::DictValue GatewayNotification(const char* method, base::DictValue params) {
++  return base::DictValue()
++      .Set("jsonrpc", "2.0")
++      .Set("method", method)
++      .Set("params", std::move(params));
++}
++
++}  // namespace
++
++// 只在 UI 序列接触 Profile、WebContents 和原 AX 操作。
++class BrowserOSServerManager::NativeBrowserGateway
++    : public content::WebContentsObserver {
++ public:
++  NativeBrowserGateway(scoped_refptr<NativeHostChannel> channel,
++                       const NativeProfileBinding& binding,
++                       std::string host_epoch)
++      : channel_(std::move(channel)),
++        principal_(binding.principal()),
++        profile_token_(binding.token()),
++        host_epoch_(std::move(host_epoch)) {}
++
++  bool Grant(content::WebContents& tab,
++             base::TimeDelta ttl,
++             content::RenderFrameHost* requester = nullptr,
++             NativeBrowserGrantCallback callback = {}) {
++    if (!channel_->GatewayReady() || pending_grant_ || tab.IsBeingDestroyed() ||
++        !ttl.is_positive() || ttl > base::Minutes(1)) {
++      return false;
++    }
++    auto* frame = tab.GetPrimaryMainFrame();
++    if (!frame || !frame->IsRenderFrameLive() ||
++        !frame->GetLastCommittedURL().is_valid()) {
++      return false;
++    }
++    Revoke();
++    grant_id_ = base::Uuid::GenerateRandomV4().AsLowercaseString();
++    document_ = frame->GetWeakDocumentPtr();
++    expires_at_ = base::Time::Now() + ttl;
++    expires_ticks_ = base::TimeTicks::Now() + ttl;
++    expiry_.Start(FROM_HERE, ttl, this, &NativeBrowserGateway::Revoke);
++    Observe(&tab);
++    auto frame_message = GatewayNotification(
++        "native/browser.grant",
++        base::DictValue()
++            .Set("grantId", grant_id_)
++            .Set("profileId", principal_.profile_id)
++            .Set("subjectId", principal_.subject_id)
++            .Set("expiresAt", static_cast<double>(
++                                  expires_at_.InMillisecondsSinceUnixEpoch())));
++    std::string request_id;
++    if (callback) {
++      request_id = "browser:grant:" + grant_id_;
++      frame_message.Set("id", request_id);
++    }
++    if (!Send(std::move(frame_message))) {
++      Revoke();
++      return false;
++    }
++    if (callback) {
++      // 发送后只等本次回执，超时撤回原授予并丢弃迟到回执。
++      pending_grant_.emplace(PendingGrant{
++          std::move(request_id), requester->GetWeakDocumentPtr(),
++          std::move(callback)});
++      grant_timer_.Start(FROM_HERE, base::Seconds(3), this,
++                         &NativeBrowserGateway::Revoke);
++    }
++    return true;
++  }
++
++  void ReceiveGrantReceipt(const base::DictValue& message) {
++    const auto* id = message.FindString("id");
++    if (!pending_grant_ || !id || *id != pending_grant_->request_id) {
++      return;
++    }
++    const auto* result = message.FindDict("result");
++    const auto* epoch = result ? result->FindString("hostEpoch") : nullptr;
++    const auto* grant_id = result ? result->FindString("grantId") : nullptr;
++    const auto expires_at =
++        result ? result->FindDouble("expiresAt") : std::nullopt;
++    if (message.size() != 3 || !result || result->size() != 3 || !epoch ||
++        *epoch != host_epoch_ || !grant_id || !Current(*grant_id) ||
++        expires_at != static_cast<double>(
++                          expires_at_.InMillisecondsSinceUnixEpoch()) ||
++        !pending_grant_->requester.AsRenderFrameHostIfValid()) {
++      Revoke();
++      return;
++    }
++    FinishGrant(base::DictValue()
++                    .Set("grantId", *grant_id)
++                    .Set("expiresAt", *expires_at));
++  }
++
++  void Revoke() {
++    if (grant_id_.empty()) {
++      return;
++    }
++    expiry_.Stop();
++    Observe(nullptr);
++    document_ = {};
++    seen_.clear();
++    if (base::CommandLine::ForCurrentProcess()->HasSwitch(kSnapshotProbeUrl)) {
++      LOG(INFO) << "browseros: Harness Native AX grant revoked";
++    }
++    Send(GatewayNotification("native/browser.revoke",
++                             base::DictValue().Set(
++                                 "grantId", std::exchange(grant_id_, {}))));
++    FinishGrant(std::nullopt);
++  }
++
++  void PrimaryPageChanged(content::Page& page) override { Revoke(); }
++  void WebContentsDestroyed() override { Revoke(); }
++
++  // 返回是否进入原操作，供隔离的实进程验收驱动在途竞态。
++  bool Receive(const base::DictValue& message) {
++    const auto* method = message.FindString("method");
++    const auto* params = message.FindDict("params");
++    const auto* grant_id = params ? params->FindString("grantId") : nullptr;
++    const auto* invocation = params ? params->FindString("invocationId") : nullptr;
++    if (!method || !grant_id || !base::Uuid::ParseLowercase(*grant_id).is_valid() ||
++        !invocation || !ValidGatewayIdentity(*invocation)) {
++      channel_->CloseInput();
++      return false;
++    }
++    if (*method == "native/browser.cancel") {
++      if (message.size() != 3 || params->size() != 2) {
++        channel_->CloseInput();
++      } else if (in_flight_ && in_flight_->grant_id == *grant_id &&
++                 in_flight_->invocation == *invocation) {
++        in_flight_->cancelled = true;
++      }
++      return false;
++    }
++    const auto* id = message.FindString("id");
++    const auto* profile_id = params->FindString("profileId");
++    const auto deadline = params->FindDouble("deadlineAt");
++    const auto max_bytes = params->FindInt("maxBytes");
++    if (message.size() != 4 || params->size() != 5 || !id ||
++        *id != "host:" + *invocation || !profile_id ||
++        !ValidGatewayIdentity(*profile_id) || !deadline || *deadline <= 0 ||
++        *deadline > 9007199254740991.0 || std::floor(*deadline) != *deadline ||
++        !max_bytes || *max_bytes <= 0 ||
++        *max_bytes > static_cast<int>(kSnapshotMaxBytes)) {
++      channel_->CloseInput();
++      return false;
++    }
++    const auto deadline_at = base::Time::FromMillisecondsSinceUnixEpoch(*deadline);
++    const auto remaining = deadline_at - base::Time::Now();
++    Operation operation{*grant_id, *invocation, deadline_at,
++                        static_cast<size_t>(*max_bytes)};
++    if (in_flight_ || !Current(*grant_id) ||
++        *profile_id != principal_.profile_id ||
++        !remaining.is_positive() || deadline_at > expires_at_ ||
++        seen_.size() >= 64 || !seen_.insert(*invocation).second) {
++      Reply(operation, "denied");
++      return false;
++    }
++    in_flight_ = std::move(operation);
++    web_contents()->RequestAXTreeSnapshot(
++        base::BindOnce(&NativeBrowserGateway::SnapshotCaptured,
++                       weak_factory_.GetWeakPtr()),
++        ui::kAXModeWebContentsOnly, kSnapshotMaxNodes + 1,
++        std::min(remaining, base::Seconds(2)),
++        content::WebContents::AXTreeSnapshotPolicy::kPrimaryMainFrameOnly);
++    Send(GatewayNotification("native/browser.entered", Evidence(*in_flight_)));
++    return true;
++  }
++
++ private:
++  struct Operation {
++    std::string grant_id;
++    std::string invocation;
++    base::Time deadline_at;
++    size_t max_bytes;
++    bool cancelled = false;
++  };
++
++  struct PendingGrant {
++    std::string request_id;
++    content::WeakDocumentPtr requester;
++    NativeBrowserGrantCallback callback;
++  };
++
++  void FinishGrant(std::optional<base::DictValue> result) {
++    grant_timer_.Stop();
++    if (pending_grant_) {
++      auto callback = std::move(pending_grant_->callback);
++      pending_grant_.reset();
++      std::move(callback).Run(std::move(result));
++    }
++  }
++
++  bool Current(const std::string& grant_id) const {
++    auto* frame = document_.AsRenderFrameHostIfValid();
++    return channel_->GatewayReady() && frame && web_contents() &&
++           web_contents()->GetBrowserContext()->UniqueToken() ==
++               profile_token_ &&
++           web_contents()->GetPrimaryMainFrame() == frame &&
++           frame->IsRenderFrameLive() && grant_id == grant_id_ &&
++           base::Time::Now() < expires_at_ &&
++           base::TimeTicks::Now() < expires_ticks_;
++  }
++
++  bool Send(base::DictValue frame) {
++    if (channel_->SendGatewayFrame(std::move(frame))) {
++      return true;
++    }
++    channel_->CloseInput();
++    return false;
++  }
++
++  static base::DictValue Evidence(const Operation& operation) {
++    return base::DictValue().Set("grantId", operation.grant_id)
++                            .Set("invocationId", operation.invocation);
++  }
++
++  void Reply(const Operation& operation, const char* status,
++             const char* outcome = nullptr, std::string text = {}) {
++    auto result = Evidence(operation).Set("status", status);
++    if (outcome) {
++      result.Set("outcome", outcome);
++    }
++    if (!text.empty()) {
++      result.Set("text", std::move(text));
++    }
++    Send(base::DictValue().Set("jsonrpc", "2.0")
++                          .Set("id", "host:" + operation.invocation)
++                          .Set("result", std::move(result)));
++  }
++
++  void SnapshotCaptured(ui::AXTreeUpdate& update) {
++    // 回调即使同步到达，也先把确实发出的进入回执排入单写入者。
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(&NativeBrowserGateway::OnSnapshot,
++                       weak_factory_.GetWeakPtr(), std::move(update)));
++  }
++
++  void OnSnapshot(ui::AXTreeUpdate update) {
++    auto operation = std::move(*in_flight_);
++    in_flight_.reset();
++    if (!channel_->GatewayReady()) {
++      return;
++    }
++    // 在真正 callback 退出时再次核对文档和授予，只提取 AX role/name。
++    if (operation.cancelled) {
++      Reply(operation, "exited", "cancelled");
++      return;
++    }
++    if (!Current(operation.grant_id) || base::Time::Now() >= operation.deadline_at) {
++      Reply(operation, "exited", "stale");
++      return;
++    }
++    if (update.nodes.empty() || update.nodes.size() > kSnapshotMaxNodes) {
++      Reply(operation, "exited", update.nodes.empty() ? "unavailable" : "limit");
++      return;
++    }
++    std::string text;
++    for (const auto& node : update.nodes) {
++      const std::string_view role = ui::ToString(node.role);
++      const auto& name = node.GetStringAttribute(ax::mojom::StringAttribute::kName);
++      if (role.size() + name.size() + 2 > operation.max_bytes - text.size()) {
++        Reply(operation, "exited", "limit");
++        return;
++      }
++      text.append(role).append(" ").append(name).append("\n");
++    }
++    Reply(operation, "exited", "ok", std::move(text));
++  }
++
++  const scoped_refptr<NativeHostChannel> channel_;
++  const NativeHostPrincipal principal_;
++  const base::UnguessableToken profile_token_;
++  const std::string host_epoch_;
++  std::string grant_id_;
++  content::WeakDocumentPtr document_;
++  base::Time expires_at_;
++  base::TimeTicks expires_ticks_;
++  base::OneShotTimer expiry_;
++  base::OneShotTimer grant_timer_;
++  std::optional<PendingGrant> pending_grant_;
++  std::set<std::string> seen_;
++  std::optional<Operation> in_flight_;
++  base::WeakPtrFactory<NativeBrowserGateway> weak_factory_{this};
++};
++#endif
 +
 +// static
 +BrowserOSServerManager* BrowserOSServerManager::GetInstance() {
@@ -478,7 +826,17 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +  return server_utils::FindAvailablePort(starting_port, excluded, allow_reuse);
 +}
 +
-+void BrowserOSServerManager::Start() {
++bool BrowserOSServerManager::UsesNativeHostMode() {
++#if BUILDFLAG(IS_WIN)
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  return command->HasSwitch(kHarnessNativeHost) &&
++         !command->HasSwitch(kDisableServer);
++#else
++  return false;
++#endif
++}
++
++void BrowserOSServerManager::Start(Profile* startup_profile) {
 +  if (started_ || stopping_ || is_running_) {
 +    LOG(INFO) << "browseros: " << GetManagedServerDescriptor().log_name
 +              << " already running";
@@ -486,20 +844,46 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +  }
 +
 +#if BUILDFLAG(IS_WIN)
-+  const auto* native_command = base::CommandLine::ForCurrentProcess();
-+  if (native_command->HasSwitch(kHarnessNativeHost) &&
-+      !native_command->HasSwitch(kDisableServer)) {
++  if (UsesNativeHostMode()) {
++    const auto* native_command = base::CommandLine::ForCurrentProcess();
 +    auto executable = native_command->GetSwitchValuePath(kHarnessNativeHost);
 +    if (!executable.IsAbsolute()) {
 +      LOG(ERROR) << "browseros: Harness Native Host requires an absolute path";
 +      return;
 +    }
-+    if (!AcquireLock()) {
-+      return;
++    if (native_command->HasSwitch(kHarnessNativeBrowserGateway)) {
++      if (native_command->HasSwitch(kSnapshotProbeUrl)) {
++        if (SnapshotProbeUrl().is_valid() && !native_probe_timer_.IsRunning()) {
++          StartNativeSnapshotProbe(executable,
++                                   base::TimeTicks::Now() + base::Seconds(15));
++        }
++        return;
++      }
++      if (!startup_profile) {
++        return;
++      }
++      auto principal =
++          NativeProfileBinding::ResolveStartupPrincipal(*startup_profile);
++      if (!principal) {
++        LOG(ERROR)
++            << "browseros: Harness Native Host requires a valid startup Profile";
++        return;
++      }
++      // 等待 Profile 偏好写回；启动取消或原 Profile 销毁后不拉起 Host。
++      startup_profile->GetPrefs()->CommitPendingWrite(base::BindOnce(
++          [](base::WeakPtr<BrowserOSServerManager> manager,
++             base::WeakPtr<Profile> profile, const base::FilePath& executable,
++             NativeHostPrincipal principal) {
++            if (manager && profile) {
++              manager->StartNativeHostForProfile(executable, *profile,
++                                                 std::move(principal), true);
++            }
++          },
++          weak_factory_.GetWeakPtr(), startup_profile->GetWeakPtr(),
++          executable, std::move(*principal)));
++    } else {
++      StartNativeHost(executable, nullptr);
 +    }
-+    native_host_executable_ = std::move(executable);
-+    started_ = true;
-+    LaunchBrowserOSProcess();
 +    return;
 +  }
 +#endif
@@ -559,27 +943,39 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +  if (!started_) {
 +    return;
 +  }
-+  if (GetManagedServerDescriptor().enable_updater) {
-+    activation_retry_timer_.Start(
-+        FROM_HERE, kActivationRetryInterval, this,
-+        &BrowserOSServerManager::MaybeActivateReadyVersion);
-+  }
++  activation_retry_timer_.Start(
++      FROM_HERE, kActivationRetryInterval, this,
++      &BrowserOSServerManager::MaybeActivateReadyVersion);
 +  LaunchBrowserOSProcess();
 +}
 +
 +void BrowserOSServerManager::Stop() {
++#if BUILDFLAG(IS_WIN)
++  native_probe_timer_.Stop();
++  if (!started_ && !stopping_ && !launch_in_progress_) {
++    weak_factory_.InvalidateWeakPtrs();
++  }
++#endif
 +  if (stopping_ || (!started_ && !is_running_ && !launch_in_progress_)) {
 +    return;
 +  }
 +  started_ = false;
 +  stopping_ = true;
++#if BUILDFLAG(IS_WIN)
++  native_client_host_epoch_.clear();
++  FinishNativeClientConnection(std::nullopt);
++  native_workspace_host_epoch_.clear();
++  native_workspace_revision_ = 0;
++  FinishNativeWorkspaceRequest(std::nullopt);
++  RevokeNativeSnapshot();
++#endif
 +  weak_factory_.InvalidateWeakPtrs();
 +  health_check_timer_.Stop();
 +  process_check_timer_.Stop();
 +  startup_health_retry_timer_.Stop();
 +  startup_health_deadline_timer_.Stop();
 +  activation_retry_timer_.Stop();
-+  CancelPendingRequests();
++  readiness_loader_.reset();
 +  ClearRunningInstallation();
 +
 +  if (updater_) {
@@ -614,6 +1010,7 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +  launched_installation_.reset();
 +#if BUILDFLAG(IS_WIN)
 +  native_host_executable_.clear();
++  native_profile_binding_.reset();
 +#endif
 +  is_restarting_ = false;
 +  {
@@ -711,7 +1108,15 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +#if BUILDFLAG(IS_WIN)
 +  if (!native_host_executable_.empty()) {
 +    config.log_name = "Harness Native Host";
-+    config.paths.execution = GetBrowserOSExecutionDir();
++    config.paths.execution = native_profile_binding_
++                                 ? native_profile_binding_->execution_dir()
++                                 : GetBrowserOSExecutionDir();
++    if (native_profile_binding_) {
++      config.native_principal = native_profile_binding_->principal();
++      if (native_client_connection_enabled_) {
++        config.native_client_extension_id = kAgentExtensionId;
++      }
++    }
 +    config.native_host = native_host_executable_;
 +    config.browser_epoch = browser_epoch_;
 +    return config;
@@ -732,14 +1137,9 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +  // Capture one installation for this process. Never resolve executable and
 +  // resources independently or relabel this process when ready state changes.
 +  if (version_store_ && version_store_->initialized()) {
-+    // Disabling OTA must also ignore a previously downloaded version. The
-+    // version store persists across browser reinstalls, so merely stopping
-+    // network polling could otherwise keep launching an incompatible server.
-+    launched_installation_ = descriptor.enable_updater
-+                                 ? (next_installation_.has_value()
-+                                        ? *next_installation_
-+                                        : version_store_->GetBestAvailable())
-+                                 : version_store_->GetBundled();
++    launched_installation_ = next_installation_.has_value()
++                                 ? *next_installation_
++                                 : version_store_->GetBestAvailable();
 +    next_installation_.reset();
 +    config.paths.exe = launched_installation_->executable;
 +    config.paths.resources = launched_installation_->resources;
@@ -780,7 +1180,7 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +  }
 +  launch_in_progress_ = true;
 +  ++process_generation_;
-+  CancelPendingRequests();
++  health_check_in_progress_ = false;
 +  ClearRunningInstallation();
 +  auto controller = process_controller_;
 +  base::ThreadPool::PostTaskAndReplyWithResult(
@@ -810,12 +1210,19 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +  if (!native_host_executable_.empty()) {
 +    native_host_channel_ = std::move(result.native_channel);
 +    if (native_host_channel_) {
++      NativeHostChannel::GatewayCallback gateway;
++      if (native_profile_binding_) {
++        gateway = base::BindRepeating(
++            &BrowserOSServerManager::OnNativeGatewayFrame,
++            weak_factory_.GetWeakPtr(), process_generation_);
++      }
 +      native_host_channel_->Start(
 +          process_.Duplicate(),
 +          base::BindOnce(&BrowserOSServerManager::OnNativeHostReady,
 +                         weak_factory_.GetWeakPtr(), process_generation_),
 +          base::BindOnce(&BrowserOSServerManager::OnNativeHostExited,
-+                         weak_factory_.GetWeakPtr(), process_generation_));
++                         weak_factory_.GetWeakPtr(), process_generation_),
++          std::move(gateway), native_client_connection_enabled_);
 +    }
 +    if (!started_) {
 +      TerminateBrowserOSProcess(
@@ -891,19 +1298,405 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +}
 +
 +#if BUILDFLAG(IS_WIN)
++bool BrowserOSServerManager::StartNativeHost(
++    const base::FilePath& executable,
++    std::unique_ptr<NativeProfileBinding> binding,
++    bool enable_client_connection) {
++  if (started_ || stopping_ || is_running_ || launch_in_progress_ ||
++      termination_in_progress_ || !executable.IsAbsolute() || !AcquireLock()) {
++    return false;
++  }
++  native_host_executable_ = executable;
++  native_client_connection_enabled_ = enable_client_connection && binding;
++  native_profile_binding_ = std::move(binding);
++  started_ = true;
++  LaunchBrowserOSProcess();
++  return started_;
++}
++
++bool BrowserOSServerManager::StartNativeHostForProfile(
++    const base::FilePath& executable,
++    Profile& profile,
++    NativeHostPrincipal principal,
++    bool enable_client_connection) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  auto binding = NativeProfileBinding::Create(
++      profile, std::move(principal),
++      base::BindOnce(&BrowserOSServerManager::OnNativeProfileDestroyed,
++                     weak_factory_.GetWeakPtr()));
++  return binding && StartNativeHost(executable, std::move(binding),
++                                    enable_client_connection);
++}
++
++bool BrowserOSServerManager::RequestNativeClientConnection(
++    content::BrowserContext* profile,
++    const std::string& extension_id,
++    NativeClientConnectionCallback callback) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  if (!started_ || !is_running_ || !native_profile_binding_ ||
++      !native_profile_binding_->Matches(profile) || !native_host_channel_ ||
++      native_client_host_epoch_.empty() || native_client_callback_) {
++    return false;
++  }
++  const auto id = "browser:client:" + base::Uuid::GenerateRandomV4().AsLowercaseString();
++  if (!native_host_channel_->RequestClientConnection(id, extension_id)) {
++    return false;
++  }
++  // UI 序列持有至多一个请求。关闭、超时和旧代回执共用同一结算点。
++  native_client_request_id_ = id;
++  native_client_callback_ = std::move(callback);
++  native_client_timer_.Start(
++      FROM_HERE, base::Seconds(3),
++      base::BindOnce(&BrowserOSServerManager::FinishNativeClientConnection,
++                     weak_factory_.GetWeakPtr(), std::nullopt));
++  return true;
++}
++
++void BrowserOSServerManager::FinishNativeClientConnection(
++    std::optional<base::DictValue> connection) {
++  native_client_timer_.Stop();
++  native_client_request_id_.clear();
++  if (native_client_callback_) {
++    std::move(native_client_callback_).Run(std::move(connection));
++  }
++}
++
++std::optional<std::string> BrowserOSServerManager::NativeWorkspaceEpoch(
++    content::BrowserContext* profile) const {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  if (!started_ || !is_running_ || !native_profile_binding_ ||
++      !native_profile_binding_->Matches(profile) || !native_host_channel_ ||
++      !native_host_channel_->WorkspaceReady() ||
++      native_workspace_host_epoch_.empty()) {
++    return std::nullopt;
++  }
++  return native_workspace_host_epoch_;
++}
++
++bool BrowserOSServerManager::GrantNativeWorkspace(
++    content::BrowserContext* profile,
++    const std::string& host_epoch,
++    const base::FilePath& root,
++    const std::string& directory_identity,
++    NativeWorkspaceCallback callback) {
++  // 选择器关闭时还要核对打开选择器的 Host 代次。
++  if (NativeWorkspaceEpoch(profile) != host_epoch ||
++      native_workspace_request_ || !root.IsAbsolute() ||
++      native_workspace_revision_ == std::numeric_limits<int>::max()) {
++    return false;
++  }
++  const int revision = ++native_workspace_revision_;
++  return SendNativeWorkspaceRequest(
++      {.revision = revision, .callback = std::move(callback)},
++      base::DictValue()
++          .Set("root", root.AsUTF8Unsafe())
++          .Set("directoryIdentity", directory_identity)
++          .Set("revision", revision));
++}
++
++bool BrowserOSServerManager::RevokeNativeWorkspace(
++    content::BrowserContext* profile,
++    const std::string& workspace_id,
++    NativeWorkspaceCallback callback) {
++  if (!NativeWorkspaceEpoch(profile) || native_workspace_request_ ||
++      !base::Uuid::ParseLowercase(workspace_id).is_valid()) {
++    return false;
++  }
++  return SendNativeWorkspaceRequest(
++      {.workspace_id = workspace_id, .callback = std::move(callback)},
++      base::DictValue().Set("workspaceId", workspace_id));
++}
++
++bool BrowserOSServerManager::SendNativeWorkspaceRequest(
++    NativeWorkspaceRequest request,
++    base::DictValue params) {
++  request.id = "browser:workspace:" + base::Uuid::GenerateRandomV4().AsLowercaseString();
++  const auto& principal = native_profile_binding_->principal();
++  params.Set("hostEpoch", native_workspace_host_epoch_);
++  params.Set("profileBinding", base::DictValue()
++               .Set("profileId", principal.profile_id)
++               .Set("subjectId", principal.subject_id));
++  if (!native_host_channel_->RequestWorkspace(
++          request.id, !request.workspace_id.empty(), std::move(params))) {
++    return false;
++  }
++  native_workspace_request_ = std::move(request);
++  // 回执状态未知时结束原代管道，由原 Host 撤回已安装的授予。
++  native_workspace_timer_.Start(
++      FROM_HERE, base::Seconds(3),
++      base::BindOnce(&BrowserOSServerManager::Stop, weak_factory_.GetWeakPtr()));
++  return true;
++}
++
++void BrowserOSServerManager::OnNativeWorkspaceResponse(
++    const base::DictValue& message) {
++  const auto* id = message.FindString("id");
++  if (!native_workspace_request_ || !id || *id != native_workspace_request_->id) {
++    return;
++  }
++  const auto* error = message.FindDict("error");
++  if (message.size() == 3 && error && error->size() == 2 &&
++      error->FindInt("code") && error->FindString("message")) {
++    FinishNativeWorkspaceRequest(std::nullopt);
++    return;
++  }
++  const auto* result = message.FindDict("result");
++  const auto* epoch = result ? result->FindString("hostEpoch") : nullptr;
++  const auto* workspace = result ? result->FindString("workspaceId") : nullptr;
++  const auto& pending = *native_workspace_request_;
++  if (message.size() != 3 || !result || result->size() != 3 || !epoch ||
++      *epoch != native_workspace_host_epoch_ || !workspace ||
++      !base::Uuid::ParseLowercase(*workspace).is_valid()) {
++    Stop();
++    return;
++  }
++  base::DictValue receipt;
++  if (pending.workspace_id.empty()) {
++    if (result->FindInt("revision") != pending.revision) {
++      Stop();
++      return;
++    }
++    receipt.Set("workspaceId", *workspace);
++  } else {
++    auto revoked = result->FindBool("revoked");
++    if (*workspace != pending.workspace_id || !revoked.has_value()) {
++      Stop();
++      return;
++    }
++    receipt.Set("revoked", *revoked);
++  }
++  FinishNativeWorkspaceRequest(std::move(receipt));
++}
++
++void BrowserOSServerManager::FinishNativeWorkspaceRequest(
++    std::optional<base::DictValue> result) {
++  native_workspace_timer_.Stop();
++  if (native_workspace_request_) {
++    auto callback = std::move(native_workspace_request_->callback);
++    native_workspace_request_.reset();
++    std::move(callback).Run(std::move(result));
++  }
++}
++
++void BrowserOSServerManager::StartNativeSnapshotProbe(
++    const base::FilePath& executable,
++    base::TimeTicks deadline) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  if (started_ || stopping_ || launch_in_progress_) {
++    return;
++  }
++  const auto action = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++      kSnapshotProbeAction);
++  if (action == "profile-close") {
++    base::FilePath root;
++    auto* profiles = g_browser_process->profile_manager();
++    if (profiles && base::PathService::Get(chrome::DIR_USER_DATA, &root)) {
++      // 单独的普通验收 Profile 走真实卸载路径，主窗口仍可关闭浏览器。
++      profiles->CreateProfileAsync(
++          root.Append(FILE_PATH_LITERAL("Harness Profile Probe")),
++          base::BindOnce(&BrowserOSServerManager::OnNativeProbeProfileCreated,
++                         weak_factory_.GetWeakPtr(), executable));
++      return;
++    }
++  } else if (auto* tab = FindSnapshotProbeTab(SnapshotProbeUrl())) {
++    OnNativeProbeProfileCreated(
++        executable, Profile::FromBrowserContext(tab->GetBrowserContext()));
++    return;
++  }
++  if (base::TimeTicks::Now() < deadline) {
++    native_probe_timer_.Start(
++        FROM_HERE, base::Milliseconds(50),
++        base::BindOnce(&BrowserOSServerManager::StartNativeSnapshotProbe,
++                       weak_factory_.GetWeakPtr(), executable, deadline));
++  }
++}
++
++void BrowserOSServerManager::OnNativeProbeProfileCreated(
++    const base::FilePath& executable,
++    Profile* profile) {
++  if (profile) {
++    StartNativeHostForProfile(
++        executable, *profile, SnapshotProbePrincipal(),
++        base::CommandLine::ForCurrentProcess()->HasSwitch(kNativeClientConnectionProbe));
++  }
++}
++
++void BrowserOSServerManager::OnNativeProfileDestroyed() {
++  LOG(INFO) << "browseros: Harness Native Profile destroyed; generation="
++            << process_generation_;
++  RevokeNativeSnapshot();
++  Stop();
++}
++
++bool BrowserOSServerManager::GrantNativeSnapshot(
++    content::BrowserContext* profile,
++    content::WebContents* tab,
++    base::TimeDelta ttl) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  return started_ && native_profile_binding_ && native_browser_gateway_ &&
++         native_profile_binding_->Matches(profile) && tab &&
++         tab->GetBrowserContext() == profile &&
++         native_browser_gateway_->Grant(*tab, ttl);
++}
++
++bool BrowserOSServerManager::RequestNativeSnapshotGrant(
++    content::BrowserContext* profile,
++    content::WebContents* tab,
++    content::RenderFrameHost* requester,
++    NativeBrowserGrantCallback callback) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  if (!started_ || !native_profile_binding_ || !native_browser_gateway_ ||
++      !native_profile_binding_->Matches(profile) || !tab ||
++      tab->GetBrowserContext() != profile || !requester ||
++      requester->GetBrowserContext() != profile || !callback) {
++    return false;
++  }
++  // 扩展只提交 tabId，当前文档和授予期限由 Chromium 决定。
++  auto* frame = tab->GetPrimaryMainFrame();
++  return frame && frame->GetLastCommittedURL().SchemeIsHTTPOrHTTPS() &&
++         native_browser_gateway_->Grant(*tab, base::Seconds(30), requester,
++                                        std::move(callback));
++}
++
++void BrowserOSServerManager::RevokeNativeSnapshot() {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  if (native_browser_gateway_) {
++    native_browser_gateway_->Revoke();
++  }
++}
++
++void BrowserOSServerManager::OnNativeGatewayFrame(
++    uint64_t generation,
++    base::DictValue message,
++    base::ScopedClosureRunner /*slot*/) {
++  if (!started_ || generation != process_generation_) {
++    return;
++  }
++  if (!message.contains("method")) {
++    const std::string* id = message.FindString("id");
++    if (id && id->starts_with("browser:grant:")) {
++      if (native_browser_gateway_) {
++        native_browser_gateway_->ReceiveGrantReceipt(message);
++      }
++      return;
++    }
++    if (id && id->starts_with("browser:workspace:")) {
++      OnNativeWorkspaceResponse(message);
++      return;
++    }
++    if (!native_client_callback_ || !id || *id != native_client_request_id_) {
++      return;
++    }
++    auto* result = message.FindDict("result");
++    const auto port = result ? result->FindInt("port") : std::nullopt;
++    const auto expires_at = result ? result->FindDouble("expiresAt") : std::nullopt;
++    const auto* epoch = result ? result->FindString("hostEpoch") : nullptr;
++    const auto* ticket = result ? result->FindString("ticket") : nullptr;
++    if (message.size() != 3 || !result || result->size() != 4 || !port ||
++        *port < 1 || *port > 65535 || !expires_at || *expires_at <= 0 ||
++        !epoch || *epoch != native_client_host_epoch_ || !ticket ||
++        ticket->size() != 43 ||
++        !base::ContainsOnlyChars(*ticket,
++            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")) {
++      FinishNativeClientConnection(std::nullopt);
++      return;
++    }
++    FinishNativeClientConnection(std::move(*result));
++    return;
++  }
++  if (!native_browser_gateway_) {
++    return;
++  }
++  if (!native_browser_gateway_->Receive(message)) {
++    return;
++  }
++  // 仅显式实进程探针在同步进入后制造撤权、断线竞态。
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  if (!command->HasSwitch(kSnapshotProbeUrl)) {
++    return;
++  }
++  LOG(INFO) << "browseros: Harness Native AX entered invocation="
++            << *message.FindDict("params")->FindString("invocationId");
++  const auto action = command->GetSwitchValueASCII(kSnapshotProbeAction);
++  if (action == "revoke") {
++    RevokeNativeSnapshot();
++  } else if (action == "disconnect") {
++    native_host_channel_->CloseInput();
++  }
++}
++
++void BrowserOSServerManager::SelectNativeSnapshotProbe(
++    uint64_t generation,
++    base::TimeTicks deadline) {
++  if (!started_ || generation != process_generation_ ||
++      !native_browser_gateway_) {
++    return;
++  }
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  auto* selected = FindSnapshotProbeTab(SnapshotProbeUrl());
++  const bool foreign =
++      command->GetSwitchValueASCII(kSnapshotProbeAction) == "foreign";
++  if (selected && foreign) {
++    // 真的第二个 BrowserContext 存在时，错误 Profile 不能给所选 Tab 签发。
++    auto* profile = Profile::FromBrowserContext(selected->GetBrowserContext());
++    auto* other = profile->GetPrimaryOTRProfile(/*create_if_needed=*/true);
++    CHECK(other && other != profile);
++    CHECK(!GrantNativeSnapshot(other, selected, base::Seconds(25)));
++    LOG(INFO) << "browseros: Harness Native AX wrong Profile refused";
++    return;
++  }
++  if (selected &&
++      GrantNativeSnapshot(selected->GetBrowserContext(), selected,
++                          base::Seconds(25))) {
++    LOG(INFO) << "browseros: Harness Native AX grant selected";
++    return;
++  }
++  if (base::TimeTicks::Now() < deadline) {
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
++        FROM_HERE,
++        base::BindOnce(&BrowserOSServerManager::SelectNativeSnapshotProbe,
++                       weak_factory_.GetWeakPtr(), generation, deadline),
++        base::Milliseconds(50));
++  }
++}
++
 +void BrowserOSServerManager::OnNativeHostReady(uint64_t generation,
 +                                               std::string host_epoch) {
 +  if (!started_ || generation != process_generation_) {
 +    return;
 +  }
-+  if (host_epoch.empty()) {
++  if (host_epoch.empty() ||
++      (native_profile_binding_ && !native_host_channel_->GatewayReady() &&
++       !native_host_channel_->ClientConnectionReady() &&
++       !native_host_channel_->WorkspaceReady())) {
 +    LOG(ERROR) << "browseros: Harness Native Host failed private health probe";
 +    Stop();
 +    return;
 +  }
 +  is_running_ = true;
++  if (native_host_channel_->ClientConnectionReady()) {
++    native_client_host_epoch_ = host_epoch;
++  }
++  if (native_host_channel_->WorkspaceReady()) {
++    native_workspace_host_epoch_ = host_epoch;
++  }
 +  LOG(INFO) << "browseros: Harness Native Host ready; generation=" << generation
 +            << " pid=" << process_.Pid() << " hostEpoch=" << host_epoch;
++  if (native_profile_binding_ && native_host_channel_->GatewayReady()) {
++    native_browser_gateway_ = std::make_unique<NativeBrowserGateway>(
++        native_host_channel_, *native_profile_binding_, host_epoch);
++    const auto* command = base::CommandLine::ForCurrentProcess();
++    if (command->GetSwitchValueASCII(kSnapshotProbeAction) == "profile-close" &&
++        SnapshotProbeUrl().is_valid()) {
++      g_browser_process->profile_manager()->ClearFirstBrowserWindowKeepAlive(
++          native_profile_binding_->profile());
++    } else if (command->HasSwitch(kSnapshotProbeUrl) &&
++               command->GetSwitchValueASCII(kSnapshotProbeAction) !=
++                   "extension-grant") {
++      SelectNativeSnapshotProbe(generation,
++                                base::TimeTicks::Now() + base::Seconds(10));
++    }
++  }
 +}
 +
 +void BrowserOSServerManager::OnNativeHostExited(uint64_t generation) {
@@ -946,11 +1739,12 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +  if (termination_in_progress_) {
 +    return;
 +  }
-+  CancelPendingRequests();
++  readiness_loader_.reset();
 +  health_check_timer_.Stop();
 +  process_check_timer_.Stop();
 +  startup_health_retry_timer_.Stop();
 +  startup_health_deadline_timer_.Stop();
++  health_check_in_progress_ = false;
 +  ++process_generation_;
 +  ClearRunningInstallation();
 +  if (!process_.IsValid()) {
@@ -1032,6 +1826,7 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +  }
 +  process_.Close();
 +#if BUILDFLAG(IS_WIN)
++  native_browser_gateway_.reset();
 +  native_host_channel_.reset();
 +#endif
 +  if (termination_callback_) {
@@ -1050,7 +1845,8 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +  process_check_timer_.Stop();
 +  startup_health_retry_timer_.Stop();
 +  startup_health_deadline_timer_.Stop();
-+  CancelPendingRequests();
++  readiness_loader_.reset();
++  health_check_in_progress_ = false;
 +  ++process_generation_;
 +  process_.Close();
 +  ClearRunningInstallation();
@@ -1081,8 +1877,7 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +}
 +
 +void BrowserOSServerManager::CheckServerHealth() {
-+  if (!started_ || !is_running_ || health_check_in_progress_ ||
-+      termination_in_progress_) {
++  if (!is_running_ || health_check_in_progress_ || termination_in_progress_) {
 +    return;
 +  }
 +  health_check_in_progress_ = true;
@@ -1094,19 +1889,12 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +             bool success) {
 +            // A late response from the old port/process must not mark its
 +            // replacement healthy or complete the replacement's activation.
-+            if (manager && manager->started_ &&
-+                generation == manager->process_generation_) {
++            if (manager && generation == manager->process_generation_) {
 +              manager->health_check_in_progress_ = false;
 +              manager->OnHealthCheckComplete(success);
 +            }
 +          },
 +          weak_factory_.GetWeakPtr(), generation));
-+}
-+
-+void BrowserOSServerManager::CancelPendingRequests() {
-+  health_checker_->Cancel();
-+  health_check_in_progress_ = false;
-+  readiness_loader_.reset();
 +}
 +
 +void BrowserOSServerManager::CheckProcessStatus() {
@@ -1308,10 +2096,9 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +}
 +
 +void BrowserOSServerManager::MaybeActivateReadyVersion() {
-+  if (!GetManagedServerDescriptor().enable_updater || !started_ ||
-+      !running_installation_ || !is_running_ || is_restarting_ || is_updating_ ||
-+      launch_in_progress_ || termination_in_progress_ || readiness_loader_ ||
-+      !version_store_ || !version_store_->initialized()) {
++  if (!started_ || !running_installation_ || !is_running_ || is_restarting_ ||
++      is_updating_ || launch_in_progress_ || termination_in_progress_ ||
++      readiness_loader_ || !version_store_ || !version_store_->initialized()) {
 +    return;
 +  }
 +  const ServerInstallation target = version_store_->GetBestAvailable();
@@ -1347,12 +2134,9 @@ index 0000000000000000000000000000000000000000..ac859e705bf53ced80f32f8fc7f479f9
 +    ServerInstallation installation,
 +    uint64_t generation,
 +    std::optional<std::string> response) {
-+  if (!started_ || generation != process_generation_) {
-+    return;
-+  }
 +  readiness_loader_.reset();
-+  if (!version_store_ || !running_installation_ || is_restarting_ ||
-+      is_updating_ || launch_in_progress_ || termination_in_progress_) {
++  if (!started_ || generation != process_generation_ || !version_store_ ||
++      !running_installation_) {
 +    return;
 +  }
 +  // Unavailable/malformed readiness is not consent to interrupt work. Keep the

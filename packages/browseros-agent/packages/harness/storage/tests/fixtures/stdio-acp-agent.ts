@@ -2,7 +2,12 @@
  * ACP 握手、会话、文本更新和取消骨架取自 DeepSeek 的 mock-acp-server.ts。
  * MIT License, Copyright (c) 2026 DeepSeek. 来源与适配见 vendor/deepseek-harness/UPSTREAM.json。
  */
-import { appendFileSync, existsSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
 import { Readable, Writable } from 'node:stream'
 import {
   AgentSideConnection,
@@ -15,8 +20,52 @@ export const ACP_FIXTURE_ARGUMENT = '--harness-acp-fixture'
 export const ACP_FIXTURE_SESSION = 'fixture-private-acp-session'
 export const ACP_FIXTURE_STDERR = 'fixture-acp-stderr-only'
 
+export function readAcpJobMember(tracePath: string): number | undefined {
+  try {
+    const pid = Number(readFileSync(`${tracePath}.job-member`, 'utf8'))
+    if (Number.isSafeInteger(pid) && pid > 0) return pid
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+}
+
+/** 实际后代单独留证，根协议退出时让原 Job 回收它。 */
+async function startAcpJobMember(tracePath: string) {
+  const entry = process.env.HARNESS_FIXTURE_ACP_ENTRY
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      ...(entry ? [entry] : []),
+      ACP_FIXTURE_ARGUMENT,
+      tracePath,
+    ],
+    {
+      stdin: 'ignore',
+      stdout: 'ignore',
+      stderr: 'ignore',
+      windowsHide: true,
+      env: { ...process.env, HARNESS_FIXTURE_ACP_JOB_ROLE: 'member' },
+    },
+  )
+  child.unref()
+  const ready = AbortSignal.timeout(30_000)
+  for (;;) {
+    ready.throwIfAborted()
+    if (readAcpJobMember(tracePath) === child.pid) return
+    if (child.exitCode !== null || child.signalCode !== null)
+      throw new Error('ACP Job 成员在留证前退出')
+    await Bun.sleep(10)
+  }
+}
+
 /** 独立子进程通过真实 stdio 发协议消息，旁证只写临时文件。 */
 export async function runStdioAcpAgent(tracePath: string) {
+  const role = process.env.HARNESS_FIXTURE_ACP_JOB_ROLE
+  if (role === 'member') {
+    writeFileSync(`${tracePath}.job-member`, String(process.pid))
+    await new Promise<never>(() => setInterval(() => {}, 1000))
+    return
+  }
   const mode = process.env.HARNESS_FIXTURE_ACP_MODE ?? 'complete'
   const note = (event: string, data?: unknown) =>
     appendFileSync(tracePath, `${JSON.stringify({ event, data })}\n`)
@@ -24,6 +73,7 @@ export async function runStdioAcpAgent(tracePath: string) {
   const prompted = Promise.withResolvers<{ stopReason: StopReason }>()
   const eof = Promise.withResolvers<void>()
   note('spawn', process.pid)
+  if (role === 'root') await startAcpJobMember(tracePath)
   process.stderr.write(`${ACP_FIXTURE_STDERR}\n`)
   process.stdin.once('end', () => {
     note('stdin-eof')

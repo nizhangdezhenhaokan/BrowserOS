@@ -1,7 +1,9 @@
 /** 根 Turn 的持久接纳，确认事实后由 Controller 移交执行。 */
+import { createHash } from 'node:crypto'
 import type {
   CallerContext,
   ExecutionPrincipal,
+  ExecutionResourceReference,
   TurnExecutionContext,
   TurnExecutionIdentity,
 } from '@browseros/harness-core-api/execution-context'
@@ -14,6 +16,7 @@ import type {
   PersistenceTransaction,
   PersistenceWriteResult,
 } from '@browseros/harness-core-api/ports/persistence'
+import { WORKFLOW_TOOL_REQUEST_PREFIX } from '@browseros/harness-core-api/ports/workflow'
 import type {
   RuntimeFailure,
   RuntimeResult,
@@ -39,7 +42,10 @@ import {
   HarnessErrorDataSchema,
   JsonValueSchema,
 } from '@browseros/harness-protocol/rpc/schema'
-import type { ResolvedAdmission } from '../access/admission-resolver'
+import type {
+  AdmissionRequest,
+  ResolvedAdmission,
+} from '../access/admission-resolver'
 import type { CoreDependencies } from '../core-dependencies'
 import type { DriverRegistry } from '../drivers/driver-registry'
 import { CORE_PROJECTOR_VERSION } from '../events/project-event'
@@ -47,7 +53,7 @@ import { stageAdmissionFacts } from '../persistence/admission-facts'
 import { captureWriteConfirmation } from '../persistence/projection-transaction'
 
 import { observeTurnFact } from './observations'
-import { captureToolTask } from './tool-task'
+import { captureToolTask, type ToolTaskStart } from './tool-task'
 
 /** 仅映射有限 DTO；原生 signal 不参与复制或冻结。 */
 type ReadonlyData<T> = T extends readonly (infer I)[]
@@ -62,8 +68,15 @@ export interface TurnAdmissionPending {
   readonly principal: ExecutionPrincipal
   readonly request: ReadonlyData<TurnStartParams>
   readonly toolTaskFingerprint?: string
+  readonly browserGrantFingerprint?: string
   /** 仅为本次拟分配身份，不证明该 Turn 已提交或获得执行权。 */
   readonly proposedExecution: TurnExecutionIdentity
+}
+
+/** 可信 Host 保留原授予定位，回调只读取当前一代的授权。 */
+export interface BrowserTurnSelection {
+  readonly grantId: string
+  readonly readTab: (grantId: string) => ExecutionResourceReference | null
 }
 
 /** 只有新接纳且确认提交才能移交当前上下文；重放永不复活历史执行。 */
@@ -99,6 +112,8 @@ export interface TurnAdmission {
     job?: JobClaim,
     toolTaskFingerprint?: string,
     workflow?: WorkflowRunTarget,
+    workspace?: NonNullable<TurnExecutionContext['resources']['workspace']>,
+    browser?: BrowserTurnSelection,
   ) => Promise<TurnAdmissionOutcome>
 }
 
@@ -180,6 +195,13 @@ function copy<T>(input: T): T {
 /** 公共窄 Schema 输出字段顺序固定；完整比较输入与可选预算，保留省略语义。 */
 function same(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right)
+}
+
+/** 工作区引用只随内部工具任务来源进入接纳计划。 */
+function toolTaskSource(workspace: AdmissionRequest['workspace']) {
+  return workspace === undefined
+    ? { source: 'tool-task' as const }
+    : { source: 'tool-task' as const, workspace }
 }
 
 /** 捕获 Caller 以后才能跨 await；结构校验不替代可信认证。 */
@@ -276,12 +298,63 @@ function reject(
   })
 }
 
+function staleBrowserTab(threadId: string) {
+  return reject(
+    HARNESS_ERROR_CODES.STALE_RESOURCE,
+    '原 Browser Tab 授予已失效',
+    threadId,
+  )
+}
+
+/** 只冻结原 ID 与查找函数，持久凭据仅写入摘要。 */
+function captureBrowserSelection(
+  browser: BrowserTurnSelection | undefined,
+  allowed: boolean,
+) {
+  if (!browser) return
+  if (!allowed) throw new Error('Browser Turn 只能由可信根入口接纳')
+  const grantId = identity(browser.grantId)
+  const readTab = browser.readTab
+  return {
+    fingerprint: createHash('sha256')
+      .update('browseros-browser-grant:v1\n')
+      .update(grantId)
+      .digest('hex'),
+    readTab: () => readTab(grantId),
+  }
+}
+
+/** 新接纳才解析活 Tab，已提交的回执先由幂等查询结清。 */
+function prepareBrowserTab(
+  { thread }: ReadonlyData<ThreadSnapshot>,
+  readTab: (() => ExecutionResourceReference | null) | undefined,
+) {
+  if (!readTab) return { reference: undefined }
+  if (
+    thread.origin.type !== 'root' ||
+    thread.driver !== 'native-loop' ||
+    thread.agentDefinitionId !== 'orchestrator'
+  )
+    return {
+      outcome: reject(
+        HARNESS_ERROR_CODES.PERMISSION_DENIED,
+        'Browser Turn 需要 Orchestrator 根线程',
+        thread.threadId,
+      ),
+    }
+  const reference = readTab()
+  return reference
+    ? { reference: copy(reference) }
+    : { outcome: staleBrowserTab(thread.threadId) }
+}
+
 /** 幂等键不含 subject/Host；只返回原凭据，不把历史权限或 signal 恢复成当前执行。 */
 function replay(
   input: PersistedTurnAdmission | null,
   request: ReadonlyData<TurnStartParams>,
   principal: ExecutionPrincipal,
   toolTaskFingerprint: string | undefined,
+  browserGrantFingerprint?: string,
 ): Extract<StoredOutcome, { status: 'replayed' | 'rejected' }> | null {
   if (input === null) return null
   const stored = copy(input)
@@ -299,6 +372,9 @@ function replay(
     ...(stored.toolTaskFingerprint === undefined
       ? []
       : ['toolTaskFingerprint']),
+    ...(stored.browserGrantFingerprint === undefined
+      ? []
+      : ['browserGrantFingerprint']),
   ])
   if (
     (stored.configuration.driver.kind === 'tool-task') !==
@@ -310,7 +386,9 @@ function replay(
       request.threadId,
     )
   if (
-    toolTaskFingerprint !== undefined &&
+    (toolTaskFingerprint !== undefined ||
+      browserGrantFingerprint !== undefined ||
+      stored.browserGrantFingerprint !== undefined) &&
     stored.context.principal.subjectId !== principal.subjectId
   )
     return reject(
@@ -346,7 +424,8 @@ function replay(
   )
     throw new Error('原接纳记录的幂等键、主体或凭据关联损坏')
   return same(original, request) &&
-    stored.toolTaskFingerprint === toolTaskFingerprint
+    stored.toolTaskFingerprint === toolTaskFingerprint &&
+    stored.browserGrantFingerprint === browserGrantFingerprint
     ? freeze({ status: 'replayed', receipt })
     : reject(
         HARNESS_ERROR_CODES.REQUEST_ID_CONFLICT,
@@ -364,6 +443,7 @@ function capturePrepared(
   principal: ExecutionPrincipal,
   signal: AbortSignal,
   hostEpoch: string,
+  workspace?: AdmissionRequest['workspace'],
 ): ResolvedAdmission {
   fields(input, [
     'thread',
@@ -389,6 +469,9 @@ function capturePrepared(
   const { signal: _signal, ...json } = parts
   JsonValueSchema.parse(json)
   const context = copy(json) as unknown as Omit<TurnExecutionContext, 'signal'>
+  // 确认解析器提交的执行上下文仍指向原请求绑定的工作区。
+  if (workspace && !same(workspace, context.resources.workspace))
+    throw new Error('接纳计划替换了工具任务工作区')
   fields(context.principal, ['profileId', 'subjectId'])
   fields(context.execution, ['threadId', 'turnId', 'agentInstanceId'])
   fields(context.lineage, ['type'])
@@ -524,6 +607,7 @@ async function findExistingAdmission(
   job: JobClaim | undefined,
   toolTaskFingerprint: string | undefined,
   workflow: WorkflowRunTarget | undefined,
+  browserGrantFingerprint?: string,
 ) {
   const original = await view.admissions.find(
     params.threadId,
@@ -544,7 +628,41 @@ async function findExistingAdmission(
   }
   return job && original
     ? staleJob(params.threadId)
-    : replay(original, params, principal, toolTaskFingerprint)
+    : replay(
+        original,
+        params,
+        principal,
+        toolTaskFingerprint,
+        browserGrantFingerprint,
+      )
+}
+
+/** 已授权的读视图只核对根 ToolTask 的原凭据，不进入接纳准备。 */
+export async function findRootToolTaskAdmission(
+  view: Pick<PersistenceReadView, 'admissions'>,
+  request: ToolTaskStart,
+): Promise<RuntimeResult<TurnStartResult | null>> {
+  const { params, fingerprint } = captureToolTask(request)
+  if (params.clientRequestId.startsWith(WORKFLOW_TOOL_REQUEST_PREFIX))
+    return {
+      ok: false,
+      error: reject(
+        HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED,
+        '工作流工具任务不能通过根入口查询',
+        params.threadId,
+      ).error,
+    }
+  const outcome = await findExistingAdmission(
+    view,
+    params,
+    request.principal,
+    undefined,
+    fingerprint,
+    undefined,
+  )
+  return outcome?.status === 'rejected'
+    ? { ok: false, error: outcome.error }
+    : { ok: true, value: outcome?.receipt ?? null }
 }
 
 async function readCurrentJobClaim(
@@ -573,6 +691,7 @@ async function readInitialAdmission(
   job: JobClaim | undefined,
   toolTaskFingerprint: string | undefined,
   workflow: WorkflowRunTarget | undefined,
+  browserGrantFingerprint?: string,
 ) {
   const existing = await findExistingAdmission(
     view,
@@ -581,6 +700,7 @@ async function readInitialAdmission(
     job,
     toolTaskFingerprint,
     workflow,
+    browserGrantFingerprint,
   )
   if (existing !== null) return { outcome: existing }
   if (mode === 'replay-only')
@@ -733,10 +853,21 @@ export function createTurnAdmission(
       job,
       toolTaskFingerprint,
       workflow,
+      workspace,
+      browser,
     ) => {
       const caller = captureCaller(inputCaller)
       const params = freeze(TurnStartParamsSchema.parse(inputParams))
       const toolTask = toolTaskFingerprint !== undefined
+      const browserSelection = captureBrowserSelection(
+        browser,
+        caller.type === 'internal' &&
+          !job &&
+          !toolTask &&
+          !workflow &&
+          !workspace,
+      )
+      const browserGrantFingerprint = browserSelection?.fingerprint
       const invalid = verifyRootSource(caller, params.threadId, job, toolTask)
       if (invalid) return invalid
       if (!(signal instanceof AbortSignal))
@@ -782,12 +913,18 @@ export function createTurnAdmission(
             job,
             toolTaskFingerprint,
             workflow,
+            browserGrantFingerprint,
           ),
         { signal },
       )
       signal.throwIfAborted()
       if (initial.outcome !== undefined) return initial.outcome
       const { thread, jobDeadline } = initial
+      const tab = prepareBrowserTab(thread, browserSelection?.readTab)
+      if (tab.outcome) return tab.outcome
+      const browserTab = tab.reference
+      const tabIsCurrent = () =>
+        !browserTab || same(browserTab, browserSelection?.readTab())
       const execution = freeze({
         threadId: params.threadId,
         turnId: identity(nextTurnId()),
@@ -801,7 +938,8 @@ export function createTurnAdmission(
             thread,
             params,
             execution,
-            ...(toolTask ? { source: 'tool-task' as const } : {}),
+            ...(toolTask ? toolTaskSource(workspace) : {}),
+            ...(browserTab && { browserTab }),
           },
           signal,
         ),
@@ -814,12 +952,20 @@ export function createTurnAdmission(
             principal,
             signal,
             hostEpoch,
+            workspace,
           ),
       )
       signal.throwIfAborted()
       if (!resolved.ok)
         return Object.freeze({ status: 'rejected', error: resolved.error })
       const prepared = restrictJobDeadline(resolved.value, jobDeadline)
+      if (
+        browserTab &&
+        !prepared.context.resources.references.some((ref) =>
+          same(ref, browserTab),
+        )
+      )
+        return staleBrowserTab(params.threadId)
       const selected = resolveDriver(
         prepared.configuration.driver.kind,
         prepared.configuration.driver.capabilities,
@@ -834,6 +980,9 @@ export function createTurnAdmission(
         },
         request: params,
         ...(toolTaskFingerprint === undefined ? {} : { toolTaskFingerprint }),
+        ...(browserGrantFingerprint === undefined
+          ? {}
+          : { browserGrantFingerprint }),
         proposedExecution: execution,
       })
       let decision: PersistenceDecision<StoredOutcome> | undefined
@@ -842,7 +991,7 @@ export function createTurnAdmission(
       const unconfirmed = (): TurnAdmissionOutcome => {
         const candidate = decision?.value
         const settlement =
-          (job || toolTask) &&
+          (job || toolTask || browser) &&
           callbacks === 1 &&
           decision?.action === 'commit' &&
           candidate?.status === 'accepted'
@@ -884,8 +1033,11 @@ export function createTurnAdmission(
               job,
               toolTaskFingerprint,
               workflow,
+              browserGrantFingerprint,
             )
             if (existing !== null) return decide('rollback', existing)
+            if (!tabIsCurrent())
+              return decide('rollback', staleBrowserTab(params.threadId))
             if (transaction.projectorVersion !== CORE_PROJECTOR_VERSION)
               throw new Error('不支持当前接纳投影版本')
             const found = await transaction.threads.read(params.threadId)
@@ -937,8 +1089,12 @@ export function createTurnAdmission(
                 itemId,
                 checkOwner,
                 toolTaskFingerprint,
+                browserGrantFingerprint,
               )
             await bindSource(transaction, admission, job, workflow)
+            // 同事务末次复核在任何派发前，撤权只回滚本次新接纳。
+            if (!tabIsCurrent())
+              return decide('rollback', staleBrowserTab(params.threadId))
             return decide('commit', {
               status: 'accepted',
               admission,

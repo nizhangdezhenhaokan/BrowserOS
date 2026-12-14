@@ -7,6 +7,7 @@ import type {
   ExecutionBudget,
   ExecutionBudgetLimits,
   ExecutionPrincipal,
+  ExecutionResourceReference,
   ExecutionResources,
   TurnExecutionContext,
   TurnExecutionIdentity,
@@ -70,6 +71,10 @@ export interface AdmissionRequest {
   readonly delegation?: AdmissionParent
   /** 仅由内部 Turn 接纳入口设置。 */
   readonly source?: 'tool-task'
+  /** 仅可信 ToolTask 能为本次接纳指定工作区。 */
+  readonly workspace?: NonNullable<ExecutionResources['workspace']>
+  /** 可信根入口选择的原 Tab 资源。 */
+  readonly browserTab?: ExecutionResourceReference
 }
 
 /** 可信 owner 提供真实父上下文与工具 Item；公共摘要不能证明父执行仍存活。 */
@@ -111,6 +116,8 @@ export interface AdmissionPlanRequest {
   readonly execution: TurnExecutionIdentity
   readonly requestedBudget: Readonly<TurnBudgetLimits>
   readonly parent?: AdmissionParent
+  readonly workspace?: NonNullable<ExecutionResources['workspace']>
+  readonly browserTab?: ExecutionResourceReference
 }
 
 /**
@@ -441,9 +448,18 @@ function captureAdmissionRequest(input: AdmissionRequest) {
     'execution',
     ...(value.delegation === undefined ? [] : ['delegation']),
     ...(value.source === undefined ? [] : ['source']),
+    ...(value.workspace === undefined ? [] : ['workspace']),
+    ...(value.browserTab === undefined ? [] : ['browserTab']),
   ])
   if (value.source !== undefined && value.source !== 'tool-task')
     throw new Error('未知接纳来源')
+  const workspace =
+    value.workspace === undefined ? undefined : captureResource(value.workspace)
+  if (
+    workspace &&
+    (value.source !== 'tool-task' || workspace.namespace !== 'workspace')
+  )
+    throw new Error('只有可信工具任务可固定工作区')
   const parent =
     value.delegation === undefined ? null : captureParent(value.delegation)
   const request = freeze({
@@ -452,7 +468,27 @@ function captureAdmissionRequest(input: AdmissionRequest) {
     params: TurnStartParamsSchema.parse(value.params),
     execution: captureExecution(value.execution),
   })
-  return { request, parent, toolTask: value.source === 'tool-task' }
+  const browserTab =
+    value.browserTab === undefined
+      ? undefined
+      : captureResource(value.browserTab)
+  if (
+    browserTab &&
+    (request.caller.type !== 'internal' ||
+      parent ||
+      value.source ||
+      workspace ||
+      request.thread.thread.origin.type !== 'root' ||
+      request.thread.thread.driver !== 'native-loop')
+  )
+    throw new Error('只有可信 Native Loop 根入口可固定 Tab')
+  return {
+    request,
+    parent,
+    toolTask: value.source === 'tool-task',
+    workspace,
+    browserTab,
+  }
 }
 
 function matchesDriverSource(
@@ -467,6 +503,28 @@ function matchesDriverSource(
     caller.type === 'internal' &&
     parent === null
   )
+}
+
+/** 资源选择作为受信元数据交给计划解析器。 */
+function planRequest(
+  {
+    request,
+    parent,
+    workspace,
+    browserTab,
+  }: ReturnType<typeof captureAdmissionRequest>,
+  scope: ResolvedAdmission['persistenceScope'],
+): AdmissionPlanRequest {
+  return freeze({
+    hostEpoch: scope.hostEpoch,
+    principal: scope.principal,
+    thread: request.thread,
+    execution: request.execution,
+    requestedBudget: request.params.budget ?? {},
+    ...(workspace === undefined ? {} : { workspace }),
+    ...(browserTab === undefined ? {} : { browserTab }),
+    ...(parent === null ? {} : { parent }),
+  })
 }
 
 /**
@@ -495,7 +553,8 @@ export function createAdmissionResolver(
       if (!(signal instanceof AbortSignal))
         throw new Error('接纳必须使用 owner 的原生执行 signal')
       signal.throwIfAborted()
-      const { request, parent, toolTask } = captureAdmissionRequest(input)
+      const captured = captureAdmissionRequest(input)
+      const { request, parent, toolTask } = captured
       const rawAccess = await resolveAccess(
         request.caller,
         { method: 'turn/start', params: request.params },
@@ -527,14 +586,7 @@ export function createAdmissionResolver(
           HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED,
           '文本接纳入口不支持确定性工具任务',
         )
-      const metadata = freeze({
-        hostEpoch,
-        principal: scope.principal,
-        thread: request.thread,
-        execution: request.execution,
-        requestedBudget: request.params.budget ?? {},
-        ...(parent === null ? {} : { parent }),
-      })
+      const metadata = planRequest(captured, scope)
       const rawPlan = await resolvePlan(metadata, signal)
       signal.throwIfAborted()
       const result = captureResult(rawPlan, capturePlan)

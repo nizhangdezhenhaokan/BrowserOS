@@ -22,6 +22,8 @@ import {
   createArtifactDownloadHandler,
 } from './artifact-download'
 
+type SignedControls = Pick<HarnessAppPeer, 'workspaceRead' | 'browserTurn'>
+
 export interface HarnessWebSocketOptions
   extends Pick<
     HarnessAppServerOptions,
@@ -31,14 +33,27 @@ export interface HarnessWebSocketOptions
   readonly allowedOrigins: readonly string[]
   /** 宿主验证凭据并绑定 Profile；没有凭据或无权访问时返回 null。 */
   readonly authenticate: (request: Request) => ExecutionPrincipal | null
+  /** 浏览器连接票只在 WebSocket 升级使用，不进入 HTTP 下载认证。 */
+  readonly ticketUpgrade?: {
+    readonly protocol: string
+    readonly authenticate: (
+      request: Request,
+      port: number,
+    ) => ExecutionPrincipal | null
+    /** 由产品装配绑定，仅在本次连接成功兑换票后取用。 */
+    readonly getSignedControls?: () => SignedControls
+  }
   readonly maxConnections: number
   readonly maxMessageBytes: number
   readonly maxSubscriptionsPerConnection: number
   readonly maxBufferedBytes: number
+  /** 只读产品连接不公告进程内执行驱动。 */
+  readonly advertiseDrivers?: false
 }
 
 interface SocketData {
   readonly session: InitializeSession
+  readonly signedControls?: SignedControls
   drained?: () => void
   connection?: HarnessAppConnection
 }
@@ -51,14 +66,15 @@ function socketWriter(
 ): HarnessAppPeer['send'] {
   let tail = Promise.resolve(true)
   let pending = 0
-  return (message) => {
+  return (message, replaceRevoked) => {
     if (pending >= capacity) return false
     pending++
     tail = tail
       .then(async (previous) => {
         if (!previous || ws.readyState !== 1) return false
+        // 等待发送队列期间仍可能撤权，发布第一帧前可替换同请求的响应。
         for (const frame of websocketFrames(
-          JSON.stringify(message),
+          JSON.stringify(replaceRevoked?.() ?? message),
           frameBytes,
         )) {
           const sent =
@@ -109,9 +125,12 @@ export function createHarnessWebSocket(
   let app: ReturnType<typeof createHarnessAppServer> | undefined
   let closing: Promise<void> | undefined
 
-  function authenticate(request: Request): InitializeSession | null {
+  function authenticate(
+    request: Request,
+    resolve = options.authenticate,
+  ): InitializeSession | null {
     try {
-      const identity = options.authenticate(request)
+      const identity = resolve(request)
       if (!identity) return null
       const session = InitializeSessionSchema.safeParse({
         connectionId: randomUUID(),
@@ -139,7 +158,8 @@ export function createHarnessWebSocket(
       hostEpoch: options.hostEpoch,
       serverInfo: options.serverInfo,
       maxPendingRequests: options.maxPendingRequests,
-      drivers: services.driverDescriptors,
+      drivers:
+        options.advertiseDrivers === false ? [] : services.driverDescriptors,
       runtime: {
         ...services.facade,
         // 只向 RPC 借出已装配的授权读取入口。
@@ -159,6 +179,46 @@ export function createHarnessWebSocket(
         }),
       },
     })
+  }
+
+  function upgrade(
+    request: Request,
+    listener: Bun.Server<SocketData>,
+    services: NonNullable<ReturnType<HostControlPlaneContext['getServices']>>,
+  ): Response | undefined {
+    const ticketUpgrade = options.ticketUpgrade
+    const offered = request.headers.get('sec-websocket-protocol')
+    const useTicket =
+      ticketUpgrade &&
+      offered?.split(',').some((part) => part.trim() === ticketUpgrade.protocol)
+    // 在凭据消费前确认容量，旧入口原有的认证顺序保持不变。
+    if (useTicket && sockets.size >= options.maxConnections)
+      return new Response(null, { status: 429 })
+    const session = useTicket
+      ? authenticate(request, (current) =>
+          ticketUpgrade.authenticate(current, listener.port ?? 0),
+        )
+      : authenticate(request)
+    if (!session) return new Response(null, { status: 401 })
+    if (sockets.size >= options.maxConnections)
+      return new Response(null, { status: 429 })
+
+    app ??= createApp(services)
+    const signedControls = useTicket
+      ? ticketUpgrade.getSignedControls?.()
+      : undefined
+    const data: SocketData = {
+      session,
+      ...(signedControls && { signedControls }),
+    }
+    sockets.add(data)
+    const headers = useTicket
+      ? { 'sec-websocket-protocol': ticketUpgrade.protocol }
+      : undefined
+    if (listener.upgrade(request, { data, ...(headers && { headers }) }))
+      return undefined
+    sockets.delete(data)
+    return new Response(null, { status: 400 })
   }
 
   function mount({ getServices, signal }: HostControlPlaneContext) {
@@ -193,17 +253,7 @@ export function createHarnessWebSocket(
           return new Response(null, { status: 403 })
         const services = readyServices()
         if (!services) return new Response(null, { status: 503 })
-        const session = authenticate(request)
-        if (!session) return new Response(null, { status: 401 })
-        if (sockets.size >= options.maxConnections)
-          return new Response(null, { status: 429 })
-
-        app ??= createApp(services)
-        const data: SocketData = { session }
-        sockets.add(data)
-        if (listener.upgrade(request, { data })) return undefined
-        sockets.delete(data)
-        return new Response(null, { status: 400 })
+        return upgrade(request, listener, services)
       },
       websocket: {
         maxPayloadLength: transport.maxMessageBytes,
@@ -218,6 +268,7 @@ export function createHarnessWebSocket(
             ws.data.connection = app.connect({
               session: ws.data.session,
               transport,
+              ...ws.data.signedControls,
               send: socketWriter(
                 ws,
                 Math.min(transport.maxMessageBytes, options.maxBufferedBytes),

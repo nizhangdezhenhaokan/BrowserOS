@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 const MCP_PORT_PREF = 'browseros.server.mcp_port'
 const PROXY_PORT_PREF = 'browseros.server.proxy_port'
 let originalChrome: typeof globalThis.chrome | undefined
+let legacyPortsAvailable = true
 
 function readPref(name: string): { value: unknown } {
+  if (!legacyPortsAvailable) throw new Error(`Preference not found: ${name}`)
   if (name === MCP_PORT_PREF) return { value: 9105 }
   if (name === PROXY_PORT_PREF) return { value: 9106 }
   return { value: null }
@@ -38,6 +40,7 @@ mock.module('./adapter', () => ({
 
 describe('BrowserOS helper URLs', () => {
   beforeEach(() => {
+    legacyPortsAvailable = true
     originalChrome = globalThis.chrome
     Object.assign(globalThis, {
       chrome: {
@@ -80,6 +83,23 @@ describe('BrowserOS helper URLs', () => {
 
     await expect(getHealthCheckUrl()).resolves.toBe(
       'http://127.0.0.1:9106/system/health',
+    )
+  })
+
+  // Native 模式拒绝旧偏好时，各入口都停止发现地址。
+  it('rejects legacy URLs when Chromium withholds the ports', async () => {
+    const { getAgentServerUrl, getMcpServerUrl, getHealthCheckUrl } =
+      await import('./helpers')
+    legacyPortsAvailable = false
+
+    await expect(getAgentServerUrl()).rejects.toThrow(
+      'MCP server port not configured.',
+    )
+    await expect(getMcpServerUrl()).rejects.toThrow(
+      'Proxy server port not configured.',
+    )
+    await expect(getHealthCheckUrl()).rejects.toThrow(
+      'Proxy server port not configured.',
     )
   })
 })

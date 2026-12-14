@@ -49,8 +49,10 @@ export interface DeepSeekModelOptions {
   ) => Promise<DeepSeekCredential | null>
 }
 
-function endpointFor(baseURL: string) {
-  const url = new URL(baseURL)
+/** 启动配置与请求派发使用同一个地址校验，错误不含配置值。 */
+export function deepSeekChatCompletionsEndpoint(baseURL: string) {
+  const url = URL.parse(baseURL)
+  if (!url) throw new Error('DeepSeek 服务地址无效')
   const loopback = ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname)
   if (
     (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) ||
@@ -62,6 +64,11 @@ function endpointFor(baseURL: string) {
     throw new Error('DeepSeek 服务地址无效')
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/chat/completions`
   return url.href
+}
+
+/** 启动检查与发请求前的凭据格式一致。 */
+export function isDeepSeekApiKey(value: unknown): value is string {
+  return typeof value === 'string' && /^[!-~]{1,4096}$/.test(value)
 }
 
 /** 目录公布与准备句柄使用同一组适配器能力。 */
@@ -114,7 +121,7 @@ export function createDeepSeekModelService(
 ): ModelService {
   const options = { ...input, model: Object.freeze({ ...input.model }) }
   const { hostEpoch, profileId, resolveCredential, model } = options
-  const endpoint = endpointFor(options.baseURL)
+  const endpoint = deepSeekChatCompletionsEndpoint(options.baseURL)
   modelString(hostEpoch)
   modelString(profileId)
   for (const value of [
@@ -161,8 +168,7 @@ export function createDeepSeekModelService(
             !value ||
             typeof value.revision !== 'string' ||
             !value.revision ||
-            typeof value.key !== 'string' ||
-            !/^[!-~]{1,4096}$/.test(value.key)
+            !isDeepSeekApiKey(value.key)
           )
             throw new DeepSeekFailure('deepseek-authority')
           const check = value.isCurrent?.bind(value)

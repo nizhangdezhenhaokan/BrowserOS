@@ -62,7 +62,19 @@ Turn 开始与终态由 Controller 在提交确认后投递到接纳时固定的
 
 Host 将已发布的 `PresetRegistry` 传给 `bootstrap.presets`，并提供同一 Host 的模型目录与工具注册表。在此模式下 Boot 用目录和实际 Native Loop 描述解析 Thread 绑定。公开创建按 Profile 选择根 Agent，内部委派从活跃父 Turn 的精确配置核对目标。接纳仍通过原 `resolveAdmissionPlan` 提供授权、资源和预算，再由 Boot 固定 Preset、Agent 与模型版本，取静态预算上限的最小值。
 
+同时装配 ToolTask Driver 的可信 Host 可在 `tools.fixedToolTaskAgentDefinitionId` 保留一个固定 Agent。明确请求该 Agent 创建根 Thread 时，由原 Host 校验主体及绑定。原 ToolTask 接纳计划直接保留其预算和资源，无需加载模型。默认根与委派仍由 Preset 目录解析，固定 Agent 无法从委派进入。 [绑定工厂](src/factories/preset.ts) · [双装配联调](../storage/tests/integration/native-workspace-browser-coexistence-sqlite.test.ts)
+
 `tools.createDrivers` 的第六个参数是可选的 `resolvePreset`。将它直接传给 `createNativeLoopDriver`，Driver 在原 `resolveTurnSetup` 返回全部工具贡献后收紧描述和派发引用，并将 Preset 的撤销信号传入模型和工具活动。静态和 Cordis 共用同一 Core Bootstrap。 [目录与发布](../preset/README.md) · [真实 Provider 装配示例](../storage/tests/integration/preset-sqlite.test.ts)
+
+可信 Native Browser Turn 的原 Tab 资源引用随根 Orchestrator 接纳计划传给 Browser 工厂。工厂通过当前 Profile 的 ScopeRegistry 解析给定引用。引用已失效时返回 `STALE_RESOURCE`，仅在调用未提供引用时使用既有 Tab 选择器。父子委派继续沿用已绑定资源、原审批和只读快照策略。 [Browser 工厂](src/factories/browser.ts)
+
+固定 Browser 待决审批查询在同一授权视图中核对原接纳、当前快照、原 `delegate_agent` 调用及待决审批投影。Host 交付前复用 BrowserService 再查该调用绑定的原 Tab 授予。授予失效时保留原 Turn 快照，审批为空。 [审批查询工厂](src/factories/browser-turn-approval.ts)
+
+签名 Browser 审批答复在原账本事务内复用同一接纳和调用核验，接受 `approve_once` 和 `reject`。首次决定提交前复核原 Tab 授予和审批期限。同决定按原归属返回持久回执，不同决定返回 `REQUEST_ID_CONFLICT`。等待器按原 invocation 读取提交事实，拒绝交由原工具结算路径处理。 [审批答复工厂](src/factories/browser-turn-approval-response.ts)
+
+Browser 根摘要读取在同一授权 SQLite 视图中核对原接纳、批准消费、父调用和子 AX 的成功结算。正文取自原父 Turn 工具结算之后最后一条完成的助手 Item。原 Tab 授予结束后，仍可在同 Host 代按原主体和当前正文权限查已提交摘要。 [正文读取工厂](src/factories/browser-turn-result.ts)
+
+审批回执只读核对复用原接纳、委派 intent 和 SQLite 审批点查。已提交决定按原主体和 Host 代绑定，原 Tab 撤权及 Turn 结束后仍可读取。授权视图只交付原回执或空值。 [审批回执工厂](src/factories/browser-turn-approval-receipt.ts)
 
 ## 技能目录与接纳
 
@@ -219,7 +231,25 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 
 同日工具 Hook 接线后，根 Harness 增至 3,391 项通过，10 个包类型检查通过。新增 19 项覆盖固定集合、作用域、顺序、取消/超时、变换后授权及审批、只读观察失败隔离、观察容量、历史读取和卸载/启动回滚；Windows 双装配独立 Host 验收再次通过。
 
+### 工作区结果预览
+
+产品装配传入固定工具引用、专用 Thread 判定和当前授予校验。就绪的可信 Host 借用 Boot 的读取函数。结果查询及关闭共用本次 SQLite owner。 [查询工厂](src/factories/workspace-read-result.ts)
+
 ## 变更记录
+
+- 2026-12-08 装配原 Browser 根 Turn 的只读网页摘要。双装配核对原 AX 成功后的根助手 Item、撤权后重查及拒绝、失败后的空摘要。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+- 2026-12-08 扩展签名 Browser 审批答复装配以接收显式拒绝。静态和 Cordis 验证同决定返回原回执、不同决定冲突和拒绝零派发。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+- 2026-12-08 增加原 Browser 审批的只读回执装配。双装配 SQLite 验证批准、拒绝、查无决定及撤权后读取。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-08 增加固定 Browser 审批答复装配。静态和 Cordis 联调核对原决定、并发同回执和撤权拒绝。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-08 静态和 Cordis 共用固定 Browser 审批读取工厂。双装配验证了换签名票读取同一审批、原授予撤回及零派发。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-07 原 Tab 资源引用随可信 Browser Turn 的根接纳传入 Browser 工厂，静态和 Cordis 使用相同校验。 [Browser 工厂](src/factories/browser.ts)
+
+- 2026-12-05 就绪 Host 借出工作区原接纳查询。工厂在同一 SQLite 读视图内核对专用 Thread 和原接纳，再复核当前 Caller 授权。 [查询工厂](src/factories/workspace-read-admission.ts)
+
+- 2026-12-05 显式 `workspaceReadResult` 装配从就绪 Host 借出可信查询。按当前 Caller 和同一 SQLite 读视图核对专用 Thread、原 Turn、已核销的固定工具和原工作区授予，并将同一授予的同步校验交给传输。 [查询工厂](src/factories/workspace-read-result.ts) · [Windows 双装配](../storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)
 
 - 2026-12-04 导出 `./lifecycle/host-runtime` 供独立 stdio 控制面复用生命周期类型。私有通道就绪后，EOF 或管道失败由 Host 原 shutdown 释放 Core 与 SQLite。 [Server 接线](../../../apps/server/src/harness/native-host.ts)
 
@@ -320,6 +350,14 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 
 `bootstrap.browser` 借用当前 Host 的 ScopeRegistry、前台委派工具和 Tab 后端。可信 `selectTab` 在根接纳选择范围，原委派写效果和审批继续由基础策略决定。子策略以原父派发及当前授予构造父子层，交给通用工具策略求交集。静态和 Cordis 使用同一 Boot 工厂，关闭时先撤授权，再等待租约释放。 [Browser 模块](../browser/README.md) · [Boot 绑定](src/factories/browser.ts)
 
+2026-12-04 Windows Native Host 装配可显式注入私有 Gateway 后端。只有 Chromium 在当前连接授予且 Profile、主体与根接纳匹配时，原 `selectTab` 才提供资源。Browser 子执行继续使用同一个 ScopeRegistry、审批和 ToolExecutor。 [Native Host](../../../apps/server/src/harness/native-host.ts) · [双装配](../storage/tests/integration/native-browser-gateway-sqlite.test.ts)
+
+2026-12-04 Native Host 先按启动主体限制传给 Boot 的 SQLite 范围，再调用原 Storage 授权解析器。附带错误主体的 Gateway 授予在进入 BrowserService 前拒绝。 [启动绑定测试](../storage/tests/integration/native-profile-binding-sqlite.test.ts)
+
+2026-12-05 Windows 单 Profile 产品装配借用 `tools.toolTaskLimits`、原 ToolExecutor 及 `HostLifecycle.toolTasks`。文件授予和工具共用一个 Sandbox 实例，派发前复核原工作区，撤权或取消时等待原文件操作退出后完成结算。 [产品装配](../../../apps/server/src/harness/native-product-bootstrap.ts) · [双装配联调](../storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+2026-12-05 Windows 单 Profile 独立产物使用静态 Host 生命周期。产品仅授权已取票连接读取该 Profile 的 Thread。Boot 核对投影和全库非终态 Turn，沿用 SQLite owner 的获取及 EOF 后释放。 [独立入口](../../../apps/server/src/harness/native-product-entry.ts) · [产品验收](../storage/tests/acceptance/verify-native-host-product.ts)
+
 - 2026-12-02 接入单 Tab 只读 `snapshot`，工具描述及固定注册仅提供给已取得租约的 Browser 子 Turn。 [双装配联调](../storage/tests/integration/browser-delegation-sqlite.test.ts)
 
 ### ACP 单 Turn 驱动
@@ -327,3 +365,5 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 可信 `bootstrap.acp` 从当前 Profile 的精确 ACP Preset 解析私有进程授予，静态和 Cordis 通过同一工厂发布实际 Driver 能力。Core 先停止原 Turn，Boot 在 SQLite 关库前排空 Driver 与进程 owner。 [工厂](src/factories/acp.ts) · [ACP 模块](../acp/README.md)
 
 - 2026-12-03 正式 Client 接通 ACP 真实 stdio 子进程，Windows 两个独立产物均运行该路径。 [源码联调](../storage/tests/integration/acp-driver-sqlite.test.ts) · [编译验收](../storage/tests/acceptance/verify-host.ts)
+
+- 2026-12-07 固定工作区 ToolTask 和 Browser Preset 可共享静态或 Cordis Boot。真实 SQLite 核对独立授权资源、原快照派发、固定读取的零模型请求和 EOF 释放 writer。 [双装配联调](../storage/tests/integration/native-workspace-browser-coexistence-sqlite.test.ts)

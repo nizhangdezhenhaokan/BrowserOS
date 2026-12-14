@@ -29,8 +29,15 @@ import {
   HARNESS_PROTOCOL_VERSION,
   JSON_RPC_VERSION,
 } from '@browseros/harness-protocol/rpc/version'
-import { type AppRuntime, dispatchRequest } from './rpc/dispatch-request'
+import {
+  type AppRuntime,
+  type BrowserTurnControl,
+  dispatchRequest,
+  type ReplaceRevokedResponse,
+  type WorkspaceReadControl,
+} from './rpc/dispatch-request'
 import { createThreadSubscriptions } from './subscriptions/thread-subscriptions'
+import { createWorkspaceGrantSubscription } from './subscriptions/workspace-grant-subscription'
 
 /** 每连接分别给取消和审批留一个名额，传输写队列计入相同的占用。 */
 export const RESERVED_CONTROL_REQUESTS = 2
@@ -48,8 +55,14 @@ export interface HarnessAppPeer {
   /** Host 提供已认证身份，以及有界、有序的发送入口。 */
   readonly session: InitializeSession
   readonly transport: TransportCapabilities
-  readonly send: (message: JsonRpcMessage) => boolean | Promise<boolean>
+  readonly send: (
+    message: JsonRpcMessage,
+    replaceRevoked?: ReplaceRevokedResponse,
+  ) => boolean | Promise<boolean>
   readonly close: () => void
+  /** 仅本条已兑换签名扩展票的产品连接具有固定读取入口。 */
+  readonly workspaceRead?: WorkspaceReadControl
+  readonly browserTurn?: BrowserTurnControl
 }
 
 export interface HarnessAppConnection {
@@ -88,12 +101,26 @@ export function createHarnessAppServer(options: HarnessAppServerOptions) {
     const inFlight = new Map<JsonRpcId, Promise<void>>()
     const pending = { ordinary: 0, interrupt: 0, approval: 0 }
     const lifetime = new AbortController()
+    const workspaceGrant = createWorkspaceGrantSubscription({
+      signal: lifetime.signal,
+      send,
+    })
+    const observeGrant = peer.workspaceRead?.watchGrantChanges
+    const openWorkspaceThreadEvents = peer.workspaceRead?.openThreadEvents
+    const subscriptionLimit =
+      initialization.capabilities.transport.maxSubscriptionsPerConnection
     const subscriptions = createThreadSubscriptions({
       caller,
       signal: lifetime.signal,
-      limit:
-        initialization.capabilities.transport.maxSubscriptionsPerConnection,
-      open: options.runtime.openThreadEvents.bind(options.runtime),
+      limit: () => {
+        const remaining = subscriptionLimit - Number(workspaceGrant.occupied)
+        // 签名工作区连接最多跟踪一条线程，先跟踪时仍为授予监听留位。
+        return openWorkspaceThreadEvents ? Math.min(1, remaining) : remaining
+      },
+      open: openWorkspaceThreadEvents
+        ? (_caller, params, readOptions) =>
+            openWorkspaceThreadEvents(params, readOptions)
+        : options.runtime.openThreadEvents.bind(options.runtime),
       send,
       failConnection() {
         void terminate()
@@ -105,7 +132,11 @@ export function createHarnessAppServer(options: HarnessAppServerOptions) {
       if (disconnected) return disconnected
       phase = 'closed'
       disconnected = Promise.resolve().then(async () => {
-        await Promise.all([subscriptions.close(), ...inFlight.values()])
+        await Promise.all([
+          subscriptions.close(),
+          workspaceGrant.close(),
+          ...inFlight.values(),
+        ])
         connections.delete(connection)
       })
       void disconnected.catch(() => {})
@@ -120,10 +151,14 @@ export function createHarnessAppServer(options: HarnessAppServerOptions) {
       return done
     }
 
-    async function send(message: JsonRpcMessage): Promise<boolean> {
+    async function send(
+      message: JsonRpcMessage,
+      replaceRevoked?: ReplaceRevokedResponse,
+    ): Promise<boolean> {
       if (phase === 'closed') return false
       try {
-        if (await peer.send(message)) return true
+        if (await peer.send(replaceRevoked?.() ?? message, replaceRevoked))
+          return true
       } catch {
         // 写入失败和发送背压走相同的连接关闭路径。
       }
@@ -219,6 +254,17 @@ export function createHarnessAppServer(options: HarnessAppServerOptions) {
             signal: lifetime.signal,
             initialization,
             subscriptions,
+            ...(observeGrant &&
+              initialization.capabilities.transport.subscriptions && {
+                watchWorkspaceGrant: (reply) =>
+                  workspaceGrant.subscribe(
+                    observeGrant,
+                    subscriptions.occupiedCount() < subscriptionLimit,
+                    reply,
+                  ),
+              }),
+            ...(peer.workspaceRead && { workspaceRead: peer.workspaceRead }),
+            ...(peer.browserTurn && { browserTurn: peer.browserTurn }),
             send,
           })
         })

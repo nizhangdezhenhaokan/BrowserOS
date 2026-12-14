@@ -177,6 +177,8 @@ api.ts 仅声明 Storage 自己的构造配置和生命周期契约，事务、�
 
 Windows 私有 stdio Host 使用握手返回的 `hostEpoch` 持有 SQLite 写入资格。双装配测试在 EOF、半帧、超限和写入期限后从独立连接检查 owner 释放。编译验收进一步核对退出前后的 owner 与后继接管。 [SQLite 联调](tests/integration/native-ipc-sqlite.test.ts) · [编译验收](tests/acceptance/compiled-native-ipc.ts)
 
+单 Profile Native Host 可在同一 `hostEpoch` 上接纳已认证的 WebSocket Client。两个入口共用 Profile SQLite 和 writer owner。Client 断线后可重连并继续原审批。私有管道 EOF 或 WebSocket 监听失败都由原 Boot 释放 SQLite 写入资格。 [双入口 SQLite 联调](tests/integration/native-control-plane-sqlite.test.ts)
+
 `acquireSqliteHostOwnership()` 由工厂在迁移后调用。版本 2 为每个数据库建立一行持久资格，记录当前 `hostEpoch` 和递增的授予代次。空位经条件更新并确认提交后才返回绑定当前连接的句柄。`hostEpoch` 用于核对归属，实际资格由这次数据库授予决定。boot 每次启动仍应提供新的 `hostEpoch`。
 
 已有 owner 时，交接需要可信的旧 Host 隔离核验。核验收到冻结的旧 `hostEpoch` 与代次，在 SQLite 写事务之外运行，并须明确返回 `true`。更新在获得写锁后对比先前观察到的 owner 和代次。期间若发生其他交接，旧核验结果失效。旧 Host 仍有写事务时，交接受 SQLite 锁及配置的锁等待约束。进程重启后，未释放的资格仍可见，boot 须确认旧进程及执行资源的隔离。
@@ -260,6 +262,8 @@ Windows 两种 exe 共用上述独立连接断言。父进程另核对批准前�
 收到未确认提交结果时，用 `read({ compactionId, revision, source })` 在独立读事务中核对原 ID、检查点 revision 和完整来源边界。授权范围内无同一记录时返回 `null`。`list(threadId, maxRecords)` 按持久写入顺序提供完整检查点，同水位的多条记录保持这个顺序，超限拒绝返回截断历史。读面会校验原事件事实、完整摘要 digest、检查点 revision 和索引列的一致性。旧 Host 的已提交记录可由当前授权的同一主体读取。仓储只写私有检查点，原公共事件及模型账本继续保留。
 
 ### 私有工具调用仓储
+
+`toolInvocations.readTask` 与 Workflow 工具交接共用按 Profile、主体、Thread 和 Turn 定位的读取器。返回同一读视图内最多两条原记录及核销标记，供工作区预览核对唯一性。 [既有查询](src/sqlite/repositories/tool-invocation-repository.ts)
 
 `toolInvocations.admit(initial)` 由当前 Host 写事务执行。已授权的写范围提供 Profile 和主体。Turn 来源由复合外键锁定真实 Thread/Turn。仓储保存原 Host、调用来源、执行实例、Item 引用、固定工具注册、快照版本及时间。三种来源都接纳 `prepared` 快照，`intent` 与 `authorization` 均为 `null`。首次插入返回 `true`，写入以外层事务确认提交为准。重复 `invocationId` 返回 `false` 并保留原记录，由调用方选择回滚接纳事务。
 
@@ -444,6 +448,78 @@ Plan 保存原创建请求、当前草稿和独立领域事件。确认时核对
 
 验证重点为真实数据库事务中的幂等/并发互斥、回调捕获错误后的完整回滚、句柄失效、跨 Profile/旧 Host 拒绝、固定历史边界、提交确认丢失后不重跑，以及关闭期间的在途排空。硬退出用例采用独立进程，不能只重建内存对象。
 
+真实 Chromium 的工作区验收在不同签名扩展文档之间恢复待核对请求。验收进程使用独立 SQLite 连接检查未发出的请求为零 Turn，已经接纳的请求仍只有原工具派发，并核对 Host 退出后的写入资格交接。 [签名扩展验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+跨页结果预览验收先完成一次原生读取，再改写测试文件。两个恢复入口都读取原结算，独立 SQLite 连接验证原工具只派发一次。 [跨页预览](tests/acceptance/verify-chromium-native-ipc.ts)
+
+同时打开签名设置页的验收用一个发起页执行替换和撤销，接收页重新读取 Host 授予。SQLite 验证同一原 Turn 和派发，页面验收核对显示过的正文及迟到响应的清理。 [跨页授予验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+同一设置页的断线验收关闭实际签名 WebSocket，检查已显示正文消失且旧授予和预览响应无法重新显示。显式换票后只读当前授予，预览仍需点击原结果。撤权后换票仍能看到原 Turn，SQLite 检查原工具派发只有一条。 [断线恢复验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+Windows 编译验收支持 `--workspace-seeded`。测试在临时目录编译 Native Host 夹具，预置真实 NTFS 测试授予后，通过无界面 Chromium 和正式签名扩展验收断线、晚到正文、丢弃发起页撤销回执及原 SQLite 派发。 `--workspace` 使用实际系统文件夹选择器。 [验收入口](tests/acceptance/verify-native-host-product.ts)
+
+正式产物验收在默认和显式启用固定模型两种启动方式下检查私有握手、SQLite writer 交接和零生成记录。启动配置错误在数据库创建前返回。真实 Chromium 启用场景还检查同一次启动的 Tab 授予与签名连接。 [产品验收](tests/acceptance/verify-native-host-product.ts)
+
+单 Tab 的授予回执联调在静态与 Cordis 装配中核对请求 ID、主体、期限和重复请求。回执先于 Turn 接纳，从独立 SQLite 连接观察零 Turn，随后可信测试调用只在原授予上派发快照。正式 exe 的裸管道验收覆盖默认模式拒绝和开启后原回执。 [联调](tests/integration/native-browser-gateway-sqlite.test.ts) · [正式产物](tests/acceptance/verify-native-host-product.ts)
+
+真实 Chromium 另用同装配的验收 exe 暂缓第一条授予回执。先导航选中的 Tab，检查原 API 调用报告授予不可用，再发起新授予并释放旧回执。新回执仍对应新授予，两个流程在授予阶段保持零 Turn 和零模型 attempt。 [迟到回执夹具](tests/acceptance/native-browser-grant-host.ts)
+
+原 Tab 授予接纳使用同一 SQLite 接纳记录及迁移 23。静态与 Cordis 覆盖接纳准备期间重授、暂存写入后授予失效、同键并发、不同授予冲突，以及提交确认丢失后的原 Turn 收尾。Provider 走本地 SSE，快照沿用原审批及 Chromium Gateway。相同请求重查返回原回执，原始 `grantId` 不落盘。 [双装配联调](tests/integration/native-browser-turn-admission-sqlite.test.ts)
+
+签名 Browser Turn 联调使用真实 loopback WebSocket。SQLite 提交后暂缓首条回执，另一条连接取得同一份接纳凭据。发起连接断开后零自动重派，撤回原授予后显式重送返回原回执。验收还核对跨 Profile 或失效授予零接纳、审批前零派发和 EOF 后写入资格接管。 [签名提交联调](tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+SQLite 读视图按 Profile、主体、Host 代和原 Turn 查询未派发、未决定、未关闭、未消费且未过期的工具审批。查询沿用已有调用索引和审批解码，最多返回两条候选。原接纳、Turn 及审批投影从同一快照读取。 [审批仓储](src/sqlite/repositories/approval-repository.ts)
+
+Browser 回执核对复用按原调用点查的读视图。点查在当前授权范围内交付已持久决定或空值。双装配测试从公开签名连接核对原批准、已记录拒绝和空决定。 [签名联调](tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+签名拒绝通过原审批写事务持久化。静态与 Cordis 联调核对一次决定及其事件序号，同决定重送返回原凭据，不同决定冲突。独立 SQLite 读连接验证根 Turn 完成、原工具结算为 `approval-rejected`，审批消费、委派和派发均为零。 [签名联调](tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+原 Browser 根 Turn 的状态查询沿用签名审批读视图。双装配联调在批准后的原 AX 请求待回复时读取运行状态，撤权后换票读取终态，并与 SQLite 中原 Turn 及 Thread 水位核对。 [签名联调](tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+签名网页摘要在同一只读事务复用原审批记录、委派结算和工具账本。已完成助手文本点查沿用编排所用的查询，返回原 Item 身份、序号和正文。签名验收从独立 SQLite 连接核对这些字段，并验证拒绝与 AX 失败时父说明文本不会被当作网页摘要。 [Item 仓储](src/sqlite/repositories/item-repository.ts) · [签名联调](tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+写事务排空仓储操作并校验投影后，在执行 `COMMIT` 前同步检查调用方提供的授权。检查要求回滚时，撤销暂存写入并返回已物化的业务拒绝。只有原事务确认提交才返回持久决定和发布事实。 [事务协调](src/sqlite/unit-of-work.ts)
+
+真实签名扩展页可挂载正式「网页摘要」卡片。验收切换前台 Tab 后提交原选中项，核对原 Tab 授予摘要、页面 Turn ID 与独立 SQLite 读取。另在 SQLite 接纳后丢弃回执并关闭套接字，卡片保留原请求并显示未确认，派发次数保持为零。 [卡片验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+`--workspace-subscription-budget` 使用同一签名连接按两种顺序启用授予提示和专用 Thread 事件。编译产品核对历史回补与精确退订，真实 Chromium 验证实时 Turn 结算、普通及跨 Profile 线程拒绝、第二条专用线程超额拒绝、撤权提示与预览失效。退订后复用原 Thread 名额；SQLite 核对原工具唯一派发及 EOF 后的写入资格交接。 [编译产品](tests/acceptance/verify-native-host-product.ts) · [真实签名连接](tests/acceptance/native-extension-page.ts)
+
+`--workspace-turn-events` 在真实签名设置页暂缓接纳回执与 Thread 事件，先从 SQLite 核对原 Turn 已结算。卡片按原接纳水位订阅，事件暂缓期间接收原撤权提示并保持零定时查询。恢复交付后核对一条原 `turn/read`、原结算及一条精确退订。EOF 后检查唯一派发和后继 SQLite 写入资格。 [签名卡片验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+`--workspace-restored-turn-events` 使用编译验收夹具在提交运行状态后短暂停在实际派发前。重开页显式读取原 Turn，暂缓交付真实运行快照，释放派发并从 SQLite 核对结算，再交付快照。卡片从原 `throughSeq` 回补终态、精确退订。再次重开并查看已结束任务时，只发送一次 `turn/read`。SQLite 核对唯一派发及 EOF 接管。 [签名卡片验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+`--workspace-admission-turn-events` 使用同一编译夹具截断原接纳回执。重开签名页后按原输入核对接纳，读取仍在运行的原 Turn，再从这次快照水位接续。验收核对新连接上零重复启动、交接期间结算回补、一次补查及精确退订。SQLite 核对唯一派发与 EOF 后写入资格交接。 [签名卡片验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+`--workspace-check-admission-turn-events` 截断真实接纳回执并保留原文档。换票后点击「核对原回执」，按原请求只读查接纳和原 Turn，再按运行快照的 `throughSeq` 订阅。验收覆盖零重发、无定时读取、终态只补查一次与精确退订。SQLite 核对唯一派发及 EOF 后写入资格交接。 [签名卡片验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+`--workspace-cancel-turn-events` 在原 Turn 仍运行时截住取消请求。重开签名页后只读原 Turn，暂缓交付运行快照，待实际 SQLite 结算后从原 `throughSeq` 回补终态。验收核对恢复页零重发、无定时读取、只补查一次、精确退订及原尝试清理。SQLite 核对唯一派发与 EOF 后写入资格交接。 [签名卡片验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+`--workspace-resume-turn-events` 保留签名扩展文档，只关闭原 WebSocket。换票只查当前授予，点击本页续查才只读原 Turn 并从新快照水位建立专用订阅。普通续查验证交接期间的终态回补，取消核对验证再次手动读取复用活跃订阅。两种场景均核对零重发、精确退订、SQLite 唯一派发及 EOF 写入资格交接。 [签名卡片验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+`--workspace-cancel` 复用预置 NTFS 授予的签名浏览器夹具。它截住原状态和取消回执，在断线、撤权和重新取票后核对卡片只发出原 `turn/read`，显示实际已完成的原 Turn，并检查 SQLite 中的原派发与退出交接。 [取消回执验收](tests/acceptance/verify-native-host-product.ts)
+
+`--workspace-cancel-reopen` 分别截住原取消帧或其返回的回执，在撤权后关闭并重开签名设置页。验收核对页面开启时零 Turn 请求、点击后只读查询原 Turn、再次重开时已清理取消记录，并沿用原 SQLite 派发和 EOF 写入资格交接检查。 [重开验收](tests/acceptance/verify-native-host-product.ts)
+
+`--workspace-cancel-cross-tab` 使用两个已打开的签名设置页。夹具截住原取消回执与另一页对原 Turn 的读取响应，在持有回执时写入后续取消记录，核对旧响应保留该记录。再显式查询并清理，检查空闲页自动收起入口且零 Turn 请求，SQLite 始终只有原派发。 [跨页验收](tests/acceptance/verify-native-host-product.ts)
+
+`--workspace-cancel-active-tabs` 使用两个已在跟踪同一 Turn 的签名设置页。夹具将两个界面停在原接纳水位，将两次点击排入同一 Web Lock，然后核对真实 Host 只收到一帧取消，另一页只发送原 Turn 查询。后续交付迟到快照，终态继续以原 Host 响应为准。 [活动双页验收](tests/acceptance/verify-native-host-product.ts)
+
+`--workspace-cancel-peer-refresh` 使用两个跟踪同一 Turn 的真实签名设置页。夹具让观察页暂停轮询并保持套接字，再由发起页使用真实取消回执结清尝试。观察页沿用原连接补查一次 `turn/read`，真实线路共收到一帧取消。SQLite 检查原工具唯一派发与 EOF 后的写入资格交接。 [跟踪页补查验收](tests/acceptance/verify-native-host-product.ts)
+
+`--workspace-cancel-parallel-turns` 使用两个独立的已接纳工作区读取。签名设置页交错发出两次取消，保留待核对记录。先核对后登记的 Turn，再从新打开的签名页找到较早的 Turn。迟到取消回执按原目标检查，SQLite 验收逐一核对两个 Turn 的唯一派发及 EOF 写入资格交接。 [不同 Turn 验收](tests/acceptance/verify-native-host-product.ts)
+
+`--workspace-cancel-select` 在重开的签名设置页同时展示两个待核对取消。先选较早登记的记录，核对唯一一条指向原 Turn 的 `turn/read`。迟到的取消回执保留另一条记录，返回列表产生零业务 RPC，随后只读核对剩余 Turn。独立 SQLite 连接验证每个 Turn 各派发一次，以及 EOF 后的写入资格交接。 [选择取消记录验收](tests/acceptance/verify-native-host-product.ts)
+
+`--workspace-cancel-hide` 在两个签名设置页同时展示两条待核对取消，隐藏较早一条并核对两页默认列表及共享记录。关闭并重开一页后仍保持隐藏。展开隐藏记录产生零业务 RPC，选中后只读取原 Turn，剩余记录可依次核对。独立 SQLite 连接检查两个原 Turn 各派发一次和 EOF 后的写入资格交接。 [隐藏取消记录验收](tests/acceptance/verify-native-host-product.ts)
+
+`--workspace-cancel-unhide` 在真实签名 Chromium 中隐藏两条待核对取消，再将较早的一条移回默认列表。验证另一页和重开页的默认列表、仍隐藏的另一条及两个原尝试的登记顺序。可见性操作产生零业务 RPC，随后分别只读核对两个原 Turn。独立 SQLite 连接检查两个原 Turn 各派发一次和 EOF 后的写入资格交接。 [移回取消记录验收](tests/acceptance/verify-native-host-product.ts)
+
+`--workspace-admission-parallel` 在两个签名设置页提交两次工作区读取。夹具截住 A 的真实接纳回执，交付 B 的回执前确认两份输入并存。B 确认后重开设置页，只读查回 A 的原接纳和 Turn。再次重开查看最近确认的 B，独立 SQLite 连接核对两个原派发及 EOF 后的写入资格交接。 [并行接纳验收](tests/acceptance/verify-native-host-product.ts)
+
+`--workspace-admission-retry` 截住原提交帧并重开签名设置页，核对查空时 SQLite 的原 Thread 有零 Turn。显式重试沿用原 Thread 和原参数，核对单次原派发。跨页场景暂缓第一张设置页的授予响应，由另一页确认接纳，第一页随后只读查回同一 Turn。 [原请求重试验收](tests/acceptance/verify-native-host-product.ts)
+
+`--workspace-admission-dismiss` 在两个签名设置页逐条移除真实未送达和已接纳丢回执的本地记录。核对移除时零业务 RPC、跨页更新和重开后的空列表。独立 SQLite 连接验证未送达请求零 Turn，已接纳请求保留原 Turn、一次派发和正常结算。 [移除待核对记录验收](tests/acceptance/verify-native-host-product.ts)
+
 storage.types.ts 只参与编译，覆盖真实 Core 投影器的签名兼容、现有端口复用、必填可信依赖、同步投影、只读数据和关闭权隔离。SQLite 连接、迁移、租用、范围、Host 写入门禁、事务协调、事件、五类仓储、提交检查和历史查询已通过真实数据库验证。
 
 `core-sqlite.test.ts` 通过真实门面接纳和运行两轮 Turn，核对完成与取消的落盘结果。取消请求发出、Driver 已报告结果但退出尚未确认时仍保留活跃槽位。结算后可读到固定水位的旧历史。正常停止 Core、关闭连接并由新 Host 重开后，仍能读回相同的投影、历史和原接纳凭据。
@@ -513,6 +589,100 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 双装配诊断验收使用同一 NativeLoop、可控模型与真实 SQLite。每个场景对照完整事件与历史、Turn 终态、三笔模型用量、两笔工具结算及工具实际执行次数。单独在 `harness_events` 插入时中止事务，核对原错误传播、零接纳与零派发。[验收脚本](tests/integration/observability-composition.test.ts)
 
 ## 变更记录
+
+- 2026-12-09 Windows `--temporary-credentials` 专项复用启动 Profile 夹具。使用同一含旧凭据扩展绑定的产物，检查签名扩展在 Native Host 就绪和启动失败时收到的六个错误回调，以及传统模式下合成凭据请求的实际状态。 [产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 Windows `--python-domain` 专项沿用启动 Profile 夹具，在同一含 Python 的产物上覆盖传统 handler 的回执、Native Host 就绪和启动失败时七个方法的 `MethodNotFound`，并回归签名网页摘要。 [产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 Windows 启动 Profile 验收用真实签名扩展取得临时 Tab 和窗口 ID，核对 `TargetInfo` 的两个查询与三个目标事件。在 Native Host 就绪和启动失败时省略旧映射，传统模式返回同一目标的实际 ID。 [产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 Windows 启动 Profile 验收使用临时 Profile 的真实书签和访问记录，对照 Native Host 就绪、启动失败及传统模式下的 CDP 域注册。浏览器退出后只读比较 Chromium `History` 库中的样本，传统模式重启后回读原书签并核对两种样本可删除。Harness 会话历史和 SQLite 迁移 23 延续原契约。 [产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 复用 SQLite 原根助手 Item 点查用于签名 Browser 摘要。验收在迁移 23 上核对正文身份、重查和无成功 AX 证据时的空结果。 [双装配联调](tests/integration/native-browser-turn-control-sqlite.test.ts) · [Windows 产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 扩展签名设置页原根 Turn 状态验收。真实 Chromium 核对运行状态、原终态、查询断线后的状态保留及再查。双装配在原快照回复前和撤权后校验原接纳与 SQLite 状态。 [双装配联调](tests/integration/native-browser-turn-control-sqlite.test.ts) · [Windows 产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 增加签名拒绝的双装配账本验收与真实 Chromium 卡片验收。正常收到回执和回执丢失后只读核对均对应同一决定，沿用迁移 23。 [双装配联调](tests/integration/native-browser-turn-control-sqlite.test.ts) · [Windows 产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 扩展原 Browser 审批只读回执验收。沿用迁移 23，覆盖撤权后读取首份决定、查无决定和精确身份拒绝。 [双装配联调](tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-08 在 SQLite `COMMIT` 前运行可选同步检查。原 Tab 授予撤回时回滚暂存的审批事实、投影和决定。沿用迁移 23，静态与 Cordis 均通过原决定、并发答复和撤权用例。 [事务测试](tests/unit-of-work.test.ts) · [双装配联调](tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-08 固定 Browser 原 Turn 审批读取沿用迁移 23。静态和 Cordis 核对原待决审批、撤权、无写入、无派发和 EOF 接管。 [双装配联调](tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-07 增加真实签名「网页摘要」卡片的选中目标、回执显示及回执丢失验收。 [产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-07 签名 Browser Turn 的原回执从 SQLite 经签名连接交付。静态与 Cordis 验证回执丢失、并发重送和 EOF 接管，沿用迁移 23。 [签名提交联调](tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-07 可信 Browser Turn 接纳事务保存可选原授予摘要，迁移仍为 23。双装配覆盖同键并发、失效回滚与未知提交收尾。 [双装配联调](tests/integration/native-browser-turn-admission-sqlite.test.ts)
+
+- 2026-12-06 增加丢失接纳回执后核对并续流的真实签名 Chromium 验收。检查原输入、原接纳水位对应的快照、唯一派发及 EOF 接管。 [编译产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 增加重开签名设置页从原 Turn 快照水位续流的真实验收。核对交接期间结算、只有原任务被派发、精确退订及 EOF 后的 SQLite 写入资格交接。 [编译产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 增加本页新接纳 Turn 的签名卡片事件验收。使用原 SQLite 结算、签名 WebSocket 授予提示与持久事件，核对观察查询、精确退订及 EOF 接管。 [编译产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 增加签名连接两类订阅的真实产品验收，核对同一连接内的事件游标、撤权通知、正文隔离、唯一工具派发及 EOF 写入资格交接。 [产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 增加真实签名设置页的跨页取消结清补查验收，检查暂停轮询页的单次原 Turn 读取、原连接和原派发，以及 EOF 写入资格交接。 [产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 增加真实签名设置页将一条已隐藏的取消移回默认列表的验收，覆盖两页同步、文档重开、原尝试与顺序、零业务 RPC 和 SQLite EOF 写入资格交接。 [产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 增加真实签名设置页隐藏一条待核对取消的验收。覆盖两页同步、文档重开、隐藏及展开零业务 RPC、原 Turn 只读恢复，沿用原 SQLite 派发与 EOF 交接检查。 [产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 增加真实签名设置页选择待核对取消的验收，覆盖较早记录优先、返回列表和逐条只读恢复。沿用两个原 Turn 的 SQLite 派发及 EOF 交接检查。 [产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 新增两个签名设置页的待核对接纳移除验收，逐条检查会话记录、零业务 RPC、原 SQLite 派发及 EOF 后的写入资格交接。 [产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 签名 Chromium 增加重开页的原请求显式重试验收。独立 SQLite 连接确认重试前零 Turn，提交后原 Thread 有一个 Turn。双页竞争时返回原回执，Host EOF 后交接写入资格。 [产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 签名 Chromium 增加并行接纳验收，验证丢失 A 回执时仍可确认 B，重开后按原输入找回 A。旧的未上送场景继续核对零接纳，两个已接纳请求各保留一次原派发。 [产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 签名 Chromium 新增不同原 Turn 的并行取消验收。设置页换票后按原 Turn 反序只读核对，迟到回执不影响其他待核对记录。SQLite 逐一验证原派发及 EOF 后的写入资格交接。 [产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 双装配 SQLite 用原 Win32 句柄分别验证取消帧未发送与已发送后丢回执。换票读取原任务，区分运行、正在取消与实际退出后的终态，核对原派发与写入资格释放。 [SQLite 联调](tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+- 2026-12-06 增加双签名连接的授予提示验收。覆盖私有 IPC 回执未消费、监听启用前零通知、同目录重授、重复撤销以及 SQLite 原派发和 EOF 交接。 [编译产物验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-06 验收在原产品两连接上限下分别观察已显示预览和在途预览。替换时清理旧正文，撤销后丢弃迟到授权快照。独立 SQLite 连接核对原派发。 [跨页授予验收](tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-06 签名扩展验收脚本加入同文档断线、丢弃迟到响应、换票后的原授予恢复和撤权后按原 Turn 查询，复用单次 SQLite 派发及 writer 交接检查。 [断线恢复验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+- 2026-12-05 真实 Chromium 验收增加原授予下两种恢复路径的预览、本页撤权后迟到结果和同目录重授。原终态继续可读，SQLite 只保留一次原派发。 [签名扩展验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+- 2026-12-05 真实 Chromium 签名扩展验收增加未提交请求和已接纳丢回执两处断点，关闭并重开原标签页后分别按原请求核对，SQLite 确认零重派。 [跨页验证](tests/acceptance/verify-chromium-native-ipc.ts)
+
+- 2026-12-05 Static 和 Cordis 使用真实 SQLite 验证只读接纳查询。提交前查为空、提交回执丢失后找到原 Turn、路径或授予不符时返回冲突。撤权后仍可核对历史回执，整个查询过程没有新增 Turn 或派发。 [双装配联调](tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+- 2026-12-05 Static 和 Cordis 用已确认的原回执换票查询在途工作区读取，核对原 Thread、Turn 与接纳序号。显式取消及撤权后继续查询原终态，SQLite 账本仅保留原派发。 [双装配联调](tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+- 2026-12-05 Static 和 Cordis 的固定工作区联调验证重开连接换票读取同代授予、普通凭据和跨 Profile 票拒绝、授予替换和撤销、EOF 后同 Profile 新代为空。真实 SQLite 中没有因授予查询产生工具派发。 [双装配联调](tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+- 2026-12-05 静态和 Cordis 的工作区 ToolTask 验收覆盖待发送预览撤权、旧授予接纳拒绝、原接纳回执重查和后继授予隔离。读句柄在途时重复撤权，EOF 仍等原读关闭后交接 SQLite writer。 [双装配联调](tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+- 2026-12-05 定向预览通过 `toolInvocations.readTask` 在同一 SQLite 读视图定位原记录，复用按 Profile、Thread、主体和 Turn 查询的账本及派发占用。双装配验收覆盖文件改写、换票重查、撤权竞态、UTF-8 边界和原派发只出现一次。 [私有仓储](src/sqlite/repositories/tool-invocation-repository.ts) · [双装配](tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+- 2026-12-05 静态和 Cordis 的产品工作区授予联调使用私有 JSONL、原生 NTFS 根打开与真实 SQLite，核对错主体、错代、同名目录替换、撤权及 EOF 后 writer 接管。 [联调](tests/integration/native-workspace-grant-sqlite.test.ts)
+
+- 2026-12-05 静态和 Cordis 的产品工作区 ToolTask 通过原 SQLite 接纳、工具账本与 NTFS 句柄验证单次读取。重复请求、授予替换及干净重启均按原凭据核对，撤权或中断在原句柄关闭后结算，与 EOF 并发时观察原 writer 在句柄释放后交接。 [联调](tests/integration/native-workspace-tool-task-sqlite.test.ts)
+- 2026-12-05 两种装配都通过正式 WebSocket Client 验证连接票失效、原生读取进入后丢失接纳回执、换票查询及精确取消。编译产品验证成功读取、原账本仅一条工具派发、跨 Profile 拒绝和 EOF 后 writer 接管。沿用 SQLite 迁移 23。 [双装配联调](tests/integration/native-workspace-tool-task-sqlite.test.ts) · [编译产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-07 工作区固定 ToolTask 和 Browser Preset 在同一 Profile 和 SQLite owner 下共用接纳及工具账本。双装配从独立连接核对固定读取的派发和零模型请求、Browser 经审批取得的精确子 Turn 和快照派发，以及 EOF 释放。沿用迁移 23。 [混合联调](tests/integration/native-workspace-browser-coexistence-sqlite.test.ts)
+
+- 2026-12-07 静态与 Cordis 通过正式 Native 产品工厂装配 Browser Preset。同一数据库验证模型请求提交先于本地 SSE 收包、父子精确模型引用、拒绝审批和撤回 Tab 时的零快照派发、未知计量上界时的零网络请求，以及原 writer 退出和后继接管。 [混合联调](tests/integration/native-workspace-browser-coexistence-sqlite.test.ts) · [真实 Chromium 验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+- 2026-12-07 Browser Preset 双装配沿用 `input_upper_bound_tokens` 落盘固定模型计量结果。HTTP 对端读到本次已提交预留后响应，超预算和上界未知两种情况均验证零生成请求和零 attempt。SQLite 迁移为 23。 [Browser 联调](tests/integration/native-workspace-browser-coexistence-sqlite.test.ts)
+
+- 2026-12-07 Browser 联调和 C6 快照探针使用正式启动配置。独立产品验收核对配置失败时零数据库创建，默认及启用模式的原 SQLite owner 在 EOF 后均可接管。 [产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-07 单 Tab 授予登记回应原私有请求，授予阶段保持零 Turn 记录。静态与 Cordis 继续按原快照调用结算。 [授予联调](tests/integration/native-browser-gateway-sqlite.test.ts)
+- 2026-12-05 静态和 Cordis 的原生工作区读取联调验证 SQLite 原核销、拒绝时零正文读取、同值重授仍丢弃原内容、限时关闭持有 writer、原句柄退出后按原 `invocationId` 完成接管。 [真实 SQLite 联调](tests/integration/workspace-read-sqlite.test.ts) · [编译验收](tests/acceptance/verify-host.ts)
+
+- 2026-12-05 静态和 Cordis 的 NTFS 写入约束联调覆盖原派发、同请求返回原 Turn、实际 Job 退出和 ACL 收尾、后继 SQLite writer 接管及 `required` 零启动。 [SQLite 双装配](tests/integration/subprocess-sqlite.test.ts) · [编译验收](tests/acceptance/verify-host.ts)
+
+- 2026-12-05 单轮 ACP 通过真实 Windows Job stdio 验证原会话取消、根及成员退出、崩溃零重派及后继 SQLite writer 接管。 [静态和 Cordis 联调](tests/integration/acp-driver-sqlite.test.ts) · [Windows 编译验收](tests/acceptance/verify-host.ts)
+
+- 2026-12-05 静态和 Cordis 用真实 Windows Job 后端验证原 ToolExecutor 派发、运行中撤权与进程树退出。限时 shutdown 保留 SQLite writer，待原 Job 成员、管道与原执行资源退出后释放。 [真实进程 SQLite 联调](tests/integration/subprocess-sqlite.test.ts)
+
+- 2026-12-05 Windows 单 Profile 独立产品验收先通过 Core 向同一迁移 23 数据库写入两个 Profile 的真实 Thread，再由签名扩展核对列表、指定读取及写入拒绝。已有 writer 或遗留非终态 Turn 时拒绝启动。正常 EOF 后验证 loopback 端口重绑和 SQLite owner 交接。 [编译产品验收](tests/acceptance/verify-native-host-product.ts)
+
+- 2026-12-05 Windows Native Host 与 Harness Client 共用单 Profile 迁移 23 数据库。静态和 Cordis 核对连接及附件授权、端口冲突回滚和 EOF 后写入资格交接。真实 Chromium 场景把公开事件的父子 Turn 与 SQLite 中的原快照 `invocationId` 对齐。 [双入口联调](tests/integration/native-control-plane-sqlite.test.ts) · [Chromium 验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+- 2026-12-04 Windows Native Gateway 由 Chromium 从显式 Profile 路径选择 SQLite 文件，使用原迁移 23 和写入 owner。静态与 Cordis 的绑定用例覆盖握手和授予的主体错配以及 EOF 后释放。 [SQLite 联调](tests/integration/native-profile-binding-sqlite.test.ts) · [Chromium 验收](tests/acceptance/verify-chromium-native-ipc.ts)
+
+- 2026-12-04 Native Gateway 授予与退出证据复用原工具调用账本和 SQLite 迁移 23。双装配联调核对快照、撤权、回执丢失与原调用唯一性，Windows 验收脚本另用 Chromium 获取原生 AX 树并验证 EOF 后 owner 接管。 [SQLite 联调](tests/integration/native-browser-gateway-sqlite.test.ts) · [实进程脚本](tests/acceptance/verify-chromium-native-ipc.ts)
 
 - 2026-12-04 增加 Windows 私有 stdio 的在途 owner、正常 EOF、阻塞写入和资源交接验收，沿用 SQLite 迁移 23。 [Chromium 验收](tests/acceptance/verify-chromium-native-ipc.ts)
 

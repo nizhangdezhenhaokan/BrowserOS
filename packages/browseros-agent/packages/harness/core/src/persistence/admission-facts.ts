@@ -50,6 +50,7 @@ export async function stageAdmissionFacts(
   itemId: string,
   checkOwner: () => void,
   toolTaskFingerprint?: string,
+  browserGrantFingerprint?: string,
 ) {
   const { request: params, context } = prepared
   const {
@@ -126,6 +127,9 @@ export async function stageAdmissionFacts(
   const admission: PersistedTurnAdmission = freeze({
     request: params,
     ...(toolTaskFingerprint === undefined ? {} : { toolTaskFingerprint }),
+    ...(browserGrantFingerprint === undefined
+      ? {}
+      : { browserGrantFingerprint }),
     receipt: TurnStartResultSchema.parse({
       threadId: params.threadId,
       turnId: execution.turnId,

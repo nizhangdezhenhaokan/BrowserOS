@@ -210,12 +210,17 @@ function captureReport(
       entry !== null &&
       typeof entry === 'object' &&
       Object.hasOwn(entry, 'toolTaskFingerprint')
+    const browser =
+      entry !== null &&
+      typeof entry === 'object' &&
+      Object.hasOwn(entry, 'browserGrantFingerprint')
     const record = fields(entry, [
       'hostEpoch',
       'principal',
       'request',
       'proposedExecution',
       ...(toolTask ? ['toolTaskFingerprint'] : []),
+      ...(browser ? ['browserGrantFingerprint'] : []),
     ])
     // 私有摘要参与未决接纳核对，保持与 Controller 报告形状一致。
     if (
@@ -224,6 +229,13 @@ function captureReport(
         !/^[a-f0-9]{64}$/.test(record.toolTaskFingerprint))
     )
       throw new Error('工具任务接纳摘要无效')
+    if (
+      browser &&
+      (toolTask ||
+        typeof record.browserGrantFingerprint !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(record.browserGrantFingerprint))
+    )
+      throw new Error('Browser Tab 接纳摘要无效')
     const execution = target(
       {
         hostEpoch: record.hostEpoch,

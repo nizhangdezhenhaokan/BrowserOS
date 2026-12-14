@@ -21,26 +21,10 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+import { trimTrailingPartialUtf8 } from '@browseros/harness-core-api/text/utf8-prefix'
 import type { ProcessOutput } from './api'
 
 const decoder = new TextDecoder()
-
-/** 提取 DeepSeek TextRetainer 的前缀截断规则，丢弃边界处的半个字符。 */
-function trimTrailingPartialUtf8(bytes: Uint8Array): Uint8Array {
-  let i = bytes.length - 1
-  while (
-    i >= 0 &&
-    ((bytes[i] as number) & 0xc0) === 0x80 &&
-    bytes.length - i <= 3
-  )
-    i--
-  if (i < 0) return bytes
-  const lead = bytes[i] as number
-  const expected =
-    lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : lead < 0xf8 ? 4 : 0
-  if (expected === 0) return bytes
-  return bytes.length - i < expected ? bytes.subarray(0, i) : bytes
-}
 
 /** 只复制可保留的字节，继续统计后续输出。 */
 export function retainProcessOutput(maxBytes: number) {

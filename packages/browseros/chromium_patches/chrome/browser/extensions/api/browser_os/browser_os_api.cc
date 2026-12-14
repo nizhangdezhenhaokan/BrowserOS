@@ -2,7 +2,7 @@ diff --git a/chrome/browser/extensions/api/browser_os/browser_os_api.cc b/chrome
 new file mode 100644
 --- /dev/null
 +++ b/chrome/browser/extensions/api/browser_os/browser_os_api.cc
-@@ -0,0 +1,475 @@
+@@ -0,0 +1,740 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -16,6 +16,7 @@ new file mode 100644
 +#include <utility>
 +
 +#include "base/files/file_util.h"
++#include "base/functional/bind.h"
 +#include "base/logging.h"
 +#include "base/no_destructor.h"
 +#include "base/scoped_observation.h"
@@ -23,11 +24,16 @@ new file mode 100644
 +#include "base/time/time.h"
 +#include "base/values.h"
 +#include "base/version_info/version_info.h"
++#include "build/build_config.h"
 +#include "chrome/browser/browser_process.h"
 +#include "chrome/browser/browseros/core/browseros_constants.h"
++#include "chrome/browser/browseros/core/browseros_prefs.h"
 +#include "chrome/browser/browseros/core/temporary_credentials.h"
 +#include "chrome/browser/browseros/metrics/browseros_metrics.h"
++#include "chrome/browser/browseros/server/browseros_server_manager.h"
++#include "chrome/browser/browseros/server/browseros_server_prefs.h"
 +#include "chrome/browser/infobars/confirm_infobar_creator.h"
++#include "chrome/browser/extensions/extension_tab_util.h"
 +#include "chrome/browser/platform_util.h"
 +#include "chrome/browser/profiles/profile.h"
 +#include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
@@ -45,8 +51,15 @@ new file mode 100644
 +#include "components/infobars/core/infobar_delegate.h"
 +#include "components/infobars/core/simple_alert_infobar_delegate.h"
 +#include "components/prefs/pref_service.h"
++#include "content/public/browser/render_frame_host.h"
 +#include "content/public/browser/web_contents.h"
++#include "extensions/browser/extension_registry.h"
++#include "extensions/common/extension.h"
 +#include "ui/shell_dialogs/selected_file_info.h"
++
++#if BUILDFLAG(IS_WIN)
++#include "base/task/thread_pool.h"
++#endif
 +
 +namespace extensions {
 +namespace api {
@@ -84,7 +97,53 @@ new file mode 100644
 +  static base::NoDestructor<CredentialWindowObserver> observer;
 +}
 +
++constexpr char kHarnessWorkspaceUnavailable[] =
++    "Harness workspace is unavailable";
++
++constexpr char kHarnessBrowserGrantUnavailable[] =
++    "Harness browser snapshot grant is unavailable";
++
++constexpr char kLegacyTemporaryCredentialsUnavailable[] =
++    "Temporary credentials are unavailable in Native mode";
++
++#if BUILDFLAG(IS_WIN)
++bool IsTrustedHarnessExtension(content::BrowserContext* context,
++                               const Extension* extension) {
++  return context && extension &&
++         extension->id() == browseros::kAgentExtensionId &&
++         browseros::IsActiveBrowserOSExtension(extension->id()) &&
++         extension->location() == mojom::ManifestLocation::kExternalComponent &&
++         ExtensionRegistry::Get(context)->enabled_extensions().GetByID(
++             extension->id()) == extension;
++}
++
++#endif
++
++constexpr char kCollectionServiceStatusPreference[] =
++    "browseros.collection_service.status";
++
++bool IsLegacyServerEndpointPreference(const std::string& name) {
++  return name == browseros_server::kCDPServerPort ||
++         name == browseros_server::kMCPServerPort ||
++         name == browseros_server::kProxyPort ||
++         name == browseros_server::kProxyHttpsPort ||
++         name == browseros_server::kServerPort ||
++         name == browseros_server::kRestartServerRequested ||
++         name == browseros_server::kAllowRemoteInMCP;
++}
++
 +PrefService* FindPrefService(const std::string& pref_name, Profile* profile) {
++  // 原生 Host 的持久主体由 Chromium 持有，通用扩展偏好接口不可读写。
++  if (pref_name == browseros::prefs::kHarnessNativeProfileId) {
++    return nullptr;
++  }
++  // Native 启动期间和失败后都保留旧配置在磁盘，仅关闭扩展入口。
++  if ((IsLegacyServerEndpointPreference(pref_name) ||
++       pref_name == kCollectionServiceStatusPreference) &&
++      browseros::BrowserOSServerManager::UsesNativeHostMode()) {
++    return nullptr;
++  }
++
 +  PrefService* local_state = g_browser_process->local_state();
 +  if (local_state && local_state->FindPreference(pref_name)) {
 +    return local_state;
@@ -118,6 +177,193 @@ new file mode 100644
 +
 +}  // namespace
 +
++ExtensionFunction::ResponseAction BrowserOSGetHarnessConnectionFunction::Run() {
++#if BUILDFLAG(IS_WIN)
++  // Manifest ID 可由公开公钥计算，只有内置 BrowserOS 安装来源能取票。
++  if (!IsTrustedHarnessExtension(browser_context(), extension())) {
++    return RespondNow(Error("Harness connection is unavailable"));
++  }
++  if (browseros::BrowserOSServerManager::GetInstance()->RequestNativeClientConnection(
++          browser_context(), extension_id(),
++          base::BindOnce(&BrowserOSGetHarnessConnectionFunction::OnConnection, this))) {
++    return RespondLater();
++  }
++#endif
++  return RespondNow(Error("Harness connection is unavailable"));
++}
++
++BrowserOSChooseHarnessWorkspaceFunction::
++    BrowserOSChooseHarnessWorkspaceFunction() = default;
++
++BrowserOSChooseHarnessWorkspaceFunction::
++    ~BrowserOSChooseHarnessWorkspaceFunction() {
++  if (select_file_dialog_) {
++    select_file_dialog_->ListenerDestroyed();
++  }
++}
++
++ExtensionFunction::ResponseAction
++BrowserOSChooseHarnessWorkspaceFunction::Run() {
++#if BUILDFLAG(IS_WIN)
++  if (!user_gesture() ||
++      !IsTrustedHarnessExtension(browser_context(), extension())) {
++    return RespondNow(Error(kHarnessWorkspaceUnavailable));
++  }
++  auto* contents = GetSenderWebContents();
++  auto epoch =
++      browseros::BrowserOSServerManager::GetInstance()->NativeWorkspaceEpoch(
++          browser_context());
++  if (!contents || !epoch) {
++    return RespondNow(Error(kHarnessWorkspaceUnavailable));
++  }
++  host_epoch_ = std::move(*epoch);
++  select_file_dialog_ = ui::SelectFileDialog::Create(
++      this, std::make_unique<ChromeSelectFilePolicy>(contents));
++  if (!select_file_dialog_) {
++    return RespondNow(Error(kHarnessWorkspaceUnavailable));
++  }
++  AddRef();  // 选择器持有裸 Listener，完成路径与取消路径都释放。
++  select_file_dialog_->SelectFile(
++      ui::SelectFileDialog::SELECT_FOLDER, {}, {}, nullptr, 0, {},
++      platform_util::GetTopLevel(contents->GetNativeView()));
++  return did_respond() ? AlreadyResponded() : RespondLater();
++#else
++  return RespondNow(Error(kHarnessWorkspaceUnavailable));
++#endif
++}
++
++void BrowserOSChooseHarnessWorkspaceFunction::FileSelected(
++    const ui::SelectedFileInfo& file,
++    int index) {
++#if BUILDFLAG(IS_WIN)
++  if (IsTrustedHarnessExtension(browser_context(), extension()) &&
++      file.local_path.IsAbsolute() && !file.url && !file.virtual_path &&
++      file.local_path == file.file_path &&
++      base::ThreadPool::PostTaskAndReplyWithResult(
++          FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++          base::BindOnce(&browseros::ReadNativeWorkspaceDirectoryIdentity,
++                         file.local_path),
++          base::BindOnce(
++              &BrowserOSChooseHarnessWorkspaceFunction::OnDirectoryIdentity,
++              base::WrapRefCounted(this), file.local_path))) {
++    Release();
++    return;
++  }
++#endif
++  Respond(Error(kHarnessWorkspaceUnavailable));
++  Release();
++}
++
++void BrowserOSChooseHarnessWorkspaceFunction::FileSelectionCanceled() {
++  Respond(NoArguments());
++  Release();
++}
++
++void BrowserOSChooseHarnessWorkspaceFunction::OnDirectoryIdentity(
++    base::FilePath root,
++    std::optional<std::string> identity) {
++#if BUILDFLAG(IS_WIN)
++  if (identity && IsTrustedHarnessExtension(browser_context(), extension()) &&
++      browseros::BrowserOSServerManager::GetInstance()->GrantNativeWorkspace(
++          browser_context(), host_epoch_, root, *identity,
++          base::BindOnce(&BrowserOSChooseHarnessWorkspaceFunction::OnWorkspace,
++                         base::WrapRefCounted(this)))) {
++    return;
++  }
++#endif
++  Respond(Error(kHarnessWorkspaceUnavailable));
++}
++
++void BrowserOSChooseHarnessWorkspaceFunction::OnWorkspace(
++    std::optional<base::DictValue> result) {
++#if BUILDFLAG(IS_WIN)
++  if (result && IsTrustedHarnessExtension(browser_context(), extension())) {
++    Respond(WithArguments(std::move(*result)));
++    return;
++  }
++#endif
++  Respond(Error(kHarnessWorkspaceUnavailable));
++}
++
++ExtensionFunction::ResponseAction
++BrowserOSRevokeHarnessWorkspaceFunction::Run() {
++#if BUILDFLAG(IS_WIN)
++  auto params = browser_os::RevokeHarnessWorkspace::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  if (user_gesture() &&
++      IsTrustedHarnessExtension(browser_context(), extension()) &&
++      browseros::BrowserOSServerManager::GetInstance()->RevokeNativeWorkspace(
++          browser_context(), params->workspace_id,
++          base::BindOnce(&BrowserOSRevokeHarnessWorkspaceFunction::OnRevoked,
++                         base::WrapRefCounted(this)))) {
++    return RespondLater();
++  }
++#endif
++  return RespondNow(Error(kHarnessWorkspaceUnavailable));
++}
++
++void BrowserOSRevokeHarnessWorkspaceFunction::OnRevoked(
++    std::optional<base::DictValue> result) {
++#if BUILDFLAG(IS_WIN)
++  if (result && IsTrustedHarnessExtension(browser_context(), extension())) {
++    Respond(WithArguments(result->FindBool("revoked").value_or(false)));
++    return;
++  }
++#endif
++  Respond(Error(kHarnessWorkspaceUnavailable));
++}
++
++ExtensionFunction::ResponseAction
++BrowserOSGrantHarnessBrowserSnapshotFunction::Run() {
++#if BUILDFLAG(IS_WIN)
++  auto params = browser_os::GrantHarnessBrowserSnapshot::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  auto* requester = render_frame_host();
++  if (!user_gesture() || !requester || !requester->IsInPrimaryMainFrame() ||
++      !IsTrustedHarnessExtension(browser_context(), extension())) {
++    return RespondNow(Error(kHarnessBrowserGrantUnavailable));
++  }
++  // 只从当前普通 Profile 的实际窗口查找用户选中的 Tab。
++  WindowController* window = nullptr;
++  content::WebContents* tab = nullptr;
++  if (ExtensionTabUtil::GetTabById(params->tab_id, browser_context(),
++                                   /*include_incognito=*/false, &window, &tab,
++                                   /*tab_index=*/nullptr) &&
++      window &&
++      browseros::BrowserOSServerManager::GetInstance()
++          ->RequestNativeSnapshotGrant(
++              browser_context(), tab, requester,
++              base::BindOnce(
++                  &BrowserOSGrantHarnessBrowserSnapshotFunction::OnGrant,
++                  base::WrapRefCounted(this)))) {
++    return RespondLater();
++  }
++#endif
++  return RespondNow(Error(kHarnessBrowserGrantUnavailable));
++}
++
++void BrowserOSGrantHarnessBrowserSnapshotFunction::OnGrant(
++    std::optional<base::DictValue> result) {
++#if BUILDFLAG(IS_WIN)
++  if (result && IsTrustedHarnessExtension(browser_context(), extension())) {
++    Respond(WithArguments(std::move(*result)));
++    return;
++  }
++#endif
++  Respond(Error(kHarnessBrowserGrantUnavailable));
++}
++
++void BrowserOSGetHarnessConnectionFunction::OnConnection(
++    std::optional<base::DictValue> connection) {
++  if (connection && browser_context() &&
++      ExtensionRegistry::Get(browser_context())->enabled_extensions().GetByID(
++          extension_id()) == extension()) {
++    Respond(WithArguments(std::move(*connection)));
++  } else {
++    Respond(Error("Harness connection is unavailable"));
++  }
++}
++
 +ExtensionFunction::ResponseAction BrowserOSGetPrefFunction::Run() {
 +  std::optional<browser_os::GetPref::Params> params =
 +      browser_os::GetPref::Params::Create(args());
@@ -150,7 +396,7 @@ new file mode 100644
 +      browser_os::SetPref::Params::Create(args());
 +  EXTENSION_FUNCTION_VALIDATE(params);
 +
-+  if (params->name == "browseros.collection_service.status") {
++  if (params->name == kCollectionServiceStatusPreference) {
 +    return RespondNow(Error("Collection service status is read-only"));
 +  }
 +
@@ -394,6 +640,10 @@ new file mode 100644
 +    return RespondNow(
 +        Error("Only the bundled agent may access temporary credentials"));
 +  }
++  // Native 启动时在接触旧凭据表或注册窗口观察器之前拒绝。
++  if (browseros::BrowserOSServerManager::UsesNativeHostMode()) {
++    return RespondNow(Error(kLegacyTemporaryCredentialsUnavailable));
++  }
 +  ObserveCredentialWindows();
 +  return RespondNow(
 +      WithArguments(browseros::TemporaryCredentials::Get().ContextForOwner(
@@ -404,6 +654,9 @@ new file mode 100644
 +BrowserOSGetTemporaryCredentialRequestFunction::Run() {
 +  if (extension_id() != browseros::kAgentExtensionId) {
 +    return RespondNow(Error("Access denied"));
++  }
++  if (browseros::BrowserOSServerManager::UsesNativeHostMode()) {
++    return RespondNow(Error(kLegacyTemporaryCredentialsUnavailable));
 +  }
 +  auto params =
 +      browser_os::GetTemporaryCredentialRequest::Params::Create(args());
@@ -427,6 +680,9 @@ new file mode 100644
 +  if (extension_id() != browseros::kAgentExtensionId) {
 +    return RespondNow(Error("Access denied"));
 +  }
++  if (browseros::BrowserOSServerManager::UsesNativeHostMode()) {
++    return RespondNow(Error(kLegacyTemporaryCredentialsUnavailable));
++  }
 +  auto params = browser_os::SubmitTemporaryCredentials::Params::Create(args());
 +  EXTENSION_FUNCTION_VALIDATE(params);
 +  const bool accepted = browseros::TemporaryCredentials::Get().Submit(
@@ -439,6 +695,9 @@ new file mode 100644
 +BrowserOSProvideTemporaryCredentialsFunction::Run() {
 +  if (extension_id() != browseros::kAgentExtensionId) {
 +    return RespondNow(Error("Access denied"));
++  }
++  if (browseros::BrowserOSServerManager::UsesNativeHostMode()) {
++    return RespondNow(Error(kLegacyTemporaryCredentialsUnavailable));
 +  }
 +  auto params = browser_os::ProvideTemporaryCredentials::Params::Create(args());
 +  EXTENSION_FUNCTION_VALIDATE(params);
@@ -454,6 +713,9 @@ new file mode 100644
 +  if (extension_id() != browseros::kAgentExtensionId) {
 +    return RespondNow(Error("Access denied"));
 +  }
++  if (browseros::BrowserOSServerManager::UsesNativeHostMode()) {
++    return RespondNow(Error(kLegacyTemporaryCredentialsUnavailable));
++  }
 +  auto params =
 +      browser_os::CancelTemporaryCredentialRequest::Params::Create(args());
 +  EXTENSION_FUNCTION_VALIDATE(params);
@@ -466,6 +728,9 @@ new file mode 100644
 +BrowserOSClearTemporaryCredentialsFunction::Run() {
 +  if (extension_id() != browseros::kAgentExtensionId) {
 +    return RespondNow(Error("Access denied"));
++  }
++  if (browseros::BrowserOSServerManager::UsesNativeHostMode()) {
++    return RespondNow(Error(kLegacyTemporaryCredentialsUnavailable));
 +  }
 +  auto params = browser_os::ClearTemporaryCredentials::Params::Create(args());
 +  EXTENSION_FUNCTION_VALIDATE(params);

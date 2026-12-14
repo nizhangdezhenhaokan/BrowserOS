@@ -29,6 +29,8 @@
       "dependencies": {
         "@ai-sdk/react": "^4.0.87",
         "@browseros/diagnostics": "workspace:*",
+        "@browseros/harness-client": "workspace:*",
+        "@browseros/harness-protocol": "workspace:*",
         "@browseros/server": "workspace:*",
         "@browseros/shared": "workspace:*",
         "@hookform/resolvers": "^5.9.1",
@@ -273,10 +275,17 @@
         "@browseros/cdp-protocol": "workspace:*",
         "@browseros/harness-app-server": "workspace:*",
         "@browseros/harness-boot": "workspace:*",
+        "@browseros/harness-browser": "workspace:*",
+        "@browseros/harness-context": "workspace:*",
+        "@browseros/harness-core": "workspace:*",
         "@browseros/harness-core-api": "workspace:*",
+        "@browseros/harness-credentials": "workspace:*",
         "@browseros/harness-experts": "workspace:*",
         "@browseros/harness-fs": "workspace:*",
+        "@browseros/harness-models": "workspace:*",
+        "@browseros/harness-preset": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
+        "@browseros/harness-sandbox": "workspace:*",
         "@browseros/shared": "workspace:*",
         "@hono/zod-validator": "^0.9.0",
         "@modelcontextprotocol/client": "^2.0.0",
@@ -584,6 +593,7 @@
       "dependencies": {
         "@browseros/harness-core-api": "workspace:*",
         "@browseros/harness-protocol": "workspace:*",
+        "@huggingface/jinja": "0.5.13",
         "eventsource-parser": "3.1.1",
       },
     },
@@ -1387,6 +1397,8 @@
     "@hono/zod-validator": ["@hono/zod-validator@0.9.0", "https://registry.npmmirror.com/@hono/zod-validator/-/zod-validator-0.9.0.tgz", { "peerDependencies": { "hono": ">=4.11.2", "zod": "^3.25.0 || ^4.0.0" } }, "sha512-n0ZSXmCiHVIp4Y5wlOOyZCeTd/rsawA/qW1cipB8QOYKZ9N8Tk0nZUZCXho9cu374AN4JpDNKioNKBJ/W+LBug=="],
 
     "@hookform/resolvers": ["@hookform/resolvers@5.9.1", "https://registry.npmmirror.com/@hookform/resolvers/-/resolvers-5.9.1.tgz", { "dependencies": { "@standard-schema/utils": "^0.3.0" }, "peerDependencies": { "@sinclair/typebox": ">=0.25.24", "@standard-schema/spec": "^1.0.0", "@typeschema/main": ">=0.13.7", "@vinejs/vine": "^2.0.0 || ^3.0.0 || ^4.0.0", "ajv": "^8.12.0", "ajv-errors": "^3.0.0", "ajv-formats": "^2.1.1", "arktype": "^2.0.0", "ata-validator": "^1.2.0", "class-transformer": ">=0.4.0", "class-validator": ">=0.12.0", "computed-types": "^1.0.0", "effect": "^3.10.3", "fluentvalidation-ts": "^3.0.0", "fp-ts": "^2.7.0", "io-ts": "^2.0.0", "joi": "^17.0.0 || ^18.0.0", "nope-validator": ">=0.12.0", "react-hook-form": "^7.55.0", "superstruct": ">=0.12.0", "typanion": "^3.3.2", "valibot": ">=0.31.0 || ^1.0.0-beta.4 || ^1.0.0-rc", "vest": ">=6.0.0", "yup": "^1.0.0", "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["@sinclair/typebox", "@standard-schema/spec", "@typeschema/main", "@vinejs/vine", "ajv", "ajv-errors", "ajv-formats", "arktype", "ata-validator", "class-transformer", "class-validator", "computed-types", "effect", "fluentvalidation-ts", "fp-ts", "io-ts", "joi", "nope-validator", "superstruct", "typanion", "valibot", "vest", "yup", "zod"] }, "sha512-7b7vsbraJxKgjVSA1Nur9tLwj539WGJUBLA7QNvXnFoT2pM5Z7G+6rlukk4B2/QrTZy6huRtH6wKeESPKuIr6w=="],
+
+    "@huggingface/jinja": ["@huggingface/jinja@0.5.13", "https://registry.npmjs.org/@huggingface/jinja/-/jinja-0.5.13.tgz", {}, "sha512-jM17MqFily1iyT/1LD3r5w8/CZiyapVB0+7vOw48PfVtzyKsXStmHE4jVTyDAD05Tqv3un1xrS9ILUU1ugQAYQ=="],
 
     "@humanfs/core": ["@humanfs/core@0.19.2", "https://registry.npmmirror.com/@humanfs/core/-/core-0.19.2.tgz", { "dependencies": { "@humanfs/types": "^0.15.0" } }, "sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA=="],
 
