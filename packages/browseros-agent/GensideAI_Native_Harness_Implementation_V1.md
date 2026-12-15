@@ -2808,27 +2808,15 @@ Windows 定向重链 Chromium 和正式 Native Host 通过 `--startup-profile` �
 
 Windows 定向重链 Chromium 通过 `--startup-profile` 专项和完整产品回归。`bun run test:harness`、C6 静态和 Cordis 编译产物及真实 Chromium 私有 IPC 回归通过。 [产品验收入口](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
 
-**2026-12-08 PR-15 第六十二片。** Windows Chromium 在 `ChromeDevToolsSession` 构造时共用 Native 启动模式判断，Native 模式跳过旧 `PythonHandler` 注册。七个旧方法沿用 CDP `MethodNotFound`，传统模式保留原构建、浏览器目标与客户端信任条件。 [DevTools 补丁](../browseros/chromium_patches/chrome/browser/devtools/chrome_devtools_session.cc) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
+**2026-12-08 PR-15 第六十二片。** Windows Chromium 在 `ChromeDevToolsSession` 构造时共用 Native 启动模式判断，Native 模式跳过旧 `PythonHandler` 注册。执行、结果和终止方法沿用 CDP `MethodNotFound`，传统模式保留原构建、浏览器目标与客户端信任条件。 [DevTools 补丁](../browseros/chromium_patches/chrome/browser/devtools/chrome_devtools_session.cc) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
 
-`--python-domain` 专项复用启动 Profile 夹具。传统阶段先用合成执行 ID 确认回执来自 Python handler，Native Host 就绪和启动失败阶段对照七个方法，同时核对签名网页摘要。专项要求同一含 Python 的 Windows x64 BrowserOS 构建。 [产品验收入口](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
+`--python-domain` 专项复用启动 Profile 夹具。传统阶段先用合成执行 ID 确认回执来自 Python handler，Native Host 就绪和启动失败阶段对照保留的三个执行方法，同时核对签名网页摘要。专项要求同一含 Python 的 Windows x64 BrowserOS 构建。 [产品验收入口](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
 
 在隔离输出目录应用已有 Python 发行补丁，生成 CDP 绑定并用一致的 `LaunchOptions` 重编相关 Chromium 对象。该产物通过三模式专项，八项既有 `python_handler_unittests` 使用同目录的捆绑 Python 运行时通过。第六十一片的裁剪产物在传统模式阳性对照处按预期失败。 [Python 测试目标](../browseros/chromium_patches/chrome/browser/devtools/BUILD.gn) · [启动验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
 
 同一 Chromium 产物通过完整 Windows 产品回归，以及 C6 静态与 Cordis 的真实 Chromium 私有 IPC 验收。`bun run test:harness` 并发运行时有一个 Windows Job 用例等待测试进程树启动超时。浏览器和链接进程退出后单独复跑该文件，6 项全部通过。 [产品验收入口](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) · [Windows Job 用例](packages/harness/subprocess/tests/windows-job.test.ts)
 
-**2026-12-09 PR-15 第六十三片。** Windows Chromium 在六个旧临时凭据扩展方法的 Agent ID 检查后复用 Native 启动模式判断。Native 模式在解析参数、注册窗口观察器和访问临时凭据存储前返回扩展错误。传统模式保持原签名扩展约束与 Profile 临时凭据生命周期。 [发行补丁](../browseros/chromium_patches/chrome/browser/extensions/api/browser_os/browser_os_api.cc) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
-
-`--temporary-credentials` 专项复用启动 Profile 夹具。Native Host 就绪和启动失败时核对六个真实扩展错误回调。传统模式用合成凭据核对请求、提交、取消、会话待处理请求清理和预置，使用原 Python CDP 回读状态并回归签名网页摘要。 [启动验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
-
-在隔离输出目录用既有发行 IDL 重新生成扩展类型、Schema 与注册表，并在含 Python 的基线上定向重链。Windows x64 构建通过同一产物的三模式凭据专项、旧 Python CDP 门禁专项和完整 Windows 产品回归。`bun run test:harness`、C6 静态与 Cordis 编译产物及真实 Chromium 私有 IPC 回归通过。 [产品验收入口](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
-
-**2026-12-09 PR-15 第六十四片。** Windows Chromium 在调用旧取数服务管理器前复用 `UsesNativeHostMode()`。Native Host 就绪和启动失败均跳过工作序列、端口与进程启动。扩展的旧状态读取复用 Native 偏好门禁，设置页在状态不可用时显示“当前不可用”。传统模式沿用已打包服务、回环健康检查以及 Chromium 持有的 Windows Job。 [启动补丁](../browseros/chromium_patches/chrome/browser/chrome_browser_main.cc) · [取数服务契约](../browseros/resources/collection_service/README.md) · [来源台账](vendor/deepseek-harness/UPSTREAM.json)
-
-`--collection-service` 专项复用启动 Profile 夹具与真实签名页。传统分支沿用 `--disable-browseros-server` 停止旧 Sidecar，取数服务仍由 Chromium 根据本地离线配置启动。验收核对管理器 PID、监听 PID、正常退出后的进程和端口释放。两种 Native 分支验证签名状态拒绝、无监听、无运行目录和无配置请求，保留原签名摘要及 SQLite 核对。 [Chromium 产品验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
-
-使用发行补丁定向重链 Windows x64 Chromium 并通过现有资源准备脚本展开取数服务快照。同一产物通过三模式取数专项、旧 Python 域专项、旧临时凭据专项和完整 Windows 产品回归。扩展类型检查和取数状态、设置页 8 项测试通过。 [Windows 产品入口](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
-
-全量 Harness 通过 28 个包的类型检查和 163 个文件的 4,247 项测试。C6 静态与 Cordis 编译产物通过真实 Chromium 私有 IPC 回归。`git diff --check` 通过，改动范围的 Biome 保留一条既有复杂度警告。
+**PR-15 第六十三、六十四片。** 当时分别在 Windows Native 模式下关闭旧临时凭据入口和旧取数服务启动。两项功能已于 2026-12-14 从所有模式移除，原专项已退役。启动 Profile 夹具继续验证签名扩展的旧接口和状态偏好均已移除。 [启动验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
 
 **2026-12-09 PR-15 第六十五片。** Windows x64 可信 Host 可为固定单次命令显式选择 LPAC。原 Job 创建时同时设置进程身份和管道继承名单，根进程在恢复前验证实际包 SID、单一 `registryRead` 能力及 LPAC 访问检查。进程树、两路输出和句柄收尾后，按原部署目录与 exe 句柄撤回两条 ACE 并注销身份。 [进程后端](packages/harness/subprocess/src/backends/windows-job-appcontainer.ts) · [来源与差异](vendor/deepseek-harness/UPSTREAM.json)
 

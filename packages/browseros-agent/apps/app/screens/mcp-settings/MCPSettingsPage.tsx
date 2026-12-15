@@ -1,6 +1,5 @@
 import { type FC, useCallback, useEffect, useState } from 'react'
 import { getMcpServerUrl } from '@/lib/browseros/helpers'
-import { CollectionServiceCard } from './CollectionServiceCard'
 import { HarnessBrowserTurnCard } from './HarnessBrowserTurnCard'
 import { HarnessWorkspaceReadCard } from './HarnessWorkspaceReadCard'
 import { IntegrationsSection } from './IntegrationsSection'
@@ -47,7 +46,6 @@ export const MCPSettingsPage: FC = () => {
       <HarnessBrowserTurnCard />
       <MCPToolsSection />
       <SkillsSection />
-      <CollectionServiceCard />
     </div>
   )
 }

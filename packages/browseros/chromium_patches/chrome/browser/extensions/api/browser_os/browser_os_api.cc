@@ -1,8 +1,9 @@
 diff --git a/chrome/browser/extensions/api/browser_os/browser_os_api.cc b/chrome/browser/extensions/api/browser_os/browser_os_api.cc
 new file mode 100644
+index 0000000000..c1e6ead458
 --- /dev/null
 +++ b/chrome/browser/extensions/api/browser_os/browser_os_api.cc
-@@ -0,0 +1,740 @@
+@@ -0,0 +1,586 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -18,8 +19,6 @@ new file mode 100644
 +#include "base/files/file_util.h"
 +#include "base/functional/bind.h"
 +#include "base/logging.h"
-+#include "base/no_destructor.h"
-+#include "base/scoped_observation.h"
 +#include "base/strings/utf_string_conversions.h"
 +#include "base/time/time.h"
 +#include "base/values.h"
@@ -28,7 +27,6 @@ new file mode 100644
 +#include "chrome/browser/browser_process.h"
 +#include "chrome/browser/browseros/core/browseros_constants.h"
 +#include "chrome/browser/browseros/core/browseros_prefs.h"
-+#include "chrome/browser/browseros/core/temporary_credentials.h"
 +#include "chrome/browser/browseros/metrics/browseros_metrics.h"
 +#include "chrome/browser/browseros/server/browseros_server_manager.h"
 +#include "chrome/browser/browseros/server/browseros_server_prefs.h"
@@ -36,10 +34,8 @@ new file mode 100644
 +#include "chrome/browser/extensions/extension_tab_util.h"
 +#include "chrome/browser/platform_util.h"
 +#include "chrome/browser/profiles/profile.h"
-+#include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
 +#include "chrome/browser/ui/browser_window/public/browser_window_features.h"
 +#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-+#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 +#include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
 +#include "chrome/browser/ui/select_file_policy/chrome_select_file_policy.h"
 +#include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -66,45 +62,11 @@ new file mode 100644
 +
 +namespace {
 +
-+class CredentialWindowObserver : public BrowserCollectionObserver {
-+ public:
-+  CredentialWindowObserver() {
-+    if (auto* collection = GlobalBrowserCollection::GetInstance()) {
-+      observation_.Observe(collection);
-+    }
-+  }
-+  void OnBrowserClosed(BrowserWindowInterface* closing) override {
-+    bool remaining = false;
-+    GlobalBrowserCollection::GetInstance()->ForEach(
-+        [&](BrowserWindowInterface* browser) {
-+          if (browser != closing &&
-+              browser->GetProfile() == closing->GetProfile()) {
-+            remaining = true;
-+          }
-+          return true;
-+        });
-+    if (!remaining) {
-+      browseros::TemporaryCredentials::Get().ClearOwner(closing->GetProfile());
-+    }
-+  }
-+
-+ private:
-+  base::ScopedObservation<GlobalBrowserCollection, BrowserCollectionObserver>
-+      observation_{this};
-+};
-+
-+void ObserveCredentialWindows() {
-+  static base::NoDestructor<CredentialWindowObserver> observer;
-+}
-+
 +constexpr char kHarnessWorkspaceUnavailable[] =
 +    "Harness workspace is unavailable";
 +
 +constexpr char kHarnessBrowserGrantUnavailable[] =
 +    "Harness browser snapshot grant is unavailable";
-+
-+constexpr char kLegacyTemporaryCredentialsUnavailable[] =
-+    "Temporary credentials are unavailable in Native mode";
 +
 +#if BUILDFLAG(IS_WIN)
 +bool IsTrustedHarnessExtension(content::BrowserContext* context,
@@ -118,9 +80,6 @@ new file mode 100644
 +}
 +
 +#endif
-+
-+constexpr char kCollectionServiceStatusPreference[] =
-+    "browseros.collection_service.status";
 +
 +bool IsLegacyServerEndpointPreference(const std::string& name) {
 +  return name == browseros_server::kCDPServerPort ||
@@ -138,8 +97,7 @@ new file mode 100644
 +    return nullptr;
 +  }
 +  // Native 启动期间和失败后都保留旧配置在磁盘，仅关闭扩展入口。
-+  if ((IsLegacyServerEndpointPreference(pref_name) ||
-+       pref_name == kCollectionServiceStatusPreference) &&
++  if (IsLegacyServerEndpointPreference(pref_name) &&
 +      browseros::BrowserOSServerManager::UsesNativeHostMode()) {
 +    return nullptr;
 +  }
@@ -396,10 +354,6 @@ new file mode 100644
 +      browser_os::SetPref::Params::Create(args());
 +  EXTENSION_FUNCTION_VALIDATE(params);
 +
-+  if (params->name == kCollectionServiceStatusPreference) {
-+    return RespondNow(Error("Collection service status is read-only"));
-+  }
-+
 +  // Security: only allow modifying browseros.* prefs
 +  if (!params->name.starts_with("browseros.")) {
 +    return RespondNow(Error("Only browseros.* preferences can be modified"));
@@ -632,113 +586,6 @@ new file mode 100644
 +
 +  return RespondNow(
 +      ArgumentList(browser_os::ShowInfoBar::Results::Create(shown)));
-+}
-+
-+ExtensionFunction::ResponseAction
-+BrowserOSGetTemporaryCredentialContextFunction::Run() {
-+  if (extension_id() != browseros::kAgentExtensionId) {
-+    return RespondNow(
-+        Error("Only the bundled agent may access temporary credentials"));
-+  }
-+  // Native 启动时在接触旧凭据表或注册窗口观察器之前拒绝。
-+  if (browseros::BrowserOSServerManager::UsesNativeHostMode()) {
-+    return RespondNow(Error(kLegacyTemporaryCredentialsUnavailable));
-+  }
-+  ObserveCredentialWindows();
-+  return RespondNow(
-+      WithArguments(browseros::TemporaryCredentials::Get().ContextForOwner(
-+          Profile::FromBrowserContext(browser_context()))));
-+}
-+
-+ExtensionFunction::ResponseAction
-+BrowserOSGetTemporaryCredentialRequestFunction::Run() {
-+  if (extension_id() != browseros::kAgentExtensionId) {
-+    return RespondNow(Error("Access denied"));
-+  }
-+  if (browseros::BrowserOSServerManager::UsesNativeHostMode()) {
-+    return RespondNow(Error(kLegacyTemporaryCredentialsUnavailable));
-+  }
-+  auto params =
-+      browser_os::GetTemporaryCredentialRequest::Params::Create(args());
-+  EXTENSION_FUNCTION_VALIDATE(params);
-+  auto info = browseros::TemporaryCredentials::Get().PendingForOwner(
-+      Profile::FromBrowserContext(browser_context()), params->conversation_id);
-+  if (!info) {
-+    return RespondNow(NoArguments());
-+  }
-+  browser_os::TemporaryCredentialRequest request;
-+  request.request_id = info->request_id;
-+  request.conversation_id = info->conversation_id;
-+  request.skill_id = info->skill_id;
-+  request.service_name = "财务取数及审核";
-+  return RespondNow(ArgumentList(
-+      browser_os::GetTemporaryCredentialRequest::Results::Create(request)));
-+}
-+
-+ExtensionFunction::ResponseAction
-+BrowserOSSubmitTemporaryCredentialsFunction::Run() {
-+  if (extension_id() != browseros::kAgentExtensionId) {
-+    return RespondNow(Error("Access denied"));
-+  }
-+  if (browseros::BrowserOSServerManager::UsesNativeHostMode()) {
-+    return RespondNow(Error(kLegacyTemporaryCredentialsUnavailable));
-+  }
-+  auto params = browser_os::SubmitTemporaryCredentials::Params::Create(args());
-+  EXTENSION_FUNCTION_VALIDATE(params);
-+  const bool accepted = browseros::TemporaryCredentials::Get().Submit(
-+      Profile::FromBrowserContext(browser_context()), params->request_id,
-+      std::move(params->account), std::move(params->password));
-+  return RespondNow(WithArguments(accepted));
-+}
-+
-+ExtensionFunction::ResponseAction
-+BrowserOSProvideTemporaryCredentialsFunction::Run() {
-+  if (extension_id() != browseros::kAgentExtensionId) {
-+    return RespondNow(Error("Access denied"));
-+  }
-+  if (browseros::BrowserOSServerManager::UsesNativeHostMode()) {
-+    return RespondNow(Error(kLegacyTemporaryCredentialsUnavailable));
-+  }
-+  auto params = browser_os::ProvideTemporaryCredentials::Params::Create(args());
-+  EXTENSION_FUNCTION_VALIDATE(params);
-+  ObserveCredentialWindows();
-+  const bool accepted = browseros::TemporaryCredentials::Get().Provide(
-+      Profile::FromBrowserContext(browser_context()), params->skill_id,
-+      std::move(params->account), std::move(params->password));
-+  return RespondNow(WithArguments(accepted));
-+}
-+
-+ExtensionFunction::ResponseAction
-+BrowserOSCancelTemporaryCredentialRequestFunction::Run() {
-+  if (extension_id() != browseros::kAgentExtensionId) {
-+    return RespondNow(Error("Access denied"));
-+  }
-+  if (browseros::BrowserOSServerManager::UsesNativeHostMode()) {
-+    return RespondNow(Error(kLegacyTemporaryCredentialsUnavailable));
-+  }
-+  auto params =
-+      browser_os::CancelTemporaryCredentialRequest::Params::Create(args());
-+  EXTENSION_FUNCTION_VALIDATE(params);
-+  return RespondNow(
-+      WithArguments(browseros::TemporaryCredentials::Get().CancelForOwner(
-+          Profile::FromBrowserContext(browser_context()), params->request_id)));
-+}
-+
-+ExtensionFunction::ResponseAction
-+BrowserOSClearTemporaryCredentialsFunction::Run() {
-+  if (extension_id() != browseros::kAgentExtensionId) {
-+    return RespondNow(Error("Access denied"));
-+  }
-+  if (browseros::BrowserOSServerManager::UsesNativeHostMode()) {
-+    return RespondNow(Error(kLegacyTemporaryCredentialsUnavailable));
-+  }
-+  auto params = browser_os::ClearTemporaryCredentials::Params::Create(args());
-+  EXTENSION_FUNCTION_VALIDATE(params);
-+  auto& store = browseros::TemporaryCredentials::Get();
-+  store.ClearConversation(
-+      store.ContextForOwner(Profile::FromBrowserContext(browser_context())),
-+      params->conversation_id);
-+  return RespondNow(WithArguments(true));
 +}
 +
 +}  // namespace api

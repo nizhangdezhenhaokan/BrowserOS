@@ -116,13 +116,7 @@ const modes =
     ? seededProbeModes[probe as keyof typeof seededProbeModes]
     : undefined
 const pythonDomainProbe = probe === '--python-domain'
-const temporaryCredentialsProbe = probe === '--temporary-credentials'
-const collectionServiceProbe = probe === '--collection-service'
-const startupProfileProbe =
-  probe === '--startup-profile' ||
-  pythonDomainProbe ||
-  temporaryCredentialsProbe ||
-  collectionServiceProbe
+const startupProfileProbe = probe === '--startup-profile' || pythonDomainProbe
 assert(
   probe === undefined ||
     startupProfileProbe ||
@@ -856,8 +850,6 @@ if (chromium !== '--stdio-only' && (!probe || startupProfileProbe)) {
         extensionId,
         directory: dirname(path),
         pythonDomainProbe,
-        temporaryCredentialsProbe,
-        collectionServiceProbe,
         async prepareEnvironment(database) {
           provider = await startBrowserPresetProvider(database)
           return { ...defaultHostEnvironment, ...provider.environment }

@@ -1,8 +1,9 @@
 diff --git a/chrome/browser/browseros/core/BUILD.gn b/chrome/browser/browseros/core/BUILD.gn
 new file mode 100644
+index 0000000000..f51963323c
 --- /dev/null
 +++ b/chrome/browser/browseros/core/BUILD.gn
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,84 @@
 +# Copyright 2024 The Chromium Authors
 +# Use of this source code is governed by a BSD-style license that can be
 +# found in the LICENSE file.
@@ -13,8 +14,6 @@ new file mode 100644
 +  sources = [
 +    "browseros_constants.h",
 +    "browseros_switches.h",
-+    "temporary_credentials.cc",
-+    "temporary_credentials.h",
 +  ]
 +
 +  deps = [

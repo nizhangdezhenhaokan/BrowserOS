@@ -1,8 +1,7 @@
 import { Database } from 'bun:sqlite'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { copyFile, mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import {
   type ApprovalRespondParams,
@@ -1255,127 +1254,6 @@ async function verifyLegacyBrowserCommands(
 
 type DevToolsRequest = ReturnType<typeof createDevToolsRequest>
 
-/** 在同一含绑定的发行产物上，以真实签名页和合成凭据核对旧入口。 */
-async function verifyLegacyTemporaryCredentials(
-  profile: string,
-  evaluate: EvaluateExtension,
-  mode: 'native' | 'legacy',
-  enabled: boolean | undefined,
-) {
-  if (!enabled) return
-  const skillId = 'trigger-finance-audit'
-  const account = 'pr15-63-fixture-account'
-  const password = 'pr15-63-fixture-password'
-
-  async function call(method: string, ...parameters: string[]) {
-    return (await evaluate(`new Promise(resolve => {
-      const api = chrome.browserOS
-      api[${JSON.stringify(method)}](...${JSON.stringify(parameters)}, value => {
-        resolve({ value, error: chrome.runtime.lastError?.message })
-      })
-    })`)) as { value?: unknown; error?: string }
-  }
-
-  if (mode === 'native') {
-    const conversationId = crypto.randomUUID()
-    const requestId = crypto.randomUUID()
-    const commands = [
-      ['getTemporaryCredentialContext'],
-      ['getTemporaryCredentialRequest', conversationId],
-      ['submitTemporaryCredentials', requestId, account, password],
-      ['provideTemporaryCredentials', skillId, account, password],
-      ['cancelTemporaryCredentialRequest', requestId],
-      ['clearTemporaryCredentials', conversationId],
-    ] as const
-    for (const [method, ...params] of commands) {
-      const response = await call(method, ...params)
-      assert.equal(
-        response.error,
-        'Temporary credentials are unavailable in Native mode',
-        method,
-      )
-      assert.equal(response.value, undefined, method)
-    }
-    return
-  }
-
-  const context = await call('getTemporaryCredentialContext')
-  assert.equal(context.error, undefined)
-  assert(typeof context.value === 'string' && context.value.length > 0)
-  const binding = { credentialContextId: context.value }
-  const socket = await openBrowserDevToolsSocket(profile)
-  const request = createDevToolsRequest(socket)
-  async function describeRequest(requestId: string) {
-    const result = await request<{ status: string; credentialRef?: string }>(
-      'Python.getCredentialRequest',
-      { ...binding, requestId },
-    )
-    assert.equal(result.error, undefined)
-    assert(result.result)
-    return result.result
-  }
-  async function openPending(conversationId: string, replace = false) {
-    const result = await request<{ requestId: string; status: string }>(
-      'Python.requestCredentials',
-      { ...binding, conversationId, skillId, replace },
-    )
-    assert.equal(result.error, undefined)
-    assert.equal(result.result?.status, 'pending')
-    assert(result.result.requestId)
-    return result.result.requestId
-  }
-
-  try {
-    const conversationId = crypto.randomUUID()
-    const requestId = await openPending(conversationId)
-    const pending = await call('getTemporaryCredentialRequest', conversationId)
-    assert.equal(pending.error, undefined)
-    assert.equal(
-      (pending.value as { requestId?: string })?.requestId,
-      requestId,
-    )
-    assert.deepEqual(
-      await call('submitTemporaryCredentials', requestId, account, password),
-      { value: true },
-    )
-    const submitted = await describeRequest(requestId)
-    assert.equal(submitted.status, 'ready')
-    assert(submitted.credentialRef)
-
-    const cancel = await openPending(crypto.randomUUID(), true)
-    assert.deepEqual(await call('cancelTemporaryCredentialRequest', cancel), {
-      value: true,
-    })
-    assert.equal((await describeRequest(cancel)).status, 'cancelled')
-
-    const clear = crypto.randomUUID()
-    const cleared = await openPending(clear)
-    assert.deepEqual(await call('clearTemporaryCredentials', clear), {
-      value: true,
-    })
-    assert.equal((await describeRequest(cleared)).status, 'expired')
-
-    assert.deepEqual(
-      await call('provideTemporaryCredentials', skillId, account, password),
-      { value: true },
-    )
-    const provided = await request<{ status: string; credentialRef?: string }>(
-      'Python.requestCredentials',
-      {
-        ...binding,
-        conversationId: crypto.randomUUID(),
-        skillId,
-        reuseOnly: true,
-      },
-    )
-    assert.equal(provided.error, undefined)
-    assert.equal(provided.result?.status, 'ready')
-    assert(provided.result.credentialRef)
-  } finally {
-    socket.close()
-  }
-}
-
 /** 同一发行产物的传统模式须先证明 Python 域确实注册。 */
 async function verifyLegacyPythonDomain(
   profile: string,
@@ -1384,12 +1262,6 @@ async function verifyLegacyPythonDomain(
   const socket = await openBrowserDevToolsSocket(profile)
   const request = createDevToolsRequest(socket)
   const execution = { executionId: 'pr15-62-missing-execution' }
-  const context = { credentialContextId: 'pr15-62-fixture-context' }
-  const conversation = {
-    ...context,
-    conversationId: 'pr15-62-fixture-conversation',
-  }
-  const credentialRequest = { ...context, requestId: 'pr15-62-fixture-request' }
   try {
     if (mode === 'legacy') {
       const result = await request('Python.getResult', execution)
@@ -1414,13 +1286,6 @@ async function verifyLegacyPythonDomain(
       ],
       ['Python.getResult', execution],
       ['Python.terminate', execution],
-      [
-        'Python.requestCredentials',
-        { ...conversation, skillId: 'pr15-62-fixture-skill', reuseOnly: true },
-      ],
-      ['Python.getCredentialRequest', credentialRequest],
-      ['Python.cancelCredentialRequest', credentialRequest],
-      ['Python.clearConversationCredentials', conversation],
     ]
     for (const [method, params] of commands) {
       const response = await request(method, params)
@@ -1735,6 +1600,26 @@ async function verifyLegacyEndpointPreferences(
   evaluate: EvaluateExtension,
   mode: 'native' | 'legacy',
 ) {
+  // 两种启动模式都应从签名扩展接口移除退役的取数状态和凭据方法。
+  const retired = await evaluate(`(async () => {
+    const methods = [
+      'getTemporaryCredentialContext', 'getTemporaryCredentialRequest',
+      'submitTemporaryCredentials', 'provideTemporaryCredentials',
+      'cancelTemporaryCredentialRequest', 'clearTemporaryCredentials',
+    ];
+    const status = await new Promise(resolve =>
+      chrome.browserOS.getPref('browseros.collection_service.status', pref =>
+        resolve({ value: pref?.value ?? null, error: chrome.runtime.lastError?.message ?? null })));
+    return { methods: methods.filter(name => name in chrome.browserOS), status };
+  })()`)
+  assert.deepEqual(retired, {
+    methods: [],
+    status: {
+      value: null,
+      error: 'Preference not found: browseros.collection_service.status',
+    },
+  })
+
   const names = Object.keys(legacyEndpointPrefs).map(
     (key) => `browseros.server.${key}`,
   )
@@ -1774,47 +1659,8 @@ async function verifyLegacyEndpointPreferences(
   }
 }
 
-const collectionServicePref = 'browseros.collection_service.status'
-
-function readCollectionServicePreference(evaluate: EvaluateExtension) {
-  return evaluate(`new Promise(resolve => chrome.browserOS.getPref(
-    ${JSON.stringify(collectionServicePref)}, pref =>
-      resolve({ value: pref?.value ?? null, error: chrome.runtime.lastError?.message ?? null })))`) as Promise<{
-    value: { state?: string; error?: string; pid?: number } | null
-    error: string | null
-  }>
-}
-
-/** 通过真实签名页核对 Native 关闭了旧管理器状态。 */
-async function verifyNativeCollectionPreference(evaluate: EvaluateExtension) {
-  assert.deepEqual(await readCollectionServicePreference(evaluate), {
-    value: null,
-    error: `Preference not found: ${collectionServicePref}`,
-  })
-}
-
-/** 只核对固定 IPv4 回环端口的监听者，进程退出由单独的 PID 探测证明。 */
-function collectionListenerPid() {
-  const result = Bun.spawnSync(['netstat.exe', '-ano', '-p', 'tcp'], {
-    windowsHide: true,
-  })
-  assert.equal(result.exitCode, 0, result.stderr.toString())
-  const listeners = result.stdout
-    .toString()
-    .matchAll(
-      /^\s*TCP\s+(?:127\.0\.0\.1|0\.0\.0\.0):27084\s+0\.0\.0\.0:0\s+\S+\s+(\d+)\s*$/gm,
-    )
-  const owners = new Set(Array.from(listeners, (match) => Number(match[1])))
-  assert(owners.size <= 1, 'Collection service port has ambiguous ownership')
-  return owners.values().next().value
-}
-
 /** 从真实签名页核对 Native 启动偏好门禁和普通偏好的往返。 */
-async function verifyStartupProfilePreferences(
-  evaluate: EvaluateExtension,
-  collectionServiceProbe?: boolean,
-) {
-  if (collectionServiceProbe) await verifyNativeCollectionPreference(evaluate)
+async function verifyStartupProfilePreferences(evaluate: EvaluateExtension) {
   const result = (await evaluate(`(async () => {
     const get = name => new Promise(resolve => chrome.browserOS.getPref(name, pref =>
       resolve({ value: pref?.value ?? null, error: chrome.runtime.lastError?.message ?? null })));
@@ -2057,8 +1903,6 @@ async function verifyExtensionClient(
   startup?: {
     principal: { profileId: string; subjectId: string }
     previous?: StartupProfileGrants
-    temporaryCredentialsProbe?: boolean
-    collectionServiceProbe?: boolean
   },
 ) {
   const probe = await createExtensionProbe(profile, extensionId)
@@ -2074,19 +1918,10 @@ async function verifyExtensionClient(
   try {
     await waitForExtension()
     if (startup) {
-      await verifyStartupProfilePreferences(
-        evaluate,
-        startup.collectionServiceProbe,
-      )
+      await verifyStartupProfilePreferences(evaluate)
       await verifyLegacyEndpointPreferences(evaluate, 'native')
       await verifyLegacyBrowserCommands(profile, evaluate, 'native', opened.id)
       await verifyLegacyTargetInfo(profile, evaluate, 'native')
-      await verifyLegacyTemporaryCredentials(
-        profile,
-        evaluate,
-        'native',
-        startup.temporaryCredentialsProbe,
-      )
     }
     if (grantProbe) {
       await verifySignedSnapshotGrant(evaluate, grantProbe, {
@@ -4325,8 +4160,6 @@ export async function verifyStartupProfileChromium({
   extensionId,
   directory,
   pythonDomainProbe = false,
-  temporaryCredentialsProbe = false,
-  collectionServiceProbe = false,
   prepareEnvironment,
 }: {
   executable: string
@@ -4334,8 +4167,6 @@ export async function verifyStartupProfileChromium({
   extensionId: string
   directory: string
   pythonDomainProbe?: boolean
-  temporaryCredentialsProbe?: boolean
-  collectionServiceProbe?: boolean
   prepareEnvironment: (
     path: string,
   ) => Promise<Record<string, string | undefined>>
@@ -4347,79 +4178,6 @@ export async function verifyStartupProfileChromium({
     join(profile, name, '.browseros', 'harness-native.sqlite')
   const localState = Bun.file(join(profile, 'Local State'))
   await mkdir(profile, { recursive: true })
-  const install = dirname(resolve(executable))
-  const hasCollectionService = await Bun.file(
-    join(install, 'CollectionService', 'launcher.py'),
-  ).exists()
-  if (collectionServiceProbe) {
-    assert(
-      hasCollectionService,
-      'Packaged CollectionService/launcher.py required',
-    )
-    assert(
-      await Bun.file(join(install, 'python_runtime', 'python.exe')).exists(),
-    )
-    assert.equal(collectionListenerPid(), undefined, 'Port 27084 is in use')
-  }
-  const collectionState = join(profile, 'CollectionService')
-  // 沿用取数 smoke_test.py 的离线配置契约，启动真实发行服务。
-  const configIni =
-    '[remote_logging]\nenabled=false\n[audit_database]\nenabled=false\n'
-  const envFile = 'POSTGRES_LOOKUP_ENABLED=false\n'
-  const version = createHash('sha256')
-    .update(`${configIni}\0${envFile}`)
-    .digest('hex')
-  let collectionConfigRequests = 0
-  using collectionConfig = hasCollectionService
-    ? Bun.serve({
-        hostname: '127.0.0.1',
-        port: 0,
-        fetch: (request) => {
-          if (
-            request.method !== 'POST' ||
-            new URL(request.url).pathname !== '/config'
-          )
-            return new Response(null, { status: 404 })
-          collectionConfigRequests++
-          return Response.json({
-            code: 200,
-            data: { config_ini: configIni, env_file: envFile, version },
-          })
-        },
-      })
-    : undefined
-
-  function verifyNoCollectionService() {
-    assert.equal(
-      existsSync(collectionState),
-      false,
-      'Old service created state or logs',
-    )
-    assert.equal(
-      collectionListenerPid(),
-      undefined,
-      'Old service opened port 27084',
-    )
-  }
-
-  async function verifyCollectionReady(evaluate: EvaluateExtension) {
-    return waitFor(async () => {
-      const { value, error } = await readCollectionServicePreference(evaluate)
-      assert.equal(error, null)
-      if (value?.state === 'failed' || value?.state === 'port_conflict')
-        assert.fail(
-          `Legacy collection service reported ${value.state}: ${value.error}`,
-        )
-      if (value?.state !== 'ready') return
-      const pid = value.pid
-      assert(pid && Number.isSafeInteger(pid) && pid > 0)
-      assert.equal(collectionListenerPid(), pid)
-      assert(process.kill(pid, 0), 'Legacy collection process must exist')
-      assert(existsSync(join(collectionState, 'logs', 'bootstrap.log')))
-      return pid
-    }, 120_000)
-  }
-
   async function readLegacyEndpointPrefs() {
     const state = (await localState.json()).browseros?.server
     return Object.fromEntries(
@@ -4468,15 +4226,7 @@ export async function verifyStartupProfileChromium({
       ],
       {
         cwd: dirname(resolve(executable)),
-        env: {
-          ...env,
-          ...(collectionConfig && {
-            UNIFIED_CONFIG_SERVICE_URL: new URL('/config', collectionConfig.url)
-              .href,
-            UNIFIED_CONFIG_SERVICE_TIMEOUT_SECONDS: '2',
-            UNIFIED_CONFIG_SERVICE_MAX_ATTEMPTS: '1',
-          }),
-        },
+        env,
         stderr: Bun.file(logPath),
         stdout: 'ignore',
         windowsHide: true,
@@ -4567,14 +4317,10 @@ export async function verifyStartupProfileChromium({
         {
           principal: { profileId, subjectId: `local:${profileId}` },
           ...(previous && { previous }),
-          temporaryCredentialsProbe: first && temporaryCredentialsProbe,
-          collectionServiceProbe: first && collectionServiceProbe,
         },
       )
-      if (first && collectionServiceProbe) verifyNoCollectionService()
       await closeChromium(child, profile)
       assert.equal(child.exitCode, 0)
-      if (first && collectionServiceProbe) verifyNoCollectionService()
       await verifyNativeExit(await log(), pid, path, client, undefined, 0)
       return { hostEpoch, profileId, previous: client.startupEvidence }
     } catch (error) {
@@ -4620,7 +4366,6 @@ export async function verifyStartupProfileChromium({
   // 启动失败和传统模式共用同一份预置旧配置及已安装的签名页。
   async function verifyEndpointStartup(mode: 'native' | 'legacy') {
     const missingHost = join(directory, 'Missing Harness Host.exe')
-    let collectionPid: number | undefined
     const { child, log } = await launch(
       selected,
       `endpoints-${mode}`,
@@ -4652,23 +4397,9 @@ export async function verifyStartupProfileChromium({
         await probe.waitForExtension(page)
         const evaluate: EvaluateExtension = (expression, timeout, gesture) =>
           probe.evaluate(page, expression, timeout, gesture)
-        if (collectionServiceProbe) {
-          if (mode === 'native') {
-            await verifyNativeCollectionPreference(evaluate)
-            verifyNoCollectionService()
-          } else {
-            collectionPid = await verifyCollectionReady(evaluate)
-          }
-        }
         await verifyLegacyEndpointPreferences(evaluate, mode)
         await verifyLegacyBrowserCommands(profile, evaluate, mode, page.id)
         await verifyLegacyTargetInfo(profile, evaluate, mode)
-        await verifyLegacyTemporaryCredentials(
-          profile,
-          evaluate,
-          mode,
-          temporaryCredentialsProbe,
-        )
         if (mode === 'legacy') {
           const socket = await openBrowserDevToolsSocket(profile)
           try {
@@ -4690,15 +4421,6 @@ export async function verifyStartupProfileChromium({
       await closeChromium(child, profile)
       assert.equal(child.exitCode, 0)
       assert.doesNotMatch(await log(), /Harness Native Host ready/)
-      if (collectionServiceProbe && mode === 'native')
-        verifyNoCollectionService()
-      const stoppedCollectionPid = collectionPid
-      if (stoppedCollectionPid !== undefined) {
-        assert.equal(collectionListenerPid(), undefined)
-        assert.throws(() => process.kill(stoppedCollectionPid, 0), {
-          code: 'ESRCH',
-        })
-      }
     } catch (error) {
       console.error((await log()).split('\n').slice(-35).join('\n'))
       throw error
@@ -4708,13 +4430,6 @@ export async function verifyStartupProfileChromium({
   }
 
   const seededData = await seedProfileData()
-  const seededCollectionConfigRequests = collectionConfigRequests
-  if (collectionServiceProbe) {
-    // 原传统启动用于预置书签历史，隔离它的旧服务产物再检查 Native。
-    if (existsSync(collectionState))
-      await rename(collectionState, join(directory, 'collection-seed'))
-    verifyNoCollectionService()
-  }
   const historyPath = join(profile, selected, 'History')
   const historyBefore = readPersistedFixtureVisits(historyPath, legacyVisitUrl)
   const lastVisit = historyBefore[0]
@@ -4756,16 +4471,12 @@ export async function verifyStartupProfileChromium({
   await verifyPrivateStartup('--guest', 'Profile 5')
   assert.deepEqual(await readLegacyEndpointPrefs(), legacyEndpointPrefs)
   await verifyEndpointStartup('native')
-  if (collectionServiceProbe)
-    assert.equal(collectionConfigRequests, seededCollectionConfigRequests)
   assert.deepEqual(await readLegacyEndpointPrefs(), legacyEndpointPrefs)
   assert.deepEqual(
     readPersistedFixtureVisits(historyPath, legacyVisitUrl),
     historyBefore,
   )
   await verifyEndpointStartup('legacy')
-  if (collectionServiceProbe)
-    assert(collectionConfigRequests > seededCollectionConfigRequests)
   assert.deepEqual(readPersistedFixtureVisits(historyPath, legacyVisitUrl), [])
   assert.equal(
     (await readLegacyEndpointPrefs()).proxy_port,
@@ -4804,15 +4515,7 @@ export async function verifyStartupProfileChromium({
   )
   if (pythonDomainProbe)
     console.log(
-      'Chromium Python domain PASS: seven methods unavailable at Native ready and failed startup, legacy handler answers on the same build',
-    )
-  if (temporaryCredentialsProbe)
-    console.log(
-      'Chromium temporary credentials PASS: six signed extension methods rejected at Native ready and failed startup, legacy credential lifecycle verified on the same build',
-    )
-  if (collectionServiceProbe)
-    console.log(
-      'Chromium collection service PASS: no Native state or listener at ready and failed startup, signed preference denied, legacy launch and reaping verified',
+      'Chromium Python domain PASS: all three methods unavailable at Native ready and failed startup, legacy handler answers on the same build',
     )
 }
 

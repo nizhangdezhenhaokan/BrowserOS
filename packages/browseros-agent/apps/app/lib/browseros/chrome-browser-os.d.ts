@@ -17,39 +17,6 @@ declare namespace chrome.browserOS {
       connection?: import('@browseros/harness-protocol/native/client-connection').NativeClientConnection,
     ) => void,
   ): void
-  interface TemporaryCredentialRequest {
-    requestId: string
-    conversationId: string
-    skillId: string
-    serviceName: string
-  }
-  function getTemporaryCredentialContext(
-    callback: (contextId: string) => void,
-  ): void
-  function getTemporaryCredentialRequest(
-    conversationId: string,
-    callback: (request?: TemporaryCredentialRequest) => void,
-  ): void
-  function submitTemporaryCredentials(
-    requestId: string,
-    account: string,
-    password: string,
-    callback: (accepted: boolean) => void,
-  ): void
-  function provideTemporaryCredentials(
-    skillId: string,
-    account: string,
-    password: string,
-    callback: (accepted: boolean) => void,
-  ): void
-  function cancelTemporaryCredentialRequest(
-    requestId: string,
-    callback: (accepted: boolean) => void,
-  ): void
-  function clearTemporaryCredentials(
-    conversationId: string,
-    callback: (accepted: boolean) => void,
-  ): void
   interface PrefObject {
     key: string
     type: string

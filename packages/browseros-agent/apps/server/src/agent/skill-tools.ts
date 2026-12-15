@@ -2,10 +2,6 @@ import { dirname } from 'node:path'
 import { type ToolSet, tool } from 'ai'
 import { z } from 'zod/v4'
 import { readSkill } from '../lib/skills/registry'
-import {
-  createRequestCredentialsTool,
-  type SkillCredentialContext,
-} from '../tools/python/request-credentials'
 import { createRunPythonTool, type PythonCdp } from '../tools/python/run-python'
 
 export function buildSkillToolSet(
@@ -13,7 +9,7 @@ export function buildSkillToolSet(
   options: {
     pythonCdp?: PythonCdp
     readOnly?: boolean
-  } & SkillCredentialContext = {},
+  } = {},
 ): ToolSet {
   const enabledSkillIds = new Set(
     skills.filter((skill) => skill.enabled).map((skill) => skill.id),
@@ -44,18 +40,7 @@ export function buildSkillToolSet(
       cdp: options.pythonCdp,
       enabledSkillIds,
       loadedSkillIds,
-      conversationId: options.conversationId,
-      credentialContextRef: options.credentialContextRef,
     })
-    if (enabledSkillIds.has('trigger-finance-audit'))
-      tools.request_credentials = createRequestCredentialsTool({
-        cdp: options.pythonCdp,
-        enabledSkillIds,
-        loadedSkillIds,
-        conversationId: options.conversationId,
-        credentialContextRef: options.credentialContextRef,
-        isScheduledTask: options.isScheduledTask,
-      })
   }
   return tools
 }

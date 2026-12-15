@@ -155,8 +155,8 @@ describe('schedule creation from chat', () => {
                 toolName: 'run_python',
                 toolCallId: 'chatcmpl-tool-b6d340114569d50e',
                 input: JSON.stringify({
-                  skill_id: 'trigger-finance-audit',
-                  script_path: 'scripts/trigger.py',
+                  skill_id: 'report-summary',
+                  script_path: 'scripts/summary.py',
                 }),
               }
             : step === 2
@@ -165,8 +165,8 @@ describe('schedule creation from chat', () => {
                   toolCallId: 'create-1',
                   input: JSON.stringify({
                     ...input,
-                    query: '执行会计处取数',
-                    suggestedName: '会计处定时取数',
+                    query: '汇总报表',
+                    suggestedName: '定时报表汇总',
                   }),
                 }
               : undefined
@@ -213,7 +213,6 @@ describe('schedule creation from chat', () => {
               stdoutTruncated: false,
               standardOutput: JSON.stringify({
                 success: true,
-                request_id: 'accepted-1',
                 processed: 0,
                 results: [],
               }),
@@ -222,7 +221,7 @@ describe('schedule creation from chat', () => {
         }),
       },
     })
-    const pending = agent.generate({ prompt: '每天早上9点执行会计处取数' })
+    const pending = agent.generate({ prompt: '每天早上9点汇总报表' })
     await started.promise
     expect(await store.list()).toEqual([])
     expect(events).toEqual(['test'])
@@ -422,7 +421,7 @@ describe('schedule cancellation from chat', () => {
     const job = await store.upsert({
       id: 'job-1',
       name: '会计处取数',
-      query: '执行会计处取数',
+      query: '汇总报表',
       scheduleType: 'daily',
       scheduleTime: '09:00',
     })

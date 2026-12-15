@@ -3,7 +3,10 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ProductHuntBanner } from '@/components/promo/ProductHuntBanner'
 import { Feature } from '@/lib/browseros/capabilities'
-import { prepareFinanceMessage } from '@/lib/browseros/inline-finance-credentials'
+import {
+  containsRetiredFinanceCredentials,
+  retiredFinanceCredentialsNotice,
+} from '@/lib/browseros/inline-finance-credentials'
 import { createBrowserOSAction } from '@/lib/chat-actions/types'
 import { openSidePanelWithSearch } from '@/lib/messaging/sidepanel/openSidepanelWithSearch'
 import { useCapabilities } from '@/modules/browseros/capabilities.hooks'
@@ -50,13 +53,11 @@ export const AgentCommandHome: FC = () => {
         entry.id === selectedProvider.id,
     )
     if (!target) return
-    try {
-      if (target.kind === 'llm')
-        input = { ...input, text: await prepareFinanceMessage(input.text) }
-    } catch {
-      toast.error(
-        '无法安全接收登录凭据，请更新浏览器，或仅发送取数指令后通过专用表单输入。',
-      )
+    if (
+      target.kind === 'llm' &&
+      containsRetiredFinanceCredentials(input.text)
+    ) {
+      toast.error(retiredFinanceCredentialsNotice)
       return
     }
     await selectChatTarget(target)

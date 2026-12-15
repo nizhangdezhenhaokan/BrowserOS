@@ -41,7 +41,7 @@ import { isPortInUseError } from './lib/port-binding'
 import { removeRetiredAutoConfiguredProvider } from './lib/providers/retired-provider-cleanup'
 import {
   configureSkillsDirectory,
-  installBundledSkills,
+  ensureSkillsDirectory,
 } from './lib/skills/registry'
 import { VERSION } from './version'
 
@@ -62,12 +62,12 @@ export class Application {
    */
   async start(): Promise<void> {
     // 优先将技能根目录设为安装目录下的 .skills；没有安装目录配置时，使用资源目录。
-    // 配置目录后安装内置技能；已有技能、修改、停用和删除状态保持不变。
+    // 初始化目录后按原状态发现用户安装的技能。
     const skillsDirectory = configureSkillsDirectory(
       this.config.installationDir ?? this.config.resourcesDir,
     )
     try {
-      await installBundledSkills()
+      await ensureSkillsDirectory()
       logger.info('Local skills directory ready', { skillsDirectory })
     } catch (error) {
       // 技能功能初始化失败只记录警告，让浏览器操作和聊天等其他能力继续启动。

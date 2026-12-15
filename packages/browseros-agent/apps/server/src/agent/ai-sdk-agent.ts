@@ -137,18 +137,10 @@ export class AiSdkAgent {
     private conversationId: string,
     private _toolNames: Set<string>,
     private executionLogRef: ExecutionLogRef,
-    private credentialContextRef: { current?: string },
   ) {}
 
   set executionLog(log: AgentExecutionLog) {
     this.executionLogRef.current = log
-  }
-
-  get credentialContextId(): string | undefined {
-    return this.credentialContextRef.current
-  }
-  set credentialContextId(value: string | undefined) {
-    this.credentialContextRef.current = value
   }
 
   /** Tool names registered on this agent — used to sanitize messages during session rebuilds. */
@@ -169,9 +161,6 @@ export class AiSdkAgent {
       rawModel.specificationVersion === 'v4'
 
     const executionLogRef: ExecutionLogRef = {}
-    const credentialContextRef = {
-      current: config.resolvedConfig.credentialContextId,
-    }
     // wrapLanguageModel adapts v2/v3 providers too; logging works in compiled production builds.
     let model =
       typeof rawModel === 'object'
@@ -211,7 +200,6 @@ export class AiSdkAgent {
       const reservedInternalToolNames = new Set(Object.keys(internalMcp.tools))
       reservedInternalToolNames.add('load_skill')
       reservedInternalToolNames.add('run_python')
-      reservedInternalToolNames.add('request_credentials')
       reservedInternalToolNames.add('create_schedule')
       reservedInternalToolNames.add('suggest_schedule')
       reservedInternalToolNames.add('list_schedules')
@@ -301,9 +289,6 @@ export class AiSdkAgent {
       const skillTools = buildSkillToolSet(enabledSkills, {
         pythonCdp: config.pythonCdp,
         readOnly: config.resolvedConfig.chatMode,
-        conversationId: config.resolvedConfig.conversationId,
-        credentialContextRef,
-        isScheduledTask: config.resolvedConfig.isScheduledTask,
       })
       const tools: ToolSet = {
         ...internalMcp.tools,
@@ -396,7 +381,6 @@ export class AiSdkAgent {
         config.resolvedConfig.conversationId,
         new Set(Object.keys(tools)),
         executionLogRef,
-        credentialContextRef,
       )
       clientsTransferred = true
       return result

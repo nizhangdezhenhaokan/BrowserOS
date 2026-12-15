@@ -1,9 +1,9 @@
 diff --git a/chrome/browser/extensions/api/browser_os/browser_os_api.h b/chrome/browser/extensions/api/browser_os/browser_os_api.h
 new file mode 100644
-index 0000000000..24799cba69
+index 0000000000..b2f7879c7b
 --- /dev/null
 +++ b/chrome/browser/extensions/api/browser_os/browser_os_api.h
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,193 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -33,57 +33,6 @@ index 0000000000..24799cba69
 +  void OnConnection(std::optional<base::DictValue> connection);
 +};
 +
-+class BrowserOSGetTemporaryCredentialContextFunction
-+    : public ExtensionFunction {
-+ public:
-+  DECLARE_EXTENSION_FUNCTION("browserOS.getTemporaryCredentialContext",
-+                             BROWSER_OS_GETTEMPORARYCREDENTIALCONTEXT)
-+ protected:
-+  ~BrowserOSGetTemporaryCredentialContextFunction() override = default;
-+  ResponseAction Run() override;
-+};
-+class BrowserOSGetTemporaryCredentialRequestFunction
-+    : public ExtensionFunction {
-+ public:
-+  DECLARE_EXTENSION_FUNCTION("browserOS.getTemporaryCredentialRequest",
-+                             BROWSER_OS_GETTEMPORARYCREDENTIALREQUEST)
-+ protected:
-+  ~BrowserOSGetTemporaryCredentialRequestFunction() override = default;
-+  ResponseAction Run() override;
-+};
-+class BrowserOSSubmitTemporaryCredentialsFunction : public ExtensionFunction {
-+ public:
-+  DECLARE_EXTENSION_FUNCTION("browserOS.submitTemporaryCredentials",
-+                             BROWSER_OS_SUBMITTEMPORARYCREDENTIALS)
-+ protected:
-+  ~BrowserOSSubmitTemporaryCredentialsFunction() override = default;
-+  ResponseAction Run() override;
-+};
-+class BrowserOSProvideTemporaryCredentialsFunction : public ExtensionFunction {
-+ public:
-+  DECLARE_EXTENSION_FUNCTION("browserOS.provideTemporaryCredentials",
-+                             BROWSER_OS_PROVIDETEMPORARYCREDENTIALS)
-+ protected:
-+  ~BrowserOSProvideTemporaryCredentialsFunction() override = default;
-+  ResponseAction Run() override;
-+};
-+class BrowserOSCancelTemporaryCredentialRequestFunction
-+    : public ExtensionFunction {
-+ public:
-+  DECLARE_EXTENSION_FUNCTION("browserOS.cancelTemporaryCredentialRequest",
-+                             BROWSER_OS_CANCELTEMPORARYCREDENTIALREQUEST)
-+ protected:
-+  ~BrowserOSCancelTemporaryCredentialRequestFunction() override = default;
-+  ResponseAction Run() override;
-+};
-+class BrowserOSClearTemporaryCredentialsFunction : public ExtensionFunction {
-+ public:
-+  DECLARE_EXTENSION_FUNCTION("browserOS.clearTemporaryCredentials",
-+                             BROWSER_OS_CLEARTEMPORARYCREDENTIALS)
-+ protected:
-+  ~BrowserOSClearTemporaryCredentialsFunction() override = default;
-+  ResponseAction Run() override;
-+};
 +
 +class BrowserOSChooseHarnessWorkspaceFunction
 +    : public ExtensionFunction,

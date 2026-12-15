@@ -2,18 +2,16 @@ import { randomUUID } from 'node:crypto'
 import {
   lstat,
   mkdir,
-  mkdtemp,
   readdir,
   readFile,
   rename,
-  rm,
   unlink,
   writeFile,
 } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
-import { BUNDLED_SKILLS } from './bundled'
+import { join, resolve } from 'node:path'
 
 const MAX_BYTES = 256 * 1024
+const RETIRED_SKILL = 'trigger-finance-audit'
 let skillsDirectory = resolve('.skills')
 
 export function configureSkillsDirectory(installationDir: string): string {
@@ -44,6 +42,10 @@ function validateId(id: string): void {
     throw new SkillError(
       '技能文件夹名称只能包含字母、数字、连字符和下划线（最多 100 字符）',
     )
+  }
+  // 已安装的旧内置技能停止发现和执行，升级时保留原文件。
+  if (id.toLowerCase() === RETIRED_SKILL) {
+    throw new SkillError('该技能已下线', 404)
   }
 }
 
@@ -88,42 +90,6 @@ export async function ensureSkillsDirectory(): Promise<void> {
     throw new SkillError('技能根目录不能是符号链接')
 }
 
-export async function installBundledSkills(): Promise<void> {
-  await ensureSkillsDirectory()
-  // Persistent receipts keep deleted packages deleted across server restarts.
-  const receipts = join(skillsDirectory, '.bundled')
-  await mkdir(receipts, { recursive: true })
-  const info = await lstat(receipts)
-  if (!info.isDirectory() || info.isSymbolicLink())
-    throw new SkillError('内置技能安装记录目录无效')
-
-  for (const [id, files] of Object.entries(BUNDLED_SKILLS)) {
-    const receipt = join(receipts, id)
-    if (await lstat(receipt).catch(() => null)) continue
-    const destination = join(skillsDirectory, id)
-    // Adopt existing packages without overwriting content or disabled markers.
-    if (!(await lstat(destination).catch(() => null))) {
-      const staging = await mkdtemp(join(receipts, `${id}-`))
-      try {
-        for (const [relativePath, content] of Object.entries(files)) {
-          const path = join(staging, relativePath)
-          await mkdir(dirname(path), { recursive: true })
-          await writeFile(path, content, { flag: 'wx' })
-        }
-        // Only publish complete packages to the scanner and Python runner.
-        await rename(staging, destination)
-      } finally {
-        await rm(staging, { recursive: true, force: true })
-      }
-    }
-    await writeFile(receipt, '', { flag: 'wx' }).catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code !== 'EEXIST') throw error
-      },
-    )
-  }
-}
-
 async function skillDirectory(id: string): Promise<string> {
   validateId(id)
   await ensureSkillsDirectory()
@@ -161,7 +127,11 @@ export async function scanSkills() {
   const skills: Skill[] = []
   const errors: { id: string; message: string }[] = []
   for (const entry of await readdir(skillsDirectory, { withFileTypes: true })) {
-    if (entry.name.startsWith('.')) continue
+    if (
+      entry.name.startsWith('.') ||
+      entry.name.toLowerCase() === RETIRED_SKILL
+    )
+      continue
     if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
     try {
       skills.push(await readSkill(entry.name))

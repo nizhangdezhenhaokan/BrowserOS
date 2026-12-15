@@ -590,8 +590,8 @@ Item 仓储检查（2026-11-19）新增 6 项真实 SQLite 测试，并将原 Th
 
 ## 变更记录
 
-- 2026-12-09 Windows `--temporary-credentials` 专项复用启动 Profile 夹具。使用同一含旧凭据扩展绑定的产物，检查签名扩展在 Native Host 就绪和启动失败时收到的六个错误回调，以及传统模式下合成凭据请求的实际状态。 [产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
-- 2026-12-08 Windows `--python-domain` 专项沿用启动 Profile 夹具，在同一含 Python 的产物上覆盖传统 handler 的回执、Native Host 就绪和启动失败时七个方法的 `MethodNotFound`，并回归签名网页摘要。 [产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-14 取数服务和专用临时凭据已退役。启动 Profile 夹具检查签名扩展在 Native 和传统模式中均不提供旧 API，也无法读取旧服务状态偏好。 [产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
+- 2026-12-08 Windows `--python-domain` 专项沿用启动 Profile 夹具，在同一含 Python 的产物上覆盖传统 handler 的回执、Native Host 就绪和启动失败时`Python.start`、`Python.getResult` 和 `Python.terminate` 的 `MethodNotFound`，并回归签名网页摘要。 [产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
 - 2026-12-08 Windows 启动 Profile 验收用真实签名扩展取得临时 Tab 和窗口 ID，核对 `TargetInfo` 的两个查询与三个目标事件。在 Native Host 就绪和启动失败时省略旧映射，传统模式返回同一目标的实际 ID。 [产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
 - 2026-12-08 Windows 启动 Profile 验收使用临时 Profile 的真实书签和访问记录，对照 Native Host 就绪、启动失败及传统模式下的 CDP 域注册。浏览器退出后只读比较 Chromium `History` 库中的样本，传统模式重启后回读原书签并核对两种样本可删除。Harness 会话历史和 SQLite 迁移 23 延续原契约。 [产品验收](tests/acceptance/verify-chromium-native-ipc.ts)
 - 2026-12-08 复用 SQLite 原根助手 Item 点查用于签名 Browser 摘要。验收在迁移 23 上核对正文身份、重查和无成功 AX 证据时的空结果。 [双装配联调](tests/integration/native-browser-turn-control-sqlite.test.ts) · [Windows 产品验收](tests/acceptance/verify-chromium-native-ipc.ts)

@@ -1,22 +1,23 @@
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
+index a32949ed04..81928c278e 100644
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
-@@ -10,6 +10,11 @@
+@@ -10,6 +10,10 @@
  #include <utility>
 
  #include "base/at_exit.h"
 +#include "chrome/browser/browseros/server/browseros_server_manager.h"
 +#if BUILDFLAG(IS_WIN)
-+#include "chrome/browser/browseros/collection/collection_service_manager.h"
 +#include "chrome/browser/prefs/incognito_mode_prefs.h"
 +#endif
  #include "base/base_switches.h"
  #include "base/check.h"
  #include "base/command_line.h"
-@@ -1297,6 +1302,43 @@
+@@ -1296,6 +1300,43 @@ int ChromeBrowserMainParts::PreCreateThreadsImpl() {
+   }
  #endif
 
- #if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC)
 +  // Install iCloud Passwords native messaging host manifest.
 +  //
 +  // Why this runs on every startup (not just first run):
@@ -53,11 +54,10 @@ diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_brows
 +  }
 +#endif  // BUILDFLAG(IS_MAC)
 +
-+#if BUILDFLAG(IS_MAC)
+ #if BUILDFLAG(IS_MAC)
  #if defined(ARCH_CPU_X86_64)
    // The use of Rosetta to run the x64 version of Chromium on Arm is neither
-   // tested nor maintained, and there are reports of it crashing in weird ways
-@@ -1894,6 +1936,31 @@
+@@ -1894,6 +1935,24 @@ int ChromeBrowserMainParts::PreMainMessageLoopRunImpl() {
      g_browser_process->CreateDevToolsAutoOpener();
    }
 
@@ -79,28 +79,16 @@ diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_brows
 +  }
 +#endif
 +  browseros::BrowserOSServerManager::GetInstance()->Start(harness_startup_profile);
-+#if BUILDFLAG(IS_WIN)
-+  // Native 模式即使 Host 启动失败，也不启动旧取数服务。
-+  if (!browseros::BrowserOSServerManager::UsesNativeHostMode()) {
-+    browseros::CollectionServiceManager::GetInstance()->Start();
-+  }
-+#endif
-+
    // Needs to be done before PostProfileInit, since the SODA Installer setup is
    // called inside PostProfileInit and depends on it.
    if (!base::CommandLine::ForCurrentProcess()->HasSwitch(
-@@ -2192,6 +2259,16 @@
+@@ -2192,6 +2251,11 @@ void ChromeBrowserMainParts::PostMainMessageLoopRun() {
      chrome_extra_part->PostMainMessageLoopRun();
    }
 
 +
 +  // BrowserOS: Stop the BrowserOS server during shutdown
 +  LOG(INFO) << "browseros: Stopping BrowserOS server process";
-+#if BUILDFLAG(IS_WIN)
-+  if (!browseros::BrowserOSServerManager::UsesNativeHostMode()) {
-+    browseros::CollectionServiceManager::GetInstance()->Shutdown();
-+  }
-+#endif
 +  browseros::BrowserOSServerManager::GetInstance()->Shutdown();
 +
    TranslateService::Shutdown();

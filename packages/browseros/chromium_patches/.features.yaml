@@ -21,7 +21,6 @@ features:
       - chrome/browser/browseros/onboarding/resources/
       - chrome/browser/resources/new_tab_page/icons/gensideai_logo.png
       - chrome/installer/python_runtime/resources/
-      - chrome/installer/collection_service/resources/
       - chrome/enterprise_companion/branding.gni
       - chrome/updater/branding.gni
 
@@ -214,12 +213,6 @@ features:
       - chrome/browser/devtools/protocol/python_handler.h
       - chrome/browser/devtools/protocol/python_handler_unittest.cc
 
-  collection-service:
-    description: "feat: browser-owned collection service lifecycle"
-    files:
-      - chrome/browser/browseros/collection/
-      - chrome/installer/collection_service/BUILD.gn
-
   server:
     description: "feat: browseros server"
     files:
@@ -273,7 +266,6 @@ features:
       - chrome/common/extensions/permissions/chrome_api_permissions.cc
       - extensions/browser/BUILD.gn
       - extensions/browser/extension_function_histogram_value.h
-      - extensions/browser/api_activity_monitor.cc
       - extensions/common/mojom/api_permission_id.mojom
       - tools/metrics/histograms/metadata/extensions/enums.xml
       - tools/metrics/histograms/metadata/toasts/enums.xml

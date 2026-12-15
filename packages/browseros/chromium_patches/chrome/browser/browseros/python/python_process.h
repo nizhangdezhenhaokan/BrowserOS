@@ -1,8 +1,9 @@
 diff --git a/chrome/browser/browseros/python/python_process.h b/chrome/browser/browseros/python/python_process.h
 new file mode 100644
+index 0000000000..080b626128
 --- /dev/null
 +++ b/chrome/browser/browseros/python/python_process.h
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,111 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -12,8 +13,6 @@ new file mode 100644
 +
 +#include <stddef.h>
 +
-+#include <atomic>
-+#include <memory>
 +#include <optional>
 +#include <string>
 +#include <vector>
@@ -46,11 +45,6 @@ new file mode 100644
 +  base::FilePath script_path;
 +  // UTF-8 arguments, passed individually without invoking a shell.
 +  std::vector<std::string> arguments;
-+  // Native-only secret payload. Never exposed as protocol/model arguments.
-+  std::string standard_input;
-+  std::vector<std::string> sensitive_values;
-+  std::shared_ptr<std::atomic_bool> credentials_revoked;
-+  std::string expected_script_sha256;
 +  // Empty means the script's directory; otherwise must be an absolute
 +  // directory.
 +  base::FilePath working_directory;
@@ -99,8 +93,8 @@ new file mode 100644
 +
 +  // Returns false if busy, callback is empty, or task posting fails. No
 +  // callback is run on rejection. Accepted calls finish asynchronously on this
-+  // sequence, including validation and launch failures. Native callers may
-+  // provide a bounded stdin payload; stdin is closed after that payload.
++  // sequence, including validation and launch failures. Scripts see EOF on
++  // stdin.
 +  bool Start(PythonProcessOptions options, CompletionCallback callback);
 +  bool IsRunning() const;
 +  // Nonblocking; also cancels an invocation that has not launched yet.
@@ -110,8 +104,6 @@ new file mode 100644
 +  struct State;
 +  static PythonProcessResult Run(PythonProcessOptions options,
 +                                 scoped_refptr<State> state);
-+  static PythonProcessResult RunImpl(PythonProcessOptions& options,
-+                                     scoped_refptr<State> state);
 +  void OnComplete(PythonProcessResult result);
 +
 +  SEQUENCE_CHECKER(sequence_checker_);

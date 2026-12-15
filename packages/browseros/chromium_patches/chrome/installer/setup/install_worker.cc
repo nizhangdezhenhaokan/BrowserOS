@@ -1,8 +1,8 @@
 diff --git a/chrome/installer/setup/install_worker.cc b/chrome/installer/setup/install_worker.cc
+index 59679ed..02eef26 100644
 --- a/chrome/installer/setup/install_worker.cc
 +++ b/chrome/installer/setup/install_worker.cc
-@@ -305,5 +305,44 @@
-       WorkItem::MoveTreeOptions{.check_for_duplicates = check_for_duplicates,
+@@ -306,4 +306,34 @@ void AddChromeWorkItems(const InstallParams& install_params,
                                  .lenient_deletion = true});
 
 +  // GensideAI ships Python beside the executable, outside the version dir.
@@ -33,15 +33,6 @@ diff --git a/chrome/installer/setup/install_worker.cc b/chrome/installer/setup/i
 +    install_list->AddCopyTreeWorkItem(
 +        src_path.Append(installer::kChromeExe),
 +        target_path.AppendASCII("GensideAI.exe"), temp_path);
-+  }
-+
-+  const base::FilePath collection_service =
-+      src_path.AppendASCII("CollectionService");
-+  if (base::DirectoryExists(collection_service)) {
-+    install_list->AddMoveTreeWorkItem(
-+        collection_service, target_path.AppendASCII("CollectionService"),
-+        temp_path, WorkItem::MoveTreeOptions{.check_for_duplicates = true,
-+                                            .lenient_deletion = true});
 +  }
 +
    // Copy installer in install directory.

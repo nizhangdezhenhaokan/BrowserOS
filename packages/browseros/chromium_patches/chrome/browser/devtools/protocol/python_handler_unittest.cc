@@ -1,8 +1,9 @@
 diff --git a/chrome/browser/devtools/protocol/python_handler_unittest.cc b/chrome/browser/devtools/protocol/python_handler_unittest.cc
 new file mode 100644
+index 0000000..1dc1148
 --- /dev/null
 +++ b/chrome/browser/devtools/protocol/python_handler_unittest.cc
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,193 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -22,8 +23,6 @@ new file mode 100644
 +#include "base/test/scoped_path_override.h"
 +#include "base/test/task_environment.h"
 +#include "base/timer/timer.h"
-+#include "base/uuid.h"
-+#include "chrome/browser/browseros/core/temporary_credentials.h"
 +#include "testing/gtest/include/gtest/gtest.h"
 +
 +namespace {
@@ -103,40 +102,6 @@ new file mode 100644
 +  EXPECT_TRUE(handler_->Terminate("first").IsSuccess());
 +}
 +
-+TEST_F(PythonHandlerTest, ScheduledCredentialLookupNeverPromptsAndReusesOwner) {
-+  auto& credentials = browseros::TemporaryCredentials::Get();
-+  int owner = 0;
-+  const auto context = credentials.ContextForOwner(&owner);
-+  const auto conversation = base::Uuid::GenerateRandomV4().AsLowercaseString();
-+  const auto scheduled = base::Uuid::GenerateRandomV4().AsLowercaseString();
-+  const std::string skill = "trigger-finance-audit";
-+  std::string request_id, status;
-+  std::optional<std::string> credential_ref;
-+  ASSERT_TRUE(handler_
-+                  ->RequestCredentials(context, scheduled, skill, false, true,
-+                                       &request_id, &status, &credential_ref)
-+                  .IsSuccess());
-+  EXPECT_EQ(status, "expired");
-+  EXPECT_FALSE(credentials.PendingForOwner(&owner, scheduled));
-+  auto pending = credentials.Request(context, conversation, skill);
-+  ASSERT_TRUE(pending);
-+  ASSERT_TRUE(
-+      credentials.Submit(&owner, pending->request_id, "account", "password"));
-+  ASSERT_TRUE(handler_
-+                  ->RequestCredentials(context, scheduled, skill, false, true,
-+                                       &request_id, &status, &credential_ref)
-+                  .IsSuccess());
-+  EXPECT_EQ(status, "ready");
-+  ASSERT_TRUE(credential_ref);
-+  EXPECT_TRUE(credentials.PrepareInput(context, scheduled, *credential_ref,
-+                                       skill, R"({"scenario":"finance"})"));
-+  credentials.ClearOwner(&owner);
-+  EXPECT_TRUE(handler_
-+                  ->RequestCredentials(context, scheduled, skill, false, true,
-+                                       &request_id, &status, &credential_ref)
-+                  .IsError());
-+}
-+
 +TEST_F(PythonHandlerTest, ReportsMissingInterpreterWithoutHostFallback) {
 +  ASSERT_TRUE(base::WriteFile(script_, "print('must not run')\n"));
 +  base::ScopedPathOverride missing(base::DIR_EXE, temp_.GetPath());
@@ -167,6 +132,20 @@ new file mode 100644
 +  ASSERT_TRUE(base::WriteFile(script_.DirName().AppendASCII(".disabled"), ""));
 +  ASSERT_TRUE(Start("disabled").IsSuccess());
 +  auto result = Wait("disabled");
++  ASSERT_TRUE(result);
++  EXPECT_EQ(result->GetStatus(), "invalid_options");
++  EXPECT_FALSE(result->HasExitCode());
++}
++
++TEST_F(PythonHandlerTest, RejectsRetiredSkillsEvenForRawProtocolCalls) {
++  const auto root =
++      script_.DirName().DirName().AppendASCII("Trigger-Finance-Audit");
++  ASSERT_TRUE(base::CreateDirectory(root));
++  ASSERT_TRUE(base::WriteFile(root.AppendASCII("SKILL.md"), "retired"));
++  script_ = root.AppendASCII("main.py");
++  ASSERT_TRUE(base::WriteFile(script_, "print('must not run')\n"));
++  ASSERT_TRUE(Start("retired").IsSuccess());
++  auto result = Wait("retired");
 +  ASSERT_TRUE(result);
 +  EXPECT_EQ(result->GetStatus(), "invalid_options");
 +  EXPECT_FALSE(result->HasExitCode());

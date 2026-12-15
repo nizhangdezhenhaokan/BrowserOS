@@ -1,9 +1,9 @@
 diff --git a/chrome/common/extensions/api/browser_os.idl b/chrome/common/extensions/api/browser_os.idl
 new file mode 100644
-index 0000000000..a5522529d3
+index 0000000000..20c156961d
 --- /dev/null
 +++ b/chrome/common/extensions/api/browser_os.idl
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,174 @@
 +// Copyright 2024 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -71,14 +71,6 @@ index 0000000000..a5522529d3
 +  // Callback for showInfoBar.
 +  callback ShowInfoBarCallback = void(boolean shown);
 +
-+  dictionary TemporaryCredentialRequest {
-+    DOMString requestId;
-+    DOMString conversationId;
-+    DOMString skillId;
-+    DOMString serviceName;
-+  };
-+  callback TemporaryCredentialRequestCallback = void(optional TemporaryCredentialRequest request);
-+
 +  dictionary HarnessConnection {
 +    long port;
 +    DOMString hostEpoch;
@@ -107,13 +99,6 @@ index 0000000000..a5522529d3
 +    // Obtains one short-lived WebSocket connection ticket from the current Host.
 +    static void getHarnessConnection(HarnessConnectionCallback callback);
 +
-+    // Volatile credential channel; account/password are never returned.
-+    static void getTemporaryCredentialContext(GetVersionNumberCallback callback);
-+    static void getTemporaryCredentialRequest(DOMString conversationId, TemporaryCredentialRequestCallback callback);
-+    static void submitTemporaryCredentials(DOMString requestId, DOMString account, DOMString password, SetPrefCallback callback);
-+    static void provideTemporaryCredentials(DOMString skillId, DOMString account, DOMString password, SetPrefCallback callback);
-+    static void cancelTemporaryCredentialRequest(DOMString requestId, SetPrefCallback callback);
-+    static void clearTemporaryCredentials(DOMString conversationId, SetPrefCallback callback);
 +    // Opens a folder chooser and returns an opaque grant for the bound Host.
 +    static void chooseHarnessWorkspace(HarnessWorkspaceCallback callback);
 +    static void revokeHarnessWorkspace(

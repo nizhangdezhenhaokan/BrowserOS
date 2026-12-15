@@ -21,7 +21,6 @@ import { IncognitoNotice } from './IncognitoNotice'
  */
 export const Chat = () => {
   const {
-    conversationId,
     mode,
     messages,
     sendMessage,
@@ -146,7 +145,6 @@ export const Chat = () => {
       {isIncognito && <IncognitoNotice />}
 
       <ChatFooter
-        conversationId={conversationId}
         className="finance-sidebar-footer"
         mode={mode}
         input={input}

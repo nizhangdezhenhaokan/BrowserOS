@@ -1,7 +1,8 @@
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
+index 973a46b2a3..7c2b76c603 100644
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -15,7 +15,9 @@
+@@ -15,7 +15,9 @@ import("//build/config/win/console_app.gni")
  import("//build/config/win/manifest.gni")
  import("//build/private_code_test/private_code_test.gni")
  import("//build/toolchain/toolchain.gni")
@@ -11,7 +12,7 @@ diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
  import("//chrome/chrome_paks.gni")
  import("//chrome/common/features.gni")
  import("//chrome/process_version_rc_template.gni")
-@@ -371,11 +373,20 @@
+@@ -371,12 +373,20 @@ if (!is_android && !is_mac) {
      }
 
      data_deps += [
@@ -22,17 +23,17 @@ diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
        "//components/privacy_sandbox/privacy_sandbox_attestations/preload:component",
        "//third_party/widevine/cdm",
      ]
-+
+
 +    if (is_win && current_cpu == "x64" && browseros_product_browseros) {
 +      data_deps += [
-+        "//chrome/installer/collection_service",
 +        "//chrome/installer/python_runtime",
 +      ]
 +    }
-
++
      if (is_linux) {
        sources += [
-@@ -524,6 +535,7 @@
+         "app/chrome_main_linux.cc",
+@@ -524,6 +534,7 @@ if (is_win) {
        "CHROMIUM_BUNDLE_ID=$chrome_mac_bundle_id",
        "CHROMIUM_SHORT_NAME=$chrome_product_short_name",
        "CHROMIUM_CREATOR=$chrome_mac_creator_code",
@@ -40,7 +41,7 @@ diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
      ]
 
      sources = [ "app/chrome_exe_main_mac.cc" ]
-@@ -536,6 +548,7 @@
+@@ -536,6 +547,7 @@ if (is_win) {
        ":chrome_versioned_bundle_data",
        "//base/allocator:early_zone_registration_apple",
        "//build:branding_buildflags",
@@ -48,7 +49,7 @@ diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
        "//chrome/common:buildflags",
        "//chrome/common:version_header",
      ]
-@@ -1219,11 +1232,19 @@
+@@ -1219,12 +1231,20 @@ if (is_win) {
        "//components/privacy_sandbox/privacy_sandbox_attestations/preload:component_bundle",
      ]
 
@@ -59,12 +60,13 @@ diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
      }
 
      bundle_deps += [ ":vulkan_loader_binaries" ]
-+
+
 +    if (enable_sparkle) {
 +      bundle_deps += [ "//third_party/sparkle:sparkle_framework_bundle" ]
 +      configs += [ "//third_party/sparkle:sparkle_link_framework" ]
 +      framework_contents += [ "Frameworks" ]
 +    }
-
++
      configs += [ ":chrome_dll_symbol_order" ]
      if (!is_component_build && !using_sanitizer) {
+       configs += [ ":chrome_dll_symbol_exports" ]

@@ -12,12 +12,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildSystemPrompt } from '../../src/agent/prompt'
 import { createSkillsRoutes } from '../../src/api/routes/skills'
-import { BUNDLED_SKILLS } from '../../src/lib/skills/bundled'
 import {
   configureSkillsDirectory,
   deleteSkill,
   ensureSkillsDirectory,
-  installBundledSkills,
   readSkill,
   saveNewSkill,
   saveSkill,
@@ -140,77 +138,23 @@ describe('local skill registry', () => {
   })
 })
 
-describe('bundled skills', () => {
-  it('installs complete enabled packages and registers them for the agent', async () => {
-    await installBundledSkills()
+describe('retired built-in skill', () => {
+  it('excludes a previously installed package without changing its files', async () => {
+    const legacy = join(directory, '.skills/trigger-finance-audit')
+    await mkdir(legacy, { recursive: true })
+    await writeFile(join(legacy, 'SKILL.md'), content)
+    await saveSkill('custom-skill', content, true)
+
     const catalog = await scanSkills()
     expect(catalog.errors).toEqual([])
-    expect(catalog.skills.map((skill) => skill.id)).toEqual([
-      'trigger-finance-audit',
-    ])
-    expect(catalog.skills.every((skill) => skill.enabled)).toBe(true)
-    expect(buildSystemPrompt({ skills: catalog.skills })).toContain(
-      '<id>trigger-finance-audit</id>',
-    )
-    for (const [id, files] of Object.entries(BUNDLED_SKILLS)) {
-      for (const [path, expected] of Object.entries(files)) {
-        expect(
-          await readFile(join(directory, '.skills', id, path), 'utf8'),
-        ).toBe(expected)
-      }
-    }
-    // Native credential injection checks script bytes, including line endings.
-    expect(
-      await readFile(
-        join(directory, '.skills/trigger-finance-audit/scripts/trigger.py'),
-      ),
-    ).toEqual(
-      await readFile(
-        new URL(
-          '../../../../resources/skills/trigger-finance-audit/scripts/trigger.py',
-          import.meta.url,
-        ),
-      ),
-    )
-  })
-
-  it('preserves existing packages, edits and disabled state on startup', async () => {
-    await saveSkill('custom-skill', content, true)
-    await setSkillEnabled('custom-skill', false)
-    await installBundledSkills()
-    expect((await readSkill('custom-skill')).content).toBe(content)
-    expect((await readSkill('custom-skill')).enabled).toBe(false)
-    await saveSkill('trigger-finance-audit', content)
-    await installBundledSkills()
-    expect((await readSkill('trigger-finance-audit')).content).toBe(content)
-    expect(await readdir(join(directory, '.skills/custom-skill'))).toEqual([
-      '.disabled',
-      'SKILL.md',
-    ])
-  })
-
-  it('keeps deletions across restarts and installs missing bundled skills independently', async () => {
-    // An existing receipt must not prevent a later bundle addition from installing.
-    await mkdir(join(directory, '.skills/.bundled'), { recursive: true })
-    await writeFile(join(directory, '.skills/.bundled/retired-skill'), '')
-    await installBundledSkills()
-    expect((await scanSkills()).skills.map((skill) => skill.id)).toEqual([
-      'trigger-finance-audit',
-    ])
-    await deleteSkill('trigger-finance-audit')
-    configureSkillsDirectory(directory)
-    await installBundledSkills()
-    expect((await scanSkills()).skills).toEqual([])
-    expect((await scanSkills()).errors).toEqual([])
-  })
-
-  it('rejects a linked receipt directory before writing outside the skill root', async () => {
-    await ensureSkillsDirectory()
-    const outside = join(directory, 'outside')
-    await mkdir(outside)
-    await symlink(outside, join(directory, '.skills/.bundled'), 'junction')
-    await expect(installBundledSkills()).rejects.toThrow('安装记录目录无效')
-    expect(await readdir(outside)).toEqual([])
+    expect(catalog.skills.map(({ id }) => id)).toEqual(['custom-skill'])
+    await expect(readSkill('trigger-finance-audit')).rejects.toMatchObject({
+      status: 404,
+    })
+    await expect(readSkill('TRIGGER-FINANCE-AUDIT')).rejects.toMatchObject({
+      status: 404,
+    })
+    expect(await readFile(join(legacy, 'SKILL.md'), 'utf8')).toBe(content)
   })
 })
 

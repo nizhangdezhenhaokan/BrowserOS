@@ -11,9 +11,11 @@ import {
   conversationPanelViewsStorage,
 } from '@/lib/browseros/conversationPanelStorage'
 import { isIncognitoWindow } from '@/lib/browseros/incognito'
-import { prepareFinanceMessage } from '@/lib/browseros/inline-finance-credentials'
+import {
+  containsRetiredFinanceCredentials,
+  retiredFinanceCredentialsNotice,
+} from '@/lib/browseros/inline-finance-credentials'
 import { resolvePanelTabId } from '@/lib/browseros/panelTab'
-import { getTemporaryCredentialContext } from '@/lib/browseros/temporary-credentials'
 import type { ChatAction } from '@/lib/chat-actions/types'
 import {
   CONVERSATION_RESET_EVENT,
@@ -431,10 +433,6 @@ export const useChatSession = (options?: ChatSessionOptions) => {
         )
         const commonRequest = {
           conversationId: conversationIdRef.current,
-          credentialContextId:
-            target?.kind === 'acp'
-              ? undefined
-              : await getTemporaryCredentialContext(),
           mode: currentMode,
           browserContext: requestBrowserContext,
           userSystemPrompt,
@@ -848,29 +846,18 @@ export const useChatSession = (options?: ChatSessionOptions) => {
     files?: FileUIPart[]
   }) => {
     if (isRestoringConversation || restoreError) return
-    const sendingConversationId = conversationIdRef.current
-    try {
-      if (selectedChatTargetRef.current?.kind !== 'acp') {
-        const text = await prepareFinanceMessage(
-          params.text,
-          sendingConversationId,
-        )
+    if (selectedChatTargetRef.current?.kind !== 'acp') {
+      if (containsRetiredFinanceCredentials(params.text)) {
+        toast.error(retiredFinanceCredentialsNotice)
+        return
+      }
+      if (params.action?.type === 'browseros') {
         params = {
           ...params,
-          text,
-          action:
-            params.action?.type === 'browseros'
-              ? { ...params.action, message: text }
-              : params.action,
+          action: { ...params.action, message: params.text },
         }
       }
-    } catch {
-      toast.error(
-        '无法安全接收登录凭据，请更新浏览器，或仅发送取数指令后通过专用表单输入。',
-      )
-      return
     }
-    if (conversationIdRef.current !== sendingConversationId) return
     if (!agentUrlRef.current) {
       pendingMessageRef.current = params
       return
