@@ -12,6 +12,7 @@ import {
   bindAuthorizedThreadRead,
   confirmThread,
 } from './authorized-thread-read'
+import { confirmDiagnosticTarget } from './diagnostics-read'
 
 /** 继续使用诊断导出权限及原观测窗口。 */
 export function bindDiagnosticsExport(
@@ -28,7 +29,12 @@ export function bindDiagnosticsExport(
 
   const create: DiagnosticsExportQuery = async (caller, input, options) => {
     const params = DiagnosticsExportParamsSchema.parse(input)
-    const allowed = await scopedRead(caller, params, options, confirmThread)
+    const allowed = await scopedRead(
+      caller,
+      params,
+      options,
+      confirmDiagnosticTarget(params),
+    )
     if (!allowed.ok) return allowed
     const signal = options?.signal
     signal?.throwIfAborted()
@@ -45,5 +51,5 @@ export function bindDiagnosticsExport(
     (caller, threadId, signal) =>
       scopedRead(caller, { threadId }, { signal }, confirmThread),
   )
-  return { create, download }
+  return { create, download, discard: store.discard }
 }

@@ -3,6 +3,7 @@ import type {
   DriverExecutionRequest,
   DriverResult,
 } from '@browseros/harness-core-api/execution-driver'
+import type { ModelResult } from '@browseros/harness-core-api/ports/model'
 import { modelCount } from '@browseros/harness-core-api/ports/model-data'
 import type { CoreDriver } from '../core-dependencies'
 import { requireModelRunCleanup } from '../loop/model-run-supervisor'
@@ -43,6 +44,8 @@ export interface NativeLoopTurnSetup
   >
   readonly toolReferences: RunStepToolsRequest['tools']
   readonly toolLimits: RunStepToolsRequest['limits']
+  /** 单次任务只允许一次指定工具提议；结果直接交还 Host，不再交给下一轮模型。 */
+  readonly requiredSingleTool?: string
 }
 
 export interface NativeLoopPresetBinding {
@@ -145,6 +148,7 @@ function toolOutcome(
   tools: RunStepToolsResult,
   signal: AbortSignal,
   unknownIds: Set<string>,
+  singleTool: boolean,
 ): NativeResult | null {
   for (const id of tools.indeterminateInvocationIds) unknownIds.add(id)
   if (tools.status === 'stopped') {
@@ -155,7 +159,41 @@ function toolOutcome(
     if (failure.reason === 'unconfirmed') return interrupted
     return failed('native-loop-tools-stopped', '本轮工具步骤无法继续')
   }
-  return tools.status === 'cancelled' ? cancelled : null
+  if (tools.status === 'cancelled') return cancelled
+  return singleTool ? singleToolOutcome(tools, signal, unknownIds) : null
+}
+
+/** 专用入口的限制由 Host 设置，不能由模型的结束原因或文字声明满足。 */
+function matchesToolRequirement(
+  { requiredSingleTool, toolReferences }: NativeLoopTurnSetup,
+  result: Extract<ModelResult, { status: 'completed' }>,
+) {
+  if (requiredSingleTool === undefined) return true
+  const calls = result.response.content.filter(
+    (part) => part.type === 'tool-call',
+  )
+  return (
+    result.finishReason === 'tool-calls' &&
+    calls.length === 1 &&
+    calls[0]?.toolName === requiredSingleTool &&
+    toolReferences.length === 1 &&
+    toolReferences[0]?.toolName === requiredSingleTool
+  )
+}
+
+function singleToolOutcome(
+  tools: RunStepToolsResult,
+  signal: AbortSignal,
+  unknownIds: ReadonlySet<string>,
+): NativeResult {
+  if (signal.aborted) return cancelled
+  const [record] = tools.results
+  if (unknownIds.size) return interrupted
+  return tools.results.length === 1 &&
+    record?.status === 'recorded' &&
+    record.snapshot.status === 'succeeded'
+    ? completed
+    : failed('native-loop-single-tool-not-completed', '本次工具调用未成功')
 }
 
 async function runTurn(
@@ -213,6 +251,11 @@ async function runTurn(
     const { result } = model.run.report
     if (result?.status !== 'completed') return modelFailure(model)
 
+    if (!matchesToolRequirement(setup, result))
+      return failed(
+        'native-loop-single-tool-required',
+        '未获得唯一的指定工具调用',
+      )
     await progress.complete(
       result.response.content
         .flatMap((part) => (part.type === 'text' ? [part.text] : []))
@@ -237,7 +280,12 @@ async function runTurn(
         signal,
       },
     )
-    const outcome = toolOutcome(tools, signal, unknownIds)
+    const outcome = toolOutcome(
+      tools,
+      signal,
+      unknownIds,
+      setup.requiredSingleTool !== undefined,
+    )
     if (outcome) return outcome
   }
   return signal.aborted ? cancelled : limitError

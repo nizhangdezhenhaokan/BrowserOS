@@ -158,3 +158,46 @@ export function createSqliteHistoryCursor(now = () => performance.now()) {
 }
 
 export type SqliteHistoryCursor = ReturnType<typeof createSqliteHistoryCursor>
+
+/** 后台列表按入库顺序倒序。续页只向更早的持久记录移动，同毫秒新增不会串入。 */
+export function createBackgroundCursor(now = () => performance.now()) {
+  const sign = createCursorSigner()
+  return (
+    scope: SqliteAccessScope,
+    kind: 'jobs' | 'workflow',
+    agent: string,
+    cursor?: string,
+  ) => {
+    const { decode, encode } = sign(
+      [kind, agent, scope.scope, scope.threadAccess],
+      '任务游标',
+    )
+    const at = Math.floor(now())
+    let expires = at + cursorLifetimeMs
+    let before: number | null = null
+    if (cursor !== undefined) {
+      const position = decode(cursor)
+      if (
+        !Array.isArray(position) ||
+        position.length !== 2 ||
+        !Number.isSafeInteger(position[0]) ||
+        position[0] <= at ||
+        !Number.isSafeInteger(position[1]) ||
+        position[1] < 1
+      )
+        throw new Error('任务游标已失效')
+      expires = position[0]
+      before = position[1]
+    }
+    return {
+      before,
+      next: (ordinal: bigint) => {
+        const value = Number(ordinal)
+        if (!Number.isSafeInteger(value) || value < 1)
+          throw new Error('目录位置无效')
+        return encode([expires, value])
+      },
+    }
+  }
+}
+export type BackgroundCursor = ReturnType<typeof createBackgroundCursor>

@@ -1,5 +1,17 @@
 # @browseros/harness-protocol
 
+## 可信 Browser 只读提纲
+
+`plugins/settings/read` 显式传 `{browserTools:true}` 才能取得可选的 [BrowserReadSelection](src/app/browser-read.ts)。原空对象不增加提取字段。`browser/turn/start` 与 `browser/turn/admission` 允许绑定相同的 `extraction`，省略仍为网页摘要。`browser/turn/delegation/read` 仅在该用途返回 `purpose: "page_outline"`。可释放观察以 `observeResult: true` 订阅结果失效。新增 [browser/turn/outline/read](src/app/browser-turn.ts) 只认原根 `threadId`、`turnId` 与 `acceptedSeq`，返回空或版本 1 的候选、截断标志、父子水位和结算序号。候选至多 12 行，每项 128 个 Unicode 标量，文本 JSON 编码后最多 2,600 字节。
+
+## Client 插件与原专家展示绑定
+
+[展示契约](src/app/ui-contributions.ts)新增 `ui/contributions/read` 和 `ui/presentation/set`。目录 API 1，最多 6 个展示条目、2 个兼容专家，每专家至多 2 个绑定。当前固定清单为 3 项。`catalogRevision` 是本代专家发布修订，`revision` 是持久设置修订。变更与核对使用相同的严格命令类型，不接受模块地址。
+
+## 可信插件目录与 Host 启停
+
+[plugins.ts](src/app/plugins.ts) 保持 `plugins/snapshot` 的严格空参数、旧结果和工具过滤。`plugins/settings/read` 首次协商 API 1，返回至多 8 项本地声明、持久修订、Host 内发布修订、实例代与可用性。`plugins/enabled/set` 绑定原版本、作用面、配置哈希、预期修订、实例代和请求 ID。`plugins/mutation/read` 用完整原命令查回执，空值不判断失败。原 `service/catalog/changed` 仅提示重读。全局版本保持 1。
+
 GensideAI Native Harness 的公共协议模块，负责定义 Client、Host、执行内核和 Chromium 原生能力网关之间交换的命令、结果、事件和可序列化数据。
 
 本模块是 Harness 首先建设的一级模块。先明确协议，再由 `core-api` 定义进程内执行端口，随后由 `core`、领域服务、`app-server` 和 `client` 实现相应行为。实施依据见 [Native Harness 实施方案](../../../GensideAI_Native_Harness_Implementation_V1.md)第 8、15.1–15.2 和 16.1 节。
@@ -14,14 +26,43 @@ GensideAI Native Harness 的公共协议模块，负责定义 Client、Host、�
 - `src/app/initialize.ts` 已定义初始化请求、成功结果、完整响应和 initialized 确认通知；`src/app/capabilities.ts` 已定义共享能力描述及 `capabilities/read` 查询请求、结果和成功响应。
 - `src/app/health.ts` 已定义 `health/ping` 活性探测请求、结果、成功响应及校验。
 - `src/app/common.ts` 已定义公共分页游标、参数、泛型结果和业务项目 Schema 工厂。
-- `src/app/thread.ts` 已定义线程元数据、来源、快照及创建/读取/列表/恢复四种方法的类型与校验。
-- `src/app/turn.ts` 已定义执行状态、文本输入、预算限制、错误摘要、执行快照，以及启动/查询/中断三种方法的类型与校验。
+- `src/app/thread.ts` 定义线程元数据、来源、快照、创建、读取、列表、目录观察和恢复方法，以及目录变化提示。
+- `src/app/turn.ts` 已定义执行状态、文本输入、预算限制、错误摘要、执行快照，以及启动、完整查询、根会话状态读取和中断四种方法的类型与校验。
 - `src/app/approval.ts` 已定义一次性决定、待决审批数据及 `approval/respond` 的请求、提交凭据、完整 RPC 类型与校验。
 - `src/app/item.ts` 已定义七类公共展示载荷、工具/审批状态、本地委派引用及 ThreadItem 投影校验。
 - `src/app/event-stream.ts` 已定义固定窗口事件读取、当前连接订阅/取消订阅和 `thread/event` 通知的类型与校验。
-- `src/app/history.ts` 已定义 `history/read` 的固定边界 Item 历史分页、完整请求/成功响应及校验。
+- `src/app/history.ts` 定义固定边界的 `history/read`、签名只读观察 `history/watch` 和失效提示 `history/changed`。
+- [agent/list](src/app/agent.ts) 显式传 `{}`，只读签名连接绑定的 Profile。结果给出已装配的内置根入口、`catalogRevision` 和最多 16 名可见专家。可选的 `expertTextTasks: true` 仅表明 Host 已装配签名文本任务入口，具体专家仍需另查执行权限。未装配时省略字段，兼容严格校验旧格式的客户端。启用后需使用能识别新字段的客户端。每个专家包含本地 `expertId`、`expertRevision`、名称、说明、至多 8 个技能名、协议绑定和流式标志。目录修订号为 0 时专家列表必须为空。拒绝重复 ID、内部 Browser 子委派、路由、凭据及额外字段。 [请求与结果样例](tests/app/fixtures/agent.json)
+- [agent/expert/skills/read](src/app/agent.ts) 只接收原目录项的 `expertId`、`expertRevision`。成功结果回显两者，包含正整数 `catalogRevision` 和顺序不变的 `skills`。最多 8 项，每项只含 `name`、`description`、`tags`，名称与说明上限分别为 80、160，每项最多 8 个长度不超过 32 的标签。允许同名和重复标签。请求和响应拒绝其他字段，不能指定 Profile、路由、凭据、技能调用或 UI 组件。旧版引用不可用时返回 `STALE_RESOURCE`。 [协议样例](tests/app/fixtures/agent.json) · [边界测试](tests/app/agent.test.ts)
+- [普通原生对话](src/app/chat-turn.ts) 分开新建空会话、提交文本和只读核对。三个方法单独授权，不开放通用 `turn/start`。
+- [单次专家文本任务](src/app/expert-turn.ts) 由签名调用方先按 `expertId` 和 `expertRevision` 查询执行能力，再创建专用 Thread。`start` 提交 `threadId`、`clientRequestId`、原专家引用和未裁剪的非空 `text`。拒绝孤立代理项、UTF-8 超过 4096 字节或 JSON 字符串超过 6144 字节的原文。身份、路由、模型、工具和凭据不由客户端传入。
+- `expert/turn/watch` 仅接收原根 `threadId`、`turnId`、`acceptedSeq`。成功给出 `watchId` 和 Host 核验的 `ExpertTurnTarget`，不含原正文、端点、内部管理线程或审计。`expert/turn/changed` 只含实例和 `changed` 或 `revoked`。提示不能证明远端执行进展。`expert/turn/unwatch` 按原三元组和实例释放，返回 `unsubscribed` 或 `not_found`。旧端缺少方法时不降级为根据历史猜测原请求。
+
+- `expert/turn/admission` 用原文 UTF-8 的 SHA-256 小写十六进制 `textDigest` 代替原文。`receipt: null` 仅指本次未查到。`read`、`interrupt` 和 `approval/respond` 还要求原 `turnId`、`acceptedSeq`。审批另带 `approvalId`、`invocationId` 和 `approve_once` 或 `reject`。核对只读，停止仅针对本地执行。
+- `ExpertTurnView` 回显原目标和已读水位，按 [canRecordApproval](src/app/approval.ts) 和审批事务的共同规则，仅在 `running` 或 `waiting_approval` 且原审批仍待答复时返回原文。批准后可带首次回执。`message` 与 `task` 均标记 `external-agent-data`，协议最多接受 2048 个 UTF-16 代码单元。A2A Client 隐去已知识别信息后最多保留 1024 个 Unicode 码点。`task` 另带本地句柄和首次观察状态。`unconfirmed` 表示可能已发送。审批决定、远端状态和 Host 的 Turn 终态分别核对。 [样例](tests/app/fixtures/expert-turn.ts) · [边界测试](tests/app/expert-turn.test.ts)
+- [expert/task/read](src/app/expert-task.ts) 只读 Host 已有快照。请求为原 `ExpertTurnTarget` 加首次回执的本地 `taskId`，不接收远端标识、路由或凭据。`version` 为最近一次查询的接纳序号，0 表示尚未查询。`observedVersion` 和 `latest` 只表示最近一次成功观察，没有时分别为 0 和 `null`。查询阶段为 `initial`、`refreshing`、`updated` 或 `failed`。查询中和失败时允许保留此前成功值，只有 `updated` 允许两个版本相同且为正数。远端失败状态也是有效观察。
+- 启用取消时，`expert/task/read` 另给出 `cancellation.canRefresh` 和最近一次取消的 `receipt`。未接纳过取消时回执为空。仅授权取消也可读取本地快照，此时没有 GetTask 执行权。未开启取消时省略整个字段，保留原响应。开启前需更新使用严格 Schema 的客户端。
+- `expert/task/cancel` 需原任务目标、`expectedVersion` 和显式风险确认 `confirmed: true`。返回的 `version` 只证明管理执行已接纳。取消与查询共用一条管理线程，调用 [expertTaskVersion](src/app/expert-task.ts) 取两种接纳序号的最大值作为下次比较版本，初值为 0。
+- `expert/task/cancel/approval/respond` 在原目标外另带取消接纳 `version` 和 `approval`。后者包含管理 Thread、Turn、审批和调用四项身份，仅接受 `approve_once` 或 `reject`。返回原决定的持久凭据。
+- 取消回执独立保存管理执行状态、待审批、决定或审批关闭身份。`active` 表示管理尚在运行，`not-dispatched` 表示未派发，`unconfirmed` 表示可能已外发且结果未确认，只有 `settled` 携带已核验的 `observation`。本地停止、接纳、批准与调用结算均不能单独证明远端已取消。[expertTaskState](src/app/expert-task.ts) 按接纳顺序选取有证据的远端状态，保留首次回执和最近成功的查询正文。
+- [sameExpertTaskTarget](src/app/expert-task.ts) 比较原专家 ID、专家版本、Thread、Turn、请求键、原文摘要、接纳序号和本地任务句柄。签名扩展与 [Client UI 的只读结果](../client-ui/src/store/expert-result.ts) 共用这一比较。Task 的查询与取消观察在同一管理线程按版本排序，首次回执的 `throughSeq` 单独标记。Renderer key、组件和文本展示 Schema 由 Client 本地持有，不加入签名报文。原外部文本上限、来源、审批校验及严格对象契约不变。
+- `expert/task/refresh` 另传 `expectedVersion`。只在独立授权下接纳一次 GetTask，回显目标、比较版本和更新的接纳序号。接纳后须另读实际查询结果。版本、首次回执、原本地执行终态和远端状态各有独立含义。[样例](tests/app/fixtures/expert-task.ts) · [边界测试](tests/app/expert-task.test.ts)
+- [agent/list/watch](src/app/agent.ts) 同样只接收 `{}`。回执中 `inactive` 表示未启用启动发现且没有已发布目录，`discovering` 表示本代仍在发现，`failed` 表示本批失败，三者的 `catalogRevision` 均为 0。`ready` 必须携带正安全整数版本。仅 `discovering` 保持观察，随后由 Host 发送一次 `agent/list/changed`，只含 `ready` 或 `failed` 和相应版本。通知不含专家、身份或错误正文。Client 在同一连接上用 `agent/list` 重新核权，断开后重新观察并读取快照。
+- [agent/discovery/watch](src/app/agent.ts) 只接收 `{}`，查询并按需观察当前批次。返回 Host 签发的 `discoveryId`、`previousDiscoveryId`、`status` 与 `catalogRevision`。只有首批前驱为 `null`。`discovering` 时监听一次 `agent/discovery/changed`，提示必须与原批及前驱一致。`ready` 返回正版本，`failed` 保留上一次成功版本或 0。已有可读目录时，旧 `agent/list/watch` 继续返回该版 `ready`。
+- [agent/discovery/refresh](src/app/agent.ts) 只接受 `{ afterDiscoveryId }`。独立授权后，已结束批次可创建一个后继。同前驱请求返回同一对 UUID v4，回执只表示接纳。未知前驱、已跨多批或试图以在途批次发起下一批均被拒绝。断线后只观察和读目录，核对原身份、前驱和已知回执。目录内容未变时可成功换批而保持原版本。[严格样例](tests/app/fixtures/agent.json)
+- [agent/expert/settings/read](src/app/agent.ts) 以 `{}` 读取当前签名主体获准管理的配置。响应为 `{ discoveryId, items }`，含 1 至 16 个唯一的 `expertId`，每项携带可信配置版本 `configRevision`、启停版本 `revision` 和 `enabled`。版本 0 表示未改动且默认启用。已禁用和发现失败的配置仍可管理，能力与可用性只从同批次的 `agent/list` 核对。
+- [agent/expert/enabled/set](src/app/agent.ts) 显式提交 `{ expertId, configRevision, expectedRevision, afterDiscoveryId, enabled }`。成功回执含新行的四个字段和前后两个不同的批次 ID。启用还需重新发现授权。回执只确认设置已持久化，发现失败可显式重试。两项方法都不接收 Profile、地址、凭据或 Card。应用协议保持版本 1，旧 Host 可按能力不支持处理。[严格样例与拒绝项](tests/app/agent.test.ts)
+- [agent/expert/candidates/read](src/app/agent.ts) 只接收 `{}`，返回 `{ discoveryId, discovering, items }`。候选为当前 Profile 已授权且可注册的 0 至 16 个唯一专家，每项只有 `expertId` 与 `configRevision`。未注册的候选不进入启停列表或普通目录。
+- [agent/expert/register](src/app/agent.ts) 只接收 `{ requestId, expertId, configRevision, afterDiscoveryId }`。请求 ID 和原批次为 UUID v4。成功返回原请求 ID、专家 ID、配置版本以及前驱 `previousDiscoveryId` 与不同的后继 `discoveryId`。注册回执确认持久化，当前可用性仍以签名目录为准。
+- [agent/expert/registration/read](src/app/agent.ts) 使用相同四个原始参数，只读返回 `{ receipt }`。空回执表示尚未查到，不能据此重放注册。上述方法都不接收 Profile、端点、凭据或任意 Card。目录复用原批次通知，旧 Host 沿用能力降级。[注册样例](tests/app/fixtures/agent.json)
+- [agent/expert/registration/list](src/app/agent.ts) 接收 `{}`，返回当前批次 `discoveryId` 和 0 至 16 项运行时注册。每项只有 `expertId`、`configRevision` 和原注册回执的 `discoveryId`（记作 `registrationId`）。包含禁用项，排除预置项。专家 ID 和注册 ID 各自唯一。
+- [agent/expert/unregister](src/app/agent.ts) 要求上述三项及启停版本 `expectedRevision`、当前批次 `afterDiscoveryId` 和新请求 `requestId`。移除回执保留原注册三项、启停版本和请求 ID，将原批次记为 `previousDiscoveryId`，返回新的 `discoveryId`。新批次与原批次、原注册均不同。
+- [agent/expert/unregistration/read](src/app/agent.ts) 用完全相同的六个参数只读核对，返回 `{ receipt }`。空值不能证明移除，也不能触发自动重发。同名重新注册后，旧注册和移除回执只证明各自的历史操作。[严格样例](tests/app/fixtures/agent.json)
+- [agent/expert/config/candidates/read](src/app/agent.ts) 接收 `{}`，返回当前 `discoveryId` 和最多 16 项已有注册的直接后继。每项只含 `expertId`、`registrationId`、`configRevision` 和 `targetConfigRevision`。原版本与目标版本须不同，专家 ID 和注册 ID 各自唯一。
+- [agent/expert/config/change](src/app/agent.ts) 要求上述四项、原启停版本 `expectedRevision`、当前批次 `afterDiscoveryId` 及新请求键 `requestId`。回执保留原绑定，将前驱记为 `previousDiscoveryId`，带回不同于前驱及原注册的 `discoveryId`。变更配置不替换原注册 ID。
+- [agent/expert/config/change/read](src/app/agent.ts) 用同一组七项参数只读核对 `{ receipt }`。`null` 表示暂未查到，历史回执不代表当前配置。三项方法均不接收端点、Profile、凭据或 Agent Card。沿用原发现通知和订阅容量。[严格样例](tests/app/fixtures/agent.json)
 - `src/app/model.ts` 定义 `model/list`。请求显式传 `{}`，结果只含 `catalogRevision` 与最多 128 个模型。每项包含 `providerId`、`providerRevision`、`modelId`、`displayName` 和 `capabilities`。能力包含上下文与输出 token 容量、工具调用和推理标记。版本 0 表示尚未发布，Profile 和主体由认证连接确定。 [公开 Schema](src/app/model.ts) · [wire 样例](tests/app/fixtures/model.json)
-- `src/app/methods.ts` 已建立 16 个请求和 2 个通知的类型映射、完整消息联合及通知方向类型。
+- `src/app/methods.ts` 已建立 102 个请求和 11 个通知的类型映射、完整消息联合及通知方向类型。
 - `src/app/schema.ts` 已汇总完整请求/成功响应校验表、分方向通知校验、按方法选择的响应工厂和请求文本解析；首轮 app 文件均已补齐，真实分发/授权/传输后续实现。
 - 已复核 app 的 12 个文件，修复 6 处单条记录/列表页一致性缺口，并新增 25 项审计回归；具体修复与仍待实现的运行时安全约束见下文“app 目录完整性复核”。
 - `src/events/envelope.ts` 已定义事件格式版本、Thread 序号/读取边界、UTC 时间、公共元数据及具名事件 Schema 工厂。
@@ -636,7 +677,7 @@ Thread 字段均必填：
 
 快照字段也均必填：thread 为上述元数据；activeTurnId 为非空字符串或 null，表示当前非终态 Turn（包括取消中），没有时显式为 null；throughSeq 为快照已应用的 Thread 内非负安全整数事件序号，尚无事件时可为 0，但此时 activeTurnId 必须为 null，因为活跃执行已有正序号接纳事实。Thread 元数据、活跃 Turn 引用与序号须由后续存储/查询服务在一致边界下读取，Schema 本身不实现事务或核对外键。
 
-快照不包含历史正文、完整 Turn 状态、待决审批或全部 Item 投影。Client 另外通过 turn/read、history/read 和事件查询恢复这些视图；不能把元数据快照当成完整 transcript。`app/event-stream.ts` 已定义订阅协议；只有相关视图在同一 throughSeq 边界恢复完成，才能以该值作为 afterSeq 接续，服务端仍须实现 backlog/live 原子交接。
+快照不包含历史正文、完整 Turn 状态、待决审批或全部 Item 投影。Client 按独立授权读取所需视图，签名原生根会话使用 `thread/turn/read` 和 `history/read`。元数据快照不包含完整对话。`app/event-stream.ts` 已定义订阅协议；只有相关视图在同一 throughSeq 边界恢复完成，才能以该值作为 afterSeq 接续，服务端仍须实现 backlog/live 原子交接。
 
 方法常量和业务参数/结果导出：
 
@@ -645,6 +686,7 @@ Thread 字段均必填：
 | `THREAD_CREATE_METHOD` | `ThreadCreateParamsSchema`、`ThreadCreateParams` | `ThreadCreateResultSchema`、`ThreadCreateResult` |
 | `THREAD_READ_METHOD` | `ThreadReadParamsSchema`、`ThreadReadParams` | `ThreadReadResultSchema`、`ThreadReadResult` |
 | `THREAD_LIST_METHOD` | `ThreadListParamsSchema`、`ThreadListParams` | `ThreadListResultSchema`、`ThreadListResult` |
+| `THREAD_LIST_WATCH_METHOD` | `ThreadListWatchParamsSchema`、`ThreadListWatchParams` | `ThreadListWatchResult` |
 | `THREAD_RESUME_METHOD` | `ThreadResumeParamsSchema`、`ThreadResumeParams` | `ThreadResumeResultSchema`、`ThreadResumeResult` |
 
 完整 RPC 消息导出：
@@ -654,9 +696,10 @@ Thread 字段均必填：
 | `thread/create` | `ThreadCreateRequest`、`ThreadCreateRequestSchema` | `ThreadCreateSuccessResponse`、`ThreadCreateSuccessResponseSchema` |
 | `thread/read` | `ThreadReadRequest`、`ThreadReadRequestSchema` | `ThreadReadSuccessResponse`、`ThreadReadSuccessResponseSchema` |
 | `thread/list` | `ThreadListRequest`、`ThreadListRequestSchema` | `ThreadListSuccessResponse`、`ThreadListSuccessResponseSchema` |
+| `thread/list/watch` | `ThreadListWatchRequestSchema` | `ThreadListWatchSuccessResponseSchema` |
 | `thread/resume` | `ThreadResumeRequest`、`ThreadResumeRequestSchema` | `ThreadResumeSuccessResponse`、`ThreadResumeSuccessResponseSchema` |
 
-共 42 个公共导出。完整请求要求 jsonrpc="2.0"、有效 id、固定 method 和必填 params 对象；创建与列表使用默认配置时也要传 `{}`。完整成功响应要求 jsonrpc、id 和 result，拒绝同时携带 error、method、params 或未知字段。失败复用 rpc/errors.ts 和 rpc/schema.ts 的错误契约，方法分发及错误映射后续实现。
+共 54 个公共导出，含目录观察、变更通知、根会话分类函数和专家管理 Agent 常量。完整请求要求 `jsonrpc="2.0"`、有效 id、固定 method 和必填 params 对象。创建与列表使用默认配置时也要传 `{}`。完整成功响应要求 jsonrpc、id 和 result，拒绝同时携带 error、method、params 或未知字段。失败复用 rpc/errors.ts 和 rpc/schema.ts 的错误契约。
 
 各方法语义：
 
@@ -665,9 +708,14 @@ Thread 字段均必填：
 | `thread/create` | 可选 title、agentDefinitionId；返回 ThreadSnapshot | 解析默认 Agent、检查权限、创建顶层持久会话并提交；不隐式启动 Turn |
 | `thread/read` | 仅 threadId；返回 ThreadSnapshot | 按认证 scope 只读查询，不加载或执行全部历史 |
 | `thread/list` | 可选 limit、cursor、query、archived、includeInternal；返回 items/nextCursor | 在授权范围内筛选与分页；列表项目为 Thread 元数据 |
+| `thread/list/watch` | 仅允许显式空对象 `{}`，成功后返回 `{status: "watching"}` | 已签名连接观察当前 Profile 的可见根会话，回执后另读首页 |
 | `thread/resume` | 仅 threadId，与读取参数复用；返回 ThreadSnapshot | 恢复可读会话与可恢复资源，不自动继续或重做旧 Turn |
 
 列表复用 common.ts 的页大小、游标和泛型结果工厂，不内置默认页大小或业务上限。archived 省略或 false 表示只查询未归档线程，true 表示只查询已归档线程；includeInternal 省略或 false 排除内部委派线程，true 也只能查询已授权的线程。query 为非空标题/历史文本查询。Schema 保留省略状态，不填充默认值；真正的默认策略、搜索、授权过滤和内部线程隐藏由查询服务执行。服务端应使用稳定排序，并将分页游标绑定 Profile、查询条件及有效期；后续页保留相同筛选条件。空页是否结束以 nextCursor 为准，列表没有跨 Thread 的全局 throughSeq。
+
+`thread/list/watch` 需要独立观察和目录读取许可。每条连接同时只观察一份目录。`THREAD_LIST_CHANGED` 对应 `thread/list/changed`，由 Host 单向发送，`ThreadListChangedNotificationSchema` 拒绝 id 和额外字段。`ThreadListChanged` 仅允许 `{status: "changed"}` 或终止提示 `{status: "unavailable"}`。前者合并多次提交，要求从首页重新核对。后者要求撤下原目录。提示不提供 Thread、主体、时间、事件序号、分页游标、快照或正文。断线后重新挂接，不重放提示。
+
+正式 Native Host 的签名目录入口仅使用 `thread/list` 和 `thread/read` 的元数据。列表允许归档筛选、页大小与同一范围下的续页，禁止 `query` 和 `includeInternal: true`。通用 Schema 仍供有相应权限的调用方使用。[isDirectoryThread](src/app/thread.ts) 只接受根来源，排除 `native-expert-task-read` 与 `native-expert-task-control` 管理线程。Host 在分页前实施限制，扩展收到快照后再核对原始身份。`activeTurnId` 为空只说明没有活动槽位。
 
 ThreadListResultSchema 进一步拒绝单页重复 threadId 和混合 Profile，即使两个重复身份携带不同元数据也不能通过。页内 Profile 一致仍不证明它属于当前连接，服务端与 Client 必须分别核对真实授权范围。公共 thread/create 的结果只接受 root 来源，不能把内部 delegation 会话当作公共创建结果；thread/read 和 thread/resume 仍可在授权后返回内部线程。
 
@@ -731,7 +779,7 @@ const threadResumeRequest = ThreadResumeRequestSchema.parse({
 })
 ```
 
-类型从 Schema 单向推导；完整消息的 satisfies 只核对独立定义的消息类型，避免循环推导。源码附简短中文注释；测试见 [thread.test.ts](tests/app/thread.test.ts)，四组完整消息见 [thread.json](tests/app/fixtures/thread.json)。覆盖消息往返、ID、参数存在性、未知字段、权限字段注入、Driver 复用、来源关联、时间/序号边界、分页结果、getter 防护及静态类型。数据库事务、真实搜索/分页、默认隐藏、跨 Profile 权限、恢复行为和订阅一致性需在后续 Core/Storage/App Server 集成验证。
+类型从 Schema 单向推导；完整消息的 satisfies 只核对独立定义的消息类型，避免循环推导。源码附简短中文注释；测试见 [thread.test.ts](tests/app/thread.test.ts)，五组完整请求与响应及目录变化提示见 [thread.json](tests/app/fixtures/thread.json)。覆盖消息往返、ID、参数存在性、未知字段、权限字段注入、Driver 复用、来源关联、时间/序号边界、分页结果、getter 防护及静态类型。根会话的实际可见范围与订阅一致性另见[SQLite 目录观察](../storage/tests/integration/native-thread-list-watch-sqlite.test.ts)和[签名双面板验收](../storage/tests/acceptance/sidebar-thread-list-watch.ts)。
 
 ### `src/app/turn.ts`
 
@@ -811,6 +859,7 @@ Turn DTO 不嵌入完整输入、Item、内部模型请求、DriverSession 句�
 | 方法常量 | 参数导出 | 结果导出 |
 | --- | --- | --- |
 | `TURN_START_METHOD` | `TurnStartParamsSchema`、`TurnStartParams` | `TurnStartResultSchema`、`TurnStartResult` |
+| `THREAD_TURN_READ_METHOD` | `ThreadTurnReadParamsSchema`、`ThreadTurnReadParams` | `ThreadTurnViewSchema`、`ThreadTurnView` |
 | `TURN_READ_METHOD` | `TurnReadParamsSchema`、`TurnReadParams` | `TurnReadResultSchema`、`TurnReadResult` |
 | `TURN_INTERRUPT_METHOD` | `TurnInterruptParamsSchema`、`TurnInterruptParams` | `TurnInterruptResultSchema`、`TurnInterruptResult` |
 
@@ -819,16 +868,23 @@ Turn DTO 不嵌入完整输入、Item、内部模型请求、DriverSession 句�
 | 方法 | 请求类型与校验 | 成功响应类型与校验 |
 | --- | --- | --- |
 | `turn/start` | `TurnStartRequest`、`TurnStartRequestSchema` | `TurnStartSuccessResponse`、`TurnStartSuccessResponseSchema` |
+| `thread/turn/locate` | `ThreadTurnLocateRequestSchema` | `ThreadTurnLocateSuccessResponseSchema` |
+| `agent/execution/read` | `AgentExecutionRequestSchema` | `AgentExecutionSuccessResponseSchema` |
+| `thread/turn/read` | `ThreadTurnReadRequestSchema` | `ThreadTurnReadSuccessResponseSchema` |
 | `turn/read` | `TurnReadRequest`、`TurnReadRequestSchema` | `TurnReadSuccessResponse`、`TurnReadSuccessResponseSchema` |
 | `turn/interrupt` | `TurnInterruptRequest`、`TurnInterruptRequestSchema` | `TurnInterruptSuccessResponse`、`TurnInterruptSuccessResponseSchema` |
 
 共 44 个公共导出。完整请求要求 jsonrpc="2.0"、有效 id、固定 method 和必填 params。所有对象严格拒绝未知字段和显式 undefined，先通过公共 JSON 守卫再校验业务字段；完整成功响应只接受 jsonrpc、id、result。类型从 Schema 单向推导，satisfies 只核对独立定义的完整消息类型，避免循环引用。
 
-三种方法的具体约定：
+四种方法分别遵循下列约定。
 
 - `turn/start`：必填 threadId、clientRequestId、input，可选 budget。结果为 threadId、turnId、固定 status="created" 和正整数 acceptedSeq；服务端须在输入、幂等记录和接纳事实同事务提交后响应，不能仅内存排队就报告成功，也不等待模型执行结束。
 - 幂等规则：认证和目标授权检查后，识别 Profile/Thread 范围内的既有 clientRequestId。相同键及相同语义输入/预算返回原接纳凭据；相同键而输入或预算改变返回 REQUEST_ID_CONFLICT。新的请求键遇到非终态 Turn 返回 TURN_ALREADY_ACTIVE，不把第二个输入隐式追加到运行中的模型请求。去重须先辨认既有请求，不能把原请求的重试误报为新一轮并发。
 - 接纳凭据的 created 描述原接纳事实，即使响应抵达或幂等重试时执行已结束，仍返回原凭据；当前状态通过 turn/read 或事件查询。网络重试保留 clientRequestId 及完整语义参数，RPC id 可另行生成；此规则不允许重放历史工具副作用。
+- `thread/turn/locate` 接受 `{ threadId, throughSeq }`，返回 `{ reference }`。引用为 `{ threadId, turnId, acceptedSeq }` 或 `null`，以 `acceptedSeq - 1` 向前再查一条。禁止提供自报身份、正文、幂等键或未来水位。旧 Host 缺失时可从公开历史定位。
+
+- `thread/turn/read` 接受严格的 `{ threadId, turnId, throughSeq }`。原生根会话的活动槽、显式定位或公开 Item 提供原执行 ID，已核对快照提供引用水位。Host 独立授权并返回当前 `ThreadTurnView`，只含 `threadId`、`turnId`、`acceptedSeq`、`status`、`createdAt`、`startedAt`、`completedAt` 和 `throughSeq`。`matchesThreadTurn` 核对原会话、原执行和 `acceptedSeq ≤ 引用水位 ≤ 当前持久水位`。当前状态可以比已安装的历史页新，不能用它推进正文游标。
+- `ThreadTurnView` 与完整 `Turn` 共用九种状态和时间规则。只有 `completed`、`failed`、`cancelled` 和 `interrupted` 是终态。离槽、换轮、审批 Item 或取消接纳均不证明最终结果。签名产品仍将 `turn/read` 留给已授权工作区，不用它回退或补足私有字段。
 - `turn/read`：必填 threadId 和 turnId，返回 TurnSnapshot。可以查询活跃或历史终态执行，服务端验证所属关系和权限。
 - `turn/interrupt`：复用相同目标参数，必须同时提供 threadId 和预期 turnId。成功结果为 threadId、turnId、status、throughSeq；status 只能为 cancelling 或四种终态，throughSeq 是正整数已提交 Thread 游标。目标已经终态可返回该终态作为无操作确认；旧面板中断旧 Turn 不得取消同 Thread 的新 Turn。
 - 中断确认不保证收到响应时执行已停止，也不承诺网页、远端任务或其他副作用已回滚。在途调用无法确认时保留独立的未知结果事实，Client 通过事件或查询观察收尾。实际 Driver 不支持所需中断时明确报告 CAPABILITY_UNSUPPORTED，不假报取消成功。
@@ -906,7 +962,19 @@ const turnInterruptResponse = TurnInterruptSuccessResponseSchema.parse({
 const turnIsTerminal = isTerminalTurnStatus(turnInterruptResponse.result.status)
 ```
 
-源码附简短中文注释。测试见 [turn.test.ts](tests/app/turn.test.ts)，三组完整 RPC 消息及启动失败数据见 [turn.json](tests/app/fixtures/turn.json)。覆盖消息往返、输入/预算、九种状态和终态分类、时间与错误一致性、接纳凭据、目标字段、Thread 游标关联、JSON getter 防护及静态类型。本次测试不模拟持久去重、真实预算治理、并发互斥或取消传播；这些行为需在后续 Core/Storage/App Server 集成验收。
+源码附简短中文注释。测试见 [turn.test.ts](tests/app/turn.test.ts)，四组完整 RPC 消息及启动失败数据见 [turn.json](tests/app/fixtures/turn.json)。覆盖消息往返、输入/预算、九种状态和终态分类、时间与错误一致性、接纳凭据、目标字段、Thread 游标关联、JSON getter 防护及静态类型。本次测试不模拟持久去重、真实预算治理、并发互斥或取消传播；这些行为需在后续 Core/Storage/App Server 集成验收。
+
+### `src/app/chat-turn.ts`
+
+公开子入口 `@browseros/harness-protocol/app/chat-turn`。[创建](src/app/chat-turn.ts)仅接受 `{}`，返回未归档的 `native-chat` 根会话。Driver 为 `native-loop`，初始水位 1，活动槽为空。创建本身不运行模型。
+
+提交绑定 `threadId`、`expectedThroughSeq`、UUID v4 `clientRequestId` 和单项 `text`。[SignedTurnTextSchema](src/app/common.ts) 与专家文本共用，拒绝空白及孤立代理，保留首尾空白和换行。UTF-8 原文最多 4096 字节，编码成 JSON 字符串后最多 6144 字节。没有附件、工具、端点或模型选择字段。
+
+核对用原文 SHA-256 的 64 位小写十六进制 `textDigest` 替代正文。返回 `{ receipt }`，原接纳须满足同一 Thread、`status=created` 和 `acceptedSeq=expectedThroughSeq+1`。`null` 仅表示这次查询未找到记录。同键改文或改水位返回 `REQUEST_ID_CONFLICT`，失效身份或新请求基于旧水位时拒绝。能力缺失不回退到其他写入口。执行状态继续读取 `thread/turn/read` 和固定窗口的公开历史。
+
+### `src/app/expert-turn.ts`
+
+公开子入口 `@browseros/harness-protocol/app/expert-turn`。`EXPERT_TURN_AGENT` 标识专用根线程，不能通过普通任务发送。新建、接纳、答复、停止分别复用原有的 `ThreadCreateResult`、`TurnStartResult`、`ApprovalRespondResult` 和 `TurnInterruptResult`。前述 [7 项专家请求](src/app/expert-turn.ts) 均由公共 Schema 表分派。未装配签名入口时返回能力不可用。已接纳请求键对应其他正文或目标时返回 `REQUEST_ID_CONFLICT`。读视图与原专家、原执行或派发证据不匹配时拒绝交付。已提交的决定可幂等核对，决定本身不代表已经发送。
 
 ### `src/app/workspace-read.ts`
 
@@ -914,15 +982,45 @@ const turnIsTerminal = isTerminalTurnStatus(turnInterruptResponse.result.status)
 
 `workspace/read/grant/current` 省略 `params`，只在兑换签名扩展票后开放。成功结果仅有 `workspaceId`，取值为当前授予 UUID 或 `null`。排队期间授予身份变化时使用原 RPC ID 返回 `STALE_RESOURCE`。 [当前授予 Schema](src/app/workspace-read.ts)
 
+`workspace/read/grant/watch` 也支持严格参数 `{ releasable: true }`，此时成功回执带 UUID v4 `watchId`。`workspace/read/grant/unwatch` 仅接受 `{ watchId }`，在本连接按实例返回 `unsubscribed` 或 `not_found`。通知仍无参数。
+
 已兑换签名票的连接可通过无参 `workspace/read/grant/watch` 开启本代授予提示。成功结果为 `{ "status": "watching" }`。Host 在启用回执之后发送 `workspace/read/grant/changed`，通知省略 `id` 和 `params`。接收方以 `workspace/read/grant/current` 复查实际授予。 [授予通知 Schema](src/app/workspace-read.ts)
 
 协议版本 1 下提供固定工作区方法。`workspace/read/thread/create` 省略 `params`，返回 `ThreadCreateResult`。`workspace/read/start` 接受 `{ threadId, clientRequestId, workspaceId, path }`，返回 `TurnStartResult`。`workspaceId` 复用 Chromium 工作区授予回执中的 UUID，`path` 为相对路径，由原文件后端校验。请求均按封闭字段校验。状态查询与精确取消复用 `turn/read` 和 `turn/interrupt`。宿主按连接授予这些权限。 [工作区请求 Schema](src/app/workspace-read.ts)
 
-固定 Browser Turn 同样使用版本 1。`browser/turn/thread/create` 省略 `params`，返回原 `ThreadCreateResult`。`browser/turn/start` 接受封闭字段 `{ threadId, clientRequestId, grantId, input }`，返回原 `TurnStartResult`。授予 UUID 与文本输入复用既有 Schema，能力由 Host 按已认证连接提供。 [Browser Turn Schema](src/app/browser-turn.ts)
+固定 Browser Turn 同样使用版本 1。`browser/turn/thread/create` 省略 `params`，返回原 `ThreadCreateResult`。`browser/turn/start` 接受封闭字段 `{ threadId, clientRequestId, grantId, input, extraction? }`，返回原 `TurnStartResult`。授予 UUID 与文本输入复用既有 Schema，能力由 Host 按已认证连接提供。 [Browser Turn Schema](src/app/browser-turn.ts)
+
+`browser/turn/admission` 只读核对网页原接纳。提纲必须同时给出原 `extraction`，摘要省略该字段。请求严格包含原 `threadId`、`clientRequestId`、完整 `input` 和 `browserGrantFingerprint`。指纹为 `SHA-256(UTF-8("browseros-browser-grant:v1\n" + grantId))` 的 64 位小写十六进制表示，前缀以一个 LF 结尾。不能传原 `grantId`、Tab、连接身份、额外字段或新授权。指纹仅供已授权读取时比较，没有派发能力。
+
+成功响应为 `{ receipt: TurnStartResult | null }`。同主体、同 Host 代的原根请求完整匹配时返回原接纳回执。同键改动输入或指纹返回 `REQUEST_ID_CONFLICT`。显式 `null` 只表示本次读视图未见接纳，调用方应保留未确认状态。旧 Host 不支持该方法时也不能自动重发。 [请求与响应](src/app/browser-turn.ts) · [方法映射](src/app/methods.ts)
+
+`browser/turn/interrupt` 显式取消已接纳的网页摘要或提纲根任务。请求严格包含原 `threadId`、`turnId` 和正整数 `acceptedSeq`，其余字段一律拒绝。签名连接身份由 Host 提供。响应沿用 [TurnInterruptResult](src/app/turn.ts)，只含同一 Thread 和 Turn、`status`、`throughSeq`。返回 `cancelling` 表示正在收尾。若原执行已经结束，返回该执行的实际终态。
+
+原接纳和根归属不符时拒绝，不改投新的活跃 Turn。回执不确定时只用 `browser/turn/approval/read` 查看原根快照，核对接纳序号和事件水位。再次取消需要用户显式操作。 [请求定义](src/app/browser-turn.ts) · [方法与结果映射](src/app/methods.ts) · [完整报文](src/app/schema.ts)
 
 `browser/turn/approval/read` 接受原回执的 `{ threadId, turnId }`，返回同一读视图的 `{ snapshot, pendingApproval }`。快照沿用 `TurnReadResult`，审批沿用 `PendingApproval` 并绑定同一 Thread 与 Turn。没有可交付的待决审批时该字段为 `null`。 [Browser Turn Schema](src/app/browser-turn.ts)
 
 `browser/turn/approval/receipt/read` 接受原 `threadId`、`turnId`、`invocationId` 和 `approvalId`。查询返回 `{ receipt }`，其中回执沿用 `ApprovalRespondResult`。原身份已核对但当前没有持久决定时为 `null`，由设置页保留未确认状态。 [Browser Turn Schema](src/app/browser-turn.ts)
+
+签名只读方法 `browser/turn/delegation/read` 与原根取消共用严格目标 `{ threadId, turnId, acceptedSeq }`。只能指定原根任务，额外传入子任务、审批、工具、授权或身份字段均为无效参数。已认证但没有 Browser 控制器时返回 `CAPABILITY_UNSUPPORTED`，无法匹配原接纳或证据冲突时返回 `STALE_RESOURCE`。查询不需要原文档仍存活，没有授予或重放能力。
+
+成功结果回显上述三个字段、父流 `throughSeq` 和 `delegation`。水位不得早于接纳，有委派时必须更晚。`delegation: null` 仅表示当前没有可核对的委派。其余情况返回以下只读投影。
+
+| 字段 | 含义 |
+| --- | --- |
+| `approval` | 原审批记录，取 `pending`、`approve_once`、`reject`、`expired` 或 `cancelled`。不能据此显示可操作的审批按钮。 |
+| `status` | 原 `delegate_agent` 的 `ToolInvocationStatus`，独立于根 Turn。 |
+| `child` | 无子接纳时为 `null`。有子任务时须有原批准，返回原子 Turn 的 `status` 和独立的 `throughSeq`。 |
+| `child.settled` | 父流已提交且核对了 `delegation/settled`。此时子任务必须处于终态。子任务进入终态时水位至少为 3。 |
+| `child.axStatus` | 原生 AX 快照的 `ToolInvocationStatus`，无可核对调用时为 `null`。子任务完成时不能声称 AX 仍在准备、授权或派发。快照失败和子任务完成可以同时成立。 |
+
+本方法不返回子执行标识、参数、原始输出、摘要或错误详情。根任务状态、正文和审批回执沿用各自权限与方法。 [契约](src/app/browser-turn.ts) · [严格请求与响应测试](tests/app/schema.test.ts)
+
+委派观察可加 `releasable: true`。安装监听后 Host 为本连接的本次绑定发放 UUID v4 `watchId`，后续提示携带同一标识。旧调用无此字段。`browser/turn/delegation/unwatch` 同时要求 `threadId`、`turnId`、`acceptedSeq` 和 `watchId`。命中且排空后返回 `unsubscribed`，失配或已结束返回 `not_found`。未请求实例的旧监听只能依靠终态或断开回收。
+
+签名只读方法 `browser/turn/delegation/watch` 使用与详情查询相同的严格原根目标 `{ threadId, turnId, acceptedSeq }`。成功回执为 `{ status: "watching" }` 或 `{ status: "ended" }`。原根已经结束时直接返回后者。每条连接同时只允许一个在准备或已启用的委派观察，占一个现有订阅名额。能力缺失返回 `CAPABILITY_UNSUPPORTED`，重复申请或名额不足返回可重试的 `HOST_UNAVAILABLE`。
+
+回执之后，`browser/turn/delegation/changed` 通知的 `params` 在未请求可释放观察时仅含相同的 `status`，省略 `id`。父子流的多次变化可以合并。收到回执或提示都要用原接纳补读 `browser/turn/delegation/read`。`ended` 仅结束观察，最后一次回读仍须校验。通知不含事件、游标或工具状态，不能据此判断根任务、委派或 AX 是否成功。断线失去本代监听，重连重新申请。[方法与通知映射](src/app/methods.ts) · [完整消息校验](src/app/schema.ts)
 
 `browser/turn/result/read` 接受原 `{ threadId, turnId }` 并返回 `{ summary }`。有正文时返回原 Thread、Turn、`acceptedSeq`、`itemId`、`itemSeq`、`throughSeq` 和最多 64 KiB 的完整 UTF-8 文本。Item 序号晚于接纳序号且小于等于读水位。原任务缺少可交付正文时返回 `summary: null`。正文授权由 Host 核对。 [Browser Turn Schema](src/app/browser-turn.ts)
 
@@ -1544,9 +1642,17 @@ const unsubscribeRequest = ThreadUnsubscribeRequestSchema.parse({
 
 源码：[history.ts](src/app/history.ts)。公开入口：`@browseros/harness-protocol/app/history`。本文件定义公共 transcript 的只读分页，直接复用 `ThreadItemSchema`，不另外定义历史消息载荷，也不执行模型、工具或历史回放 Hook。
 
+签名观察 `history/watch` 使用严格的 `{threadId, throughSeq}`。正整数水位来自原根会话快照，不能提供游标、主体、Profile 或事件选项。Host 校验独立观察和正文许可后返回 `{status: "watching"}`。同一连接只能绑定一个历史目标，关闭连接即释放。没有订阅能力的 Host 仍可按正文权限逐页读取。
+
+`history/changed` 仅携带 `{status: "changed"}` 或终止提示 `{status: "unavailable"}`，无 id、身份、序号、正文或事件。前者只提示重新核对 `thread/read`，后者撤下原视图。提示可以合并，不能据此推进已展示水位或 `appliedSeq`。新快照从无游标的第一页重建，旧页只能接在同一 `throughSeq` 后。参见[历史消息夹具](tests/app/fixtures/history.json)。
+
+正式 Native Host 对 `history/read` 单独核权，要求同一签名主体、可见根会话及显式正 `throughSeq`。目录授权不授予历史读取。扩展每次沿原窗口和原游标请求一页，返回值仍为七类公开 ThreadItem。未开放原始事件、全文检索、内部委派、专家管理线程或未授权资源内容。通用客户端仍可按下述协议省略首次边界。见[产品策略](../../../apps/server/src/harness/native-product-bootstrap.ts)和[单页读取](../client/src/services/thread-reads.ts)。
+
 | 导出 | 用途 |
 | --- | --- |
 | `HISTORY_READ_METHOD` | 固定方法名 `history/read` |
+| `HISTORY_WATCH_METHOD`、`HistoryWatchParamsSchema`、`HistoryWatchRequestSchema`、`HistoryWatchSuccessResponseSchema` | 观察原根会话及固定快照的请求与回执 |
+| `HISTORY_CHANGED`、`HistoryChangedNotificationSchema` | Host 的只读变更或失效提示 |
 | `HistoryReadParamsSchema`、`HistoryReadParams` | 目标线程、分页游标、页大小和可选快照边界 |
 | `HistoryReadResultSchema`、`HistoryReadResult` | 同一边界上的公共 Item 投影页 |
 | `HistoryReadRequest`、`HistoryReadSuccessResponse` | 完整请求和成功响应类型 |
@@ -1660,23 +1766,104 @@ const nextRequest = page.nextCursor !== null
 
 共 17 个公共类型导出，没有运行时值导出。映射采用没有任意字符串索引的封闭 type 别名，不通过声明合并自动注册插件方法；后续新增协议须显式同步类型表、运行时 Schema 和验证样例。
 
-**请求映射：16 个 Client → Host 方法**
+**Client 向 Host 发送的 102 项请求**
 
 | 方法 | params | result |
 | --- | --- | --- |
 | `initialize` | `InitializeParams` | `InitializeResult` |
 | `health/ping` | undefined 标记，省略参数 | `HealthPingResult` |
 | `capabilities/read` | undefined 标记，省略参数 | `CapabilitiesReadResult` |
+| `agent/list` | `AgentListParams` | `AgentListResult` |
+| `agent/expert/skills/read` | `AgentExpertSkillsParams` | `AgentExpertSkillsResult` |
+| `chat/turn/thread/create` | `ChatTurnCreateParams` | `ThreadCreateResult` |
+| `chat/turn/start` | `ChatTurnStartParams` | `TurnStartResult` |
+| `chat/turn/admission` | `ChatTurnAdmissionParams` | `ChatTurnAdmissionResult` |
+| `expert/turn/capability` | `ExpertTurnSelection` | `ExpertTurnCapability` |
+| `expert/turn/thread/create` | `ExpertTurnSelection` | `ThreadCreateResult` |
+| `expert/turn/start` | `ExpertTurnStartParams` | `TurnStartResult` |
+| `expert/turn/admission` | `ExpertTurnAdmissionParams` | `ExpertTurnAdmissionResult` |
+| `expert/turn/read` | `ExpertTurnTarget` | `ExpertTurnView` |
+| `expert/turn/watch` | `ExpertTurnWatchParams` | `ExpertTurnWatchResult` |
+| `expert/turn/unwatch` | `ExpertTurnUnwatchParams` | `ExpertTurnUnwatchResult` |
+| `expert/turn/approval/respond` | `ExpertTurnApprovalParams` | `ApprovalRespondResult` |
+| `expert/turn/interrupt` | `ExpertTurnTarget` | `TurnInterruptResult` |
+| `expert/task/read` | `ExpertTaskTarget` | `ExpertTaskView` |
+| `expert/task/refresh` | `ExpertTaskRefreshParams` | `ExpertTaskRefreshResult` |
+| `expert/task/cancel` | `ExpertTaskCancelParams` | `ExpertTaskCancelResult` |
+| `expert/task/cancel/approval/respond` | `ExpertTaskCancelApprovalParams` | `ApprovalRespondResult` |
+| `agent/list/watch` | `AgentListParams` | `AgentListWatchResult` |
+| `agent/discovery/watch` | `AgentListParams` | `AgentDiscoveryState` |
+| `agent/discovery/refresh` | `AgentDiscoveryRefreshParams` | `AgentDiscoveryReceipt` |
+| `agent/expert/settings/read` | `AgentListParams` | `AgentExpertSettings` |
+| `agent/expert/enabled/set` | `AgentExpertEnabledParams` | `AgentExpertEnabledReceipt` |
+| `agent/expert/candidates/read` | `AgentListParams` | `AgentExpertCandidates` |
+| `agent/expert/register` | `AgentExpertRegistrationParams` | `AgentExpertRegistrationReceipt` |
+| `agent/expert/registration/read` | `AgentExpertRegistrationParams` | `AgentExpertRegistrationResult` |
+| `agent/expert/registration/list` | `AgentListParams` | `AgentExpertRegistrations` |
+| `agent/expert/unregister` | `AgentExpertUnregistrationParams` | `AgentExpertUnregistrationReceipt` |
+| `agent/expert/unregistration/read` | `AgentExpertUnregistrationParams` | `AgentExpertUnregistrationResult` |
+| `agent/expert/config/candidates/read` | `AgentListParams` | `AgentExpertConfigCandidates` |
+| `agent/expert/config/change` | `AgentExpertConfigChangeParams` | `AgentExpertConfigChangeReceipt` |
+| `agent/expert/config/change/read` | `AgentExpertConfigChangeParams` | `AgentExpertConfigChangeResult` |
+| `preset/list` | `PresetListParams` | `PresetListResult` |
+| `skill/list` | `SkillListParams` | `SkillListResult` |
+| `mcp/list` | `McpListParams` | `McpListResult` |
+| `mcp/discover` | `McpDiscoverParams` | `McpDiscoverResult` |
+| `skill/read` | `SkillReadParams` | `SkillReadResult` |
+| `service/catalog/watch` | `ServiceWatchParams` | `ServiceWatchResult` |
 | `model/list` | `ModelListParams` | `ModelListResult` |
 | `plugins/snapshot` | `PluginsSnapshotParams` | `PluginsSnapshotResult` |
+| `plugins/settings/read` | `{ browserTools?: true }` | `PluginSettings` |
+| `plugins/enabled/set` | `PluginEnabledParams` | `PluginReceipt` |
+| `ui/contributions/read` | `{}` | `UiContributions` |
+| `ui/presentation/set` | `PresentationChange` | `PluginReceipt` |
+| `plugins/mutation/read` | `PluginMutation` | `{ receipt: PluginReceipt 或 null }` |
+| `jobs/list` | `HarnessRequestParams<'jobs/list'>` | `JobsPage` |
+| `jobs/read` | `HarnessRequestParams<'jobs/read'>` | `JobDetail` |
+| `jobs/events/read` | `HarnessRequestParams<'jobs/events/read'>` | `HarnessRequestResult<'jobs/events/read'>` |
+| `jobs/submit` | `SignedJobSubmit` | `SignedJobReceipt` |
+| `jobs/admission/read` | `SignedJobLocate` | `HarnessRequestResult<'jobs/admission/read'>` |
+| `jobs/cancel` | `HarnessRequestParams<'jobs/cancel'>` | `JobRow` |
+| `jobs/watch` | `HarnessRequestParams<'jobs/watch'>` | `HarnessRequestResult<'jobs/watch'>` |
+| `workflow/list` | `HarnessRequestParams<'workflow/list'>` | `WorkflowPage` |
+| `workflow/read` | `WorkflowAddress` | `WorkflowDetail` |
+| `workflow/submit` | `SignedWorkflowSubmit` | `SignedWorkflowReceipt` |
+| `workflow/admission/read` | `SignedWorkflowLocate` | `HarnessRequestResult<'workflow/admission/read'>` |
+| `workflow/cancel` | `WorkflowAddress` | `WorkflowRow` |
+| `diagnostics/access` | `InspectionTarget` | `InspectionAccess` |
+| `context/read` | `InspectionTarget` | `ContextReadResult` |
+| `artifact/read` | `HarnessRequestParams<'artifact/read'>` | `ArtifactChunk` |
+| `artifact/release` | `HarnessRequestParams<'artifact/release'>` | `HarnessRequestResult<'artifact/release'>` |
 | `diagnostics/read` | `DiagnosticsReadParams` | `DiagnosticsReadResult` |
 | `diagnostics/export` | `DiagnosticsExportParams` | `DiagnosticsExportResult` |
 | `rollout/export` | `RolloutExportParams` | `RolloutExportResult` |
 | `thread/create` | `ThreadCreateParams` | `ThreadCreateResult` |
 | `thread/read` | `ThreadReadParams` | `ThreadReadResult` |
+| `thread/list/watch` | `ThreadListWatchParams` | `ThreadListWatchResult` |
 | `thread/list` | `ThreadListParams` | `ThreadListResult` |
 | `thread/resume` | `ThreadResumeParams` | `ThreadResumeResult` |
 | `turn/start` | `TurnStartParams` | `TurnStartResult` |
+| `browser/turn/thread/create` | undefined 标记，省略参数 | `ThreadCreateResult` |
+| `browser/turn/start` | `BrowserTurnStartParams` | `TurnStartResult` |
+| `browser/turn/admission` | `BrowserTurnAdmissionParams` | `BrowserTurnAdmissionResult` |
+| `browser/turn/interrupt` | `BrowserTurnInterruptParams` | `TurnInterruptResult` |
+| `browser/turn/approval/read` | `TurnReadParams` | `BrowserTurnApprovalReadResult` |
+| `browser/turn/approval/receipt/read` | `ApprovalTarget` | `BrowserTurnApprovalReceiptReadResult` |
+| `browser/turn/delegation/read` | `BrowserTurnDelegationReadParams` | `BrowserTurnDelegationReadResult` |
+| `browser/turn/delegation/watch` | `BrowserTurnDelegationWatchParams` | `BrowserTurnDelegationWatchResult` |
+| `browser/turn/delegation/unwatch` | `BrowserTurnDelegationUnwatchParams` | `BrowserTurnDelegationUnwatchResult` |
+| `browser/turn/result/read` | `TurnReadParams` | `BrowserTurnResultReadResult` |
+| `browser/turn/outline/read` | `BrowserTurnInterruptParams` | `{ outline: BrowserTurnOutline \| null }` |
+| `workspace/read/grant/current` | undefined 标记，省略参数 | `WorkspaceReadCurrentGrantResult` |
+| `workspace/read/grant/watch` | `WorkspaceReadGrantWatchOptions` 或省略 | `WorkspaceReadGrantWatchResult` |
+| `workspace/read/grant/unwatch` | `WorkspaceReadGrantUnwatchParams` | `WorkspaceReadGrantUnwatchResult` |
+| `workspace/read/thread/create` | undefined 标记，省略参数 | `ThreadCreateResult` |
+| `workspace/read/start` | `WorkspaceReadStartParams` | `TurnStartResult` |
+| `workspace/read/admission` | `WorkspaceReadStartParams` | `WorkspaceReadAdmissionResult` |
+| `workspace/read/result` | `TurnReadParams` | `WorkspaceReadResult` |
+| `thread/turn/locate` | `ThreadTurnLocateParams` | `ThreadTurnLocateResult` |
+| `agent/execution/read` | `AgentExecutionParams` | `AgentExecutionResult` |
+| `thread/turn/read` | `ThreadTurnReadParams` | `ThreadTurnView` |
 | `turn/read` | `TurnReadParams` | `TurnReadResult` |
 | `turn/interrupt` | `TurnInterruptParams` | `TurnInterruptResult` |
 | `approval/respond` | `ApprovalRespondParams` | `ApprovalRespondResult` |
@@ -1684,6 +1871,7 @@ const nextRequest = page.nextCursor !== null
 | `thread/subscribe` | `ThreadSubscribeParams` | `ThreadSubscribeResult` |
 | `thread/unsubscribe` | `ThreadUnsubscribeParams` | `ThreadUnsubscribeResult` |
 | `history/read` | `HistoryReadParams` | `HistoryReadResult` |
+| `history/watch` | `HistoryWatchParams` | `HistoryWatchResult` |
 
 表中的 undefined 是“没有参数”的类型标记，不是发送出去的 JSON 值。`HarnessRequest<'health/ping'>` 与 `HarnessRequest<'capabilities/read'>` 都要求省略 params；有参方法仍要求提供参数对象，默认创建/列表使用 `{}`，不能省略整个对象。启用 strict/exactOptionalPropertyTypes 时，无参消息连显式 params: undefined 也会被静态类型拒绝；具体 Schema 始终保持严格运行时检查。
 
@@ -1696,7 +1884,16 @@ const nextRequest = page.nextCursor !== null
 | 方向 | 通知名 | 参数类型 |
 | --- | --- | --- |
 | Client → Host | `initialized` | undefined 标记，省略 params 和 id |
+| Host → Client | `thread/list/changed` | `ThreadListChanged`，仅提示目录重查或失效 |
+| Host → Client | `jobs/changed` | `{ status }`，仅提示本主体获准的任务与运行变化或失效 |
+| Host → Client | `service/catalog/changed` | `ServiceCatalogChanged`，仅提示目录变化或失效 |
+| Host → Client | `history/changed` | `HistoryChanged`，仅提示重查或失效 |
+| Host → Client | `expert/turn/changed` | `ExpertTurnChanged`，仅提示原执行重查或撤权 |
 | Host → Client | `thread/event` | `ThreadEventParams`，必须提供 params 且省略 id |
+| Host → Client | `agent/list/changed` | `AgentListChanged`，兼容原目录观察的结束提示 |
+| Host → Client | `agent/discovery/changed` | `AgentDiscoveryChanged`，原批次的结束提示 |
+| Host → Client | `browser/turn/delegation/changed` | `BrowserTurnDelegationWatchResult`，仅作重查提示 |
+| Host → Client | `workspace/read/grant/changed` | undefined 标记，省略 params 和 id |
 
 接收 Host 通知时使用 HarnessServerNotification，接收 Client 通知时使用 HarnessClientNotification；合并的 HarnessNotification 适合共用消息处理代码，不能代替方向检查。`approval/requested`、`item/text_delta` 等是 thread/event 内的持久事实名称，不直接加入 RPC 通知表；审批决定仍通过 approval/respond 请求提交。
 
@@ -1755,10 +1952,10 @@ const label = readRequestLabel(request)
 
 | 导出 | 用途 |
 | --- | --- |
-| `HarnessRequestSchemas` | 16 个方法到完整请求 Schema 的只读对应表 |
-| `HarnessSuccessResponseSchemas` | 16 个原请求方法到完整成功响应 Schema 的只读对应表 |
+| `HarnessRequestSchemas` | 102 个方法到完整请求 Schema 的只读对应表 |
+| `HarnessSuccessResponseSchemas` | 102 个原请求方法到完整成功响应 Schema 的只读对应表 |
 | `HarnessClientNotificationSchemas` | Client → Host 通知表，当前仅 initialized |
-| `HarnessServerNotificationSchemas` | Host → Client 通知表，当前仅 thread/event |
+| `HarnessServerNotificationSchemas` | Host → Client 通知表，含线程事件、会话目录和历史变更提示、专家目录、发现结束与原专家任务、工作区授予、Browser 委派和后台任务变化 |
 | `HarnessNotificationSchemas` | 两个方向合并的已知通知表 |
 | `HarnessRequestMethodSchema` | 只接受请求表自身键的已知请求名校验 |
 | `HarnessNotificationMethodSchema` | 只接受通知表自身键的已知通知名校验 |
@@ -1776,7 +1973,7 @@ const label = readRequestLabel(request)
 
 请求入口先使用 `JsonRpcRequestSchema` 检查合法 JSON、RPC 版本、ID、外层字段和参数容器，再选择唯一对应的完整请求 Schema。通知入口同样先检查 `JsonRpcNotificationSchema`，再按名称与方向选择已有 Schema。内部 `createKnownMessageSchema` 统一完成这些步骤，并把具体参数/事实的错误位置原样保留，例如 params.throughSeq 或 params.event.seq。
 
-查表只使用自身键，不把 constructor、toString、__proto__ 等继承属性当作方法。16 个请求名均来自当前封闭协议，审批/Item 等持久事件名不能作为顶层 RPC 方法透传；已知通知名不能作为请求名，反之亦然。无参方法、必填参数、严格字段、JSON getter 防护、事件版本、订阅边界和历史投影约束继续使用各文件已有规则。
+查表只使用自身键，不把 constructor、toString、__proto__ 等继承属性当作方法。102 个请求名均来自当前封闭协议，审批/Item 等持久事件名不能作为顶层 RPC 方法透传。已知通知名不能作为请求名，反之亦然。无参方法、必填参数、严格字段、JSON getter 防护、事件版本、订阅边界和历史投影约束继续使用各文件已有规则。
 
 Host 接收通知时使用 HarnessClientNotificationSchema，Client 接收通知时使用 HarnessServerNotificationSchema；相反方向的合法通知仍被拒绝。HarnessNotificationSchema 只适用于确实需要处理两个方向的共用代码，不能作为跳过方向判断的入口。聚合请求输出是完整 HarnessRequest 联合，按解析结果的 method 收窄后再使用具体参数；如果调用方已经知道方法，也可直接选择 HarnessRequestSchemas 中的对应项。
 
@@ -1852,7 +2049,7 @@ const invalid = parseHarnessRequest(JSON.stringify({
 | `health.ts` | 无参探测及 hostEpoch，活性不等同所有驱动就绪 |
 | `common.ts` | 正安全整数页大小、不透明 cursor、末页 null 与 JSON 转换检查；保留空扫描续页的通用语义 |
 | `thread.ts` | 元数据、来源、快照、四种方法；本次补上零事件活跃引用、创建来源和列表页归属/身份冲突校验 |
-| `turn.ts` | 九种状态、错误/时间组合、八类预算声明和三种方法；本次补上非 created 状态的快照进度校验 |
+| `turn.ts` | 九种状态、错误/时间组合、八类预算声明、四种方法、非 created 状态的快照进度校验及根会话状态白名单 |
 | `approval.ts` | 一次性决定、实际 Thread/Turn/invocation 绑定、有效区间及提交凭据；实际到期/撤权/消费仍由服务判断 |
 | `item.ts` | 七类载荷、工具未知结果、审批关联与投影序号；本次补上审批决定相对卡片创建的因果顺序 |
 | `event-stream.ts` | 固定事件窗口、范围/顺序、订阅代际、精确取消与单条通知格式；跨通知状态及真实交接待实现 |
@@ -2096,11 +2293,11 @@ protocol/
 | 类别 | 方法 |
 | --- | --- |
 | 初始化与能力 | `initialize` / `initialized`、`health/ping`、`capabilities/read` |
-| Thread | `thread/create`、`thread/read`、`thread/list`、`thread/resume` |
-| Turn | `turn/start`、`turn/read`、`turn/interrupt` |
+| Thread | `thread/create`、`thread/read`、`thread/list`、`thread/list/watch`、`thread/list/changed`（Host 通知）、`thread/resume` |
+| Turn | `turn/start`、`turn/read`、`thread/turn/read`、`thread/turn/locate`、`turn/interrupt` |
 | 审批 | `approval/respond` |
 | 事件 | `events/read`、`thread/subscribe`、`thread/unsubscribe` |
-| 历史 | `history/read` |
+| 历史 | `history/read`、`history/watch`、`history/changed`（Host 通知） |
 
 RPC 运行时校验已采用 Zod `4.5.2`；后续应用与事件 Schema 随对应协议建设补齐。
 
@@ -2131,7 +2328,95 @@ RPC 运行时校验已采用 Zod `4.5.2`；后续应用与事件 Schema 随对�
 
 协议模块通过上述验证后进入 `core-api` 建设；运行互斥、事务、审批执行和恢复等行为在后续对应模块验收。
 
+## 普通原生对话的模型与预设
+
+[preset.ts](src/app/preset.ts) 的 `preset/list` 请求为 `{}`，只返回普通对话根预设、同一模型目录版本和精确组合。`chat/turn/start`、`chat/turn/admission` 可带 `selection`，省略沿用旧语义。核对时 `includeConfiguration: true` 才返回原快照的公开引用。未确认不推断配置，不改变旧响应。
+
+## 原生技能查看与原文件授权
+
+`skill/list` 首次传空对象，此后传同一 `catalogRevision + offset`。每页最多 3 项、总数至多 32。`skill/read` 精确绑定目录代和 `skillId + revision + digest`，正文 JSON 字符串至多 5600 字节。`service/catalog/watch` 空参数，提示只含 `changed` 或 `unavailable`。
+
+## 出站 MCP 目录和显式发现
+
+`mcp/list {}` 返回至多 8 个已授权服务、全域至多 32 个公开工具名。`mcp/discover` 仅接受 `serverId + serverRevision + expectedBatch`，回执另含新 `batch`。`state` 是当前发现状态，`published` 只表示仍有效的发布版本。复用服务提示，不在协议暴露远端路由、工具原始参数和凭据。
+
+## Jobs 任务中心
+
+[后台任务契约](src/app/jobs.ts) 限定 `jobs/list`、`jobs/read`、`jobs/events/read`、`jobs/admission/read`、`jobs/submit`、`jobs/cancel` 和 `jobs/watch`。`jobs/changed` 只发送 changed 或 unavailable。每页最多 6 项，每次补读最多 8 项进度。后台管理根不进入公共对话目录。
+
+## 工作流执行与节点详情
+
+[工作流契约](src/app/workflow.ts) 包含 `workflow/list`、`workflow/read`、`workflow/submit`、`workflow/admission/read` 和 `workflow/cancel`。直接回执含运行 ID，排队回执含父任务 ID。节点只返回依赖引用和独立水位，不提供运行序号、前序正文和工具参数。
+
+## 执行诊断、上下文与签名下载
+
+[检查接口](src/app/inspection.ts)新增 `diagnostics/access`、`context/read`、`artifact/read` 和 `artifact/release`。授权查询不能授予写入或执行。原 [diagnostics/read 和 export](src/app/diagnostics.ts)兼容可选 `execution`，由原 Turn ID 和接纳序号共同定位。签名 [rollout/export](src/app/rollout.ts)固定普通对话前缀，未知或禁用事件导致整包拒绝。产物类型、长度、偏移、末块校验和与释放目标都用封闭契约，消息不携带任意路径、下载 URL 或认证信息。
+
+## 原执行驱动、配置和子委派
+
+`agent/execution/read` 精确绑定根 Thread、Turn、原 `acceptedSeq` 和 `throughSeq` 下界。只返回同一接纳的公开身份、版本和驱动能力。ACP 必须具有 Preset 与 ACP 配置版本。结果不包含命令或内部会话。
+
 ## 变更记录
+
+- 2026-12-22 PR-16 第五十五片 合计 102 请求、11 通知，保留所有全局版本。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-browser-page-outline)
+
+- 2026-12-22 PR-16 第五十四片 新增两个请求，合计 101 请求、11 通知。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-client-plugins)
+
+- 2026-12-22 PR-16 第五十三片 增加三个请求，合计 99 请求、11 通知。验证不兼容版本、越权字段、旧快照和消息表。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-host-plugins)
+
+- 2026-12-21 PR-16 第五十二片 增加四个请求，合计 96 个请求、11 个通知。应用、私有 IPC、事件与投影版本均为 1。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-diagnostics)
+
+- 2026-12-21 PR-16 第五十一片 增加五个请求，复用现有后台任务变化通知。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-workflow)
+
+- 2026-12-21 PR-16 第五十片 新增七项请求与一项通知，未调整协议版本。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-jobs)
+
+- 2026-12-21 PR-16 第四十九片 新增配置只读请求，严格拒绝私有字段和无效关联。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-agent-execution)
+
+- 2026-12-21 PR-16 第四十八片 增加目录与发现两项请求，合计 79 个请求和 10 个通知。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-mcp-inventory)
+
+- 2026-12-21 PR-16 第四十七片 增加三项请求与一个无数据提示。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-skill-directory)
+
+- 2026-12-21 PR-16 第四十六片 新增 `preset/list`，74 个请求、9 个通知。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-chat-presets)
+
+- 2026-12-21 PR-16 第四十二片 增加普通文本的三项签名方法及[严格边界测试](tests/app/chat-turn.test.ts)。应用协议 73 个请求、9 个通知，版本仍为 1。 [阶段 B 验收](../../../GensideAI_Native_Harness_PR16_Stage_B_Acceptance.md)
+
+- 2026-12-21 PR-16 第四十一片 按原接纳定位历史专家任务，分别核验首次回执、最近的有效查询和取消结算，复用受信任的本地结果视图。验证静态与 Cordis、签名双面板、两个 Renderer、撤权与断线重挂。历史操作没有新增外发。
+- 2026-12-21 PR-16 第四十片 在原生目录或历史执行行核对工作区原读取，受控预览和显式停止均借用本页连接。静态和 Cordis 验证历史与授予观察共存、原授予撤销和替换、跨连接退订隔离。Windows 双签名页验证原结算、空文件、取消防重和丢包恢复。
+- 2026-12-20 PR-16 第三十九片 从原生会话显式定位已离槽执行并核对网页摘要，已加载的助手正文只展示一次。定位、执行状态和原摘要独立授权。验证了 SQLite 连续任务、固定窗口、两页签名读取和重挂。
+- 2026-12-20 PR-16 第三十八片 在目录或历史观察之外，按需使用本面板第二个名额观察原委派，收起后精确归还。应用协议 66 个请求、8 个通知。验证了旧 Host、两种装配、双面板反复换绑和断线补读。
+- 2026-12-20 PR-16 第三十四片增加 [原根执行状态查询](src/app/turn.ts)，含 65 个请求、8 个通知，协议版本仍为 1。已核对[九态、时间字段、原目标和完整消息](tests/app/turn.test.ts)、[类型映射](tests/app/methods.test.ts)与[双向校验表](tests/app/schema.test.ts)。
+- 2026-12-20 PR-16 第三十三片增加签名目录观察和单向提示。协议版本仍为 1，现有 64 个请求、8 个通知。已核对[严格字段和夹具](tests/app/thread.test.ts)、[方法方向](tests/app/methods.test.ts)与[运行时映射](tests/app/schema.test.ts)。
+
+- 2026-12-20 PR-16 第三十二片增加签名历史观察和单向提示。协议版本仍为 1，现有 63 个请求、7 个通知。[字段与边界](tests/app/history.test.ts) · [方向](tests/app/methods.test.ts) · [封闭方法表](tests/app/schema.test.ts)
+
+- 2026-12-20 PR-16 第三十一片说明签名产品对既有历史方法的授权和显式边界要求，协议及报文不变。[签名历史授权测试](../../../apps/server/tests/harness/native-thread-history.test.ts)
+- 2026-12-20 PR-16 第三十片共享[根会话判定与管理身份](src/app/thread.ts)，报文、版本和方法数不变。[列表与快照测试](tests/app/thread.test.ts)
+- 2026-12-20 PR-16 第二十九片共享原任务目标比较，未新增方法或改变报文。[逐字段目标测试](tests/app/expert-task.test.ts)
+- 2026-12-20 PR-16 第二十八片增加签名取消接纳和独立审批命令。应用协议版本 1，共 62 项请求、6 项通知。[请求与回执约束](tests/app/expert-task.test.ts)
+- 2026-12-20 PR-16 第二十七片增加原任务只读快照与显式远端查询。应用协议仍为 1，共 60 项请求、6 项通知。[边界校验](tests/app/expert-task.test.ts) · [请求与成功响应](tests/app/schema.test.ts)
+- 2026-12-20 PR-16 第二十六片增加 7 项专家单次执行方法及可选目录提示。应用协议保持版本 1，共 58 项请求、6 项通知。通过[原请求与状态校验](tests/app/expert-turn.test.ts)、[方法映射](tests/app/methods.test.ts)和[完整消息分派](tests/app/schema.test.ts)。
+
+- 2026-12-20 PR-16 第二十五片增加原专家版本的只读技能明细。应用协议仍为 1，共 51 项请求、6 项通知。通过[请求及成功响应分派](tests/app/schema.test.ts)和[方法全集](tests/app/methods.test.ts)验证。
+
+- 2026-12-20 PR-16 第二十四片增加可信后继查询、显式配置换版和原请求回读。应用协议仍为 1，共 50 项请求、6 项通知。通过[原注册与版本绑定](tests/app/agent.test.ts)、[方法类型](tests/app/methods.test.ts)和[消息校验](tests/app/schema.test.ts)。
+
+- 2026-12-19 PR-16 第二十三片增加运行时注册列表、移除和历史核对，共 47 项请求和 6 项通知，应用协议仍为 1。覆盖[身份与批次拒绝项](tests/app/agent.test.ts)、[方法映射](tests/app/methods.test.ts)和[完整消息](tests/app/schema.test.ts)。
+
+- 2026-12-19 PR-16 第二十二片增加签名候选读取、显式注册与原请求核对。应用协议仍为 1，共 44 项请求、6 项通知。通过[候选与回执拒绝项](tests/app/agent.test.ts)、[方法映射](tests/app/methods.test.ts)和[分发校验](tests/app/schema.test.ts)。
+
+- 2026-12-19 PR-16 第二十一片增加两项签名专家管理请求，合计 41 项请求、6 项通知。[原配置与前驱回执](tests/app/fixtures/agent.json)、[方法映射](tests/app/methods.test.ts)和[消息校验](tests/app/schema.test.ts)已同步。私有 IPC、事件和投影版本不变。
+
+- 2026-12-19 PR-16 第二十片新增签名显式重新发现、批次观察和结束提示。应用协议 1 共 39 项请求、6 项通知。原目录查询和观察保留原字段。[批次与回执测试](tests/app/agent.test.ts) · [方向和方法表](tests/app/methods.test.ts) · [运行时校验](tests/app/schema.test.ts)
+
+- 2026-12-19 PR-16 第十九片增加 `agent/list/watch` 和 `agent/list/changed`。应用协议仍为 1，原 `agent/list` 不变，旧 Host 缺少观察能力时沿用单次读取。已验证[严格状态和版本](tests/app/agent.test.ts)、[37 项请求和 5 项通知映射](tests/app/methods.test.ts)与[通知方向及聚合解析](tests/app/schema.test.ts)。
+
+- 2026-12-19 PR-16 第十七片增加 `agent/list`。应用协议 1 现有 36 项请求和 4 项通知。旧 Host 缺少方法时本地提示不可用，其他方法与版本不变。已验证[目录严格校验](tests/app/agent.test.ts)、[请求和响应映射](tests/app/methods.test.ts)、[聚合解析](tests/app/schema.test.ts)。
+- 2026-12-18 PR-16 第十五片增加网页摘要原根委派的签名订阅和变化提示。应用协议 1 有 35 项请求。事件、投影及私有 IPC 版本不变。已验证[方法配对](tests/app/methods.test.ts)、[严格目标、最小通知和参数拒绝](tests/app/schema.test.ts)。
+- 2026-12-18 PR-16 第十四片增加签名只读 `browser/turn/delegation/read`。应用协议 1 现有 34 项请求，既有方法、事件、私有 IPC 与投影版本不变。已验证[方法配对](tests/app/methods.test.ts)、[封闭字段、独立水位与状态约束](tests/app/schema.test.ts)和[签名调用](../storage/tests/acceptance/sidebar-browser-delegation.ts)。
+
+- 2026-12-17 PR-16 第十三片在应用协议 1 增加 `browser/turn/interrupt`，复用原取消结果，方法表共 33 项请求。 [方法覆盖](tests/app/methods.test.ts) · [严格参数和响应测试](tests/app/schema.test.ts)
+
+- 2026-12-17 在应用协议 1 增加 `browser/turn/admission`，既有提交、审批与结果报文保持兼容。方法表和 Schema 测试覆盖原接纳、显式空值、非法指纹、缺失及多余字段。 [协议测试](tests/app/schema.test.ts) · [类型映射](tests/app/methods.test.ts)
 
 - 2026-12-08 在应用协议版本 1 中加入原 Browser 根 Turn 摘要查询。测试覆盖封闭请求、原 Item 水位、非空 UTF-8 正文和空摘要。 [协议测试](tests/app/schema.test.ts)
 - 2026-12-08 增加按原审批身份只读核对 Browser 持久回执的方法。沿用应用协议版本 1，Schema 测试覆盖批准、拒绝、空回执和额外字段拒绝。 [协议测试](tests/app/schema.test.ts)

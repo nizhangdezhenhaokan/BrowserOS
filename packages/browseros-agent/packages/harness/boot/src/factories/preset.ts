@@ -16,6 +16,7 @@ import type {
 import type { ToolRegistry } from '@browseros/harness-core/tools/tool-registry'
 import type { ContextInstruction } from '@browseros/harness-core-api/ports/context'
 import type { ToolRegistrationReference } from '@browseros/harness-core-api/ports/tool-executor'
+import { SELECTED_CHAT_CONFIGURATION } from '@browseros/harness-core-api/preset-data'
 import type { RuntimeResult } from '@browseros/harness-core-api/runtime-facade'
 import type { PresetRegistry } from '@browseros/harness-preset/registry'
 import {
@@ -24,6 +25,7 @@ import {
 } from '@browseros/harness-preset/resolver'
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import type { UnboundPlan } from './model-catalog'
+import { selectChatPreset } from './preset-directory'
 
 function denied(): RuntimeResult<never> {
   return {
@@ -44,7 +46,7 @@ export function bindPresetRegistry(
     readonly capabilities: ThreadBinding['driver']['capabilities']
   },
   fixedToolTask?: {
-    readonly agentDefinitionId: string
+    readonly agentDefinitionIds: readonly string[]
     readonly resolveBinding: ThreadBindingResolver
   },
 ) {
@@ -75,7 +77,8 @@ export function bindPresetRegistry(
         // 固定 ToolTask 仅由原 Host 解析显式根线程，不能作为委派目标。
         if (
           fixedToolTask &&
-          request.agentDefinitionId === fixedToolTask.agentDefinitionId
+          request.agentDefinitionId &&
+          fixedToolTask.agentDefinitionIds.includes(request.agentDefinitionId)
         ) {
           if (
             request.source !== 'root' ||
@@ -85,8 +88,7 @@ export function bindPresetRegistry(
             return denied()
           const result = await fixedToolTask.resolveBinding(request)
           if (!result.ok) return result
-          return result.value.agentDefinitionId ===
-            fixedToolTask.agentDefinitionId &&
+          return result.value.agentDefinitionId === request.agentDefinitionId &&
             result.value.driver.kind === 'tool-task'
             ? result
             : denied()
@@ -94,8 +96,9 @@ export function bindPresetRegistry(
         const entry = select(request)
         if (
           !entry ||
-          entry.definition.agent.agentDefinitionId ===
-            fixedToolTask?.agentDefinitionId
+          fixedToolTask?.agentDefinitionIds.includes(
+            entry.definition.agent.agentDefinitionId,
+          )
         )
           return denied()
         const driver = drivers.find(
@@ -125,11 +128,10 @@ export function bindPresetRegistry(
       const { profileId } = request.principal
       const { thread } = request.thread
       if (
-        fixedToolTask &&
-        thread.agentDefinitionId === fixedToolTask.agentDefinitionId
+        fixedToolTask?.agentDefinitionIds.includes(thread.agentDefinitionId)
       ) {
         const { configuration } = plan
-        // Core 已核对内部 ToolTask 接纳入口，这里保留原工作区计划与预算。
+        // Core 已核对内部 ToolTask 接纳入口，这里保留对应固定 Agent 的计划与预算。
         if (
           request.hostEpoch !== registry.hostEpoch ||
           thread.profileId !== profileId ||
@@ -138,15 +140,16 @@ export function bindPresetRegistry(
           request.parent ||
           plan.parent !== null ||
           configuration.profileId !== profileId ||
-          configuration.agent.agentDefinitionId !==
-            fixedToolTask.agentDefinitionId ||
+          configuration.agent.agentDefinitionId !== thread.agentDefinitionId ||
           configuration.driver.kind !== 'tool-task' ||
           configuration.preset
         )
           return denied()
         return { ok: true as const, value: { plan } }
       }
-      const entry = registry.select(profileId, thread.agentDefinitionId)
+      const entry = request.chatSelection
+        ? selectChatPreset(registry, profileId, request.chatSelection)
+        : registry.select(profileId, thread.agentDefinitionId)
       if (
         request.hostEpoch !== registry.hostEpoch ||
         thread.profileId !== profileId ||
@@ -171,6 +174,9 @@ export function bindPresetRegistry(
         ...plan,
         configuration: {
           ...plan.configuration,
+          ...(request.chatSelection && {
+            revision: SELECTED_CHAT_CONFIGURATION,
+          }),
           driver,
           agent: {
             agentDefinitionId: agent.agentDefinitionId,

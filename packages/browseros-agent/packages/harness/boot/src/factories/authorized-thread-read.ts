@@ -2,6 +2,7 @@ import type { CallerAccessResolver } from '@browseros/harness-core/access/caller
 import type { CallerContext } from '@browseros/harness-core-api/execution-context'
 import type {
   HarnessPersistence,
+  PersistenceOperationOptions,
   PersistenceReadView,
   PersistenceScope,
 } from '@browseros/harness-core-api/ports/persistence'
@@ -51,6 +52,7 @@ export function bindAuthorizedThreadRead<Params extends ThreadTarget>(
   access: CallerAccessResolver,
   persistence: Pick<HarnessPersistence, 'read'>,
   authorize: Authorize<Params>,
+  priority?: PersistenceOperationOptions['priority'],
 ) {
   return async <Data>(
     caller: CallerContext,
@@ -59,6 +61,7 @@ export function bindAuthorizedThreadRead<Params extends ThreadTarget>(
     read: (
       view: PersistenceReadView,
       snapshot: ThreadSnapshot,
+      scope: PersistenceScope,
     ) => Promise<RuntimeResult<Data>>,
   ): Promise<
     RuntimeResult<{ readonly scope: PersistenceScope; readonly data: Data }>
@@ -77,9 +80,10 @@ export function bindAuthorizedThreadRead<Params extends ThreadTarget>(
           raw.thread.profileId !== scope.principal.profileId
         )
           return staleThread()
-        return read(view, ThreadSnapshotSchema.parse(raw))
+        return read(view, ThreadSnapshotSchema.parse(raw), scope)
       },
-      options,
+      // 调度名额由可信工厂指定，只传给存储，调用方授权选项仍只允许 signal。
+      priority ? { ...options, priority } : options,
     )
     signal?.throwIfAborted()
     if (!result.ok) return result

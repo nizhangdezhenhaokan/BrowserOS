@@ -4,12 +4,14 @@ import type {
 } from '@browseros/harness-core-api/configuration'
 import { parseNativeDriverData } from '@browseros/harness-core-api/configuration-data'
 import type { ExecutionBudget } from '@browseros/harness-core-api/execution-context'
+import { isExpertCancelAdmission } from '@browseros/harness-core-api/ports/expert-task'
 import type {
   PersistedTurnAdmission,
   PersistenceReadView,
   PersistenceTransaction,
 } from '@browseros/harness-core-api/ports/persistence'
 import { parseTurnConfigurationFields } from '@browseros/harness-core-api/preset-data'
+import { AgentExecutionResultSchema } from '@browseros/harness-protocol/app/agent-execution'
 import { DriverDescriptorSchema } from '@browseros/harness-protocol/app/capabilities'
 import {
   ThreadOriginSchema,
@@ -30,6 +32,7 @@ import type {
   SqliteTransactionContext,
   SqliteWriteTransactionContext,
 } from '../transaction-context'
+import { directoryFilter, rootAdmissionProof } from './thread-repository'
 
 type AppendedEvents = ReturnType<
   typeof createSqliteEventStore
@@ -66,7 +69,8 @@ function captureDriver(input: JsonValue): DriverConfigurationSnapshot {
     capabilities: input.capabilities,
   })
   if (kind === 'native-loop') {
-    const { model, skills, mcp, experts } = parseNativeDriverData(input)
+    const { model, skills, mcp, experts, browserRead } =
+      parseNativeDriverData(input)
     const { providerId, providerRevision, modelId } = fields(model, [
       'providerId',
       'providerRevision',
@@ -78,6 +82,7 @@ function captureDriver(input: JsonValue): DriverConfigurationSnapshot {
       ...(skills ? { skills } : {}),
       ...(mcp ? { mcp } : {}),
       ...(experts ? { experts } : {}),
+      ...(browserRead ? { browserRead } : {}),
       model: {
         providerId: reference(providerId),
         providerRevision: reference(providerRevision),
@@ -240,7 +245,12 @@ function captureAdmission(input: unknown): PersistedTurnAdmission {
     (toolTaskFingerprint !== undefined &&
       (!/^[a-f0-9]{64}$/.test(toolTaskFingerprint) ||
         context.lineage.type !== 'root' ||
-        !context.authorization.readOnly))
+        (!context.authorization.readOnly &&
+          !isExpertCancelAdmission(
+            configuration.agent.agentDefinitionId,
+            context.authorization.scopeId,
+            request,
+          ))))
   )
     throw new Error('SQLite 工具任务接纳来源或请求摘要无效')
   if (
@@ -361,6 +371,56 @@ export function readSqliteAdmission(
   return admission
 }
 
+/** 只为精确根执行授予读取原接纳配置，普通状态、历史与 Profile 读取都没有此投影。 */
+function executionProjection(db: LeasedDatabase, scope: SqliteAccessScope) {
+  const target = scope.threadAccess
+  if (target.type !== 'root-turn' || target.acceptedSeq === undefined)
+    return null
+  const filter = directoryFilter(scope)
+  const row = db
+    .query<
+      { admission_json: string; through_seq: bigint },
+      (string | bigint)[]
+    >(`
+    SELECT a.admission_json,t.through_seq FROM harness_threads AS t
+    JOIN harness_turns AS r ON r.profile_id=t.profile_id AND r.thread_id=t.thread_id
+    JOIN harness_admissions AS a ON a.profile_id=r.profile_id AND a.thread_id=r.thread_id AND a.client_request_id=r.client_request_id
+    WHERE ${filter.sql} AND r.turn_id=? AND r.accepted_seq=? ${rootAdmissionProof}
+ `)
+    .get(
+      ...filter.bindings,
+      target.turnId,
+      BigInt(target.acceptedSeq),
+      scope.scope.principal.subjectId,
+    )
+  if (!row) return null
+  const { configuration, receipt, context } = captureAdmission(
+    JSON.parse(row.admission_json),
+  )
+  if (
+    configuration.profileId !== scope.scope.principal.profileId ||
+    context.lineage.type !== 'root' ||
+    context.principal.subjectId !== scope.scope.principal.subjectId
+  )
+    return null
+  const { driver, agent, preset } = configuration
+  const result = AgentExecutionResultSchema.safeParse({
+    threadId: receipt.threadId,
+    turnId: receipt.turnId,
+    acceptedSeq: receipt.acceptedSeq,
+    throughSeq: Number(row.through_seq),
+    execution: {
+      agentDefinitionId: agent.agentDefinitionId,
+      agentRevision: agent.revision,
+      preset: preset ?? null,
+      driver: driver.kind,
+      capabilities: driver.capabilities,
+      acpRevision: driver.kind === 'acp' ? driver.acp.revision : null,
+    },
+  })
+  return result.success ? result.data : null
+}
+
 /** 当前授权决定读取范围，历史主体与 Host 保留原值。 */
 export function createSqliteAdmissionReader(
   db: LeasedDatabase,
@@ -368,6 +428,37 @@ export function createSqliteAdmissionReader(
   context: SqliteTransactionContext,
 ): PersistenceReadView['admissions'] {
   return Object.freeze<PersistenceReadView['admissions']>({
+    execution: () => context.run(() => executionProjection(db, scope)),
+    ownsTranscript: (threadId, agentDefinitionId) =>
+      context.run(() => {
+        const filter = scope.whereThread(threadId, 't')
+        // 新建空会话没有上下文。其余会话必须有原 Turn，且每轮都能关联本主体的同类根接纳。
+        return (
+          db
+            .query<
+              { thread_id: string },
+              string[]
+            >(`SELECT t.thread_id FROM harness_threads AS t
+        WHERE ${filter.sql} AND t.origin_kind='root'
+          AND json_extract(t.thread_json,'$.agentDefinitionId')=?
+          AND (t.through_seq=1 OR EXISTS (SELECT 1 FROM harness_turns AS r
+            WHERE r.profile_id=t.profile_id AND r.thread_id=t.thread_id))
+          AND NOT EXISTS (
+            SELECT 1 FROM harness_turns AS r
+            LEFT JOIN harness_admissions AS a ON a.profile_id=r.profile_id AND a.thread_id=r.thread_id
+              AND a.client_request_id=r.client_request_id
+            WHERE r.profile_id=t.profile_id AND r.thread_id=t.thread_id
+              AND (json_extract(a.admission_json,'$.configuration.agent.agentDefinitionId')=?
+                ${rootAdmissionProof}) IS NOT TRUE
+          )`)
+            .get(
+              ...filter.bindings,
+              agentDefinitionId,
+              agentDefinitionId,
+              scope.scope.principal.subjectId,
+            ) !== null
+        )
+      }),
     find: (threadId, clientRequestId) =>
       context.run(() =>
         readSqliteAdmission(db, scope, threadId, clientRequestId),

@@ -89,7 +89,14 @@ export const browserPresetRootSummary =
 export const browserPresetChildSummary = 'Browser 子 Turn 已处理快照。'
 
 /** 源码和编译探针用不同根、子正文验证签名页的结果来源。 */
-export async function startBrowserPresetProvider(path: string) {
+export async function startBrowserPresetProvider(
+  path: string,
+  beforeDelegation?: Promise<void>,
+  changeExpertCall?: (args: {
+    expertId: string
+    text: string
+  }) => { expertId: string; text: string }[],
+) {
   const key = 'local-browser-preset-test-key'
   let config: NativeProductBrowserOptions | undefined
   const received: {
@@ -99,6 +106,42 @@ export async function startBrowserPresetProvider(path: string) {
     committed: boolean
     inputTokens: number
   }[] = []
+  function expertResponse(
+    messages: { role: string; content: string }[],
+    inputTokens: number,
+  ) {
+    const name = 'call_expert_agent'
+    const message = messages.find((entry) => entry.role === 'user')
+    if (!message) return new Response(null, { status: 400 })
+    const { expertId, text } = JSON.parse(message.content)
+    const proposals = changeExpertCall?.({ expertId, text }) ?? [
+      { expertId, text },
+    ]
+    const tool_calls = proposals.map((args, index) => ({
+      index,
+      id: `call-${received.length}-${index}`,
+      function: { name, arguments: JSON.stringify(args) },
+    }))
+    const delta = tool_calls.length
+      ? { tool_calls }
+      : { content: '模型声称发送成功' }
+    return new Response(
+      frame({
+        choices: [
+          {
+            delta,
+            finish_reason: tool_calls.length ? 'tool_calls' : 'stop',
+          },
+        ],
+      }) +
+        frame({
+          ...usage,
+          usage: { ...usage.usage, prompt_tokens: inputTokens },
+        }) +
+        done,
+      { headers: sseHeaders },
+    )
+  }
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -111,7 +154,7 @@ export async function startBrowserPresetProvider(path: string) {
         return new Response(null, { status: 403 })
       const body = (await request.json()) as {
         model: string
-        messages: { role: string }[]
+        messages: { role: string; content: string }[]
         tools?: { function: { name: string } }[]
       }
       const tools = (body.tools ?? []).map((tool) => tool.function.name)
@@ -138,10 +181,15 @@ export async function startBrowserPresetProvider(path: string) {
         return new Response(null, { status: 400 })
       const [name] = tools
       const propose = name && !body.messages.some(({ role }) => role === 'tool')
+      // 只延迟本地模型的首个委派提议，审批仍由真实 Host 生成和持久化。
+      if (propose && name === 'delegate_agent' && beforeDelegation)
+        await beforeDelegation
       const args =
         name === 'delegate_agent'
           ? { agentId: 'browser', task: '读取当前获准 Tab 的快照' }
           : {}
+      if (name === 'call_expert_agent')
+        return expertResponse(body.messages, inputTokens)
       const delta = propose
         ? {
             tool_calls: [

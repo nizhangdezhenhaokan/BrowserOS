@@ -8,6 +8,7 @@ import type {
   ExecutionPrincipal,
 } from '@browseros/harness-core-api/execution-context'
 import {
+  matchesLocalFileVersion,
   type OpenWorkspaceFile,
   readLocalWorkspaceText,
 } from '@browseros/harness-fs/backends/local-read'
@@ -40,6 +41,12 @@ export interface SkillCatalogOptions {
     access: SkillAccess,
     skill: SkillVersionReference,
   ) => boolean
+  /** 可选的用户查看授权与发现白名单。模型不能借用用户查看权。 */
+  readonly canInspect?: (
+    access: SkillAccess,
+    skill: SkillVersionReference,
+  ) => boolean
+  readonly include?: (profileId: string, id: string) => boolean
   readonly maxFileBytes?: number
   readonly openFile?: OpenWorkspaceFile
 }
@@ -61,6 +68,8 @@ export function createSkillCatalog({
   hostEpoch,
   profiles,
   isAllowed,
+  canInspect,
+  include,
   maxFileBytes = 16_384,
   openFile,
 }: SkillCatalogOptions) {
@@ -95,17 +104,30 @@ export function createSkillCatalog({
   const snapshots = new Map<string, ProfileSnapshot>()
   const refreshing = new Set<string>()
 
-  function visible(access: SkillAccess, entry: Candidate) {
+  function visible(access: SkillAccess, entry: Candidate, viewer?: 'viewer') {
+    if (viewer === 'viewer')
+      return (
+        canInspect?.(access, entry.reference) === true &&
+        matchesLocalFileVersion(
+          entry.root,
+          entry.relativePath,
+          entry.fileVersion,
+        )
+      )
     return entry.modelInvocable && isAllowed(access, entry.reference) === true
   }
-  function current(access: SkillAccess, reference: SkillVersionReference) {
+  function current(
+    access: SkillAccess,
+    reference: SkillVersionReference,
+    viewer?: 'viewer',
+  ) {
     const candidate = snapshots
       .get(access.principal.profileId)
       ?.entries.get(reference.skillId)
     if (
       candidate?.reference.revision === reference.revision &&
       candidate.reference.digest === reference.digest &&
-      visible(access, candidate)
+      visible(access, candidate, viewer)
     )
       return candidate
     return undefined
@@ -130,6 +152,7 @@ export function createSkillCatalog({
             maxFileBytes,
             signal,
             openFile,
+            include ? (id) => include(profileId, id) : undefined,
           )
           for (const candidate of candidates) {
             const { skillId, revision } = candidate.reference
@@ -162,26 +185,34 @@ export function createSkillCatalog({
       }
     },
     /** 接纳时捕获非秘密引用，执行时通过同一 Profile 重新核对当前授权。 */
-    capture(access: SkillAccess): TurnSkillBinding | undefined {
+    capture(
+      access: SkillAccess,
+      viewer?: 'viewer',
+    ): TurnSkillBinding | undefined {
       const snapshot = snapshots.get(access.principal.profileId)
       if (!snapshot) return undefined
       const entries = [...snapshot.entries.values()]
-        .filter((entry) => visible(access, entry))
+        .filter((entry) => visible(access, entry, viewer))
         .map((entry) => entry.reference)
       return Object.freeze({
         catalogRevision: snapshot.revision,
         entries: Object.freeze(entries),
       })
     },
-    describe(access: SkillAccess, binding: TurnSkillBinding) {
+    describe(
+      access: SkillAccess,
+      binding: TurnSkillBinding,
+      viewer?: 'viewer',
+    ) {
       return binding.entries.flatMap((reference) => {
-        const entry = current(access, reference)
+        const entry = current(access, reference, viewer)
         return entry
           ? [
               {
                 skillId: reference.skillId,
                 name: entry.name,
                 description: entry.description,
+                ...(viewer && { modelDisabled: !entry.modelInvocable }),
               },
             ]
           : []
@@ -192,13 +223,14 @@ export function createSkillCatalog({
       access: SkillAccess,
       reference: SkillVersionReference,
       assertOwner: () => void,
+      viewer?: 'viewer',
     ) {
       assertOwner()
-      const entry = current(access, reference)
+      const entry = current(access, reference, viewer)
       if (!entry) throw new SkillReadError('unavailable')
       const assertCurrent = () => {
         assertOwner()
-        if (current(access, reference) !== entry)
+        if (current(access, reference, viewer) !== entry)
           throw new SkillReadError('unavailable')
       }
       try {

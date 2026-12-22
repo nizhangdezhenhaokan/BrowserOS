@@ -27,6 +27,32 @@ export type SqliteJournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
 
 /** 可信解析结果只缩小 scope 所属 Profile 的可访问 Thread 范围，不替换主体或访问种类。 */
 export type StorageThreadAccess =
+  /** 只开放用户根会话的 Thread 元数据，不能读取事件、正文或管理线程。 */
+  | { readonly type: 'root-metadata' }
+  /** 仅限一条已授权接纳引用，不得读取执行、正文或事件。 */
+  | {
+      readonly type: 'root-locator'
+      readonly threadId: string
+      readonly throughSeq: number
+    }
+  /** 原接纳主体授权的单轮执行与原根 Thread 核对。 */
+  | {
+      readonly type: 'root-turn'
+      /** 只有原执行详情授权包含此字段。普通状态读取不能查接纳配置。 */
+      readonly acceptedSeq?: number
+      readonly threadId: string
+      readonly turnId: string
+      readonly throughSeq: number
+    }
+  /** 只允许原根 Thread 点查和公共 Item 历史页。回放检查点和事件仅限查询内部。 */
+  | { readonly type: 'root-history'; readonly threadId: string }
+  /** 只在观察者内部核对原根 Thread 的快照，不能读取正文、事件或其他线程。 */
+  | { readonly type: 'root-history-watch'; readonly threadId: string }
+  | { readonly type: 'expert-registration' }
+  | { readonly type: 'expert-unregistration' }
+  | { readonly type: 'expert-config-change' }
+  | { readonly type: 'plugin-settings' }
+  | { readonly type: 'expert-settings' }
   | { readonly type: 'mcp-audit'; readonly clientId: string }
   | { readonly type: 'profile' }
   | {

@@ -52,3 +52,18 @@ export function createPaginationResultSchema<TItem extends JsonValue>(
 /** 通用 JSON 项目的分页结果；业务方法可用工厂细化项目类型。 */
 export const PaginationResultSchema =
   createPaginationResultSchema(JsonValueSchema)
+
+/** 签名消息同时限制原文字节和 JSON 转义后的容量，保留有意义的首尾空白。 */
+const bytes = new TextEncoder()
+export const SignedTurnTextSchema = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine(
+    (text) =>
+      text.trim().length > 0 &&
+      !/\p{Cs}/u.test(text) &&
+      bytes.encode(text).length <= 4096 &&
+      bytes.encode(JSON.stringify(text)).length <= 6144,
+    '请输入非空的任务原文，最多 4096 字节且需符合签名消息容量',
+  )

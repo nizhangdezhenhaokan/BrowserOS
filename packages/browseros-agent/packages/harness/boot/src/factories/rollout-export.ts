@@ -18,6 +18,7 @@ import {
 import { createRolloutJsonl } from '@browseros/harness-observability/rollout/export-jsonl'
 import { EventsReadResultSchema } from '@browseros/harness-protocol/app/event-stream'
 import {
+  isPublicChatEvent,
   ROLLOUT_MANIFEST_VERSION,
   type RolloutExportParams,
   RolloutExportParamsSchema,
@@ -76,6 +77,7 @@ async function readRollout(
   maxEvents: number,
   maxBytes: number,
   signal?: AbortSignal,
+  signed = false,
 ): Promise<
   RuntimeResult<{ readonly throughSeq: number; readonly body: Blob }>
 > {
@@ -107,6 +109,7 @@ async function readRollout(
     for (const event of page.events) {
       signal?.throwIfAborted()
       if (event.seq !== afterSeq + 1) throw new Error('导出前缀缺少事件')
+      if (signed && !isPublicChatEvent(event)) return staleThread()
       if (!writer.append(event)) return artifactPublishFailure('too-large')
       if (event.type === 'turn/created')
         configurationVersions.push(
@@ -143,6 +146,7 @@ export function bindRolloutExport(
   persistence: Pick<HarnessPersistence, 'read'>,
   { maxEvents = 1024, ...options }: RolloutExportOptions,
   now: () => number,
+  signed = false,
 ) {
   if (!Number.isSafeInteger(maxEvents) || maxEvents < 1)
     throw new Error('会话日志事件上限必须为正安全整数')
@@ -175,6 +179,7 @@ export function bindRolloutExport(
           maxEvents,
           store.maxPackageBytes,
           signal,
+          signed,
         ),
     )
     if (!captured.ok) return captured
@@ -199,5 +204,5 @@ export function bindRolloutExport(
     (caller, threadId, signal) =>
       scopedRead(caller, { threadId }, { signal }, confirmThread),
   )
-  return { create, download, stop: store.stop }
+  return { create, download, stop: store.stop, discard: store.discard }
 }

@@ -2,6 +2,7 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { expertResource } from '@browseros/harness-experts/registry/catalog'
+import { createPresetRegistry } from '@browseros/harness-preset/registry'
 import { createHarnessWebSocket } from '../../../../../apps/server/src/harness/websocket'
 import { createHostLifecycle } from '../../../boot/src/lifecycle/host-lifecycle'
 import { scope, withSqliteFile } from '../fixtures/core-sqlite-harness'
@@ -14,6 +15,12 @@ import {
   readExpertTools,
 } from '../fixtures/expert-catalog'
 import { loopFixture, modelFixture } from '../fixtures/native-loop'
+import {
+  browserPreset,
+  fixtureModelCatalog,
+  readPresetTurn,
+  rootPreset,
+} from '../fixtures/preset'
 import { toolPlugin } from '../fixtures/tool-plugin'
 import { connectWire, origin } from '../fixtures/wire-client'
 
@@ -21,7 +28,13 @@ const hostEpoch = 'expert-catalog-integration'
 const secret = 'test-discovery-bearer'
 const signal = () => AbortSignal.timeout(4500)
 type Composition = 'static' | 'cordis'
-type Mode = 'refresh' | 'revoke' | 'policy' | 'shutdown' | 'discovery-revoke'
+type Mode =
+  | 'orchestrator'
+  | 'refresh'
+  | 'revoke'
+  | 'policy'
+  | 'shutdown'
+  | 'discovery-revoke'
 type Wire = ReturnType<typeof connectWire>
 
 async function start(wire: Wire) {
@@ -168,8 +181,25 @@ async function setup(path: string, composition: Composition, mode: Mode) {
     }
   }
   try {
+    const presets = createPresetRegistry(hostEpoch)
+    if (mode === 'orchestrator')
+      presets.publish(f.own.profileId, {
+        revision: 1,
+        defaultRootAgentId: 'orchestrator',
+        agents: [rootPreset, browserPreset],
+      })
     lifecycle = await createHostLifecycle({
-      bootstrap: fixture.bootstrap,
+      bootstrap:
+        mode === 'orchestrator'
+          ? {
+              ...fixture.bootstrap,
+              presets,
+              core: {
+                ...fixture.bootstrap.core,
+                modelCatalog: fixtureModelCatalog(hostEpoch, f.own),
+              },
+            }
+          : fixture.bootstrap,
       controlPlane: transport,
       startupRollbackTimeoutMs: 5000,
       ...(composition === 'static'
@@ -228,6 +258,46 @@ async function run(
 }
 
 for (const composition of ['static', 'cordis'] as const) {
+  test(
+    `${composition} 授权 Orchestrator 只向模型提供专家发现，正式工具派发只返回本次原版本`,
+    () =>
+      withSqliteFile((path) =>
+        run(path, composition, 'orchestrator', async (f) => {
+          f.resume()
+          for (const version of ['first', 'updated']) {
+            if (version === 'updated') {
+              f.peer.update('updated')
+              await f.fixture.refresh(signal())
+            }
+            const target = await start(f.wire)
+            await wait(f.wire, target)
+            const { admission, requests, dispatches } = readPresetTurn(
+              path,
+              target.turnId,
+            )
+            expect(admission.configuration.agent.agentDefinitionId).toBe(
+              'orchestrator',
+            )
+            expect(requests[0]?.input.tools.map((t) => t.name)).toEqual([
+              expertTool,
+            ])
+            expect(dispatches).toEqual([expertTool])
+            expect(readExpertTools(path, target.turnId)[0]).toMatchObject({
+              claimed: 1,
+              snapshot: {
+                status: 'succeeded',
+                output: {
+                  value: {
+                    agents: [{ id: expertId, name: `Expert ${version}` }],
+                  },
+                },
+              },
+            })
+          }
+        }),
+      ),
+    15000,
+  )
   test(
     `${composition} 正式 Client 固定原专家版本，刷新与 Profile 隔离`,
     async () =>

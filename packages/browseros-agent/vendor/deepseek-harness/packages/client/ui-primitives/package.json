@@ -1,0 +1,28 @@
+{
+  "name": "@deepseek-ai/dsh-client-ui-primitives",
+  "version": "0.1.0-rc.5",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./button": "./src/Button.tsx",
+    "./disclosure-row": "./src/DisclosureRow.tsx",
+    "./input": "./src/Input.tsx",
+    "./message-text": "./src/markdown/MessageText.tsx",
+    "./modal": "./src/Modal.tsx",
+    "./pill": "./src/Pill.tsx",
+    "./risk-confirmation": "./src/RiskConfirmation.tsx",
+    "./state-dot": "./src/StateDot.tsx"
+  },
+  "dependencies": {
+    "clsx": "^2.1.1"
+  },
+  "peerDependencies": {
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.5"
+  }
+}

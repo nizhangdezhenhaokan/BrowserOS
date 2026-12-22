@@ -6,7 +6,7 @@ import {
   HistoryReadResultSchema,
 } from '@browseros/harness-protocol/app/history'
 import type { SqliteStorageLimits } from '../../api'
-import type { SqliteAccessScope } from '../access-scope'
+import { historyReplayScope, type SqliteAccessScope } from '../access-scope'
 import type { LeasedDatabase } from '../connection-lease'
 import type { SqliteHistoryCursor } from '../pagination-cursor'
 import {
@@ -38,6 +38,14 @@ export function createSqliteHistoryQuery(
     context.run(() => {
       const params = HistoryReadParamsSchema.parse(input)
       const { threadId } = params
+      if (
+        scope.threadAccess.type === 'root-metadata' ||
+        scope.threadAccess.type === 'root-turn' ||
+        scope.threadAccess.type === 'root-locator' ||
+        scope.threadAccess.type === 'root-history-watch' ||
+        (scope.threadAccess.type === 'root-history' && !params.throughSeq)
+      )
+        throw new Error('未授权读取该会话历史窗口')
       const current = readSqliteThreadSnapshot(db, scope, threadId)
       if (current === null) throw new Error('SQLite 历史 Thread 不存在或已失效')
       const page = cursor.page(scope, params, version, current.throughSeq)
@@ -47,7 +55,7 @@ export function createSqliteHistoryQuery(
 
       const state = replaySqliteProjection(
         db,
-        scope,
+        historyReplayScope(scope, threadId),
         projector,
         threadId,
         throughSeq,

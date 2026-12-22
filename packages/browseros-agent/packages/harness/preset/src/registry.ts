@@ -44,6 +44,7 @@ interface Entry {
 interface Profile {
   readonly publication: PresetPublication
   readonly agents: ReadonlyMap<string, Entry>
+  readonly current: ReadonlyMap<string, Entry>
   readonly active: ReadonlyMap<string, Entry>
   readonly knownPresets: ReadonlySet<string>
   readonly knownAgents: ReadonlyMap<string, AgentDefinition>
@@ -98,6 +99,32 @@ function stageProfile(
     agents.set(agentDefinitionId, entry)
     active.set(key, entry)
   }
+  for (const definition of publication.alternatives ?? []) {
+    const { agent, presetId, model } = definition
+    const base = agents.get(agent.agentDefinitionId)?.published.definition
+    if (
+      !base ||
+      agent.creation !== 'root' ||
+      agent.driver !== 'native-loop' ||
+      !model ||
+      currentPresetIds.has(presetId) ||
+      !isDeepStrictEqual(
+        {
+          ...definition,
+          model: base.model,
+          presetId: base.presetId,
+          revision: base.revision,
+        },
+        base,
+      )
+    )
+      throw new Error('显式 Preset 只能更换同一根 Agent 的模型引用')
+    currentPresetIds.add(presetId)
+    const key = keyOf(definition)
+    active.set(key, captureEntry(previous, key, definition))
+    knownPresets.add(key)
+  }
+  const current = new Map(active)
   for (const reference of publication.retained ?? []) {
     const key = keyOf(reference)
     const entry = previous?.active.get(key)
@@ -113,7 +140,7 @@ function stageProfile(
     throw new Error('Profile 默认 Agent 必须是本批发布的根定义')
   if (knownPresets.size > MAX_VERSIONS || knownAgents.size > MAX_VERSIONS)
     throw new Error('Profile 的 Preset 或 Agent 版本容量已满')
-  return { publication, agents, active, knownPresets, knownAgents }
+  return { publication, agents, current, active, knownPresets, knownAgents }
 }
 
 /** Host 发布 Profile 快照，版本历史阻止已撤销引用被复用。 */
@@ -153,6 +180,18 @@ export function createPresetRegistry(hostEpoch: string) {
       const wanted =
         agentDefinitionId ?? profile?.publication.defaultRootAgentId
       return wanted == null ? undefined : profile?.agents.get(wanted)?.published
+    },
+    /** 只供新执行选取。保留版本仍可由 exact 解算，永不重新列入当前选项。 */
+    current(profileId: string, agentDefinitionId: string) {
+      const profile = profiles.get(profileId)
+      return {
+        revision: profile?.publication.revision ?? 0,
+        entries: [...(profile?.current.values() ?? [])]
+          .map((x) => x.published)
+          .filter(
+            (x) => x.definition.agent.agentDefinitionId === agentDefinitionId,
+          ),
+      }
     },
     exact(
       profileId: string,

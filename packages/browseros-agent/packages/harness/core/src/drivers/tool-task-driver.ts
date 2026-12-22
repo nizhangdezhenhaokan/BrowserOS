@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { DriverResult } from '@browseros/harness-core-api/execution-driver'
+import { EXPERT_TASK_TOOL_NAME } from '@browseros/harness-core-api/ports/expert-task'
 import type {
   ToolExecutionLimits,
   ToolExecutor,
@@ -7,6 +8,7 @@ import type {
 } from '@browseros/harness-core-api/ports/tool-executor'
 import { identity } from '../access/execution-data'
 import type { CoreDriver } from '../core-dependencies'
+import { expertCancellationTarget } from '../runtime/tool-task'
 import { observeTool } from '../tools/observe-tool-run'
 import { captureLimits } from '../tools/tool-context'
 import { driverEvents, executionKey } from './text-progress'
@@ -64,9 +66,21 @@ export function createToolTaskDriver(deps: {
         configuration.profileId !== context.principal.profileId ||
         input.type !== 'tool-task' ||
         context.lineage.type !== 'root' ||
-        !context.authorization.readOnly
+        (!context.authorization.readOnly &&
+          (input.tool.toolName !== EXPERT_TASK_TOOL_NAME.cancel ||
+            !input.arguments ||
+            typeof input.arguments !== 'object' ||
+            !('taskId' in input.arguments) ||
+            Object.keys(input.arguments).length !== 1 ||
+            typeof input.arguments.taskId !== 'string' ||
+            input.arguments.taskId !==
+              expertCancellationTarget(
+                configuration.agent.agentDefinitionId,
+                context.authorization,
+                context.resources,
+              )))
       )
-        throw new Error('工具任务与已接纳的只读 root 执行不一致')
+        throw new Error('工具任务与已接纳的 root 执行不一致')
       const key = executionKey(context)
       if (active.has(key)) throw new Error('原工具任务仍在运行')
       const { threadId, turnId, agentInstanceId } = context.execution

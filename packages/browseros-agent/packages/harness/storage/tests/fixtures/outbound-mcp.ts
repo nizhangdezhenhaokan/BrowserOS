@@ -57,13 +57,24 @@ export function readMcpCalls(path: string) {
 export function createMcpFixtureServer(
   key: string,
   onCall: (name: string, args: unknown) => unknown,
+  tls?: { cert: string; key: string },
 ) {
-  let bad: 'duplicate' | 'cursor' | 'schema' | undefined
+  let bad:
+    | 'duplicate'
+    | 'cursor'
+    | 'schema'
+    | 'denied'
+    | 'redirect'
+    | 'expired'
+    | undefined
   let generation = 0
   let calls = 0
   let deleted = 0
   let errorReply = false
-  let getStream: ReadableStreamDefaultController<Uint8Array> | undefined
+  const streams = new Map<string, ReadableStreamDefaultController<Uint8Array>>()
+  let pages = 0
+  let offRoute = 0
+  let gate: ReturnType<typeof Promise.withResolvers<void>> | undefined
   let watch = false
   let closedStreams = 0
   const sessions = new Map<string, number>()
@@ -71,7 +82,9 @@ export function createMcpFixtureServer(
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    async fetch(req) {
+    ...(tls && { tls }),
+    async fetch(req): Promise<Response> {
+      if (new URL(req.url).pathname !== '/mcp') offRoute++
       if (
         new URL(req.url).pathname !== '/mcp' ||
         req.headers.get('authorization') !== `Bearer ${key}`
@@ -85,11 +98,47 @@ export function createMcpFixtureServer(
         deleted++
         return new Response(null, { status: 204 })
       }
-      if (req.method === 'GET') return watchResponse()
+      if (req.method === 'GET') return watchResponse(session)
       return post(req, revision)
     },
   })
 
+  async function list(
+    revision: number,
+    cursor: string | undefined,
+    result: (payload: unknown) => Response,
+  ) {
+    pages++
+    if (gate) await gate.promise
+    if (bad === 'denied' || bad === 'expired')
+      return new Response(null, { status: bad === 'denied' ? 401 : 404 })
+    if (bad === 'redirect')
+      return Response.redirect(new URL('/private', server.url), 307)
+    const tool = {
+      name: remoteTool,
+      description: `Note revision ${revision}`,
+      inputSchema: {
+        type: 'object',
+        properties: { note: { type: 'string' } },
+        required: ['note'],
+        additionalProperties: false,
+      },
+    }
+    const hidden = {
+      ...tool,
+      name: 'hidden',
+      annotations: { readOnlyHint: true },
+    }
+    if (bad === 'duplicate') return result({ tools: [tool, tool] })
+    if (bad === 'schema')
+      return result({
+        tools: [{ ...tool, inputSchema: { type: 'object', $ref: 'remote' } }],
+      })
+    if (bad === 'cursor') return result({ tools: [], nextCursor: 'repeat' })
+    return cursor
+      ? result({ tools: [hidden] })
+      : result({ tools: [tool], nextCursor: 'next' })
+  }
   async function post(req: Request, revision: number | undefined) {
     const { id, method, params } = (await req.json()) as {
       id?: number
@@ -120,30 +169,7 @@ export function createMcpFixtureServer(
     )
       return new Response(null, { status: 202 })
     if (method === 'tools/list') {
-      const tool = {
-        name: remoteTool,
-        description: `Note revision ${revision}`,
-        inputSchema: {
-          type: 'object',
-          properties: { note: { type: 'string' } },
-          required: ['note'],
-          additionalProperties: false,
-        },
-      }
-      const hidden = {
-        ...tool,
-        name: 'hidden',
-        annotations: { readOnlyHint: true },
-      }
-      if (bad === 'duplicate') return result({ tools: [tool, tool] })
-      if (bad === 'schema')
-        return result({
-          tools: [{ ...tool, inputSchema: { type: 'object', $ref: 'remote' } }],
-        })
-      if (bad === 'cursor') return result({ tools: [], nextCursor: 'repeat' })
-      return params?.cursor
-        ? result({ tools: [hidden] })
-        : result({ tools: [tool], nextCursor: 'next' })
+      return list(revision, params?.cursor, result)
     }
     if (method === 'tools/call') {
       calls++
@@ -174,16 +200,16 @@ export function createMcpFixtureServer(
     return new Response(null, { status: 405 })
   }
 
-  function watchResponse() {
+  function watchResponse(session: string) {
     if (!watch) return new Response(null, { status: 405 })
     return new Response(
       new ReadableStream<Uint8Array>({
         start(controller) {
-          getStream = controller
+          streams.set(session, controller)
           controller.enqueue(enc.encode(': waiting\n\n'))
         },
         cancel() {
-          getStream = undefined
+          streams.delete(session)
           closedStreams++
         },
       }),
@@ -205,16 +231,38 @@ export function createMcpFixtureServer(
       watch = true
     },
     sendChanged() {
-      getStream?.enqueue(
+      const current = [...streams.values()].at(-1)
+      current?.enqueue(
         enc.encode(
           'data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n',
         ),
       )
-      return !!getStream
+      return !!current
     },
-    watching: () => !!getStream,
+    watching: () => streams.size > 0,
+    streams: () => streams.size,
+    disconnect() {
+      for (const [key, controller] of streams) {
+        controller.close()
+        streams.delete(key)
+        closedStreams++
+      }
+    },
+    hold() {
+      gate = Promise.withResolvers<void>()
+    },
+    release() {
+      gate?.resolve()
+      gate = undefined
+    },
+    pages: () => pages,
+    offRoute: () => offRoute,
+    initialized: () => generation,
     closedStreams: () => closedStreams,
-    stop: () => server.stop(true),
+    stop: () => {
+      gate?.resolve()
+      return server.stop(true)
+    },
   }
 }
 

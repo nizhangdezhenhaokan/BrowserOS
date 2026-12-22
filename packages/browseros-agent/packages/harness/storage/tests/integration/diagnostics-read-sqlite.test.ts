@@ -197,6 +197,13 @@ for (const composition of ['static', 'cordis'] as const) {
           if (!finish?.event || !model || !tool)
             throw new Error('缺少提交、模型或工具的诊断关联')
           expect(finish.state).toBe('completed')
+          const original = (await owner.result('turn/read', target)).turn
+          const scoped = await owner.result('diagnostics/read', {
+            ...params,
+            limit: 64,
+            execution: { turnId, acceptedSeq: original.acceptedSeq },
+          })
+          expect(scoped).toEqual(snapshot)
 
           using db = new Database(path, { readonly: true })
           const before = () =>
@@ -229,7 +236,7 @@ for (const composition of ['static', 'cordis'] as const) {
               .get(threadId, turnId, tool),
           ).toEqual({ invocation_id: tool })
           expect(db.query('PRAGMA user_version').get()).toEqual({
-            user_version: 23,
+            user_version: 29,
           })
           if (composition === 'cordis') expect(writes).toBeGreaterThan(0)
 

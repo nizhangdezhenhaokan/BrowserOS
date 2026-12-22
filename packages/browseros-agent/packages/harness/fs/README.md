@@ -22,7 +22,13 @@ Windows x64 的可信 Host 可给 `createWorkspaceReadService({ bindRoot })` 传
 - DeepSeek 的 `sameIdentity` 和 `isPathUnder` 提供设备号、文件号及沿祖先核对的依据。本实现核对已登记根目录的身份，拒绝缺失文件号的对象。词法包含关系直接抽取原 BrowserOS Server 实现，原入口与 Harness 各自复用。 [containment.ts](../../../../../../deepseek-harness/packages/fs/fs-sandbox/src/containment.ts#L42) · [共享函数](src/scope/path-boundary.ts) · [MIT 来源与哈希](../../../vendor/deepseek-harness/UPSTREAM.json)
 - Codex `67f0994b53` 的 `NtCreateFile` 根句柄相对打开、普通磁盘文件核验及中间路径 junction 测试用作行为参考。Windows 读取复用本仓库的目录打开 FFI 和现有 DeepSeek 有界读取代码。 [Codex Windows](../../../../../../codex/codex-rs/exec-server/src/no_follow/windows.rs#L163) · [junction 回归](../../../../../../codex/codex-rs/exec-server/tests/file_system_windows.rs#L93) · [复用台账](../../../vendor/deepseek-harness/UPSTREAM.json)
 
+## 原生技能查看与原文件授权
+
+`matchesLocalFileVersion` 仅核对原根、规范路径和文件元数据身份。它用于授权失效检查，不能替代实际读取中的句柄和路径复核。
+
 ## 验证与变更记录
+
+- 2026-12-21 PR-16 第四十七片 增加原文件身份比对。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-skill-directory)
 
 - 2026-12-05 Windows x64 原生只读打开实测真实 NTFS 文本、根及目标替换、junction、文件类型及并发写句柄拒绝。静态和 Cordis 使用原派发与在途租约，验证撤权丢弃正文及目录句柄关闭后 SQLite writer 接管。 [Windows 专项](tests/windows-read.test.ts) · [SQLite 双装配](../storage/tests/integration/workspace-read-sqlite.test.ts)
 

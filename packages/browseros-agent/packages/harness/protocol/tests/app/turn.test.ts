@@ -2,6 +2,9 @@ import { describe, expect, expectTypeOf, test } from 'bun:test'
 import { ThreadSnapshotSchema } from '../../src/app/thread'
 import {
   isTerminalTurnStatus,
+  matchesThreadTurn,
+  ThreadTurnReadParamsSchema,
+  ThreadTurnViewSchema,
   TURN_INTERRUPT_METHOD,
   TURN_READ_METHOD,
   TURN_START_METHOD,
@@ -593,5 +596,51 @@ describe('执行协议的 JSON 和类型边界', () => {
     if (isTerminalTurnStatus(status)) {
       expectTypeOf(status).toEqualTypeOf<TurnTerminalStatus>()
     }
+  })
+})
+
+describe('thread/turn/read 原根会话执行状态', () => {
+  const target = ThreadTurnReadParamsSchema.parse(
+    fixtures.threadTurn.request.params,
+  )
+  const view = ThreadTurnViewSchema.parse(fixtures.threadTurn.response.result)
+  test('完整 Turn 仍保留现有库和事件的序列化字段顺序', () => {
+    const record = fixtures.read.response.result.turn
+    expect(JSON.stringify(TurnSchema.parse(record))).toBe(
+      JSON.stringify(record),
+    )
+  })
+  test('精确绑定原引用、接纳下界和当前水位', () => {
+    expect(matchesThreadTurn(target, view)).toBe(true)
+    for (const patch of [
+      { threadId: 'foreign' },
+      { turnId: 'next' },
+      { throughSeq: 11 },
+      { throughSeq: 19 },
+    ])
+      expect(matchesThreadTurn({ ...target, ...patch }, view)).toBe(false)
+  })
+  test('拒绝越权参数、私有字段及矛盾时间', () => {
+    for (const patch of [
+      { profileId: 'p' },
+      { turnId: '' },
+      { throughSeq: 0 },
+      { throughSeq: undefined },
+    ])
+      expect(
+        ThreadTurnReadParamsSchema.safeParse({ ...target, ...patch }).success,
+      ).toBe(false)
+    for (const patch of [
+      { clientRequestId: 'secret' },
+      { error: null },
+      { driver: 'native-loop' },
+      { throughSeq: 12 },
+      { status: 'running' },
+      { completedAt: 0 },
+      { startedAt: null },
+    ])
+      expect(
+        ThreadTurnViewSchema.safeParse({ ...view, ...patch }).success,
+      ).toBe(false)
   })
 })

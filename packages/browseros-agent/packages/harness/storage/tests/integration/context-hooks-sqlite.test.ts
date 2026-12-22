@@ -58,12 +58,23 @@ for (const composition of ['static', 'cordis'] as const) {
             // 通过独立连接检查 SQLite 已可见的原请求，覆盖真正的派发边界。
             const row = query(path, (db) =>
               db
-                .query<{ request_json: string }, [string]>(
-                  'SELECT request_json FROM harness_model_attempts WHERE model_request_id = ?',
+                .query<
+                  { request_json: string; context_evidence_json: string },
+                  [string]
+                >(
+                  'SELECT request_json,context_evidence_json FROM harness_model_attempts WHERE model_request_id = ?',
                 )
                 .get(snapshot.call.modelRequestId),
             )
             expect(row?.request_json).toBe(JSON.stringify(snapshot))
+            const facts = JSON.parse(row?.context_evidence_json ?? 'null')
+            expect(facts.version).toBe(1)
+            expect(facts.sources).toContainEqual(
+              expect.objectContaining({ type: 'runtime-fact' }),
+            )
+            expect(row?.context_evidence_json).not.toMatch(
+              /动态数据|test-fact-v1|contributorId|request_json/,
+            )
             entered.resolve()
           },
           beforeStep: (step) => (step === 1 ? release.promise : undefined),

@@ -212,7 +212,7 @@ export function createWorkflowService(
   }
 
   const service: WorkflowService = Object.freeze<WorkflowService>({
-    submit: (caller, input) =>
+    submit: (caller, input, guard) =>
       invoke(async () => {
         const parsed = WorkflowSubmitSchema.safeParse(input)
         if (!parsed.success)
@@ -243,10 +243,20 @@ export function createWorkflowService(
                   ? existing.receipt
                   : 'conflict',
               }
+            await guard?.prepare(tx)
             const receipt = await stageRun(tx, request, randomUUID())
             return receipt === 'conflict'
               ? { action: 'rollback', value: 'conflict' }
-              : { action: 'commit', value: receipt }
+              : {
+                  action: 'commit',
+                  value: receipt,
+                  ...(guard && {
+                    checkCommit: () => {
+                      guard.check()
+                      return undefined
+                    },
+                  }),
+                }
           },
           { signal: lifetime.signal },
         )
@@ -281,7 +291,7 @@ export function createWorkflowService(
           { signal: lifetime.signal },
         )
       }),
-    cancel: (caller, input) =>
+    cancel: (caller, input, check) =>
       invoke(async () => {
         const target = WorkflowRunTargetSchema.parse(input)
         const scope = await authorizeRun(caller, target, 'cancel')
@@ -291,6 +301,12 @@ export function createWorkflowService(
           async (tx) => ({
             action: 'commit',
             value: await stageCancellation(tx, target),
+            ...(check && {
+              checkCommit: () => {
+                check()
+                return undefined
+              },
+            }),
           }),
           { signal: lifetime.signal, priority: 'control' },
         )

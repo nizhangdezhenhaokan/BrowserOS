@@ -233,6 +233,8 @@ export function loopFixture(
     base: NativeLoopDriverDependencies['resolveTurnSetup'],
     descriptor: ToolDescriptor,
   ) => NativeLoopDriverDependencies['resolveTurnSetup'],
+  // 原生目录联调要与 Host 共用原注册表和原执行作用域。
+  registry = createToolRegistry(),
 ) {
   // 模型提议与实际注册使用相同输入 Schema，允许联调注入特定工具行为。
   const definition = {
@@ -267,7 +269,6 @@ export function loopFixture(
     now: _now,
     ...storage
   } = sqliteOptions(path, host)
-  const registry = createToolRegistry()
   const effects = tool?.effects ?? (['read'] as const)
   const values: number[] = []
   const toolDefinition: ToolRegistrationDefinition = {

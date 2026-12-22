@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
 import { isTerminalTurnStatus } from '@browseros/harness-protocol/app/turn'
@@ -226,9 +227,21 @@ for (const composition of ['static', 'cordis'] as const) {
           }
           expect(await staleStart).toMatchObject(stale)
           const current = { ...original, grantId: grantB }
+          const query = {
+            threadId: current.threadId,
+            clientRequestId: current.clientRequestId,
+            input: current.input,
+            browserGrantFingerprint: createHash('sha256')
+              .update('browseros-browser-grant:v1\n')
+              .update(grantB)
+              .digest('hex'),
+          }
           revokeDuringWrite = true
           expect(await task.start(current)).toMatchObject(stale)
           revokeDuringWrite = false
+          expect(requireSuccess(await task.readAdmission(query))).toEqual({
+            receipt: null,
+          })
           using db = new Database(path, { readonly: true })
           expect(
             db.query('SELECT count(*) AS n FROM harness_turns').get(),
@@ -283,6 +296,29 @@ for (const composition of ['static', 'cordis'] as const) {
           ).toEqual({ n: 1 })
 
           await revoke(grantB)
+          expect(requireSuccess(await task.readAdmission(query))).toEqual({
+            receipt,
+          })
+          expect(
+            await task.readAdmission({
+              ...query,
+              browserGrantFingerprint: 'f'.repeat(64),
+            }),
+          ).toMatchObject(conflict)
+          expect(
+            await task.readAdmission({
+              ...query,
+              input: [{ type: 'text', text: '修改原请求' }],
+            }),
+          ).toMatchObject(conflict)
+          expect(
+            requireSuccess(
+              await task.readAdmission({
+                ...query,
+                clientRequestId: 'unaccepted-revoked',
+              }),
+            ),
+          ).toEqual({ receipt: null })
           expect(requireSuccess(await task.start(current))).toEqual(receipt)
           expect(await task.start(original)).toMatchObject(conflict)
           expect(

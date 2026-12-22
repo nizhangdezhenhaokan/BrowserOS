@@ -19,6 +19,19 @@ export const workspaceReadFixture = {
     },
     response: { jsonrpc: '2.0', id: 'grant', result: { workspaceId } },
   },
+  unwatch: {
+    request: {
+      jsonrpc: '2.0',
+      id: 'release',
+      method: 'workspace/read/grant/unwatch',
+      params: { watchId: '873f80db-443e-4b03-835f-d83744d803e1' },
+    },
+    response: {
+      jsonrpc: '2.0',
+      id: 'release',
+      result: { status: 'unsubscribed' },
+    },
+  },
   watch: {
     request: {
       jsonrpc: '2.0',

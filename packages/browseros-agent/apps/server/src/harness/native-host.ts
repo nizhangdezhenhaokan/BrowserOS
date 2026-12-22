@@ -9,7 +9,15 @@ import {
   type HostIpcLaunchIdentity,
   HostIpcLaunchIdentitySchema,
 } from '@browseros/harness-protocol/native/host-ipc'
-import { sameNativeProfileBinding } from '@browseros/harness-protocol/native/profile-binding'
+import {
+  type NativeProfileBinding,
+  sameNativeProfileBinding,
+} from '@browseros/harness-protocol/native/profile-binding'
+import {
+  createNativeAgentList,
+  createNativeAgentWatch,
+  type ObserveNativeExperts,
+} from './native-agent-list'
 import {
   createNativeBrowserTurn,
   type NativeBrowserTurn,
@@ -18,6 +26,19 @@ import {
   createNativeControlPlane,
   type NativeClientControlOptions,
 } from './native-control-plane'
+import {
+  createNativeExpertRefresh,
+  type NativeExpertRefresh,
+} from './native-expert-refresh'
+import {
+  createNativeExpertRegistration,
+  type NativeExpertRegistration,
+} from './native-expert-registration'
+import {
+  createNativeExpertSettings,
+  type NativeExpertSettings,
+} from './native-expert-settings'
+import { createNativeExpertSkills } from './native-expert-skills'
 import {
   createNativeStdio,
   type NativeBrowserGatewayOptions,
@@ -54,6 +75,16 @@ function nativeStdout() {
   })
 }
 
+/** 只传递本代目录和启动信号，配置与凭据留在可信装配内。 */
+export interface NativeExpertDiscovery extends NativeExpertRefresh {
+  readonly registration?: NativeExpertRegistration
+  readonly settings: NativeExpertSettings
+  readonly principal: NativeProfileBinding
+  readonly experts: NonNullable<HostRuntimeOptions['bootstrap']['experts']>
+  readonly observe: ObserveNativeExperts
+  readonly start: (signal: AbortSignal) => void
+}
+
 /** 启动和 EOF 收尾沿用 Boot，协议 I/O 仅持有本次启动的身份。 */
 export async function runNativeHost({
   identity,
@@ -65,6 +96,7 @@ export async function runNativeHost({
   writeTimeoutMs,
   browserGateway,
   clientControl,
+  expertDiscovery,
   workspace,
   workspaceTask,
   onWorkspaceTaskReady,
@@ -81,6 +113,7 @@ export async function runNativeHost({
   browserGateway?: NativeBrowserGatewayOptions
   /** 可选 Client 入口，与私有管道共用原 Host 生命周期。 */
   clientControl?: NativeClientControlOptions
+  expertDiscovery?: NativeExpertDiscovery
   workspace?: NativeWorkspace
   workspaceTask?: NativeWorkspaceTaskFactory
   /** 原 Boot 就绪后只把固定读取入口交给可信进程内调用方。 */
@@ -94,9 +127,35 @@ export async function runNativeHost({
   const hostEpoch = HostIpcHandshakeResultSchema.shape.hostEpoch.parse(
     bootstrap.hostEpoch,
   )
+  if (
+    expertDiscovery &&
+    (expertDiscovery.experts !== bootstrap.experts ||
+      expertDiscovery.experts.hostEpoch !== hostEpoch ||
+      !sameNativeProfileBinding(principal, expertDiscovery.principal))
+  )
+    throw new Error('专家目录与启动 Host 不匹配')
   let control: ReturnType<typeof createNativeControlPlane> | undefined
+  let listAgents: ReturnType<typeof createNativeAgentList> | undefined
+  let readExpertSkills: ReturnType<typeof createNativeExpertSkills> | undefined
+  let watchAgents: ReturnType<typeof createNativeAgentWatch> | undefined
+  let discoveryControls:
+    | (ReturnType<typeof createNativeExpertRefresh> &
+        ReturnType<typeof createNativeExpertSettings> & {
+          expertRegistration?: ReturnType<typeof createNativeExpertRegistration>
+        })
+    | undefined
   let boundWorkspaceTask: NativeWorkspaceTask | undefined
   let boundBrowserTurn: NativeBrowserTurn | undefined
+  let readThreadTurn: typeof host.readThreadTurn | undefined
+  let readAgentExecution: typeof host.readAgentExecution | undefined
+  let locateThreadTurn: typeof host.locateThreadTurn | undefined
+  let inspection: typeof host.inspection | undefined
+  let background: typeof host.background | undefined
+  let serviceCatalog: typeof host.serviceCatalog | undefined
+  let watchThreadList: typeof host.watchThreadList | undefined
+  let watchHistory: typeof host.watchHistory | undefined
+  let boundChat: typeof host.chatTurn | undefined
+  let boundExpertTurn: typeof host.expertTurn | undefined
   const transport = createNativeStdio(
     { ...launch, hostEpoch },
     input,
@@ -107,6 +166,7 @@ export async function runNativeHost({
       ? undefined
       : (extensionId) => control?.issueTicket(extensionId) ?? null,
     workspace,
+    expertDiscovery?.start,
   )
   if (clientControl)
     control = createNativeControlPlane(
@@ -116,6 +176,18 @@ export async function runNativeHost({
       clientControl,
       // 只向本代已兑换签名票的连接交付已就绪入口。
       () => ({
+        ...(listAgents && { listAgents }),
+        ...(readExpertSkills && { readExpertSkills }),
+        ...(watchAgents && { watchAgents }),
+        ...(watchHistory && { watchHistory }),
+        ...(readThreadTurn && { readThreadTurn }),
+        ...(readAgentExecution && { readAgentExecution }),
+        ...(locateThreadTurn && { locateThreadTurn }),
+        ...(inspection && { inspection }),
+        ...(background && { background }),
+        ...(serviceCatalog && { serviceCatalog }),
+        ...(watchThreadList && { watchThreadList }),
+        ...discoveryControls,
         ...(boundWorkspaceTask && {
           workspaceRead: workspace
             ? {
@@ -124,6 +196,8 @@ export async function runNativeHost({
               }
             : boundWorkspaceTask,
         }),
+        ...(boundChat && { chatTurn: boundChat }),
+        ...(boundExpertTurn && { expertTurn: boundExpertTurn }),
         ...(boundBrowserTurn && { browserTurn: boundBrowserTurn }),
       }),
     )
@@ -167,6 +241,47 @@ export async function runNativeHost({
         transport.readBrowserTab,
       )
       onBrowserTurnReady?.(boundBrowserTurn)
+    }
+    if (principal && clientControl?.extensionId) {
+      watchHistory = host.watchHistory
+      readThreadTurn = host.readThreadTurn
+      readAgentExecution = host.readAgentExecution
+      locateThreadTurn = host.locateThreadTurn
+      inspection = host.inspection
+      background = host.background
+      serviceCatalog = host.serviceCatalog
+      watchThreadList = host.watchThreadList
+      if (bootstrap.chatTurn) boundChat = host.chatTurn
+      if (bootstrap.expertTasks?.singleSendOnly && expertDiscovery)
+        boundExpertTurn = host.expertTurn
+      listAgents = createNativeAgentList(bootstrap, principal, {
+        workspace: !!boundWorkspaceTask,
+        orchestrator: !!boundBrowserTurn,
+        expertTextTasks: !!boundExpertTurn,
+      })
+      if (bootstrap.experts)
+        readExpertSkills = createNativeExpertSkills(bootstrap, principal)
+      watchAgents = createNativeAgentWatch(
+        bootstrap,
+        principal,
+        expertDiscovery?.observe,
+      )
+      if (expertDiscovery)
+        discoveryControls = {
+          ...createNativeExpertRefresh(bootstrap, principal, expertDiscovery),
+          ...(expertDiscovery.registration && {
+            expertRegistration: createNativeExpertRegistration(
+              bootstrap,
+              principal,
+              expertDiscovery.registration,
+            ),
+          }),
+          ...createNativeExpertSettings(
+            bootstrap,
+            principal,
+            expertDiscovery.settings,
+          ),
+        }
     }
     onReady?.()
     control?.publishEndpoint()

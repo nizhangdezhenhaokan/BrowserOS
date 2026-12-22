@@ -43,7 +43,218 @@ const memory = {
   journalMode: 'wal',
   busyTimeoutMs: 0,
 } as const
-const latestVersion = 23n
+const latestVersion = 29n
+
+test('v28 升级保留原数据，设置和请求回执唯一索引一同建立', async () => {
+  const connection = await openSqliteConnection(memory)
+  try {
+    const { db } = connection
+    for (const migration of harnessMigrations.slice(0, 28))
+      for (const statement of migration.split('--> statement-breakpoint'))
+        db.query(statement).run()
+    db.exec(
+      "PRAGMA application_id=0x47485354; PRAGMA user_version=28; INSERT INTO harness_expert_settings VALUES ('p','s','reports','v1',0,1)",
+    )
+    migrateSqliteStorage(connection)
+    expect(readHeader(connection).user_version).toBe(29n)
+    expect(
+      db.query('SELECT enabled FROM harness_expert_settings').get(),
+    ).toEqual({ enabled: 0n })
+    expect(
+      db.query('SELECT COUNT(*) AS n FROM harness_plugin_settings').get(),
+    ).toEqual({ n: 0n })
+    expect(
+      db
+        .query(
+          "SELECT name FROM sqlite_schema WHERE name='harness_plugin_setting_latest'",
+        )
+        .get(),
+    ).not.toBeNull()
+  } finally {
+    connection.close()
+  }
+})
+
+test('v27 原地升级只增加可空来源统计，DDL 与版本同事务回滚', async () => {
+  const connection = await openSqliteConnection(memory)
+  try {
+    const { db } = connection
+    for (const migration of harnessMigrations.slice(0, 27))
+      for (const statement of migration.split('--> statement-breakpoint'))
+        db.query(statement).run()
+    db.exec('PRAGMA application_id=0x47485354; PRAGMA user_version=27;')
+    const column = () =>
+      db
+        .query(
+          "SELECT name FROM pragma_table_info('harness_model_attempts') WHERE name='context_evidence_json'",
+        )
+        .get()
+    expect(column()).toBeNull()
+    db.exec('BEGIN')
+    try {
+      const upgrade = harnessMigrations[27]
+      if (!upgrade) throw Error('缺少 v28')
+      db.exec(upgrade)
+      expect(column()).not.toBeNull()
+    } finally {
+      db.exec('ROLLBACK')
+    }
+    expect(column()).toBeNull()
+    expect(db.query('PRAGMA user_version').get()).toEqual({ user_version: 27n })
+    migrateSqliteStorage(connection)
+    expect(column()).toEqual({ name: 'context_evidence_json' })
+    expect(db.query('PRAGMA user_version').get()).toEqual({
+      user_version: latestVersion,
+    })
+  } finally {
+    connection.close()
+  }
+})
+
+test('v26 升级保留原注册和移除归档，历史回执不触发自动换版', async () => {
+  const connection = await openSqliteConnection(memory)
+  try {
+    const { db } = connection
+    for (const migration of harnessMigrations.slice(0, 26))
+      for (const statement of migration.split('--> statement-breakpoint'))
+        db.query(statement).run()
+    db.exec('PRAGMA application_id=0x47485354; PRAGMA user_version=26;')
+    const keys = Array.from({ length: 9 }, () => crypto.randomUUID())
+    db.query(
+      "INSERT INTO harness_expert_registrations VALUES ('p','s','known','v1',?,?,?,?)",
+    ).run('a'.repeat(64), ...keys.slice(0, 3))
+    db.query(
+      "INSERT INTO harness_expert_unregistrations VALUES ('p','s','known','v1',?,?,?,?,0,?,?,?)",
+    ).run('a'.repeat(64), ...keys.slice(3))
+    migrateSqliteStorage(connection)
+    expect(readHeader(connection).user_version).toBe(latestVersion)
+    expect(
+      db
+        .query('SELECT discovery_id FROM harness_expert_registrations')
+        .values(),
+    ).toEqual([keys.slice(2, 3)])
+    expect(
+      db
+        .query(
+          'SELECT discovery_id,removal_request_id FROM harness_expert_unregistrations',
+        )
+        .values(),
+    ).toEqual([keys.slice(5, 7)])
+    expect(
+      db.query('SELECT * FROM harness_expert_config_changes').all(),
+    ).toEqual([])
+  } finally {
+    connection.close()
+  }
+})
+
+test('v25 升级保留已注册但禁用的原配置和回执，不凭空生成移除记录', async () => {
+  const connection = await openSqliteConnection(memory)
+  try {
+    const { db } = connection
+    for (const migration of harnessMigrations.slice(0, 25))
+      for (const statement of migration.split('--> statement-breakpoint'))
+        db.query(statement).run()
+    db.exec(`PRAGMA application_id = 0x47485354; PRAGMA user_version=25;
+ INSERT INTO harness_expert_settings VALUES ('p','s','known','v1',0,1);`)
+    const keys = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()]
+    db.query(
+      "INSERT INTO harness_expert_registrations VALUES ('p','s','known','v1',?,?,?,?)",
+    ).run('a'.repeat(64), ...keys)
+    migrateSqliteStorage(connection)
+    expect(readHeader(connection).user_version).toBe(latestVersion)
+    expect(
+      db.query('SELECT enabled,revision FROM harness_expert_settings').values(),
+    ).toEqual([[0n, 1n]])
+    expect(
+      db
+        .query(
+          'SELECT request_id,previous_discovery_id,discovery_id FROM harness_expert_registrations',
+        )
+        .values(),
+    ).toEqual([keys])
+    expect(
+      db.query('SELECT * FROM harness_expert_unregistrations').all(),
+    ).toEqual([])
+  } finally {
+    connection.close()
+  }
+})
+
+test('v24 升级保留已有启停记录，注册不从启停推断，配置和原请求都必须唯一', async () => {
+  const connection = await openSqliteConnection(memory)
+  try {
+    const { db } = connection
+    for (const migration of harnessMigrations.slice(0, 24))
+      for (const statement of migration.split('--> statement-breakpoint'))
+        db.query(statement).run()
+    db.exec(`PRAGMA application_id = 0x47485354; PRAGMA user_version = 24;
+      INSERT INTO harness_expert_settings VALUES ('p','s','known','v1',0,1);`)
+    migrateSqliteStorage(connection)
+    expect(readHeader(connection).user_version).toBe(latestVersion)
+    expect(
+      db.query('SELECT enabled,revision FROM harness_expert_settings').values(),
+    ).toEqual([[0n, 1n]])
+    expect(
+      db.query('SELECT * FROM harness_expert_registrations').values(),
+    ).toEqual([])
+    const insert = db.query(
+      'INSERT INTO harness_expert_registrations VALUES (?,?,?,?,?,?,?,?)',
+    )
+    const request = crypto.randomUUID()
+    const predecessor = crypto.randomUUID()
+    const add = (id: string, key: string, prior: string) =>
+      insert.run(
+        'p',
+        's',
+        id,
+        'v1',
+        'a'.repeat(64),
+        key,
+        prior,
+        crypto.randomUUID(),
+      )
+    add('first', request, predecessor)
+    expect(() =>
+      add('first', crypto.randomUUID(), crypto.randomUUID()),
+    ).toThrow()
+    expect(() => add('other', request, crypto.randomUUID())).toThrow()
+    expect(() => add('other', crypto.randomUUID(), predecessor)).toThrow()
+    expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+  } finally {
+    connection.close()
+  }
+})
+
+test('v23 升级新增独立专家设置，保留原 Thread，拒绝重复配置行和非法版本', async () => {
+  const connection = await openSqliteConnection(memory)
+  try {
+    const { db } = connection
+    for (const migration of harnessMigrations.slice(0, 23))
+      for (const statement of migration.split('--> statement-breakpoint'))
+        db.query(statement).run()
+    db.exec(`PRAGMA application_id = 0x47485354; PRAGMA user_version = 23;
+      INSERT INTO harness_threads VALUES ('p','old',0,'root',0,0,NULL,'{}');`)
+    migrateSqliteStorage(connection)
+    expect(readHeader(connection).user_version).toBe(latestVersion)
+    expect(db.query('SELECT thread_id FROM harness_threads').values()).toEqual([
+      ['old'],
+    ])
+    expect(db.query('SELECT * FROM harness_expert_settings').values()).toEqual(
+      [],
+    )
+    const insert = db.query(
+      'INSERT INTO harness_expert_settings VALUES (?,?,?,?,?,?)',
+    )
+    insert.run('p', 's', 'known', 'v1', 0, 1)
+    expect(() => insert.run('p', 's', 'known', 'v1', 1, 2)).toThrow()
+    expect(() => insert.run('p', 's', 'other', 'v1', 0, 0)).toThrow()
+    expect(() => insert.run('p', 's', 'other', 'v1', 2, 1)).toThrow()
+    expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+  } finally {
+    connection.close()
+  }
+})
 
 function readHeader({ db }: SqliteConnection) {
   return {
@@ -80,7 +291,11 @@ test('首次建库后重开，业务数据和版本均保留', async () => {
         ['harness_context_compactions'],
         ['harness_delegations'],
         ['harness_events'],
+        ['harness_expert_config_changes'],
+        ['harness_expert_registrations'],
+        ['harness_expert_settings'],
         ['harness_expert_tasks'],
+        ['harness_expert_unregistrations'],
         ['harness_goal_events'],
         ['harness_goals'],
         ['harness_host_ownership'],
@@ -90,6 +305,7 @@ test('首次建库后重开，业务数据和版本均保留', async () => {
         ['harness_model_attempts'],
         ['harness_plan_events'],
         ['harness_plans'],
+        ['harness_plugin_settings'],
         ['harness_question_events'],
         ['harness_questions'],
         ['harness_threads'],

@@ -13,15 +13,25 @@ import type {
   TurnExecutionIdentity,
   TurnExecutionLineage,
 } from '@browseros/harness-core-api/execution-context'
+import { isExpertCancelAdmission } from '@browseros/harness-core-api/ports/expert-task'
 import type { PersistenceScope } from '@browseros/harness-core-api/ports/persistence'
 import { parseTurnConfigurationFields } from '@browseros/harness-core-api/preset-data'
 import type { RuntimeResult } from '@browseros/harness-core-api/runtime-facade'
+import {
+  type BrowserReadSelection,
+  BrowserReadSelectionSchema,
+} from '@browseros/harness-protocol/app/browser-turn'
 import { DriverDescriptorSchema } from '@browseros/harness-protocol/app/capabilities'
+import { ExpertTurnSelectionSchema } from '@browseros/harness-protocol/app/expert-turn'
 import { InitializeSessionSchema } from '@browseros/harness-protocol/app/initialize'
 import {
   type ThreadItem,
   ThreadItemSchema,
 } from '@browseros/harness-protocol/app/item'
+import {
+  type ChatPresetSelection,
+  ChatPresetSelectionSchema,
+} from '@browseros/harness-protocol/app/preset'
 import {
   type ThreadSnapshot,
   ThreadSnapshotSchema,
@@ -37,6 +47,8 @@ import {
   type HarnessErrorCode,
 } from '@browseros/harness-protocol/rpc/errors'
 import { HarnessErrorDataSchema } from '@browseros/harness-protocol/rpc/schema'
+import type { ExpertTurnBinding } from '../runtime/expert-turn'
+import { expertCancellationTarget } from '../runtime/tool-task'
 import type { CallerAccessResolver } from './caller-access'
 import {
   captureAuthorization,
@@ -75,6 +87,9 @@ export interface AdmissionRequest {
   readonly workspace?: NonNullable<ExecutionResources['workspace']>
   /** 可信根入口选择的原 Tab 资源。 */
   readonly browserTab?: ExecutionResourceReference
+  readonly browserRead?: Readonly<BrowserReadSelection>
+  readonly expert?: ExpertTurnBinding
+  readonly chatSelection?: ChatPresetSelection
 }
 
 /** 可信 owner 提供真实父上下文与工具 Item；公共摘要不能证明父执行仍存活。 */
@@ -118,6 +133,9 @@ export interface AdmissionPlanRequest {
   readonly parent?: AdmissionParent
   readonly workspace?: NonNullable<ExecutionResources['workspace']>
   readonly browserTab?: ExecutionResourceReference
+  readonly browserRead?: Readonly<BrowserReadSelection>
+  readonly expert?: ExpertTurnBinding
+  readonly chatSelection?: ChatPresetSelection
 }
 
 /**
@@ -202,6 +220,7 @@ function captureConfiguration(input: unknown): TurnConfigurationSnapshot {
         ...(native.skills ? { skills: native.skills } : {}),
         ...(native.mcp ? { mcp: native.mcp } : {}),
         ...(native.experts ? { experts: native.experts } : {}),
+        ...(native.browserRead ? { browserRead: native.browserRead } : {}),
         model: {
           providerId: identity(model.providerId),
           providerRevision: identity(model.providerRevision),
@@ -438,6 +457,15 @@ function assertAccessBinding(
     throw new Error('访问解析替换了接纳 Host 或主体')
 }
 
+function captureExpert(value: unknown): ExpertTurnBinding {
+  const input = record(value)
+  keys(input, ['expertId', 'expertRevision', 'textDigest'])
+  const { textDigest, ...selection } = input
+  if (typeof textDigest !== 'string' || !/^[0-9a-f]{64}$/u.test(textDigest))
+    throw new Error('专家任务正文摘要无效')
+  return { ...ExpertTurnSelectionSchema.parse(selection), textDigest }
+}
+
 /** 入口在首次 await 前固定父定位和原始请求。 */
 function captureAdmissionRequest(input: AdmissionRequest) {
   const value = record(input)
@@ -450,6 +478,9 @@ function captureAdmissionRequest(input: AdmissionRequest) {
     ...(value.source === undefined ? [] : ['source']),
     ...(value.workspace === undefined ? [] : ['workspace']),
     ...(value.browserTab === undefined ? [] : ['browserTab']),
+    ...(value.browserRead === undefined ? [] : ['browserRead']),
+    ...(value.chatSelection === undefined ? [] : ['chatSelection']),
+    ...(value.expert === undefined ? [] : ['expert']),
   ])
   if (value.source !== undefined && value.source !== 'tool-task')
     throw new Error('未知接纳来源')
@@ -468,26 +499,46 @@ function captureAdmissionRequest(input: AdmissionRequest) {
     params: TurnStartParamsSchema.parse(value.params),
     execution: captureExecution(value.execution),
   })
+  const chatSelection =
+    value.chatSelection === undefined
+      ? undefined
+      : ChatPresetSelectionSchema.parse(value.chatSelection)
+  const expert =
+    value.expert === undefined ? undefined : captureExpert(value.expert)
   const browserTab =
     value.browserTab === undefined
       ? undefined
       : captureResource(value.browserTab)
+  const browserRead =
+    value.browserRead === undefined
+      ? undefined
+      : BrowserReadSelectionSchema.parse(value.browserRead)
+  if (browserRead && !browserTab) throw new Error('只读工具选择缺少原 Tab')
   if (
-    browserTab &&
-    (request.caller.type !== 'internal' ||
+    (browserTab || expert || chatSelection) &&
+    ((chatSelection &&
+      (browserTab ||
+        expert ||
+        request.thread.thread.agentDefinitionId !==
+          chatSelection.agentDefinitionId)) ||
+      (browserTab && expert) ||
+      request.caller.type !== 'internal' ||
       parent ||
       value.source ||
       workspace ||
       request.thread.thread.origin.type !== 'root' ||
       request.thread.thread.driver !== 'native-loop')
   )
-    throw new Error('只有可信 Native Loop 根入口可固定 Tab')
+    throw new Error('只有可信 Native Loop 根入口可单独固定 Tab、专家或对话配置')
   return {
     request,
     parent,
     toolTask: value.source === 'tool-task',
     workspace,
     browserTab,
+    browserRead,
+    expert,
+    chatSelection,
   }
 }
 
@@ -512,6 +563,9 @@ function planRequest(
     parent,
     workspace,
     browserTab,
+    browserRead,
+    expert,
+    chatSelection,
   }: ReturnType<typeof captureAdmissionRequest>,
   scope: ResolvedAdmission['persistenceScope'],
 ): AdmissionPlanRequest {
@@ -523,6 +577,9 @@ function planRequest(
     requestedBudget: request.params.budget ?? {},
     ...(workspace === undefined ? {} : { workspace }),
     ...(browserTab === undefined ? {} : { browserTab }),
+    ...(browserRead ? { browserRead } : {}),
+    ...(expert === undefined ? {} : { expert }),
+    ...(chatSelection === undefined ? {} : { chatSelection }),
     ...(parent === null ? {} : { parent }),
   })
 }
@@ -628,7 +685,19 @@ export function createAdmissionResolver(
         authorization: {
           ...plan.authorization,
           readOnly:
-            toolTask ||
+            (toolTask &&
+              !(
+                expertCancellationTarget(
+                  configuration.agent.agentDefinitionId,
+                  plan.authorization,
+                  plan.resources,
+                ) &&
+                isExpertCancelAdmission(
+                  configuration.agent.agentDefinitionId,
+                  plan.authorization.scopeId,
+                  request.params,
+                )
+              )) ||
             plan.authorization.readOnly ||
             (plan.parent?.context.authorization.readOnly ?? false),
         },

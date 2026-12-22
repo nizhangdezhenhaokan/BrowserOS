@@ -1,24 +1,29 @@
 import {
-  type InitializeResult,
-  InitializeResultSchema,
-  InitializeSessionSchema,
-} from '@browseros/harness-protocol/app/initialize'
-import {
   type TurnStartResult,
   TurnStartResultSchema,
 } from '@browseros/harness-protocol/app/turn'
 import { NativeWorkspaceGrantReceiptSchema } from '@browseros/harness-protocol/native/workspace-grant'
 import { storage } from '@wxt-dev/storage'
 import { z } from 'zod'
+import {
+  type HarnessReceiptBinding as HarnessWorkspaceReceiptBinding,
+  harnessReceiptBindingSchema as harnessWorkspaceReceiptBindingSchema,
+  watchSessionRecords as watchWorkspaceSessionRecords,
+} from './harness-session-receipt'
 
-type ConnectionIdentity = Pick<InitializeResult, 'hostEpoch' | 'session'>
+export {
+  captureHarnessReceiptBinding as captureHarnessWorkspaceReceiptBinding,
+  matchesHarnessReceiptBinding as matchesHarnessWorkspaceReceiptBinding,
+  withSessionLock as withWorkspaceSessionLock,
+} from './harness-session-receipt'
+export {
+  type HarnessWorkspaceReceiptBinding,
+  harnessWorkspaceReceiptBindingSchema,
+  watchWorkspaceSessionRecords,
+}
+
 const receiptKey = 'session:harness.workspace.recent-receipt'
 
-export const harnessWorkspaceReceiptBindingSchema = z.strictObject({
-  hostEpoch: InitializeResultSchema.out.shape.hostEpoch,
-  ...InitializeSessionSchema.out.pick({ profileId: true, subjectId: true })
-    .shape,
-})
 export const recentHarnessWorkspaceReceiptSchema =
   harnessWorkspaceReceiptBindingSchema.extend({
     receipt: TurnStartResultSchema,
@@ -29,67 +34,9 @@ const storedReceiptSchema = recentHarnessWorkspaceReceiptSchema.extend({
   admissionOrder: z.int().nonnegative().optional(),
 })
 
-export type HarnessWorkspaceReceiptBinding = z.infer<
-  typeof harnessWorkspaceReceiptBindingSchema
->
 export type RecentHarnessWorkspaceReceipt = z.infer<
   typeof recentHarnessWorkspaceReceiptSchema
 >
-
-/** 同源设置页只在读写会话存储时持锁。 */
-export async function withWorkspaceSessionLock<T>(
-  key: string,
-  update: () => Promise<T>,
-) {
-  try {
-    return await globalThis.navigator?.locks?.request(key, update)
-  } catch {
-    // 会话存储不可用时，保留当前页的跟踪能力。
-  }
-}
-
-/** 变更只触发本地重读，迟到读取和已卸载页面都不能更新入口。 */
-export function watchWorkspaceSessionRecords<T>(
-  key: `session:${string}`,
-  read: () => Promise<T>,
-  onChange: (records: T) => void,
-) {
-  let generation = 0
-  let disposed = false
-  // 浏览器通知和主动重读共用读取代次，避免迟到快照覆盖最新状态。
-  async function refresh() {
-    if (disposed) return
-    const requested = ++generation
-    const records = await read()
-    if (!disposed && requested === generation) onChange(records)
-  }
-
-  let stopWatching = () => {}
-  try {
-    // 先监听再读取，覆盖其他设置页在初始化期间的写入。
-    stopWatching = storage.watch(key, () => {
-      void refresh()
-    })
-  } catch {
-    // 无法监听时仍加载一次会话记录。
-  }
-  void refresh()
-  return {
-    refresh,
-    unwatch() {
-      disposed = true
-      stopWatching()
-    },
-  }
-}
-
-/** 只从已握手的连接提取可跨连接核对的身份。 */
-export function captureHarnessWorkspaceReceiptBinding({
-  hostEpoch,
-  session: { profileId, subjectId },
-}: ConnectionIdentity): HarnessWorkspaceReceiptBinding {
-  return { hostEpoch, profileId, subjectId }
-}
 
 /** 会话存储只保存最近一条已确认回执，当前任务仍以 Host 为准。 */
 export async function rememberHarnessWorkspaceReceipt(
@@ -139,15 +86,13 @@ export async function readRecentHarnessWorkspaceReceipt() {
   }
 }
 
-/** 换票可改变连接 ID；原 Profile、主体和 Host 代仍须相同。 */
-export function matchesHarnessWorkspaceReceiptBinding(
-  saved: HarnessWorkspaceReceiptBinding,
-  connection: ConnectionIdentity | undefined,
+/** 只发布重新校验过的接纳凭据，存储变更本身不能证明执行状态。 */
+export function watchRecentHarnessWorkspaceReceipt(
+  onChange: (recent: RecentHarnessWorkspaceReceipt | null) => void,
 ) {
-  return (
-    connection !== undefined &&
-    saved.hostEpoch === connection.hostEpoch &&
-    saved.profileId === connection.session.profileId &&
-    saved.subjectId === connection.session.subjectId
+  return watchWorkspaceSessionRecords(
+    receiptKey,
+    readRecentHarnessWorkspaceReceipt,
+    onChange,
   )
 }

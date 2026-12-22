@@ -30,6 +30,8 @@ import { modelFields, modelRecord } from './ports/model-data'
 export const PRESET_ID = /^[a-z0-9][a-z0-9-]*$/
 export const PRESET_REVISION = /^[A-Za-z0-9_.-]{1,128}$/u
 export const MAX_PRESET_ID_LENGTH = 64
+/** 区分显式组合与省略选择的旧请求。实际组合仍由原持久快照完整给出。 */
+export const SELECTED_CHAT_CONFIGURATION = 'native-chat-selected-v1'
 
 /** 接纳、SQLite 和 Context 共用严格字段与可选引用校验。 */
 export function parseTurnConfigurationFields(input: JsonValue | undefined) {

@@ -12,7 +12,6 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises'
-import { createServer } from 'node:net'
 import { basename, dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { expertResource } from '@browseros/harness-experts/registry/catalog'
@@ -54,7 +53,11 @@ import {
 } from '../../../subprocess/tests/fixtures/windows-lpac-probe'
 import { harnessMigrations } from '../../src/migrations/manifest'
 import { fixtureAcpPreset } from '../fixtures/acp'
-import { sqliteOptions, withSqliteFile } from '../fixtures/core-sqlite-harness'
+import {
+  scope,
+  sqliteOptions,
+  withSqliteFile,
+} from '../fixtures/core-sqlite-harness'
 import {
   createExpertFixtureServer,
   expertId,
@@ -81,6 +84,7 @@ import {
 import { verifyCompiledNativeIpc } from './compiled-native-ipc'
 import type { C6Composition } from './host-fixture'
 import { verifyC6Graph } from './verify-host-graph'
+import { verifyLoopbackRelease } from './verify-loopback-release'
 
 const artifact = process.argv[2]
 const composition = process.argv[3] ?? 'static'
@@ -540,6 +544,18 @@ async function verifyCompiledAcp(
   const { admission, requests, dispatches } = readPresetTurn(path, turnId)
   assert.equal(admission.configuration.driver.kind, 'acp')
   assert.deepEqual(admission.configuration.driver.acp, fixtureAcpPreset.acp)
+  assert.deepEqual(admission.configuration.preset, {
+    presetId: fixtureAcpPreset.presetId,
+    revision: fixtureAcpPreset.revision,
+  })
+  assert.deepEqual(admission.configuration.driver.capabilities, {
+    interrupt: true,
+    resume: false,
+    steer: false,
+    approvalBridge: false,
+    contextInspection: 'opaque',
+  })
+  assert.equal(admission.context.lineage.type, 'root')
   assert.deepEqual(requests, [])
   assert.deepEqual(dispatches, [])
   const { events } = await client.request('events/read', {
@@ -567,11 +583,23 @@ async function verifyCompiledAcp(
       'exit',
     ],
   )
+  assert.deepEqual(evidence.find((item) => item.event === 'permission')?.data, {
+    outcome: { outcome: 'cancelled' },
+  })
   assert.notEqual(evidence[0]?.data, hostPid)
+  const pid = evidence[0]?.data
+  assert(typeof pid === 'number')
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
   const member = readAcpJobMember(`${path}.acp.jsonl`)
   assert(member && member !== evidence[0]?.data && member !== hostPid)
   assert.throws(() => process.kill(member, 0), { code: 'ESRCH' })
   return {
+    reference: {
+      threadId: thread.threadId,
+      turnId,
+      acceptedSeq: admission.receipt.acceptedSeq,
+      throughSeq: admission.receipt.acceptedSeq,
+    },
     kinds: evidence.map(({ event }) => event),
     configuration: admission.configuration.driver,
   }
@@ -1086,25 +1114,41 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       assert.equal(mcp.closedStreams(), 1)
       assert.equal(mcp.deleted(), 1)
       assert.deepEqual(readDatabase().owner, { host_epoch: null })
-      const successor = await createSqliteStorage(
-        sqliteOptions(path, 'c6-successor'),
-      )
+      const { reference, ...observedAcp } = acp
+      const after = scope('c6-successor', 'read')
+      const successor = await createSqliteStorage({
+        ...sqliteOptions(path, 'c6-successor'),
+        resolveAccess: async (input) => {
+          assert.deepEqual(input, after)
+          return { type: 'root-turn', ...reference }
+        },
+      })
       try {
         assert.deepEqual(readDatabase().owner, { host_epoch: 'c6-successor' })
+        await successor.persistence.read(after, async (view) => {
+          const snapshot = await view.admissions.execution?.()
+          assert(snapshot && snapshot.throughSeq > reference.throughSeq)
+          assert.deepEqual(snapshot, {
+            ...reference,
+            throughSeq: snapshot.throughSeq,
+            execution: {
+              agentDefinitionId: fixtureAcpPreset.agent.agentDefinitionId,
+              agentRevision: fixtureAcpPreset.agent.revision,
+              preset: {
+                presetId: fixtureAcpPreset.presetId,
+                revision: fixtureAcpPreset.revision,
+              },
+              driver: 'acp',
+              acpRevision: fixtureAcpPreset.acp.revision,
+              capabilities: acp.configuration.capabilities,
+            },
+          })
+        })
+        assert.equal(readDatabase().dispatches, 7)
       } finally {
         await successor.owner.close()
       }
-      const listener = createServer()
-      const bound = once(listener, 'listening')
-      listener.listen({
-        host: url.hostname,
-        port: Number(url.port),
-        exclusive: true,
-      })
-      await bound
-      const closed = once(listener, 'close')
-      listener.close()
-      await closed
+      await verifyLoopbackRelease(url)
       verifyCompiledOrchestration(
         executable,
         directory,
@@ -1125,7 +1169,7 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       )
       await verifyCompiledNativeIpc(executable, directory)
       console.log(
-        `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, Orchestrator Preset and committed model input, ACP stdio Turn and child exit, NTFS workspace write restriction and native read, Goal with original Job/Turn/Item evidence, Plan confirmation and original Workflow/Job/Turn, durable Interaction answer on original Turn, plugin and Thread diagnostics snapshots, authorized diagnostics and JSONL rollout downloads, approval, outbound MCP, HTTPS expert discovery and task send/get/cancel, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
+        `C6 PASS (${composition}): ${graph.modules} modules (${graph.cordisModules} Cordis), protocol ${init.protocolVersion}, event ${HARNESS_EVENT_SCHEMA_VERSION}, SQLite ${harnessMigrations.length}, Orchestrator Preset and committed model input, ACP stdio Turn and child exit, original configuration on successor, NTFS workspace write restriction and native read, Goal with original Job/Turn/Item evidence, Plan confirmation and original Workflow/Job/Turn, durable Interaction answer on original Turn, plugin and Thread diagnostics snapshots, authorized diagnostics and JSONL rollout downloads, approval, outbound MCP, HTTPS expert discovery and task send/get/cancel, committed Turn observed once, exit 0, port rebound, SQLite owner released`,
       )
       return normalizeTranscript(
         {
@@ -1138,7 +1182,7 @@ async function verifyHost(artifact: string, composition: C6Composition) {
           events,
           history,
           observations,
-          acp,
+          acp: observedAcp,
         },
         new Map([[taskArgumentsDigest, '<task-arguments-digest>']]),
       )
@@ -1148,8 +1192,13 @@ async function verifyHost(artifact: string, composition: C6Composition) {
       lines.close()
       if (child.exitCode === null && child.signalCode === null) child.kill()
       await exited
-      mcp.stop()
-      expert.stop()
+      await Promise.all([mcp.stop(), expert.stop()])
+      await verifyLoopbackRelease(mcp.endpoint)
+      await verifyLoopbackRelease(expert.cardUrl)
+      console.log(
+        'Released C6 outbound MCP and expert test listeners',
+        composition,
+      )
     }
   })
 }

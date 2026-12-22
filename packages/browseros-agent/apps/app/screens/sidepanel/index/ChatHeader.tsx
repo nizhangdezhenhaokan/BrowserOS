@@ -1,10 +1,13 @@
 import {
+  SlotOutlet,
+  type SlotRegistry,
+} from '@browseros/harness-client-ui/slots'
+import {
   Bot,
   ChevronDown,
   Clock3,
   History,
   MessageCircle,
-  MoreHorizontal,
   Plus,
   SettingsIcon,
 } from 'lucide-react'
@@ -21,6 +24,7 @@ import type { ProviderType } from '@/lib/llm-providers/types'
 import { cn } from '@/lib/utils'
 
 export interface ChatHeaderProps {
+  sidebar?: { slots: SlotRegistry; conversationId: string }
   selectedProvider: Provider
   providers: Provider[]
   onSelectProvider: (provider: Provider) => void
@@ -39,7 +43,12 @@ export interface ChatHeaderProps {
   financeStyle?: boolean
 }
 
+function openToolsAndSkills() {
+  window.open('/app.html#/settings/mcp', '_blank', 'noopener,noreferrer')
+}
+
 export const ChatHeader: FC<ChatHeaderProps> = ({
+  sidebar,
   selectedProvider,
   providers,
   onSelectProvider,
@@ -142,13 +151,14 @@ export const ChatHeader: FC<ChatHeaderProps> = ({
                   className="finance-sidebar-audit-icon"
                 />
               </button>
-              <button
-                type="button"
-                className="finance-sidebar-icon-button"
-                title="更多插件"
-              >
-                <MoreHorizontal className="h-5 w-5" />
-              </button>
+              {sidebar && (
+                <SlotOutlet
+                  key={sidebar.conversationId}
+                  registry={sidebar.slots}
+                  name="sidebar.header"
+                  ownerProps={{ openToolsAndSkills }}
+                />
+              )}
             </>
           ) : null}
           {!fixedBrandName && !isHistoryPage && hasMessages && (

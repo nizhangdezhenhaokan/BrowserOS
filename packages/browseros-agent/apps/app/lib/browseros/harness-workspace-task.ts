@@ -12,12 +12,10 @@ import {
 } from '@browseros/harness-protocol/app/workspace-read'
 import { HARNESS_LIFECYCLE_EVENT_TYPES } from '@browseros/harness-protocol/events/lifecycle'
 import { NativeWorkspaceGrantReceiptSchema } from '@browseros/harness-protocol/native/workspace-grant'
-import {
-  HARNESS_ERROR_CODES,
-  JSON_RPC_ERROR_CODES,
-} from '@browseros/harness-protocol/rpc/errors'
-import { HarnessErrorDataSchema } from '@browseros/harness-protocol/rpc/schema'
+import { JSON_RPC_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import { createBrowserOSHarnessClient } from './harness-connection'
+import { isDefinitivelyRejectedInterrupt as isDefinitivelyRejectedWorkspaceInterrupt } from './harness-session-interrupt'
+import { unsupportedHarnessCapability } from './harness-subscription'
 import { publishHarnessWorkspaceGrantInvalidation } from './harness-workspace-grant-invalidation'
 import {
   confirmPendingHarnessWorkspaceAdmission,
@@ -41,7 +39,22 @@ import {
   readRecentHarnessWorkspaceReceipt,
 } from './harness-workspace-receipt'
 
+export { isDefinitivelyRejectedWorkspaceInterrupt }
+
 const WORKSPACE_RPC_TIMEOUT_MS = 10_000
+
+/** 侧栏操作必须能在会话内恢复，并且不能越过原视图的有效期或快照水位。 */
+type WorkspaceInterruptGuard = {
+  readonly signal: AbortSignal
+  readonly settlement?: AbortSignal
+  readonly accepts: (
+    snapshot: Pick<TurnReadResult, 'throughSeq'> & {
+      status: TurnReadResult['turn']['status']
+    },
+  ) => boolean
+}
+
+export class WorkspaceInterruptRegistrationError extends Error {}
 
 export interface WorkspaceTurnObservation {
   readonly connection: AbortSignal
@@ -60,18 +73,6 @@ export interface RestoredWorkspaceTurn {
 function workspaceRequestOptions(lifetime?: AbortSignal) {
   const timeout = AbortSignal.timeout(WORKSPACE_RPC_TIMEOUT_MS)
   return { signal: lifetime ? AbortSignal.any([lifetime, timeout]) : timeout }
-}
-
-/** 只有明确拒绝时，才可在未取得 Turn 快照的情况下确认取消未被接受。 */
-export function isDefinitivelyRejectedWorkspaceInterrupt(error: unknown) {
-  const data = error instanceof JsonRpcResponseError ? error.data : undefined
-  return (
-    data !== null &&
-    typeof data === 'object' &&
-    'code' in data &&
-    (data.code === HARNESS_ERROR_CODES.STALE_RESOURCE ||
-      data.code === HARNESS_ERROR_CODES.PERMISSION_DENIED)
-  )
 }
 
 /** Chromium 的 lastError 只在原 API 回调期间可读。 */
@@ -149,18 +150,56 @@ export function prepareHarnessWorkspaceRead(
   )
 }
 
+type WorkspaceClient = ReturnType<typeof createBrowserOSHarnessClient>
+
+/** 会话 Shell 借用已认证连接，复用原审批外的读取和取消登记。借用者不能发起握手或关闭连接。 */
+export function borrowWorkspaceTask(
+  client: WorkspaceClient,
+  guard: WorkspaceInterruptGuard,
+) {
+  const session = createWorkspaceTaskSession(
+    undefined,
+    undefined,
+    guard,
+    client,
+  )
+  return {
+    queryOriginalTask: session.queryOriginalTask,
+    checkOriginalInterrupt: session.checkOriginalInterrupt,
+    interrupt: session.interrupt,
+    readResult: session.readResult,
+    release: session.close,
+  }
+}
+
 export function createHarnessWorkspaceTaskClient(
   onDisconnect?: () => void,
   onGrantChanged?: () => void,
+  interruptGuard?: WorkspaceInterruptGuard,
 ) {
-  const client = createBrowserOSHarnessClient((notification) => {
-    if (
-      notification.method === WORKSPACE_READ_GRANT_CHANGED &&
-      watch &&
-      watch.connection === observed?.signal
-    )
-      onGrantChanged?.()
-  })
+  return createWorkspaceTaskSession(
+    onDisconnect,
+    onGrantChanged,
+    interruptGuard,
+  )
+}
+
+function createWorkspaceTaskSession(
+  onDisconnect?: () => void,
+  onGrantChanged?: () => void,
+  interruptGuard?: WorkspaceInterruptGuard,
+  borrowed?: WorkspaceClient,
+) {
+  const client =
+    borrowed ??
+    createBrowserOSHarnessClient((notification) => {
+      if (
+        notification.method === WORKSPACE_READ_GRANT_CHANGED &&
+        watch &&
+        watch.connection === observed?.signal
+      )
+        onGrantChanged?.()
+    })
   let observed: { signal: AbortSignal; disconnect: () => void } | undefined
   let trackedInterrupt: PendingHarnessWorkspaceInterrupt | null = null
   let checkedInterrupt: PendingHarnessWorkspaceInterrupt | null = null
@@ -181,12 +220,13 @@ export function createHarnessWorkspaceTaskClient(
 
   async function connect(lifetime?: AbortSignal, reconnect = false) {
     lifetime?.throwIfAborted()
-    const initialization = await (reconnect
-      ? client.reconnect()
-      : client.connect())
+    const initialization = borrowed
+      ? borrowed.initialization
+      : await (reconnect ? client.reconnect() : client.connect())
     lifetime?.throwIfAborted()
     const signal = client.connectionSignal
     if (
+      !initialization ||
       !signal ||
       client.initialization?.session.connectionId !==
         initialization.session.connectionId
@@ -371,14 +411,22 @@ export function createHarnessWorkspaceTaskClient(
     return receipt
   }
 
+  function acceptsSnapshot({ turn, throughSeq }: TurnReadResult) {
+    return (
+      !interruptGuard ||
+      interruptGuard.accepts({ status: turn.status, throughSeq })
+    )
+  }
+
   async function readRestoredTask(
     saved: RecentHarnessWorkspaceReceipt,
     signal: AbortSignal,
     minimumThroughSeq?: number,
+    confirm = true,
   ) {
     assertReceiptBinding(saved)
     // 快照只能结清读取开始时追踪的尝试，不能消费在途时新增的取消。
-    const pending = trackedInterrupt
+    const pending = confirm ? trackedInterrupt : null
     const { receipt } = saved
     const result = await read(receipt, signal)
     signal.throwIfAborted()
@@ -395,6 +443,11 @@ export function createHarnessWorkspaceTaskClient(
       result.throughSeq < minimumThroughSeq
     )
       throw new Error('原任务快照早于已提交的状态事件')
+    // 同一连接的取消回执可能抢先推进水位。旧观察不能核销尝试或中止订阅。
+    if (!acceptsSnapshot(result)) {
+      if (minimumThroughSeq !== undefined) return result
+      throw new Error('原任务状态与已核验的快照不符')
+    }
     if (
       pending &&
       matchesHarnessWorkspaceInterrupt(pending, saved) &&
@@ -415,25 +468,34 @@ export function createHarnessWorkspaceTaskClient(
       lifetime,
     }: { connection: AbortSignal; lifetime: AbortSignal },
     admissionOrder?: number,
+    removed?: AbortSignal,
   ) {
-    lifetime.throwIfAborted()
+    // 另一页移除时只停止这次只读核对。自身发布也会触发移除通知，
+    // 发布与结清的结果由会话锁决定，不能用该通知取消自己的写入。
+    const reading = removed ? AbortSignal.any([lifetime, removed]) : lifetime
+    reading.throwIfAborted()
     assertReceiptBinding(binding)
-    const receipt = await lookupAdmission(request, lifetime)
+    const receipt = await lookupAdmission(request, reading)
     assertReceiptBinding(binding)
     if (!receipt) return null
     const saved = { ...binding, receipt, workspaceId: request.workspaceId }
     const stored = await readPendingHarnessWorkspaceInterrupts()
-    lifetime.throwIfAborted()
+    reading.throwIfAborted()
     const pending = trackStoredInterrupt(stored, saved)
-    const snapshot = await readRestoredTask(saved, lifetime)
-    if (admissionOrder !== undefined)
-      await confirmPendingHarnessWorkspaceAdmission(
+    const snapshot = await readRestoredTask(saved, reading)
+    if (admissionOrder !== undefined) {
+      const result = await confirmPendingHarnessWorkspaceAdmission(
         binding,
         request,
         receipt,
         admissionOrder,
         lifetime,
       )
+      if (removed && result !== 'confirmed') {
+        removed.throwIfAborted()
+        if (result === 'changed') return null
+      }
+    }
     lifetime.throwIfAborted()
     return summarizeRestoredTask(saved, snapshot, pending, connection)
   }
@@ -484,6 +546,7 @@ export function createHarnessWorkspaceTaskClient(
           const snapshot = await readRestoredTask(saved, signal, requested)
           signal.throwIfAborted()
           confirmed = snapshot.throughSeq
+          if (!acceptsSnapshot(snapshot)) continue
           onSnapshot(snapshot)
           if (isTerminalTurnStatus(snapshot.turn.status)) lifetime.abort()
         }
@@ -519,16 +582,9 @@ export function createHarnessWorkspaceTaskClient(
       )
     } catch (error) {
       if (signal.aborted) return true
-      if (error instanceof JsonRpcResponseError) {
-        const details = HarnessErrorDataSchema.safeParse(error.data)
-        if (
-          error.code === JSON_RPC_ERROR_CODES.METHOD_NOT_FOUND ||
-          (details.success &&
-            details.data.code === HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED)
-        ) {
-          lifetime.abort()
-          return false
-        }
+      if (unsupportedHarnessCapability(error)) {
+        lifetime.abort()
+        return false
       }
       fail()
       return true
@@ -547,13 +603,62 @@ export function createHarnessWorkspaceTaskClient(
     return { connection, lifetime }
   }
 
+  /** 设置页和侧栏共用原连接上的事件观察。缺少订阅能力时才回到串行查询。 */
+  function followTurn(
+    saved: RecentHarnessWorkspaceReceipt,
+    observation: WorkspaceTurnObservation | undefined,
+    page: AbortSignal,
+    onSnapshot: (snapshot: TurnReadResult) => void,
+    onFailure: () => void,
+  ) {
+    const connection = observed?.signal
+    if (!connection || (observation && observation.connection !== connection))
+      return onFailure()
+    const signal = AbortSignal.any([page, connection])
+    const fail = () => {
+      if (!signal.aborted) onFailure()
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let confirmed = observation?.afterSeq
+    async function poll() {
+      try {
+        signal.throwIfAborted()
+        const snapshot = await readRestoredTask(saved, signal, confirmed)
+        signal.throwIfAborted()
+        // 沿用事件观察的水位规则，同一水位不能推进状态或提前结束查询。
+        if (snapshot.throughSeq !== confirmed && acceptsSnapshot(snapshot)) {
+          confirmed = snapshot.throughSeq
+          onSnapshot(snapshot)
+          if (isTerminalTurnStatus(snapshot.turn.status)) return
+        }
+        if (!signal.aborted) timer = setTimeout(poll, 750)
+      } catch {
+        fail()
+      }
+    }
+    signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+    if (!observation) return void poll()
+    void observeTurn(saved, observation, page, onSnapshot, fail).then(
+      (subscribed) => {
+        if (!subscribed && !signal.aborted) void poll()
+      },
+      fail,
+    )
+  }
+
   /** 保留取得快照的真实连接，避免在另一代连接上接续该水位。 */
   async function readOriginalTaskView(
     saved: RecentHarnessWorkspaceReceipt,
     signal: AbortSignal,
   ) {
     const { connection, lifetime } = await bindOriginalRead(signal)
-    const snapshot = await readRestoredTask(saved, lifetime)
+    // 借用目录连接做身份复核时不消费任何未确认尝试。
+    const snapshot = await readRestoredTask(
+      saved,
+      lifetime,
+      undefined,
+      !borrowed,
+    )
     lifetime.throwIfAborted()
     return { connection, snapshot }
   }
@@ -575,7 +680,7 @@ export function createHarnessWorkspaceTaskClient(
     },
     close() {
       stopObserving()
-      client.close()
+      if (!borrowed) client.close()
     },
     get connectionSignal() {
       return observed?.signal
@@ -591,6 +696,7 @@ export function createHarnessWorkspaceTaskClient(
     },
     matchesReceiptBinding,
     observeTurn,
+    followTurn,
     async readCurrentGrant(signal: AbortSignal) {
       // 页面关闭或本地操作抢先时，握手完成也不再发出旧查询。
       const connection = (await connect(signal)).signal
@@ -604,6 +710,8 @@ export function createHarnessWorkspaceTaskClient(
     async createThread(authorizedConnection?: AbortSignal) {
       const { signal } = await connect(authorizedConnection)
       authorizedConnection?.throwIfAborted()
+      if (authorizedConnection && signal !== authorizedConnection)
+        throw new Error('工作区签名连接已更换')
       signal.throwIfAborted()
       const { thread } = await client.request(
         'workspace/read/thread/create',
@@ -616,21 +724,26 @@ export function createHarnessWorkspaceTaskClient(
     async submit(
       request: Readonly<WorkspaceReadStartParams>,
       authorizedConnection?: AbortSignal,
+      beforeSend?: (admissionOrder: number | undefined) => void,
     ) {
       const { initialization, signal } = await connect(authorizedConnection)
       authorizedConnection?.throwIfAborted()
+      if (authorizedConnection && signal !== authorizedConnection)
+        throw new Error('工作区签名连接已更换')
       const binding = captureHarnessWorkspaceReceiptBinding(initialization)
       const admissionOrder = await rememberPendingHarnessWorkspaceAdmission(
         binding,
         request,
       )
       // 会话存储可跨越断线。旧点击只可在原授权连接上发送。
+      beforeSend?.(admissionOrder)
       return sendAdmission(request, binding, signal, admissionOrder)
     },
     /** 用户重试已恢复的原请求，沿用选中时的登记位置。 */
     async retryPendingAdmission(
       selection: PendingHarnessWorkspaceAdmission,
       authorizedConnection: AbortSignal,
+      beforeSend?: () => void,
     ) {
       const { signal } = await connect(authorizedConnection)
       if (signal !== authorizedConnection)
@@ -643,6 +756,7 @@ export function createHarnessWorkspaceTaskClient(
         if (await findPendingAdmission(selection, signal)) {
           assertReceiptBinding(binding)
           if (workspaceId !== request.workspaceId) return 'stale-grant' as const
+          beforeSend?.()
           return sendAdmission(request, binding, signal, admissionOrder)
         }
       }
@@ -656,7 +770,7 @@ export function createHarnessWorkspaceTaskClient(
       request: Readonly<WorkspaceReadStartParams>,
       signal?: AbortSignal,
       originalBinding?: HarnessWorkspaceReceiptBinding,
-      admissionOrder?: number,
+      admissionOrder?: number | null,
     ) {
       const { initialization, signal: connection } = await connect(signal)
       connection.throwIfAborted()
@@ -667,9 +781,12 @@ export function createHarnessWorkspaceTaskClient(
         ? AbortSignal.any([signal, connection])
         : connection
       // 回执只结清查询开始时对应的登记，保留后来重建的同键记录。
+      // null 表示原页从未登记成功，不能按同键找到其他页面后来登记的请求。
       const selectedOrder =
-        admissionOrder ??
-        (await findPendingWorkspaceAdmission(binding, request))?.admissionOrder
+        admissionOrder === undefined
+          ? (await findPendingWorkspaceAdmission(binding, request))
+              ?.admissionOrder
+          : (admissionOrder ?? undefined)
       const restored = await readAdmittedTask(
         request,
         binding,
@@ -683,6 +800,7 @@ export function createHarnessWorkspaceTaskClient(
     async restorePendingAdmission(
       selection: PendingHarnessWorkspaceAdmission,
       signal: AbortSignal,
+      removed?: AbortSignal,
     ) {
       const readScope = await bindOriginalRead(signal)
       // 换票后核对点击时绑定的原记录，旧入口不能改查另一条。
@@ -694,6 +812,7 @@ export function createHarnessWorkspaceTaskClient(
         binding,
         readScope,
         admissionOrder,
+        removed,
       )
       readScope.lifetime.throwIfAborted()
       return restored ?? { pending, binding }
@@ -756,6 +875,9 @@ export function createHarnessWorkspaceTaskClient(
       const stored = await readPendingHarnessWorkspaceInterrupts()
       lifetime.throwIfAborted()
       const pending = trackStoredInterrupt(stored, saved)
+      // 侧栏只能核对所选尝试。换票期间已清理或被替换时，不改查其他记录。
+      if (interruptGuard && pending?.attemptId !== attemptId)
+        throw new Error('原取消尝试已更换')
       const snapshot = await readRestoredTask(saved, lifetime)
       lifetime.throwIfAborted()
       if (
@@ -799,10 +921,14 @@ export function createHarnessWorkspaceTaskClient(
       authorizedConnection?: AbortSignal,
       checkedAttemptId?: string,
     ) {
-      const { signal } = await connect(authorizedConnection)
+      interruptGuard?.signal.throwIfAborted()
+      const { signal: connection } = await connect(authorizedConnection)
       authorizedConnection?.throwIfAborted()
+      const signal = interruptGuard
+        ? AbortSignal.any([connection, interruptGuard.signal])
+        : connection
       signal.throwIfAborted()
-      if (authorizedConnection && signal !== authorizedConnection)
+      if (authorizedConnection && connection !== authorizedConnection)
         throw new Error('原取消连接已更换')
       assertReceiptBinding(saved)
       const pending = { attemptId: crypto.randomUUID(), target: saved }
@@ -812,6 +938,8 @@ export function createHarnessWorkspaceTaskClient(
         matchesHarnessWorkspaceInterrupt(checkedInterrupt, saved)
           ? checkedAttemptId
           : undefined
+      if (interruptGuard && checkedAttemptId !== checked)
+        throw new WorkspaceInterruptRegistrationError('原取消尝试尚未核对')
       const existing = await reservePendingHarnessWorkspaceInterrupt(
         pending,
         checked,
@@ -819,6 +947,8 @@ export function createHarnessWorkspaceTaskClient(
       )
       signal.throwIfAborted()
       assertReceiptBinding(saved)
+      if (existing === 'settled' || (existing === undefined && interruptGuard))
+        throw new WorkspaceInterruptRegistrationError('无法登记取消尝试')
       if (existing) {
         trackedInterrupt = existing
         return { pendingAttemptId: existing.attemptId }
@@ -827,28 +957,33 @@ export function createHarnessWorkspaceTaskClient(
       checkedInterrupt = null
       // 本次点击只在原连接发送一次，迟到或串线的回执不能作为确认。
       const { threadId, turnId, acceptedSeq } = saved.receipt
+      // 订阅可能先于取消回执报告 cancelling，撤下按钮后仍由原视图结清已发出的这一次。
+      const settlement = interruptGuard?.settlement
+        ? AbortSignal.any([connection, interruptGuard.settlement])
+        : signal
       let result: TurnInterruptResult
       try {
         result = await client.request(
           'turn/interrupt',
           { threadId, turnId },
-          workspaceRequestOptions(signal),
+          workspaceRequestOptions(settlement),
         )
       } catch (error) {
         if (isDefinitivelyRejectedWorkspaceInterrupt(error))
-          await confirmInterrupt(pending, signal)
+          await confirmInterrupt(pending, settlement)
         throw error
       }
-      signal.throwIfAborted()
+      settlement.throwIfAborted()
       assertReceiptBinding(saved)
       if (
         result.threadId !== threadId ||
         result.turnId !== turnId ||
-        result.throughSeq < acceptedSeq
+        result.throughSeq < acceptedSeq ||
+        (interruptGuard && !interruptGuard.accepts(result))
       )
         throw new Error('取消回执与原任务不匹配')
-      await confirmInterrupt(pending, signal)
-      signal.throwIfAborted()
+      await confirmInterrupt(pending, settlement)
+      settlement.throwIfAborted()
       return result
     },
   })

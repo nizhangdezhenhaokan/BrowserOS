@@ -1,5 +1,5 @@
 import { ChevronDown, Folder, Layers, PlugZap } from 'lucide-react'
-import type { FC, FormEvent } from 'react'
+import type { FC, FormEvent, ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { AppSelector } from '@/components/elements/AppSelector'
 import { WorkspaceSelector } from '@/components/elements/workspace-selector'
@@ -21,6 +21,7 @@ import { ChatSelectedText } from './ChatSelectedText'
 const SHOW_CONTEXT_CONTROLS = false
 
 export interface ChatFooterProps {
+  accessory?: ReactNode
   className?: string
   brandName?: string
   mode: ChatMode
@@ -37,6 +38,7 @@ export interface ChatFooterProps {
 }
 
 export const ChatFooter: FC<ChatFooterProps> = ({
+  accessory,
   className,
   brandName,
   mode,
@@ -129,6 +131,7 @@ export const ChatFooter: FC<ChatFooterProps> = ({
       )}
 
       <div className="p-3">
+        {accessory}
         <div className="flex items-center gap-2">
           {onModeChange ? (
             <>

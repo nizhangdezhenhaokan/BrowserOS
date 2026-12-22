@@ -380,6 +380,76 @@
   }
 }
 
+/* 设置页使用自身主题，侧栏继续继承页脚的按钮颜色。 */
+:where(.browser-turn-card) .browser-admission-actions,
+:where(.browser-turn-card, .workspace-read-card)
+  .admission-dismiss-confirmation {
+  --dsw-alias-label-primary: var(--foreground);
+  --dsw-alias-label-primary-foreground: var(--destructive-foreground);
+  --dsw-alias-button-primary-fill: var(--destructive);
+  --dsw-alias-button-primary-hover: color-mix(
+    in oklab,
+    var(--destructive) 90%,
+    black
+  );
+  --dsw-alias-border-l2: var(--input);
+  --dsw-alias-interactive-bg-hover: var(--accent);
+  --dsw-alias-interactive-bg-active: var(--muted);
+  font-size: 14px;
+}
+
+.admission-dismiss-confirmation,
+.browser-admission-actions,
+.browser-admission-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.browser-admission-row {
+  width: 100%;
+}
+
+.admission-dismiss-confirmation {
+  width: 100%;
+  min-inline-size: 0;
+}
+
+.admission-dismiss-confirmation bdi {
+  flex: 0 1 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  user-select: text;
+}
+
+.admission-dismiss-confirmation legend {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.admission-dismiss-confirmation p {
+  text-wrap: balance;
+}
+
+.admission-dismiss-confirmation p,
+.admission-dismiss-confirmation label {
+  flex-basis: 100%;
+}
+
+.admission-dismiss-confirmation label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.admission-dismiss-confirmation input {
+  flex: none;
+}
+
 /* MDXEditor — positioning shell (non-scrolling) */
 .mdx-editor-outer {
   position: relative;
@@ -626,4 +696,191 @@
 
 .dark .mdx-editor-themed .mdxeditor [class*="linkDialogPopover"] {
   filter: drop-shadow(0 4px 16px rgb(0 0 0 / 0.4));
+}
+
+/* 原生对话目录仅消费受信的公开版本。长版本号可换行，不挤占编辑和审批区。 */
+.native-preset-panel {
+  min-width: 0;
+  font-size: 13px;
+}
+.native-preset-panel section {
+  max-height: min(38vh, 340px);
+  overflow: auto;
+  padding: 8px;
+  overscroll-behavior: contain;
+}
+.native-model-choices,
+.native-model-choice {
+  display: grid;
+  gap: 6px;
+  margin-block: 6px;
+  min-width: 0;
+  justify-items: start;
+}
+.native-model-choice {
+  padding: 9px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 8px;
+  width: 100%;
+}
+.native-config-identity {
+  overflow-wrap: anywhere;
+  user-select: text;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.native-services,
+.native-preset-panel {
+  --dsw-static-deepseek-450: var(--primary);
+  --dsw-alias-label-primary: var(--foreground);
+  --dsw-alias-label-secondary: var(--muted-foreground);
+  --dsw-alias-label-tertiary: var(--muted-foreground);
+  --dsw-alias-state-success-primary: #16846c;
+  --dsw-alias-state-warn-primary: #b47518;
+  --dsw-alias-state-error-primary: var(--destructive);
+  --dsw-alias-border-l2: var(--border);
+  --dsw-alias-bg-layer-2: var(--card);
+  --dsw-alias-brand-primary: var(--primary);
+}
+.native-services {
+  font-size: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.native-services :is(section, article) {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 12px;
+  border-top: 1px solid var(--border);
+}
+.native-services header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.native-services :is(h3, strong) {
+  font-weight: 600;
+}
+.native-services :is(small, p) {
+  color: var(--muted-foreground);
+}
+.native-services header :where(button) {
+  margin-inline-start: auto;
+}
+.native-skill-text {
+  max-height: min(42vh, 380px);
+  padding: 10px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--muted);
+  border-radius: 8px;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
+.task-tabs {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.task-tabs [aria-pressed="true"] {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+.task-directory select {
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  margin-inline-start: 0.5rem;
+  max-width: 100%;
+}
+.task-directory article {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.task-directory [data-node] {
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 0.5rem;
+}
+.task-directory {
+  border: 1px solid var(--border);
+  padding: 1rem;
+  border-radius: 0.875rem;
+  background: var(--card);
+}
+.task-directory h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin-right: auto;
+}
+.task-directory form,
+.task-columns,
+.task-rows {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  align-items: start;
+}
+.task-directory form > * {
+  min-width: 0;
+}
+.task-directory form input {
+  color: var(--foreground);
+}
+.task-columns {
+  margin-top: 1rem;
+}
+.task-columns > * {
+  min-width: 0;
+}
+.task-rows > button[aria-pressed] {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  justify-items: start;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.75rem;
+  white-space: normal;
+  text-align: left;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  color: var(--foreground);
+}
+.task-rows > :where(button[aria-pressed]) small {
+  grid-column: 1 / -1;
+  font-variant-numeric: tabular-nums;
+}
+.task-rows > button[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+.task-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8125rem;
+}
+.task-directory ol {
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+@media (min-width: 760px) {
+  .task-columns {
+    grid-template-columns: minmax(240px, 2fr) minmax(0, 3fr);
+    gap: 1.5rem;
+  }
+  .task-directory form {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .task-directory form > small {
+    grid-column: 1 / -1;
+  }
 }

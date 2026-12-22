@@ -17,6 +17,7 @@ export type ArtifactDownload = (
   principal: ExecutionPrincipal,
   artifactId: string,
   signal: AbortSignal,
+  signedCaller?: Extract<CallerContext, { type: 'connection' }>,
 ) => Promise<{ readonly kind: ArtifactRef['kind']; readonly body: Blob } | null>
 
 export function bindArtifactDownload<T extends ArtifactRef>(
@@ -28,14 +29,22 @@ export function bindArtifactDownload<T extends ArtifactRef>(
     signal: AbortSignal,
   ) => Promise<RuntimeResult<{ readonly scope: PersistenceScope }>>,
 ): ArtifactDownload {
-  return async (principal, artifactId, signal) => {
+  return async (principal, artifactId, signal, signedCaller) => {
+    if (
+      signedCaller &&
+      (signedCaller.type !== 'connection' ||
+        signedCaller.hostEpoch !== hostEpoch ||
+        signedCaller.session.profileId !== principal.profileId ||
+        signedCaller.session.subjectId !== principal.subjectId)
+    )
+      return null
     signal.throwIfAborted()
     const parsed = ArtifactIdSchema.safeParse(artifactId)
     if (!parsed.success) return null
     const original = store.find(parsed.data, principal)
     if (!original) return null
     const allowed = await authorize(
-      { type: 'internal', principal, hostEpoch },
+      signedCaller ?? { type: 'internal', principal, hostEpoch },
       original.threadId,
       signal,
     )

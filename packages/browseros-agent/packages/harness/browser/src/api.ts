@@ -48,6 +48,8 @@ export interface BrowserTabLease {
     signal: AbortSignal,
     verify: () => Promise<void>,
     dispatch: BrowserSnapshotDispatch,
+    /** 异步复核结束后，在进入后端的同一同步段内再次确认原工具实例。 */
+    stillAuthorized?: () => boolean,
   ) => Promise<string>
 }
 

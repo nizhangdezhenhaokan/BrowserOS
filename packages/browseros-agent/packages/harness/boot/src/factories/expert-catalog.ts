@@ -8,9 +8,12 @@ import {
   toolBoundaryRejection,
 } from '@browseros/harness-core/tools/tool-executor'
 import type { ToolRegistry } from '@browseros/harness-core/tools/tool-registry'
+import type { ExpertVersionReference } from '@browseros/harness-core-api/configuration'
+import type { HarnessPersistence } from '@browseros/harness-core-api/ports/persistence'
 import type { ToolRegistrationReference } from '@browseros/harness-core-api/ports/tool-executor'
 import {
   EXPERT_RESOURCE_NAMESPACE,
+  type ExpertAccess,
   type ExpertCatalog,
   expertResource,
 } from '@browseros/harness-experts/registry/catalog'
@@ -18,6 +21,7 @@ import {
   createListExpertAgentsTool,
   LIST_EXPERT_AGENTS,
 } from '@browseros/harness-experts/tools/list-expert-agents'
+import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 
 import { bindExpertTasks } from './expert-tasks'
 
@@ -29,6 +33,7 @@ export function bindExpertCatalog(
   registry: ToolRegistry,
   scopes: Pick<ScopeRegistry, 'resolve'>,
   now: () => number,
+  restoreSettings?: (persistence: HarnessPersistence) => Promise<void>,
 ) {
   const tool = createListExpertAgentsTool({
     catalog,
@@ -100,7 +105,42 @@ export function bindExpertCatalog(
   let stopped = false
   return Object.freeze({
     hostEpoch: catalog.hostEpoch,
+    ...(restoreSettings && { restoreSettings }),
     registry,
+    readDirectory: catalog.readDirectory,
+    // 复用已发布的 Card 摘要，明细只取公开字段，绝不解析任务路由。
+    readSkills(
+      access: ExpertAccess,
+      { expertId, expertRevision }: ExpertVersionReference,
+    ) {
+      const reference = { expertId, expertRevision }
+      const directory = catalog.readDirectory(access)
+      if (
+        !directory.experts.some(
+          (item) =>
+            item.expertId === expertId &&
+            item.expertRevision === expertRevision,
+        )
+      )
+        return
+      const [summary] = catalog.describe(access, [reference])
+      if (!summary) return
+      return {
+        data: {
+          ...reference,
+          catalogRevision: directory.catalogRevision,
+          skills: summary.skills.map(({ name, description, tags }) => ({
+            name,
+            description,
+            tags: [...tags],
+          })),
+        },
+        canDeliver: () =>
+          !stopped &&
+          catalog.canRead(access, reference) &&
+          directory.canDeliver(),
+      }
+    },
     bindTasks: (options: Parameters<typeof bindExpertTasks>[3]) =>
       bindExpertTasks(catalog, registry, scopes, options),
     bindAdmission(resolve: AdmissionPlanResolver): AdmissionPlanResolver {
@@ -115,10 +155,38 @@ export function bindExpertCatalog(
         const { configuration, resources, authorization } = result.value
         const { experts: _provided, ...driver } =
           result.value.configuration.driver
-        const experts = catalog.capture({
+        let experts = catalog.capture({
           principal: request.principal,
           authorization,
         })
+        // 单次文本任务只带入所选原版本。目录中其他可见专家不贡献资源。
+        if (request.expert) {
+          const { expertId, expertRevision } = request.expert
+          const selected = experts?.entries.find(
+            (item) =>
+              item.expertId === expertId &&
+              item.expertRevision === expertRevision,
+          )
+          if (
+            !experts ||
+            !selected ||
+            !catalog.resolveTask(
+              { principal: request.principal, authorization },
+              selected,
+            )
+          )
+            return {
+              ok: false,
+              error: {
+                message: '原专家不支持本次执行',
+                data: {
+                  code: HARNESS_ERROR_CODES.STALE_RESOURCE,
+                  retryable: false,
+                },
+              },
+            }
+          experts = { ...experts, entries: [selected] }
+        }
         const references = resources.references.filter(
           ({ namespace }) => namespace !== EXPERT_RESOURCE_NAMESPACE,
         )

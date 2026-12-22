@@ -87,7 +87,7 @@ describe('agentDescription', () => {
 describe('providerDescription', () => {
   it('describes the built-in provider without leaking config', () => {
     expect(helpers.providerDescription(provider, true)).toBe(
-      'BrowserOS-hosted model with strict rate limits',
+      'GensideAI 托管模型，存在严格的速率限制',
     )
   })
 
@@ -109,105 +109,93 @@ describe('providerDescription', () => {
 
 describe('buildProviderActions', () => {
   it('always offers set-as-default first', () => {
-    expect(providerActions()[0].label).toBe('Set as default')
+    expect(providerActions()[0].label).toBe('设为默认')
   })
 
   // The built-in provider is not user-owned, so it must not offer destructive
   // or editing actions.
   it('gives the built-in provider nothing beyond set-as-default', () => {
     const actions = providerActions({ isBuiltIn: true })
-    expect(actions).toHaveLength(1)
-    expect(actions.map((a) => a.label)).not.toContain('Delete')
+    expect(actions.map((a) => a.label)).toEqual(['设为默认'])
   })
 
   it('offers test, edit and delete for a configured provider', () => {
     expect(providerActions().map((a) => a.label)).toEqual([
-      'Set as default',
-      'Test connection',
-      'Edit',
-      'Delete',
+      '设为默认',
+      '测试连接',
+      '编辑',
+      '删除',
     ])
   })
 
   it('marks delete as destructive', () => {
-    const del = providerActions().find((a) => a.label === 'Delete')
+    const del = providerActions().find((a) => a.label === '删除')
     expect(del?.destructive).toBe(true)
   })
 
   it('disables the test action while a test is in flight', () => {
-    const testing = providerActions({ isTesting: true }).find((a) =>
-      a.label.startsWith('Testing'),
-    )
-    expect(testing?.disabled).toBe(true)
+    const [, idle] = providerActions()
+    const [, testing] = providerActions({ isTesting: true })
+    expect(idle).toMatchObject({ label: '测试连接', disabled: false })
+    expect(testing).toMatchObject({ label: '正在测试…', disabled: true })
   })
 
-  it('routes each action to its handler', () => {
-    let selected = ''
-    let edited = ''
-    let deleted = ''
-    const actions = helpers.buildProviderActions({
-      provider,
-      isBuiltIn: false,
-      isTesting: false,
-      onSelectProvider: (id) => {
-        selected = id
-      },
-      onTestProvider: noop,
-      onEditProvider: (p) => {
-        edited = p.id
-      },
-      onDeleteProvider: (p) => {
-        deleted = p.id
-      },
+  it('routes each action to its own handler with the original target', () => {
+    const calls: [string, string | LlmProviderConfig][] = []
+    const actions = providerActions({
+      onSelectProvider: (id) => calls.push(['设为默认', id]),
+      onTestProvider: (target) => calls.push(['测试连接', target]),
+      onEditProvider: (target) => calls.push(['编辑', target]),
+      onDeleteProvider: (target) => calls.push(['删除', target]),
     })
-    for (const action of actions) action.onSelect()
-    expect([selected, edited, deleted]).toEqual(['p1', 'p1', 'p1'])
+    for (const action of actions) {
+      action.onSelect()
+      expect(calls).toHaveLength(1)
+      const [label, target] = calls[0]
+      expect(label).toBe(action.label)
+      expect(target).toBe(label === '设为默认' ? provider.id : provider)
+      calls.length = 0
+    }
   })
 })
 
 describe('buildAgentActions', () => {
   it('offers set-as-default then delete for a built-in adapter', () => {
-    expect(agentActions().map((a) => a.label)).toEqual([
-      'Set as default',
-      'Delete',
-    ])
+    expect(agentActions().map((a) => a.label)).toEqual(['设为默认', '删除'])
   })
 
   it('adds edit only for a custom agent', () => {
     const custom = { ...agent, type: 'custom' } as AcpAgent
     expect(
       agentActions({ agent: custom, onEditAgent: noop }).map((a) => a.label),
-    ).toEqual(['Set as default', 'Edit', 'Delete'])
+    ).toEqual(['设为默认', '编辑', '删除'])
   })
 
   it('omits edit when no edit handler is supplied', () => {
     const custom = { ...agent, type: 'custom' } as AcpAgent
     expect(agentActions({ agent: custom }).map((a) => a.label)).not.toContain(
-      'Edit',
+      '编辑',
     )
   })
 
   it('omits edit for a non-custom agent even when a handler exists', () => {
     expect(
       agentActions({ onEditAgent: noop }).map((a) => a.label),
-    ).not.toContain('Edit')
+    ).not.toContain('编辑')
   })
 
   it('disables delete while that agent is being deleted', () => {
     const del = agentActions({ isDeleting: true }).find(
-      (a) => a.label === 'Delete',
+      (a) => a.label === '删除',
     )
-    expect(del?.disabled).toBe(true)
+    expect(del).toMatchObject({ destructive: true, disabled: true })
   })
 
   it('routes delete to the supplied handler', () => {
-    let deleted = ''
-    const actions = agentActions({
-      onDeleteAgent: (a) => {
-        deleted = a.id
-      },
-    })
-    actions.find((a) => a.label === 'Delete')?.onSelect()
-    expect(deleted).toBe(agent.id)
+    const onDeleteAgent = mock((_agent: AcpAgent) => {})
+    const actions = agentActions({ onDeleteAgent })
+    actions.find((a) => a.label === '删除')?.onSelect()
+    expect(onDeleteAgent).toHaveBeenCalledTimes(1)
+    expect(onDeleteAgent.mock.calls[0]?.[0]).toBe(agent)
   })
 })

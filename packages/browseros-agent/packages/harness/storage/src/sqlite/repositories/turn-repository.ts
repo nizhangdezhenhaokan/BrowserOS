@@ -18,6 +18,8 @@ import type {
   SqliteWriteTransactionContext,
 } from '../transaction-context'
 
+import { directoryFilter, rootAdmissionProof } from './thread-repository'
+
 interface TurnRow {
   readonly thread_id: string
   readonly turn_id: string
@@ -65,9 +67,18 @@ function findTurn(
   threadId: string,
   turnId: string,
 ): TurnRow | null {
-  const filter = scope.whereThread(threadId, 'u')
+  const access = scope.threadAccess
+  if (
+    access.type === 'root-turn' &&
+    (access.threadId !== threadId || access.turnId !== turnId)
+  )
+    return null
+  const filter =
+    access.type === 'root-turn'
+      ? directoryFilter(scope)
+      : scope.whereThread(threadId, 'u')
   return db
-    .query<TurnRow, string[]>(
+    .query<TurnRow, (string | bigint)[]>(
       `${turnSelection} WHERE ${filter.sql} AND u.turn_id COLLATE BINARY = ?`,
     )
     .get(...filter.bindings, sqliteIdentity(turnId))
@@ -153,6 +164,41 @@ export function createSqliteTurnReader(
   context: SqliteTransactionContext,
 ): PersistenceReadView['turns'] {
   return Object.freeze<PersistenceReadView['turns']>({
+    locate: (threadId, throughSeq) =>
+      context.run(() => {
+        const access = scope.threadAccess
+        if (
+          access.type !== 'root-locator' ||
+          access.threadId !== threadId ||
+          access.throughSeq !== throughSeq
+        )
+          throw new Error('未授权的执行定位')
+        const filter = directoryFilter(scope)
+        const row = db
+          .query<{ turnId: string; acceptedSeq: bigint }, (string | bigint)[]>(`
+        SELECT r.turn_id turnId,r.accepted_seq acceptedSeq
+        FROM harness_threads AS t
+        JOIN harness_turns AS r ON r.profile_id=t.profile_id AND r.thread_id=t.thread_id
+        JOIN harness_admissions AS a ON a.profile_id=r.profile_id AND a.thread_id=r.thread_id
+          AND a.client_request_id=r.client_request_id
+        WHERE ${filter.sql} AND t.thread_id=? AND t.through_seq>=? AND r.accepted_seq<=?
+          ${rootAdmissionProof}
+        ORDER BY r.accepted_seq DESC LIMIT 1`)
+          .get(
+            ...filter.bindings,
+            threadId,
+            BigInt(throughSeq),
+            BigInt(throughSeq),
+            scope.scope.principal.subjectId,
+          )
+        return row
+          ? {
+              threadId,
+              turnId: row.turnId,
+              acceptedSeq: Number(row.acceptedSeq),
+            }
+          : null
+      }),
     read: (threadId, turnId) =>
       context.run(() => {
         const row = findTurn(db, scope, threadId, turnId)

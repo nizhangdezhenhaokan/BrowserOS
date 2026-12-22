@@ -2,6 +2,10 @@
 
 `@browseros/harness-workflow` 支持单 Agent、单 ToolTask、顺序双 Agent、`Agent → ToolTask` 和 `ToolTask → Agent`。Agent 节点通过 Jobs 在 Native Loop 根 Thread 上运行。ToolTask 节点直接关联同 Profile 的 `tool-task` 根 Thread 上的一个只读 Core Turn。 [服务](src/service.ts) · [Jobs](../jobs/README.md)
 
+## 工作流执行与节点详情
+
+受信 Host 在 [服务](src/service.ts) 的原事务内准备根并在提交前核对权限。取消沿 `stageCancellation` 进入节点任务或工具中断。直接运行允许五种既有形态，排队父任务仅允许单 Agent 和顺序双 Agent。原推进器负责条件、检查点、取消及重开，不接受 UI 推进命令。
+
 ## Host 接入
 
 可信 Host 也可通过 `Jobs.submit` 提交 `kind: 'workflow'` 的单 Agent 或顺序双 Agent 定义。父 Job 的 `workflowRunId` 可用于这里的读取和取消入口，节点通过关联的 Agent Job 执行。 [Workflow Job](../jobs/README.md#workflow-job)
@@ -53,7 +57,7 @@ Plan 通过内部 `WorkflowComposition` 在确认事务中创建运行和首节�
 
 Workflow 定义和节点 Job 按同一份持久 JSON 比较。优先级、预算和工具参数中的 `-0` 保存及核对时统一为 `0`。 [定义 Schema](../protocol/src/domain/workflow.ts)
 
-顺序双 Agent 的第一节点成功结算后，推进器按原主体重新核对第二节点的提交权限。它读取第一节点原 Turn 最后一条已完成的公开助手文本，并将 `{ sourceNodeId, assistantText }` 的 JSON 文本追加到第二节点输入。原 Job 序号、Turn ID 和助手 Item 水位构成 `inputCheckpoint`，与第二节点的 Job 入队同事务提交。没有可绑定文本时，第二节点记录 `WORKFLOW_INPUT_MISSING`。 [顺序推进](src/continuations.ts) · [状态投影](src/run-snapshot.ts)
+顺序双 Agent 的第一节点成功结算后，推进器按原主体重新核对第二节点的提交权限。只有返回 `PERMISSION_DENIED` 才进入拒绝处理，容量暂满时返回 `undefined`，保留后续推进机会。它读取第一节点原 Turn 最后一条已完成的公开助手文本，并将 `{ sourceNodeId, assistantText }` 的 JSON 文本追加到第二节点输入。原 Job 序号、Turn ID 和助手 Item 水位构成 `inputCheckpoint`，与第二节点的 Job 入队同事务提交。没有可绑定文本时，第二节点记录 `WORKFLOW_INPUT_MISSING`。 [顺序推进](src/continuations.ts) · [状态投影](src/run-snapshot.ts)
 
 第二节点等候依赖时显示 `waiting`，第一节点失败、取消或以未知结果中断时显示 `skipped`。已关联节点读取原 Job 检查点，`claimed` 显示为 `running`。两个 Agent Job 共用 Jobs 的唯一派发槽。已开始的节点通过原 Turn 中断，实际退出与结算后显示终态。 [Jobs 生命周期](../jobs/README.md#持久化与恢复)
 
@@ -61,7 +65,7 @@ Workflow 定义和节点 Job 按同一份持久 JSON 比较。优先级、预算
 
 ### ToolTask 节点
 
-使用 `definition.node`，提供 `nodeId`、`kind: 'tool-task'`、精确注册引用 `tool`、JSON `arguments` 和可选 `budget`。提交先保存待执行节点，推进前按原主体重新授权。Core 接纳事务核对原定义与取消状态，并同时写入 Turn 接纳和节点的 `turnId`。运行状态取自原 Turn，工具结果保存在统一工具账本。 [推进](src/tool-node.ts) · [Core 接纳](../core/src/runtime/turn-admission.ts)
+使用 `definition.node`，提供 `nodeId`、`kind: 'tool-task'`、精确注册引用 `tool`、JSON `arguments` 和可选 `budget`。提交先保存待执行节点，推进前按原主体重新授权。接纳错误可重试或可恢复时，推进器返回 `undefined`，不会据此写入节点失败。Core 接纳事务核对原定义与取消状态，并同时写入 Turn 接纳和节点的 `turnId`。运行状态取自原 Turn，工具结果保存在统一工具账本。 [推进](src/tool-node.ts) · [Core 接纳](../core/src/runtime/turn-admission.ts)
 
 接纳前取消会关闭节点的接纳资格。接纳后的取消会沿原 Turn 传播，并等待原工具退出。硬退出后，已绑定节点继续读取原 Turn 和工具账本中保留的派发证据。若节点尚未接纳，恢复会按保存的精确注册引用继续推进。原注册失效时，节点以 `tool-unavailable` 失败，同名新注册不会取得派发权。 [联调测试](../storage/tests/integration/tool-workflow-sqlite.test.ts)
 
@@ -90,6 +94,10 @@ Workflow 定义和节点 Job 按同一份持久 JSON 比较。优先级、预算
 匹配时，接纳事务同时保存 `conditionResult: 'matched'`、输入检查点和目标 `turnId`。不匹配时，事务重新核对检查点与取消状态，保存 `conditionResult: 'not_matched'` 及检查点。此时第二节点为 `skipped`，Workflow 为 `completed`，目标 Thread 不创建 Turn。重复提交和恢复沿用已提交的判定。 [条件联调](../storage/tests/integration/workflow-conditions-sqlite.test.ts)
 
 ## 源码复用与变更记录
+
+- 2026-12-21 PR-16 第五十一片 支持同事务准备原根和提交前复权，沿用原定义及恢复语义。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-workflow)
+
+- 2026-12-19 明确推进器何时返回失败码，保留原重试与恢复行为。见[顺序节点](../storage/tests/integration/sequential-workflow-sqlite.test.ts)和[工具节点](../storage/tests/integration/tool-workflow-sqlite.test.ts)的 SQLite 测试。
 
 - 2026-12-03 Plan 复用事务内接纳、快照读取与取消交接。 [Plan SQLite 联调](../storage/tests/integration/plan-sqlite.test.ts)
 

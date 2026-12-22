@@ -154,6 +154,53 @@ test('最终派发检查等待期间重登记父作用域，旧句柄零 I/O', a
   await service.drain()
 })
 
+test('派发复核已返回但原实例在微任务交接时停用，未进入后端', async () => {
+  let live = true
+  let snapshots = 0
+  let entered = 0
+  const { service, child, parent, tab } = setup({
+    async openTab() {
+      return {
+        async snapshot() {
+          snapshots++
+          return '不应读取'
+        },
+        async close() {},
+      }
+    },
+  })
+  const lease = service.open(
+    child,
+    parent,
+    tab.reference,
+    operation().signal,
+    180,
+  )
+  await lease.ready
+  const request = lease.snapshot(
+    256,
+    operation().signal,
+    async () => {
+      expect(live).toBe(true)
+      queueMicrotask(() => {
+        live = false
+      })
+    },
+    {
+      invocationId: 'original-invocation',
+      expiresAt: 180,
+      markEntered() {
+        entered++
+      },
+    },
+    () => live,
+  )
+  await expect(request).rejects.toThrow('原工具派发资格已失效')
+  expect(entered).toBe(0)
+  expect(snapshots).toBe(0)
+  await service.drain()
+})
+
 test('物理释放失败保留原退出失败，排空不能声称成功', async () => {
   let closes = 0
   const { service, child, parent, tab } = setup({

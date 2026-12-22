@@ -75,14 +75,29 @@ export interface HostLifecycle {
   /** 问答入口只交给持有 Host 生命周期的可信调用方。 */
   readonly interaction: CoreBootstrap['interaction']
   readonly toolTasks: CoreBootstrap['toolTasks']
+  readonly chatTurn: CoreBootstrap['chatTurn']
+  readonly expertTurn: CoreBootstrap['expertTurn']
   readonly startBrowserTurn: CoreBootstrap['startBrowserTurn']
   /** 只借给就绪的可信产品入口。 */
+  readonly readAgentExecution: CoreBootstrap['readAgentExecution']
+  readonly locateThreadTurn: CoreBootstrap['locateThreadTurn']
+  readonly readThreadTurn: CoreBootstrap['readThreadTurn']
+  readonly inspection: CoreBootstrap['inspection']
+  readonly background: CoreBootstrap['background']
+  readonly serviceCatalog: CoreBootstrap['serviceCatalog']
+  readonly watchThreadList: CoreBootstrap['watchThreadList']
+  readonly watchHistory: CoreBootstrap['watchHistory']
   readonly readWorkspaceResult: CoreBootstrap['readWorkspaceResult']
   readonly readWorkspaceAdmission: CoreBootstrap['readWorkspaceAdmission']
+  readonly readBrowserTurnAdmission: CoreBootstrap['readBrowserTurnAdmission']
+  readonly interruptBrowserTurn: CoreBootstrap['interruptBrowserTurn']
   readonly readBrowserTurnApproval: CoreBootstrap['readBrowserTurnApproval']
   readonly readBrowserTurnApprovalReceipt: CoreBootstrap['readBrowserTurnApprovalReceipt']
   readonly respondBrowserTurnApproval: CoreBootstrap['respondBrowserTurnApproval']
+  readonly readBrowserTurnDelegation: CoreBootstrap['readBrowserTurnDelegation']
+  readonly watchBrowserTurnDelegation: CoreBootstrap['watchBrowserTurnDelegation']
   readonly readBrowserTurnResult: CoreBootstrap['readBrowserTurnResult']
+  readonly readBrowserTurnOutline: CoreBootstrap['readBrowserTurnOutline']
   readonly phase: () => HostPhase
   readonly start: () => Promise<void>
   readonly shutdown: (
@@ -227,14 +242,50 @@ export async function createHostRuntime(
     get toolTasks() {
       return phase === 'ready' ? boot.toolTasks : null
     },
+    get chatTurn() {
+      return phase === 'ready' ? boot.chatTurn : null
+    },
+    get expertTurn() {
+      return phase === 'ready' ? boot.expertTurn : null
+    },
     get startBrowserTurn() {
       return phase === 'ready' ? boot.startBrowserTurn : null
+    },
+    get readAgentExecution() {
+      return phase === 'ready' ? boot.readAgentExecution : null
+    },
+    get locateThreadTurn() {
+      return phase === 'ready' ? boot.locateThreadTurn : null
+    },
+    get readThreadTurn() {
+      return phase === 'ready' ? boot.readThreadTurn : null
+    },
+    get inspection() {
+      return phase === 'ready' ? boot.inspection : null
+    },
+    get background() {
+      return phase === 'ready' ? boot.background : null
+    },
+    get serviceCatalog() {
+      return phase === 'ready' ? boot.serviceCatalog : null
+    },
+    get watchThreadList() {
+      return phase === 'ready' ? boot.watchThreadList : null
+    },
+    get watchHistory() {
+      return phase === 'ready' ? boot.watchHistory : null
     },
     get readWorkspaceResult() {
       return phase === 'ready' ? boot.readWorkspaceResult : null
     },
     get readWorkspaceAdmission() {
       return phase === 'ready' ? boot.readWorkspaceAdmission : null
+    },
+    get readBrowserTurnAdmission() {
+      return phase === 'ready' ? boot.readBrowserTurnAdmission : null
+    },
+    get interruptBrowserTurn() {
+      return phase === 'ready' ? boot.interruptBrowserTurn : null
     },
     get readBrowserTurnApproval() {
       return phase === 'ready' ? boot.readBrowserTurnApproval : null
@@ -244,6 +295,15 @@ export async function createHostRuntime(
     },
     get respondBrowserTurnApproval() {
       return phase === 'ready' ? boot.respondBrowserTurnApproval : null
+    },
+    get readBrowserTurnDelegation() {
+      return phase === 'ready' ? boot.readBrowserTurnDelegation : null
+    },
+    get watchBrowserTurnDelegation() {
+      return phase === 'ready' ? boot.watchBrowserTurnDelegation : null
+    },
+    get readBrowserTurnOutline() {
+      return phase === 'ready' ? boot.readBrowserTurnOutline : null
     },
     get readBrowserTurnResult() {
       return phase === 'ready' ? boot.readBrowserTurnResult : null

@@ -7,6 +7,7 @@ import {
   createCoreBootstrap,
 } from '../core-bootstrap'
 import { registerCordisDelegateAgent } from './delegate-agent'
+import { mountOptionalTool } from './optional-tool'
 
 export const CORE_PLUGIN_ID = baseBundle.core.id
 export const CORE_SERVICE = 'harnessCore'
@@ -53,6 +54,7 @@ export function createCorePlugin(
             await owner.beforeStorageClose()
           },
           options.delegateAgent ? registerCordisDelegateAgent(ctx) : undefined,
+          mountOptionalTool,
         )
         current = boot
         // 构造成功即移交清理。发布服务失败仍能回收原实例。

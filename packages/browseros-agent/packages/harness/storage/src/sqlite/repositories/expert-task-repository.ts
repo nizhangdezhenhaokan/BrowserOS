@@ -1,8 +1,11 @@
 import { isDeepStrictEqual } from 'node:util'
 import {
   EXPERT_RESOURCE_NAMESPACE,
+  EXPERT_TASK_CONTROL_AGENT,
   EXPERT_TASK_NAMESPACE,
+  EXPERT_TASK_READ_AGENT,
   EXPERT_TASK_TOOL_NAME,
+  type ExpertQueryTurn,
   isTerminalExpertTask,
   type RemoteTaskBinding,
   type RemoteTaskReader,
@@ -21,7 +24,7 @@ export function createSqliteExpertTaskReader(
   scope: SqliteAccessScope,
   context: SqliteTransactionContext,
 ): RemoteTaskReader {
-  return {
+  const reader: RemoteTaskReader = {
     find: (threadId, taskId) =>
       context.run(() => {
         scope.whereThread(threadId)
@@ -47,7 +50,70 @@ export function createSqliteExpertTaskReader(
           throw new Error('远端任务绑定与索引不一致')
         return binding
       }),
+    async queryTurn(binding, completed, action) {
+      const { threadId, taskId, profileId, readerThreadId } = binding
+      if (
+        !readerThreadId ||
+        !isDeepStrictEqual(await reader.find(threadId, taskId), binding)
+      )
+        throw new Error('未绑定原专家任务')
+      // 前驱按整条管理线程计算。前缀只定位候选，Boot 仍核验完整请求摘要和接纳。
+      const kind =
+        action === 'cancel'
+          ? "AND client_request_id GLOB 'cancel:*'"
+          : action === 'read'
+            ? "AND client_request_id NOT GLOB 'cancel:*'"
+            : ''
+      return context.run(() => {
+        scope.whereThread(readerThreadId)
+        const row = db
+          .query<
+            Omit<ExpertQueryTurn, 'acceptedSeq' | 'expectedVersion'> & {
+              acceptedSeq: bigint
+              expectedVersion: bigint
+            },
+            [string, string]
+          >(
+            `SELECT turn_id AS turnId, client_request_id AS clientRequestId, accepted_seq AS acceptedSeq,
+               COALESCE((SELECT previous.accepted_seq FROM harness_turns previous
+                  WHERE previous.profile_id=t.profile_id AND previous.thread_id=t.thread_id
+                    AND previous.accepted_seq<t.accepted_seq
+                  ORDER BY previous.accepted_seq DESC LIMIT 1),0) AS expectedVersion
+           FROM harness_turns t WHERE profile_id=? AND thread_id=? ${kind} ${completed ? "AND status='completed'" : ''}
+           ORDER BY accepted_seq DESC LIMIT 1`,
+          )
+          .get(profileId, readerThreadId)
+        return row
+          ? {
+              ...row,
+              acceptedSeq: Number(row.acceptedSeq),
+              expectedVersion: Number(row.expectedVersion),
+            }
+          : null
+      })
+    },
+    async findByInvocation(threadId, turnId, invocationId) {
+      const row = await context.run(() => {
+        scope.whereThread(threadId)
+        const { profileId, subjectId } = scope.scope.principal
+        return db
+          .query<{ task_id: string }, [string, string, string, string, string]>(
+            `SELECT task_id FROM harness_expert_tasks WHERE profile_id=? AND subject_id=? AND thread_id=? AND turn_id=? AND invocation_id=?`,
+          )
+          .get(profileId, subjectId, threadId, turnId, invocationId)
+      })
+      if (!row) return null
+      const binding = await reader.find(threadId, row.task_id)
+      if (
+        !binding ||
+        binding.turnId !== turnId ||
+        binding.invocationId !== invocationId
+      )
+        throw new Error('远端任务与原调用索引不一致')
+      return binding
+    },
   }
+  return reader
 }
 
 export function createSqliteExpertTaskRepository(
@@ -62,10 +128,63 @@ export function createSqliteExpertTaskRepository(
       throw new Error('远端任务主体不匹配')
   }
   return {
+    async linkReader(
+      binding,
+      readerThreadId,
+      revision,
+      agent = EXPERT_TASK_READ_AGENT,
+    ) {
+      const current = await reader.find(binding.threadId, binding.taskId)
+      return context.run(() => {
+        assertOwner(binding)
+        scope.assertThreadWrite(binding.profileId, readerThreadId)
+        if (
+          !isDeepStrictEqual(current, binding) ||
+          binding.readerThreadId !== undefined ||
+          binding.observation?.type !== 'task' ||
+          !readerThreadId ||
+          (agent !== EXPERT_TASK_READ_AGENT &&
+            agent !== EXPERT_TASK_CONTROL_AGENT) ||
+          !revision ||
+          binding.revision === revision
+        )
+          return false
+        return (
+          db
+            .query(
+              `UPDATE harness_expert_tasks SET revision = ?,binding_json = ?
+           WHERE profile_id=? AND subject_id=? AND thread_id=? AND task_id=? AND revision=?
+             AND EXISTS (SELECT 1 FROM harness_threads WHERE profile_id=? AND thread_id=?
+               AND archived=0 AND origin_kind='root' AND active_turn_id IS NULL
+               AND json_extract(thread_json,'$.agentDefinitionId')=?
+               AND json_extract(thread_json,'$.driver')='tool-task')
+             AND NOT EXISTS (SELECT 1 FROM harness_turns WHERE profile_id=? AND thread_id=?)`,
+            )
+            .run(
+              revision,
+              JSON.stringify({ ...binding, readerThreadId, revision }),
+              binding.profileId,
+              binding.subjectId,
+              binding.threadId,
+              binding.taskId,
+              binding.revision,
+              binding.profileId,
+              readerThreadId,
+              agent,
+              binding.profileId,
+              readerThreadId,
+            ).changes === 1
+        )
+      })
+    },
     reserve: (binding) =>
       context.run(() => {
         assertOwner(binding)
-        if (binding.observation !== null) return false
+        if (
+          binding.observation !== null ||
+          binding.readerThreadId !== undefined
+        )
+          return false
         const snapshot = readSqliteToolInvocation(
           db,
           scope,
@@ -120,6 +239,7 @@ export function createSqliteExpertTaskRepository(
         assertOwner(binding)
         if (
           !isDeepStrictEqual(current, binding) ||
+          binding.readerThreadId !== undefined ||
           revision === binding.revision
         )
           return false

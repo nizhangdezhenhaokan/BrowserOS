@@ -4,7 +4,7 @@ import type {
 } from '@browseros/harness-core-api/ports/persistence'
 import type { PersistedWorkflow } from '@browseros/harness-core-api/ports/workflow'
 import type { RuntimeResult } from '@browseros/harness-core-api/runtime-facade'
-import type { JobCaller } from '@browseros/harness-jobs/api'
+import type { JobCaller, JobSubmissionGuard } from '@browseros/harness-jobs/api'
 import type {
   JobSnapshot,
   JobTarget,
@@ -40,11 +40,12 @@ export interface WorkflowComposition {
   ) => Promise<WorkflowRunSnapshot>
 }
 
-/** 可信 Host 提交单 Agent、单 ToolTask 和顺序双 Agent 工作流。 */
+/** 受信 Host 提交单节点、顺序双 Agent 或混合双节点。 */
 export interface WorkflowService {
   readonly submit: (
     caller: JobCaller,
-    request: WorkflowSubmit,
+    request: WorkflowSubmit | WorkflowRequest,
+    guard?: JobSubmissionGuard,
   ) => Promise<RuntimeResult<WorkflowReceipt>>
   readonly read: (
     caller: JobCaller,
@@ -53,5 +54,6 @@ export interface WorkflowService {
   readonly cancel: (
     caller: JobCaller,
     target: WorkflowRunTarget,
+    check?: () => void,
   ) => Promise<RuntimeResult<WorkflowRunSnapshot>>
 }

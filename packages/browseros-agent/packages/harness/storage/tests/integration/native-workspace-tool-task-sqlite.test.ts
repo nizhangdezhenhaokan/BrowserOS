@@ -112,7 +112,17 @@ async function start(
   path: string,
   composition: 'static' | 'cordis',
   authenticate?: (request: Request) => boolean,
-  afterPreviewAuthorization?: () => Promise<void>,
+  hooks?: {
+    afterPreviewAuthorization?: () => Promise<void>
+    revoked?: (
+      method:
+        | 'history/read'
+        | 'history/watch'
+        | 'thread/turn/read'
+        | 'thread/list'
+        | 'thread/list/watch',
+    ) => boolean
+  },
   profileBinding = scope('fixture', 'read').principal,
 ) {
   const identity = {
@@ -148,7 +158,7 @@ async function start(
       return createHostLifecycle({
         ...value,
         composition,
-        bootstrap: afterPreviewAuthorization
+        bootstrap: hooks
           ? {
               ...bootstrap,
               core: {
@@ -163,7 +173,25 @@ async function start(
                     )
                     // 在真实 SQLite 读视图前后的原授权处安排撤权竞态。
                     if (request.method === 'workspace/read/result')
-                      await afterPreviewAuthorization()
+                      await hooks.afterPreviewAuthorization?.()
+                    if (
+                      (request.method === 'thread/turn/read' ||
+                        request.method === 'thread/list/watch' ||
+                        request.method === 'thread/list' ||
+                        request.method === 'history/watch' ||
+                        request.method === 'history/read') &&
+                      hooks.revoked?.(request.method)
+                    )
+                      return {
+                        ok: false,
+                        error: {
+                          message: '夹具撤销当前授权',
+                          data: {
+                            code: HARNESS_ERROR_CODES.PERMISSION_DENIED,
+                            retryable: false,
+                          },
+                        },
+                      }
                     return decision
                   },
                 },
@@ -378,6 +406,247 @@ for (const composition of ['static', 'cordis'] as const) {
   )
 
   windows(
+    `${composition} 双签名面板发现未列出的根会话，目录和观察独立撤权并允许重新订阅`,
+    () =>
+      withSqliteFile(async (path) => {
+        let revoked: string | undefined
+        const f = await start(path, composition, undefined, {
+          revoked: (method) => method === revoked,
+        })
+        const clients: Awaited<ReturnType<typeof f.connect>>[] = []
+        try {
+          await f.handshake()
+          const a = await f.connect()
+          clients.push(a)
+          const b = await f.connect()
+          clients.push(b)
+          await Promise.all([a.initialize(), b.initialize()])
+          const watch = 'thread/list/watch'
+          const observe = () => a.result(watch, {})
+          const list = () =>
+            a.result('thread/list', { archived: false, limit: 1 })
+          const create = () =>
+            b.result('workspace/read/thread/create', undefined)
+          const notifications = () =>
+            a.frames.filter(
+              (frame) =>
+                'method' in frame && frame.method === 'thread/list/changed',
+            )
+          expect(await observe()).toEqual({ status: 'watching' })
+          expect((await list()).items).toEqual([])
+          const first = await create()
+          await a.waitFor(() => notifications()[0])
+          expect((await list()).items).toEqual([first.thread])
+          const denied = { code: HARNESS_ERROR_CODES.PERMISSION_DENIED }
+          for (const [index, method] of [watch, 'thread/list'].entries()) {
+            revoked = method
+            expect((await b.call(watch, {})).error.data).toMatchObject(denied)
+            if (method === watch) expect((await list()).items).toHaveLength(1)
+            const added = await create()
+            await a.waitFor(() => notifications()[index + 1])
+            expect(notifications()[index + 1]).toEqual({
+              jsonrpc: '2.0',
+              method: 'thread/list/changed',
+              params: { status: 'unavailable' },
+            })
+            revoked = undefined
+            expect(await observe()).toEqual({ status: 'watching' })
+            const rows = await a.result('thread/list', {})
+            expect(rows.items.map((row) => row.threadId)).toContain(
+              added.thread.threadId,
+            )
+            expect(rows.items).toHaveLength(index + 2)
+          }
+          expect(notifications()[0]).toEqual({
+            jsonrpc: '2.0',
+            method: 'thread/list/changed',
+            params: { status: 'changed' },
+          })
+          expect(notifications()).toHaveLength(3)
+          expect(turnCount(path, first.thread.threadId)).toBe(0)
+          expect(invocations(path)).toHaveLength(0)
+        } finally {
+          f.input.end()
+          await f.run
+          await Promise.all(clients.map((client) => client.close()))
+        }
+      }),
+  )
+
+  windows(
+    `${composition} 签名双连接观察撤权终止提示，正文独立核权且可在原连接重新观察`,
+    () =>
+      withSqliteFile(async (path) => {
+        const root = join(dirname(path), 'history')
+        const entered = Promise.withResolvers<void>()
+        const release = Promise.withResolvers<void>()
+        await mkdir(root)
+        await writeFile(
+          join(root, 'only.txt'),
+          '不应出现在观察提示中的文件正文',
+        )
+        let revoked: string | undefined
+        const f = await start(path, composition, undefined, {
+          revoked: (method) => method === revoked,
+        })
+        const clients: Awaited<ReturnType<typeof f.connect>>[] = []
+        try {
+          await f.handshake()
+          const a = await f.connect()
+          clients.push(a)
+          const b = await f.connect()
+          clients.push(b)
+          await Promise.all([a.initialize(), b.initialize()])
+          const {
+            thread: { threadId },
+            throughSeq,
+          } = await b.result('workspace/read/thread/create', undefined)
+          const original = { threadId, throughSeq }
+          checkpoints.set(root, () => {
+            entered.resolve()
+            return release.promise
+          })
+          const workspaceId = await f.grant(root, 1)
+          expect(await a.result('history/watch', original)).toEqual({
+            status: 'watching',
+          })
+          const denied = { code: HARNESS_ERROR_CODES.PERMISSION_DENIED }
+          // 另一面板在原连接上观察目录。撤回正文观察不会影响目录权限。
+          expect(await b.result('thread/list/watch', {})).toEqual({
+            status: 'watching',
+          })
+          revoked = 'history/watch'
+          expect(
+            (await b.call('history/watch', original)).error.data,
+          ).toMatchObject(denied)
+          expect((await b.result('history/read', original)).items).toEqual([])
+          const receipt = await b.result('workspace/read/start', {
+            threadId,
+            workspaceId,
+            path: 'only.txt',
+            clientRequestId: 'history-revoke',
+          })
+          const notifications = () =>
+            a.frames.filter(
+              (frame) =>
+                'method' in frame && frame.method === 'history/changed',
+            )
+          await a.waitFor(() => notifications()[0])
+          // 持有原生文件句柄时，按目录提示核对本次活动槽。提示本身不代表完成。
+          await waitForValue(() =>
+            Promise.race([entered.promise.then(() => true), Bun.sleep(10)]),
+          )
+          const directoryHint = (from: number) =>
+            b.waitFor(() =>
+              b.frames
+                .slice(from)
+                .find(
+                  (frame) =>
+                    'method' in frame && frame.method === 'thread/list/changed',
+                ),
+            )
+          const changed = {
+            jsonrpc: '2.0',
+            method: 'thread/list/changed',
+            params: { status: 'changed' },
+          } as const
+          expect(await directoryHint(0)).toEqual(changed)
+          const running = await b.result('thread/read', { threadId })
+          expect(running.activeTurnId).toBe(receipt.turnId)
+          expect(running.throughSeq).toBeGreaterThan(throughSeq)
+          const reference = {
+            threadId,
+            turnId: receipt.turnId,
+            throughSeq: running.throughSeq,
+          }
+          const runningTurn = await b.result('thread/turn/read', reference)
+          expect(runningTurn).toMatchObject({
+            ...reference,
+            acceptedSeq: receipt.acceptedSeq,
+            status: 'running',
+          })
+          expect(Object.keys(runningTurn).sort()).toEqual([
+            'acceptedSeq',
+            'completedAt',
+            'createdAt',
+            'startedAt',
+            'status',
+            'threadId',
+            'throughSeq',
+            'turnId',
+          ])
+          for (const wrong of [
+            { turnId: 'another' },
+            { threadId: 'other' },
+            { throughSeq },
+            { throughSeq: running.throughSeq + 100 },
+          ])
+            expect(
+              (await b.call('thread/turn/read', { ...reference, ...wrong }))
+                .error.data,
+            ).toMatchObject({ code: HARNESS_ERROR_CODES.STALE_RESOURCE })
+          const afterRead = b.frames.length
+          release.resolve()
+          await completed(path, f.task, receipt)
+          expect(notifications()).toEqual([
+            {
+              jsonrpc: '2.0',
+              method: 'history/changed',
+              params: { status: 'unavailable' },
+            },
+          ])
+          const latest = await a.result('thread/read', { threadId })
+          expect(latest.throughSeq).toBeGreaterThan(running.throughSeq)
+          expect(await directoryHint(afterRead)).toEqual(changed)
+          expect(await b.result('thread/read', { threadId })).toEqual(latest)
+          expect(latest.activeTurnId).toBeNull()
+          expect((await b.result('thread/list', {})).items).toEqual([
+            latest.thread,
+          ])
+          const current = { threadId, throughSeq: latest.throughSeq }
+          revoked = 'thread/turn/read'
+          expect(
+            (await a.call('thread/turn/read', reference)).error.data,
+          ).toMatchObject(denied)
+          expect(
+            (await a.result('history/read', current)).items.length,
+          ).toBeGreaterThan(0)
+          revoked = 'history/read'
+          const settled = await b.result('thread/turn/read', reference)
+          expect(settled).toMatchObject({
+            ...current,
+            turnId: receipt.turnId,
+            status: 'completed',
+          })
+          expect(settled.completedAt).not.toBeNull()
+          expect(await a.result('thread/turn/read', reference)).toEqual(settled)
+          expect(
+            (await a.call('history/read', current)).error.data,
+          ).toMatchObject(denied)
+          expect(
+            (await a.call('history/watch', current)).error.data,
+          ).toMatchObject(denied)
+          revoked = undefined
+          expect(await a.result('history/watch', current)).toEqual({
+            status: 'watching',
+          })
+          expect(
+            (await a.result('history/read', current)).items.length,
+          ).toBeGreaterThan(0)
+          expect(notifications()).toHaveLength(1)
+          expect(turnCount(path, threadId)).toBe(1)
+          expect(invocations(path)).toHaveLength(1)
+        } finally {
+          release.resolve()
+          checkpoints.delete(root)
+          f.input.end()
+          await f.run
+          await Promise.all(clients.map((client) => client.close()))
+        }
+      }),
+  )
+
+  windows(
     `${composition} 定向预览沿用原文件结果、当前授予和唯一派发`,
     () =>
       withSqliteFile(async (path) => {
@@ -395,11 +664,13 @@ for (const composition of ['static', 'cordis'] as const) {
           composition,
           (request) =>
             request.headers.get('authorization') === 'Bearer same-profile',
-          async () => {
-            if (checks !== undefined && ++checks === 2) {
-              reached.resolve(true)
-              await release.promise
-            }
+          {
+            async afterPreviewAuthorization() {
+              if (checks !== undefined && ++checks === 2) {
+                reached.resolve(true)
+                await release.promise
+              }
+            },
           },
         )
         const wires: Awaited<ReturnType<typeof f.connect>>[] = []
@@ -416,10 +687,41 @@ for (const composition of ['static', 'cordis'] as const) {
           wires.push(signed)
           await signed.initialize()
           await ordinary.initialize()
+          expect(
+            (await ordinary.call('thread/list/watch', {})).error.data,
+          ).toMatchObject({ code: unsupported })
           const {
             thread: { threadId },
           } = await signed.result('workspace/read/thread/create', undefined)
           const workspaceId = await f.grant(root, 1)
+          const initial = await signed.result('thread/read', { threadId })
+          const observe = { threadId, throughSeq: initial.throughSeq }
+          expect(
+            (await ordinary.call('history/watch', observe)).error.data,
+          ).toMatchObject({ code: unsupported })
+          expect(await signed.result('history/watch', observe)).toEqual({
+            status: 'watching',
+          })
+          const grant = 'workspace/read/grant/watch'
+          const releaseGrant = 'workspace/read/grant/unwatch'
+          const options = { releasable: true } as const
+          expect(
+            (await ordinary.call(grant, options)).error.data,
+          ).toMatchObject({ code: unsupported })
+          const first = await signed.result(grant, options)
+          expect(first.watchId).toBeString()
+          const previous = { watchId: first.watchId as string }
+          expect((await signed.call(grant, options)).error.data).toMatchObject({
+            code: HARNESS_ERROR_CODES.HOST_UNAVAILABLE,
+          })
+          expect(await signed.result(releaseGrant, previous)).toEqual({
+            status: 'unsubscribed',
+          })
+          const second = await signed.result(grant, options)
+          expect(second.watchId).not.toBe(first.watchId)
+          expect(await signed.result(releaseGrant, previous)).toEqual({
+            status: 'not_found',
+          })
           const request = {
             threadId,
             workspaceId,
@@ -445,12 +747,63 @@ for (const composition of ['static', 'cordis'] as const) {
           expect(original).toHaveLength(1)
           expect(original[0]?.claimed).toBe(1)
 
+          const snapshot = await signed.result('thread/read', { threadId })
+          const history = { threadId, throughSeq: snapshot.throughSeq }
+          expect(snapshot.throughSeq).toBeGreaterThan(observe.throughSeq)
+          expect(
+            await signed.waitFor(() =>
+              signed.frames.find(
+                (frame) =>
+                  'method' in frame && frame.method === 'history/changed',
+              ),
+            ),
+          ).toEqual({
+            jsonrpc: '2.0',
+            method: 'history/changed',
+            params: { status: 'changed' },
+          })
+          expect((await signed.result('history/read', observe)).items).toEqual(
+            [],
+          )
+          // 同主体普通凭据仍然没有正式签名正文权限。原生历史只借用公开卡片。
+          expect(
+            (await ordinary.call('history/read', history)).error.data,
+          ).toMatchObject({ code: HARNESS_ERROR_CODES.PERMISSION_DENIED })
+          const readTarget = { ...target, throughSeq: snapshot.throughSeq }
+          expect(
+            (await ordinary.call('thread/turn/read', readTarget)).error.data,
+          ).toMatchObject({ code: unsupported })
+          expect(
+            (await signed.result('thread/turn/read', readTarget)).status,
+          ).toBe('completed')
+          const publicPage = await signed.result('history/read', history)
+          expect(publicPage.items.map((item) => item.payload.type)).toContain(
+            'tool_call',
+          )
+          for (const value of [
+            workspaceId,
+            'file.txt',
+            prefix.slice(1, 65),
+            '😀尾部',
+            root,
+          ])
+            expect(JSON.stringify(publicPage)).not.toContain(value)
+
           // 本次结果已经结算，文件改写和新的连接票都只影响查询会话。
           await writeFile(file, '文件后来被改写')
           await signed.disconnect()
           const resumed = await f.connect()
           wires.push(resumed)
           await resumed.initialize()
+          expect(await resumed.result('history/watch', observe)).toEqual({
+            status: 'watching',
+          })
+          await resumed.waitFor(() =>
+            resumed.frames.find(
+              (frame) =>
+                'method' in frame && frame.method === 'history/changed',
+            ),
+          )
           expect(await resumed.result('workspace/read/result', target)).toEqual(
             preview,
           )
@@ -463,6 +816,13 @@ for (const composition of ['static', 'cordis'] as const) {
             ).error.data,
           ).toMatchObject({ code: stale })
 
+          const last = await resumed.result(grant, options)
+          expect(last.watchId).toBeString()
+          expect(
+            await resumed.result(releaseGrant, {
+              watchId: second.watchId as string,
+            }),
+          ).toEqual({ status: 'not_found' })
           checks = 0
           const pending = resumed.call('workspace/read/result', target)
           void pending.catch(() => {})
@@ -472,6 +832,18 @@ for (const composition of ['static', 'cordis'] as const) {
           expect(await f.revoke(workspaceId)).toBe(true)
           release.resolve()
           expect((await pending).error.data).toMatchObject({ code: stale })
+          await resumed.waitFor(() =>
+            resumed.frames.find(
+              (frame) =>
+                'method' in frame &&
+                frame.method === 'workspace/read/grant/changed',
+            ),
+          )
+          expect(
+            await resumed.result(releaseGrant, {
+              watchId: last.watchId as string,
+            }),
+          ).toEqual({ status: 'unsubscribed' })
           expect(await resumed.result('workspace/read/start', request)).toEqual(
             receipt,
           )
@@ -489,6 +861,10 @@ for (const composition of ['static', 'cordis'] as const) {
           expect(
             (await resumed.call('workspace/read/result', target)).error.data,
           ).toMatchObject({ code: stale })
+          expect(invocations(path)).toEqual(original)
+          expect(await resumed.result('history/read', history)).toEqual(
+            publicPage,
+          )
           expect(invocations(path)).toEqual(original)
           // 旧 ID 的重复撤销保留后继授予，后继仍能被独立撤销。
           expect(await f.revoke(replacement)).toBe(true)
@@ -762,11 +1138,18 @@ for (const composition of ['static', 'cordis'] as const) {
           )
           expect(await f.revoke(workspaceId)).toBe(true)
           expect((await readTurn()).turn.status).toBe('cancelling')
+          const readState = () =>
+            reopened.result('thread/turn/read', {
+              ...target,
+              throughSeq: running.throughSeq,
+            })
+          expect((await readState()).status).toBe('cancelling')
           release.resolve()
           const terminal = await waitForValue(async () => {
             const { turn } = await readTurn()
             return isTerminalTurnStatus(turn.status) ? turn : undefined
           })
+          expect((await readState()).status).toBe('cancelled')
           expect(terminal).toMatchObject({
             ...target,
             acceptedSeq: receipt.acceptedSeq,

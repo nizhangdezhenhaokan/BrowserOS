@@ -32,29 +32,68 @@ import {
   JsonRpcSuccessResponseSchema,
   parseJsonRpcMessage,
 } from '../../src/rpc/schema'
+import agentFixture from './fixtures/agent.json'
+import { agentExecution } from './fixtures/agent-execution'
 import approvalFixture from './fixtures/approval.json'
 import { browserTurnFixture } from './fixtures/browser-turn'
 import capabilitiesFixture from './fixtures/capabilities.json'
+import { chat } from './fixtures/chat-turn'
 import diagnosticsFixture from './fixtures/diagnostics.json'
 import diagnosticsExportFixture from './fixtures/diagnostics-export.json'
 import eventFixture from './fixtures/event-stream.json'
+import { expertTaskFixture as task } from './fixtures/expert-task'
+import { expertTurnFixture as expert } from './fixtures/expert-turn'
 import healthFixture from './fixtures/health.json'
 import historyFixture from './fixtures/history.json'
 import initializeFixture from './fixtures/initialize.json'
+import { inspectionFixtures } from './fixtures/inspection'
+import { jobFixtures } from './fixtures/jobs'
+import { mcp } from './fixtures/mcp'
 import modelFixture from './fixtures/model.json'
+import { pluginFixtures } from './fixtures/plugin-settings'
 import pluginsFixture from './fixtures/plugins.json'
+import { presetFixture } from './fixtures/preset'
 import rolloutFixture from './fixtures/rollout.json'
 import fixtures from './fixtures/schema.json'
+import { skill } from './fixtures/skill'
 import threadFixture from './fixtures/thread.json'
 import turnFixture from './fixtures/turn.json'
+import { workflowFixtures } from './fixtures/workflow'
 import { workspaceReadFixture } from './fixtures/workspace-read'
 
 /** 复用既有 wire 样例，所有请求与结果必须能通过统一入口。 */
 const messages = {
+  ...inspectionFixtures,
+  ...workflowFixtures,
+  ...jobFixtures,
   initialize: initializeFixture,
   'health/ping': healthFixture,
   'capabilities/read': capabilitiesFixture,
+  'agent/list': agentFixture,
+  'agent/expert/skills/read': agentFixture.skills,
+  'agent/list/watch': agentFixture.watch,
+  'agent/discovery/refresh': agentFixture.refresh,
+  'agent/discovery/watch': agentFixture.discovery,
+  'agent/expert/candidates/read': agentFixture.candidates,
+  'agent/expert/register': agentFixture.register,
+  'agent/expert/registration/read': agentFixture.registration,
+  'agent/expert/registration/list': agentFixture.registrations,
+  'agent/expert/unregister': agentFixture.unregister,
+  'agent/expert/unregistration/read': agentFixture.unregistration,
+  'agent/expert/config/candidates/read': agentFixture.configCandidates,
+  'agent/expert/config/change': agentFixture.configChange,
+  'agent/expert/config/change/read': agentFixture.configChangeRead,
+  'agent/expert/settings/read': agentFixture.settings,
+  'agent/expert/enabled/set': agentFixture.enablement,
+  'agent/execution/read': agentExecution,
+  'mcp/list': mcp.list,
+  'mcp/discover': mcp.discover,
+  'skill/list': skill.list,
+  'skill/read': skill.read,
+  'service/catalog/watch': skill.watch,
+  'preset/list': presetFixture,
   'model/list': modelFixture,
+  ...pluginFixtures,
   'plugins/snapshot': pluginsFixture,
   'rollout/export': rolloutFixture,
   'diagnostics/export': diagnosticsExportFixture,
@@ -62,19 +101,45 @@ const messages = {
   'thread/create': threadFixture.create,
   'thread/read': threadFixture.read,
   'thread/list': threadFixture.list,
+  'thread/list/watch': threadFixture.watch,
   'thread/resume': threadFixture.resume,
   'turn/start': turnFixture.start,
+  'expert/task/read': task.read,
+  'expert/task/refresh': task.refresh,
+  'expert/task/cancel': task.cancel,
+  'expert/task/cancel/approval/respond': task.cancelApproval,
+  'chat/turn/thread/create': chat.create,
+  'chat/turn/start': chat.start,
+  'chat/turn/admission': chat.admission,
+  'expert/turn/capability': expert.Capability,
+  'expert/turn/thread/create': expert.ThreadCreate,
+  'expert/turn/start': expert.Start,
+  'expert/turn/admission': expert.Admission,
+  'expert/turn/read': expert.Read,
+  'expert/turn/watch': expert.Watch,
+  'expert/turn/unwatch': expert.Unwatch,
+  'expert/turn/approval/respond': expert.Approval,
+  'expert/turn/interrupt': expert.Interrupt,
   'browser/turn/thread/create': browserTurnFixture.create,
   'browser/turn/start': browserTurnFixture.start,
+  'browser/turn/admission': browserTurnFixture.admission,
+  'browser/turn/interrupt': browserTurnFixture.interrupt,
   'browser/turn/approval/read': browserTurnFixture.approval,
   'browser/turn/approval/receipt/read': browserTurnFixture.approvalReceipt,
+  'browser/turn/delegation/read': browserTurnFixture.delegation,
+  'browser/turn/delegation/watch': browserTurnFixture.delegationWatch,
+  'browser/turn/delegation/unwatch': browserTurnFixture.delegationUnwatch,
+  'browser/turn/outline/read': browserTurnFixture.outline,
   'browser/turn/result/read': browserTurnFixture.result,
   'workspace/read/grant/current': workspaceReadFixture.grant,
   'workspace/read/grant/watch': workspaceReadFixture.watch,
+  'workspace/read/grant/unwatch': workspaceReadFixture.unwatch,
   'workspace/read/thread/create': workspaceReadFixture.create,
   'workspace/read/start': workspaceReadFixture.start,
   'workspace/read/admission': workspaceReadFixture.admission,
   'workspace/read/result': workspaceReadFixture.result,
+  'thread/turn/read': turnFixture.threadTurn,
+  'thread/turn/locate': turnFixture.locateTurn,
   'turn/read': turnFixture.read,
   'turn/interrupt': turnFixture.interrupt,
   'approval/respond': approvalFixture,
@@ -82,6 +147,7 @@ const messages = {
   'thread/subscribe': eventFixture.subscribe,
   'thread/unsubscribe': eventFixture.unsubscribe,
   'history/read': historyFixture,
+  'history/watch': historyFixture.watch,
 } satisfies Record<
   HarnessRequestMethod,
   { request: unknown; response: unknown }
@@ -110,6 +176,65 @@ test('固定 Browser Turn 只收原授予和文本，拒绝身份、路由与预
       params: {},
     }).success,
   ).toBe(false)
+})
+
+test('Browser 接纳核对只收原请求与指纹，只返回原回执或空值', () => {
+  const { request, response } = browserTurnFixture.admission
+  for (const override of [
+    { browserGrantFingerprint: 'a'.repeat(63) },
+    { browserGrantFingerprint: 'F'.repeat(64) },
+    { browserGrantFingerprint: undefined },
+    { clientRequestId: '' },
+    { input: [] },
+    { grantId: browserTurnFixture.start.request.params.grantId },
+    { turnId: 'other' },
+    { profileId: 'other' },
+  ]) {
+    expect(
+      HarnessRequestSchema.safeParse({
+        ...request,
+        params: { ...request.params, ...override },
+      }).success,
+    ).toBe(false)
+  }
+  const schema = HarnessSuccessResponseSchemas['browser/turn/admission']
+  expect(
+    schema.parse({ ...response, result: { receipt: null } }).result,
+  ).toEqual({ receipt: null })
+  for (const result of [{}, { receipt: {} }, { receipt: null, grantId: 'x' }])
+    expect(schema.safeParse({ ...response, result }).success).toBe(false)
+})
+
+test('Browser 取消只接受原根接纳三元组，确认沿用 Core 中断结果', () => {
+  const { request, response } = browserTurnFixture.interrupt
+  for (const override of [
+    { threadId: '' },
+    { turnId: undefined },
+    { acceptedSeq: undefined },
+    { acceptedSeq: 0 },
+    { acceptedSeq: 1.5 },
+    { profileId: 'foreign' },
+    { grantId: browserTurnFixture.start.request.params.grantId },
+    { approvalId: 'approval' },
+    { decision: 'deny' },
+  ]) {
+    expect(
+      HarnessRequestSchema.safeParse({
+        ...request,
+        params: { ...request.params, ...override },
+      }).success,
+    ).toBe(false)
+  }
+  const schema = HarnessSuccessResponseSchemas['browser/turn/interrupt']
+  expect(schema).toBe(HarnessSuccessResponseSchemas['turn/interrupt'])
+  for (const status of ['running', 'waiting_approval', 'created']) {
+    expect(
+      schema.safeParse({
+        ...response,
+        result: { ...response.result, status },
+      }).success,
+    ).toBe(false)
+  }
 })
 
 test('Browser 审批读取只绑定原 Turn 与同一快照', () => {
@@ -167,6 +292,110 @@ test('Browser 审批回执查询只接受原身份并允许明确的空决定', 
     }).success,
   ).toBe(true)
   expect(schema.safeParse({ ...response, result: {} }).success).toBe(false)
+})
+
+test('可归还的委派观察由 Host 分配实例，退订必须精确指定实例', () => {
+  const { request, changed } = browserTurnFixture.delegationWatch
+  const release = browserTurnFixture.delegationUnwatch.request
+  const { watchId } = release.params
+  expect(
+    HarnessRequestSchema.parse({
+      ...request,
+      params: { ...request.params, releasable: true },
+    }).params,
+  ).toEqual({ ...request.params, releasable: true })
+  expect(
+    HarnessServerNotificationSchema.parse({
+      ...changed,
+      params: { ...changed.params, watchId },
+    }).params,
+  ).toEqual({ ...changed.params, watchId })
+  for (const params of [
+    request.params,
+    { ...request.params, watchId: 'bad' },
+    { ...release.params, childThreadId: 'child' },
+  ])
+    expect(HarnessRequestSchema.safeParse({ ...release, params }).success).toBe(
+      false,
+    )
+  expect(
+    HarnessRequestSchema.safeParse({ ...request, params: release.params })
+      .success,
+  ).toBe(false)
+})
+
+test.each([
+  browserTurnFixture.delegation,
+  browserTurnFixture.delegationWatch,
+  browserTurnFixture.delegationUnwatch,
+])('Browser 委派只接受原根接纳 %#', ({ request }) => {
+  for (const override of [
+    { threadId: '' },
+    { turnId: '' },
+    { acceptedSeq: 0 },
+    { acceptedSeq: undefined },
+    { childThreadId: 'child' },
+    { invocationId: 'call' },
+    { grantId: 'grant' },
+    { profileId: 'profile' },
+  ]) {
+    expect(
+      HarnessRequestSchema.safeParse({
+        ...request,
+        params: { ...request.params, ...override },
+      }).success,
+    ).toBe(false)
+  }
+})
+
+test('Browser 委派只读查询拒绝错误水位和泄漏的原始输出', () => {
+  const { response } = browserTurnFixture.delegation
+  const schema = HarnessSuccessResponseSchemas['browser/turn/delegation/read']
+  const { result } = response
+  const { delegation, acceptedSeq } = result
+  const accepts = (patch: object) =>
+    schema.safeParse({
+      ...response,
+      result: { ...result, ...patch },
+    }).success
+  expect(accepts({ delegation: null, throughSeq: acceptedSeq })).toBe(true)
+  expect(
+    accepts({
+      delegation: { approval: 'reject', status: 'failed', child: null },
+    }),
+  ).toBe(true)
+  expect(
+    accepts({
+      delegation: {
+        ...delegation,
+        child: { ...delegation.child, throughSeq: 999 },
+      },
+    }),
+  ).toBe(true)
+  for (const patch of [
+    { throughSeq: acceptedSeq },
+    { throughSeq: acceptedSeq - 1, delegation: null },
+    { delegation: { ...delegation, approval: 'reject' } },
+    { delegation: { ...delegation, status: 'prepared' } },
+    { delegation: { approval: 'reject', status: 'authorized', child: null } },
+    { delegation: { ...delegation, child: null } },
+    ...[
+      { throughSeq: 1 },
+      { throughSeq: 2 },
+      { settled: false },
+      { status: 'failed' },
+      { status: 'running' },
+      { axStatus: 'completed' },
+      { axStatus: 'prepared' },
+      { axStatus: 'authorized' },
+      { axStatus: 'dispatched' },
+      { output: 'raw' },
+      { childTurnId: 'child' },
+    ].map((child) => ({
+      delegation: { ...delegation, child: { ...delegation.child, ...child } },
+    })),
+  ])
+    expect(accepts(patch)).toBe(false)
 })
 
 test('Browser 正文只交付有界的原助手文本和读水位', () => {
@@ -470,8 +699,16 @@ describe('通知方向与业务载荷', () => {
 
   test('合并表的通知各自只属于一个发送方向', () => {
     expect(Object.keys(HarnessNotificationSchemas).sort()).toEqual([
+      'agent/discovery/changed',
+      'agent/list/changed',
+      'browser/turn/delegation/changed',
+      'expert/turn/changed',
+      'history/changed',
       'initialized',
+      'jobs/changed',
+      'service/catalog/changed',
       'thread/event',
+      'thread/list/changed',
       'workspace/read/grant/changed',
     ])
     expect(Object.keys(HarnessClientNotificationSchemas)).toEqual([
@@ -479,6 +716,14 @@ describe('通知方向与业务载荷', () => {
     ])
     expect(Object.keys(HarnessServerNotificationSchemas)).toEqual([
       'thread/event',
+      'jobs/changed',
+      'service/catalog/changed',
+      'thread/list/changed',
+      'history/changed',
+      'agent/list/changed',
+      'agent/discovery/changed',
+      'browser/turn/delegation/changed',
+      'expert/turn/changed',
       'workspace/read/grant/changed',
     ])
     expectTypeOf<
@@ -490,6 +735,94 @@ describe('通知方向与业务载荷', () => {
     expectTypeOf<
       keyof typeof HarnessServerNotificationSchemas
     >().toEqualTypeOf<HarnessServerNotificationMethod>()
+  })
+
+  test('历史变化通知仅由 Host 发送，不含订阅身份、事件或投影', () => {
+    const { changed } = historyFixture.watch
+    expect(HarnessClientNotificationSchema.safeParse(changed).success).toBe(
+      false,
+    )
+    for (const status of ['changed', 'unavailable'] as const)
+      expect(
+        HarnessServerNotificationSchema.parse({
+          ...changed,
+          params: { status },
+        }).params,
+      ).toEqual({ status })
+    for (const params of [
+      {},
+      { status: 'ended' },
+      ...['profileId', 'threadId', 'throughSeq', 'event', 'items', 'text'].map(
+        (key) => ({ ...changed.params, [key]: 1 }),
+      ),
+    ])
+      expect(
+        HarnessServerNotificationSchema.safeParse({ ...changed, params })
+          .success,
+      ).toBe(false)
+  })
+
+  test('目录通知只由 Host 发送，且只报告本批发布成功或失败', () => {
+    const { changed, response } = agentFixture.watch
+    expect(HarnessClientNotificationSchema.safeParse(changed).success).toBe(
+      false,
+    )
+    expect(
+      HarnessServerNotificationSchema.safeParse({ ...changed, id: 5 }).success,
+    ).toBe(false)
+    for (const params of [
+      changed.params,
+      { status: 'failed', catalogRevision: 0 },
+    ])
+      expect<unknown>(
+        HarnessServerNotificationSchema.parse({ ...changed, params }).params,
+      ).toEqual(params)
+    for (const params of [
+      response.result,
+      { status: 'inactive', catalogRevision: 0 },
+      { ...changed.params, experts: [] },
+      { ...changed.params, subjectId: 'other' },
+      { status: 'failed', catalogRevision: 0, error: 'secret' },
+    ])
+      expect(
+        HarnessServerNotificationSchema.safeParse({ ...changed, params })
+          .success,
+      ).toBe(false)
+  })
+
+  test('委派提示只传监听状态，不允许业务结果、目标或请求 ID', () => {
+    const { changed, response } = browserTurnFixture.delegationWatch
+    const schema =
+      HarnessSuccessResponseSchemas['browser/turn/delegation/watch']
+    expect(HarnessClientNotificationSchema.safeParse(changed).success).toBe(
+      false,
+    )
+    expect(
+      HarnessServerNotificationSchema.safeParse({ ...changed, id: 1 }).success,
+    ).toBe(false)
+    for (const params of [changed.params, response.result]) {
+      expect(
+        HarnessServerNotificationSchema.parse({ ...changed, params }).params,
+      ).toEqual(params)
+      expect(schema.parse({ ...response, result: params }).result).toEqual(
+        params,
+      )
+    }
+    for (const params of [
+      {},
+      { status: 'completed' },
+      { ...changed.params, childThreadId: 'child' },
+      { ...changed.params, axStatus: 'succeeded' },
+      { ...changed.params, payload: 'secret' },
+    ]) {
+      expect(
+        HarnessServerNotificationSchema.safeParse({ ...changed, params })
+          .success,
+      ).toBe(false)
+      expect(schema.safeParse({ ...response, result: params }).success).toBe(
+        false,
+      )
+    }
   })
 
   test('授予变更不携带授予数据、参数或请求 ID', () => {
@@ -701,4 +1034,105 @@ describe('请求文本解析的错误分类', () => {
       error: { code: JSON_RPC_ERROR_CODES.INVALID_REQUEST },
     })
   })
+})
+
+test('定位原执行只给出原接纳引用，拒绝调用方自报身份和完整记录', () => {
+  const { request, response } = turnFixture.locateTurn
+  for (const patch of [
+    { profileId: 'other' },
+    { turnId: 'other' },
+    { throughSeq: 0 },
+    { throughSeq: undefined },
+    { cursor: 'x' },
+  ])
+    expect(
+      HarnessRequestSchema.safeParse({
+        ...request,
+        params: { ...request.params, ...patch },
+      }).success,
+    ).toBe(false)
+  const schema = HarnessSuccessResponseSchemas['thread/turn/locate']
+  expect(
+    schema.parse({ ...response, result: { reference: null } }).result,
+  ).toEqual({ reference: null })
+  expect(
+    schema.safeParse({
+      ...response,
+      result: {
+        reference: { ...response.result.reference, clientRequestId: 'private' },
+      },
+    }).success,
+  ).toBe(false)
+})
+
+test('工作区授予观察兼容无参旧调用，精确归还不接受自报路径或目标', () => {
+  const { request } = workspaceReadFixture.watch
+  expect(
+    HarnessRequestSchema.parse({ ...request, params: { releasable: true } })
+      .params,
+  ).toEqual({ releasable: true })
+  for (const params of [
+    {},
+    { releasable: false },
+    { workspaceId: 'untrusted' },
+    { releasable: true, path: 'x' },
+  ])
+    expect(HarnessRequestSchema.safeParse({ ...request, params }).success).toBe(
+      false,
+    )
+  for (const params of [
+    {},
+    { watchId: 'x' },
+    { ...workspaceReadFixture.unwatch.request.params, workspaceId: 'other' },
+  ])
+    expect(
+      HarnessRequestSchema.safeParse({
+        ...workspaceReadFixture.unwatch.request,
+        params,
+      }).success,
+    ).toBe(false)
+})
+
+test('提纲仅接受原接纳、有界工具候选和完整结算水位，不能混入摘要或新目标', () => {
+  const { request, response } = browserTurnFixture.outline
+  const read = HarnessRequestSchemas['browser/turn/outline/read']
+  const result = HarnessSuccessResponseSchemas['browser/turn/outline/read']
+  expect(read.safeParse(request).success).toBe(true)
+  for (const change of [
+    { url: 'untrusted' },
+    { tabId: 1 },
+    { tool: 'snapshot' },
+    { acceptedSeq: 0 },
+  ])
+    expect(
+      read.safeParse({ ...request, params: { ...request.params, ...change } })
+        .success,
+    ).toBe(false)
+  const { outline } = response.result
+  for (const change of [
+    { text: 'heading raw' },
+    { text: '提纲候选 · ' },
+    { throughSeq: outline.settledSeq },
+    { settledSeq: outline.acceptedSeq },
+    { schemaVersion: 2 },
+    { purpose: 'snapshot' },
+    { text: '标题候选 · 隐藏\n<script>' },
+    { text: `提纲候选 · ${'中'.repeat(129)}` },
+    { text: Array(13).fill(outline.text).join('\n') },
+  ]) {
+    expect(
+      result.safeParse({
+        ...response,
+        result: { outline: { ...outline, ...change } },
+      }).success,
+    ).toBe(false)
+  }
+  expect(result.safeParse(browserTurnFixture.result.response).success).toBe(
+    false,
+  )
+  expect(
+    HarnessSuccessResponseSchemas['browser/turn/result/read'].safeParse(
+      response,
+    ).success,
+  ).toBe(false)
 })

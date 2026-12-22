@@ -98,11 +98,31 @@ export function createThreadReads(readyConnection: () => ReadConnection) {
     return result
   }
 
+  async function historyPage(
+    { rpc, profileId, signal }: ReturnType<typeof beginRead>,
+    params: HistoryReadParams,
+  ) {
+    const page = await rpc.request(HISTORY_READ_METHOD, params, { signal })
+    signal.throwIfAborted()
+    checkPage(page, params, profileId, page.items.length)
+    if (page.nextCursor !== null && page.nextCursor === params.cursor)
+      throw new Error('Harness 历史分页游标重复')
+    return page
+  }
+
+  /** 按需读取一页。跨页发布由消费方核对原窗口、顺序和游标，不触发自动翻页。 */
+  async function readHistoryPage(
+    input: HistoryReadParams,
+    options?: ReadOptions,
+  ): Promise<HistoryReadResult> {
+    return historyPage(beginRead(options), HistoryReadParamsSchema.parse(input))
+  }
+
   async function readHistory(
     input: HistoryWindowParams,
     options?: ReadOptions,
   ): Promise<HistoryReadResult & { nextCursor: null }> {
-    const { rpc, profileId, signal } = beginRead(options)
+    const connection = beginRead(options)
     let params = HistoryReadParamsSchema.parse(input)
     if (params.cursor !== undefined)
       throw new Error('Harness 完整历史读取从固定窗口的第一页开始')
@@ -112,9 +132,8 @@ export function createThreadReads(readyConnection: () => ReadConnection) {
     const cursors = new Set<string>()
     let lastCreatedSeq = 0
     while (true) {
-      const page = await rpc.request(HISTORY_READ_METHOD, params, { signal })
-      signal.throwIfAborted()
-      checkPage(page, params, profileId, page.items.length)
+      const page = await historyPage(connection, params)
+      connection.signal.throwIfAborted()
       for (const item of page.items) {
         if (item.createdSeq <= lastCreatedSeq || itemIds.has(item.itemId))
           throw new Error('Harness 历史跨页 Item 重复或创建顺序错误')
@@ -167,5 +186,5 @@ export function createThreadReads(readyConnection: () => ReadConnection) {
     }
   }
 
-  return { readThread, readTurn, readHistory, readEvents }
+  return { readThread, readTurn, readHistoryPage, readHistory, readEvents }
 }

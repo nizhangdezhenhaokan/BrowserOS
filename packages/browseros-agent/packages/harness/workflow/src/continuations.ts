@@ -94,6 +94,7 @@ export function createWorkflowContinuations(
         return
       throw result.cause
     }
+    return undefined
   }
 
   async function cycle() {

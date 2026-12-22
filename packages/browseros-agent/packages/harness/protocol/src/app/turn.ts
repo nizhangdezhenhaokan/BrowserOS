@@ -10,6 +10,9 @@ export const TURN_START_METHOD = 'turn/start' as const
 /** 查询指定执行快照的方法名。 */
 export const TURN_READ_METHOD = 'turn/read' as const
 
+/** 独立授权的根会话执行状态读取。 */
+export const THREAD_TURN_READ_METHOD = 'thread/turn/read' as const
+
 /** 显式中断指定执行的方法名。 */
 export const TURN_INTERRUPT_METHOD = 'turn/interrupt' as const
 
@@ -111,66 +114,84 @@ export const TurnErrorSchema = JsonValueSchema.pipe(
 /** 执行错误类型，不声明自动重做工具或整轮执行的权限。 */
 export type TurnError = z.infer<typeof TurnErrorSchema>
 
+/** 精确的 Thread/Turn 对，不能以“当前执行”代替。 */
+const turnTarget = z.strictObject({
+  threadId: z.string().min(1),
+  turnId: z.string().min(1),
+})
+
+const stateFields = z.strictObject({
+  /** 当前已提交状态。 */
+  status: TurnStatusSchema,
+  /** 本轮接纳事实所在的 Thread 事件序号。 */
+  acceptedSeq: z.int().positive(),
+  /** 持久接纳时间，使用 Unix 毫秒安全整数。 */
+  createdAt: z.int().nonnegative(),
+  /** 实际开始执行的时间，尚未开始或未观察到时为 null。 */
+  startedAt: z.int().nonnegative().nullable(),
+  /** 进入任一终态的时间，非终态为 null。 */
+  completedAt: z.int().nonnegative().nullable(),
+})
+
+/** 两种视图校验同一组状态字段，保留已落库 Turn 的字段顺序。 */
+function checkTurnState<T extends z.ZodType<z.infer<typeof stateFields>>>(
+  schema: T,
+) {
+  return schema
+    .refine(
+      (turn) => turn.startedAt === null || turn.startedAt >= turn.createdAt,
+      { path: ['startedAt'], error: '开始时间不能早于接纳时间' },
+    )
+    .refine(
+      (turn) =>
+        turn.completedAt === null ||
+        turn.completedAt >= (turn.startedAt ?? turn.createdAt),
+      { path: ['completedAt'], error: '结束时间不能早于接纳或开始时间' },
+    )
+    .refine(
+      (turn) =>
+        isTerminalTurnStatus(turn.status) === (turn.completedAt !== null),
+      {
+        path: ['completedAt'],
+        error: '终态必须有结束时间，非终态不能有结束时间',
+      },
+    )
+    .refine((turn) => turn.status !== 'created' || turn.startedAt === null, {
+      path: ['startedAt'],
+      error: 'created 状态尚未开始执行',
+    })
+    .refine(
+      (turn) =>
+        ![
+          'running',
+          'waiting_approval',
+          'waiting_remote',
+          'completed',
+        ].includes(turn.status) || turn.startedAt !== null,
+      { path: ['startedAt'], error: '已运行或完成的执行必须有开始时间' },
+    )
+}
+
 /** 公共执行数据；Profile 归属及配置冻结由关联 Thread 和服务端记录管理。 */
 export const TurnSchema = JsonValueSchema.pipe(
-  z.strictObject({
-    /** 所属持久线程。 */
-    threadId: z.string().min(1),
-    /** 持久执行标识，不等同 RPC id。 */
-    turnId: z.string().min(1),
-    /** Profile/Thread 范围内的持久接纳幂等键。 */
-    clientRequestId: z.string().min(1),
-    /** 本轮由服务端固定的唯一驱动种类。 */
-    driver: DriverKindSchema,
-    /** 当前已提交状态。 */
-    status: TurnStatusSchema,
-    /** 本轮接纳事实所在的 Thread 事件序号。 */
-    acceptedSeq: z.int().positive(),
-    /** 持久接纳时间，使用 Unix 毫秒安全整数。 */
-    createdAt: z.int().nonnegative(),
-    /** 实际开始执行的时间，尚未开始或未观察到时为 null。 */
-    startedAt: z.int().nonnegative().nullable(),
-    /** 进入任一终态的时间，非终态为 null。 */
-    completedAt: z.int().nonnegative().nullable(),
-    /** failed 必须有错误；异常中断可有摘要，其余状态为 null。 */
-    error: TurnErrorSchema.nullable(),
-  }),
+  checkTurnState(
+    turnTarget.extend({
+      /** Profile/Thread 范围内的持久接纳幂等键。 */
+      clientRequestId: z.string().min(1),
+      /** 本轮由服务端固定的唯一驱动种类。 */
+      driver: DriverKindSchema,
+      ...stateFields.shape,
+      /** failed 必须有错误；异常中断可有摘要，其余状态为 null。 */
+      error: TurnErrorSchema.nullable(),
+    }),
+  ),
+).refine(
+  (turn) =>
+    turn.status === 'failed'
+      ? turn.error !== null
+      : turn.status === 'interrupted' || turn.error === null,
+  { path: ['error'], error: '执行错误必须与 failed 或 interrupted 状态对应' },
 )
-  .refine(
-    (turn) => turn.startedAt === null || turn.startedAt >= turn.createdAt,
-    { path: ['startedAt'], error: '开始时间不能早于接纳时间' },
-  )
-  .refine(
-    (turn) =>
-      turn.completedAt === null ||
-      turn.completedAt >= (turn.startedAt ?? turn.createdAt),
-    { path: ['completedAt'], error: '结束时间不能早于接纳或开始时间' },
-  )
-  .refine(
-    (turn) => isTerminalTurnStatus(turn.status) === (turn.completedAt !== null),
-    {
-      path: ['completedAt'],
-      error: '终态必须有结束时间，非终态不能有结束时间',
-    },
-  )
-  .refine((turn) => turn.status !== 'created' || turn.startedAt === null, {
-    path: ['startedAt'],
-    error: 'created 状态尚未开始执行',
-  })
-  .refine(
-    (turn) =>
-      !['running', 'waiting_approval', 'waiting_remote', 'completed'].includes(
-        turn.status,
-      ) || turn.startedAt !== null,
-    { path: ['startedAt'], error: '已运行或完成的执行必须有开始时间' },
-  )
-  .refine(
-    (turn) =>
-      turn.status === 'failed'
-        ? turn.error !== null
-        : turn.status === 'interrupted' || turn.error === null,
-    { path: ['error'], error: '执行错误必须与 failed 或 interrupted 状态对应' },
-  )
 
 /** 执行公共数据类型，由 Schema 单向推导。 */
 export type Turn = z.infer<typeof TurnSchema>
@@ -267,14 +288,7 @@ export const TurnStartSuccessResponseSchema = JsonValueSchema.pipe(
 ) satisfies z.ZodType<TurnStartSuccessResponse>
 
 /** 查询只定位一个 Thread/Turn 对，防止误读其他会话执行。 */
-export const TurnReadParamsSchema = JsonValueSchema.pipe(
-  z.strictObject({
-    /** 所属线程，服务端仍须验证授权与归属。 */
-    threadId: z.string().min(1),
-    /** 要读取的持久执行标识。 */
-    turnId: z.string().min(1),
-  }),
-)
+export const TurnReadParamsSchema = JsonValueSchema.pipe(turnTarget)
 
 /** turn/read 的参数。 */
 export type TurnReadParams = z.infer<typeof TurnReadParamsSchema>
@@ -317,6 +331,86 @@ export const TurnReadSuccessResponseSchema = JsonValueSchema.pipe(
     result: TurnReadResultSchema,
   }),
 ) satisfies z.ZodType<TurnReadSuccessResponse>
+
+/** 按用户选择的根会话和上界定位一条原接纳。只返回引用，状态与正文须分别取权。 */
+export const ThreadTurnLocateParamsSchema = JsonValueSchema.pipe(
+  turnTarget
+    .pick({ threadId: true })
+    .extend({ throughSeq: z.int().positive() }),
+)
+export type ThreadTurnLocateParams = z.infer<
+  typeof ThreadTurnLocateParamsSchema
+>
+const locatedTurn = z.strictObject({
+  reference: turnTarget.extend({ acceptedSeq: z.int().positive() }).nullable(),
+})
+export type ThreadTurnLocateResult = z.infer<typeof locatedTurn>
+export const ThreadTurnLocateRequestSchema = JsonValueSchema.pipe(
+  z.strictObject({
+    jsonrpc: z.literal(JSON_RPC_VERSION),
+    id: JsonRpcIdSchema,
+    method: z.literal('thread/turn/locate'),
+    params: ThreadTurnLocateParamsSchema,
+  }),
+)
+export const ThreadTurnLocateSuccessResponseSchema = JsonValueSchema.pipe(
+  z.strictObject({
+    jsonrpc: z.literal(JSON_RPC_VERSION),
+    id: JsonRpcIdSchema,
+    result: locatedTurn,
+  }),
+)
+
+/** 原活动槽或公开 Item 所在的引用水位，不能用未来的引用读取本轮。 */
+export const ThreadTurnReadParamsSchema = JsonValueSchema.pipe(
+  turnTarget.extend({ throughSeq: z.int().positive() }),
+)
+export type ThreadTurnReadParams = z.infer<typeof ThreadTurnReadParamsSchema>
+
+/** 当前持久状态的白名单。没有幂等键、驱动、错误正文或附带事件。 */
+export const ThreadTurnViewSchema = JsonValueSchema.pipe(
+  checkTurnState(
+    turnTarget.extend({ ...stateFields.shape, throughSeq: z.int().positive() }),
+  ),
+).refine(
+  (view) =>
+    view.throughSeq > view.acceptedSeq ||
+    (view.throughSeq === view.acceptedSeq && view.status === 'created'),
+  { path: ['throughSeq'], error: '执行状态与持久水位冲突' },
+)
+export type ThreadTurnView = z.infer<typeof ThreadTurnViewSchema>
+
+/** 核对原执行与原引用，当前状态的水位不推进历史分页。 */
+export function matchesThreadTurn(
+  target: ThreadTurnReadParams,
+  view: ThreadTurnView,
+) {
+  return (
+    target.threadId === view.threadId &&
+    target.turnId === view.turnId &&
+    view.acceptedSeq <= target.throughSeq &&
+    target.throughSeq <= view.throughSeq
+  )
+}
+
+/** 仅查询已授权根会话中的一轮执行。 */
+export const ThreadTurnReadRequestSchema = JsonValueSchema.pipe(
+  z.strictObject({
+    jsonrpc: z.literal(JSON_RPC_VERSION),
+    id: JsonRpcIdSchema,
+    method: z.literal(THREAD_TURN_READ_METHOD),
+    params: ThreadTurnReadParamsSchema,
+  }),
+)
+
+/** 仅返回状态字段，完整 TurnSnapshot 留在 Host。 */
+export const ThreadTurnReadSuccessResponseSchema = JsonValueSchema.pipe(
+  z.strictObject({
+    jsonrpc: z.literal(JSON_RPC_VERSION),
+    id: JsonRpcIdSchema,
+    result: ThreadTurnViewSchema,
+  }),
+)
 
 /** 中断必须指定预期执行，不接受“取消当前轮次”的模糊目标。 */
 export const TurnInterruptParamsSchema = TurnReadParamsSchema

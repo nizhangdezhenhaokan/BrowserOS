@@ -3,8 +3,10 @@ import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { fileURLToPath } from 'node:url'
 import { isTerminalTurnStatus } from '@browseros/harness-protocol/app/turn'
+import { HOST_IPC_HANDSHAKE_METHOD } from '@browseros/harness-protocol/native/host-ipc'
 import { createBootStartupRecovery } from '../../../boot/src/lifecycle/startup-recovery'
 import { DELEGATE_AGENT } from '../../../core/src/tools/delegate-agent'
+import { ledger } from '../acceptance/sidebar-thread-history'
 import {
   requireSuccess,
   scope,
@@ -12,6 +14,7 @@ import {
 } from '../fixtures/core-sqlite-harness'
 import { openDelegateFixture } from '../fixtures/delegate-agent'
 import { openDelegationFixture, shutdown } from '../fixtures/local-delegation'
+import { owner, prepare, startProduct } from '../fixtures/native-expert-host'
 import { readPresetTurn } from '../fixtures/preset'
 import { killSqliteHostAt } from '../fixtures/sqlite-crash-process'
 import type { connectWire } from '../fixtures/wire-client'
@@ -147,6 +150,56 @@ for (const composition of ['static', 'cordis'] as const) {
         fault.dispose()
         await fixture.close()
       }
+      const child = evidence(path).children[0]
+      if (!child) throw new Error('缺少真实子委派')
+      const before = ledger(path)
+      const product = startProduct(composition, prepare(path, undefined))
+      try {
+        await product.request(HOST_IPC_HANDSHAKE_METHOD, product.handshake)
+        const wire = await product.connect()
+        const { context, receipt } = readPresetTurn(
+          path,
+          child.turnId,
+        ).admission
+        const { threadId, turnId, acceptedSeq } = receipt
+        expect(context.lineage.type).not.toBe('root')
+        expect(
+          (
+            await wire.call('agent/execution/read', {
+              threadId,
+              turnId,
+              acceptedSeq,
+              throughSeq: acceptedSeq,
+            })
+          ).error.data,
+        ).toMatchObject({ code: 'STALE_RESOURCE' })
+        const roots = await wire.result('thread/list', {})
+        expect(roots.items).toHaveLength(1)
+        const [root] = roots.items
+        if (!root) throw new Error('缺少原根')
+        const { throughSeq } = await wire.result('thread/read', {
+          threadId: root.threadId,
+        })
+        const { reference } = await wire.result('thread/turn/locate', {
+          threadId: root.threadId,
+          throughSeq,
+        })
+        if (!reference) throw new Error('缺少父接纳')
+        const config = await wire.result('agent/execution/read', {
+          ...reference,
+          throughSeq,
+        })
+        expect(config.execution).toMatchObject({
+          agentDefinitionId: 'orchestrator',
+          driver: 'native-loop',
+        })
+        expect(JSON.stringify(config)).not.toContain(child.invocationId)
+        expect(JSON.stringify(config)).not.toContain(child.threadId)
+      } finally {
+        await product.close()
+      }
+      expect(owner(path)).toBeNull()
+      expect(ledger(path)).toEqual(before)
     })
   }, 20_000)
 

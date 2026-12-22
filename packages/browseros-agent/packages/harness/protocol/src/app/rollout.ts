@@ -5,8 +5,10 @@ import {
   ThreadEventCursorSchema,
   ThreadEventSeqSchema,
 } from '../events/envelope'
+import type { HarnessLifecycleEvent } from '../events/lifecycle'
 import { JsonRpcIdSchema, JsonValueSchema } from '../rpc/schema'
 import { JSON_RPC_VERSION } from '../rpc/version'
+import { isChatThread } from './chat-turn'
 
 export const ROLLOUT_MANIFEST_VERSION = 1
 
@@ -72,3 +74,34 @@ export const RolloutExportSuccessResponseSchema = JsonValueSchema.pipe(
     result: RolloutExportResultSchema,
   }),
 )
+
+/** 签名下载只接受普通文本对话的完整公开前缀。未知关联、工具、委派、审批、错误详情整包拒绝。 */
+export function isPublicChatEvent(event: HarnessLifecycleEvent): boolean {
+  switch (event.type) {
+    case 'thread/created':
+      return isChatThread(event.payload.thread)
+    case 'turn/created':
+    case 'turn/started':
+    case 'turn/status_changed':
+    case 'turn/settled':
+      return (
+        event.payload.turn.driver === 'native-loop' &&
+        event.payload.turn.error === null
+      )
+    case 'item/created':
+    case 'item/updated':
+    case 'item/completed': {
+      const { payload } = event.payload.item
+      return (
+        payload.type === 'user_message' ||
+        payload.type === 'assistant_message' ||
+        payload.type === 'context_compaction' ||
+        payload.type === 'artifact_reference'
+      )
+    }
+    case 'item/text_delta':
+      return true
+    default:
+      return false
+  }
+}

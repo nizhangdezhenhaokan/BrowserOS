@@ -127,6 +127,7 @@ export function createExpertCatalog(options: {
   ) => boolean
 }) {
   const snapshots = new Map<string, Snapshot>()
+  const publications = new Set<(profileId: string) => void>()
   const refreshing = new Map<string, Refresh>()
   // 授权绑定配置版本，保留已接受或已尝试的配置身份以防重用旧凭据改指端点。
   const configs = new Map<string, string>()
@@ -186,15 +187,35 @@ export function createExpertCatalog(options: {
     const revision = (previous?.revision ?? 0) + 1
     if (!Number.isSafeInteger(revision)) throw new Error('专家目录版本超出容量')
     snapshots.set(profileId, { revision, entries })
+    for (const notify of [...publications]) {
+      try {
+        notify(profileId)
+      } catch {
+        /* 观察者不能改变已发布快照。 */
+      }
+    }
     return revision
   }
 
   return Object.freeze({
     hostEpoch: options.hostEpoch,
+    /** 仅供同一 Host 内已核权的消费者重查原版本。回调不携带目录和路由。 */
+    watchPublication(profileId: string, wake: () => void) {
+      if (stopped) throw new Error('专家目录已关闭')
+      const notify = (changed: string) => {
+        if (changed === profileId) wake()
+      }
+      publications.add(notify)
+      return () => {
+        publications.delete(notify)
+      }
+    },
     async refresh(
       access: ExpertAccess,
       input: readonly ExpertConfig[],
       signal: AbortSignal,
+      // 注册先校验整批候选，再在同一发布资格下持久化。网络 I/O 不占用写事务。
+      beforePublish?: (assertCurrent: () => void) => Promise<void>,
     ) {
       const scope = capturedAccess(access)
       const { profileId } = scope.principal
@@ -263,10 +284,21 @@ export function createExpertCatalog(options: {
             })
           }
         }
-        if (options.canPublish(scope) !== true)
-          throw new Error('专家目录发布授权已失效')
-        for (const check of checks) check()
-        deadline.throwIfAborted()
+        const assertCurrent = () => {
+          if (
+            stopped ||
+            snapshots.get(profileId) !== version ||
+            options.canPublish(scope) !== true
+          )
+            throw new Error('专家目录发布授权已失效')
+          for (const check of checks) check()
+          deadline.throwIfAborted()
+        }
+        assertCurrent()
+        if (beforePublish) {
+          await beforePublish(assertCurrent)
+          assertCurrent()
+        }
         return publish(profileId, version, entries)
       } catch {
         throw new Error('专家目录刷新失败')
@@ -287,6 +319,33 @@ export function createExpertCatalog(options: {
       const entries = new Map(previous.entries)
       entries.delete(expertId)
       publish(profileId, previous, entries)
+    },
+    /** 仅投影当前 Profile 已发布的可见条目，不发起发现或读取派发路由。 */
+    readDirectory(access: ExpertAccess) {
+      const scope = capturedAccess(access)
+      const { profileId } = scope.principal
+      const snapshot = snapshots.get(profileId)
+      const entries = snapshot
+        ? [...snapshot.entries.values()].filter((entry) =>
+            visible(scope, entry),
+          )
+        : []
+      return {
+        catalogRevision: snapshot?.revision ?? 0,
+        experts: entries.map(({ reference, summary }) => ({
+          ...reference,
+          name: summary.name,
+          description: summary.description,
+          skillNames: summary.skills.map(({ name }) => name),
+          protocolBinding: summary.protocol.binding,
+          streaming: summary.streaming,
+        })),
+        // 授权变化可以不推进目录版本，排队写出前必须再核实原条目。
+        canDeliver: () =>
+          !stopped &&
+          entries.every((entry) => visible(scope, entry)) &&
+          snapshots.get(profileId) === snapshot,
+      }
     },
     capture(access: ExpertAccess): TurnExpertBinding | undefined {
       const snapshot = snapshots.get(access.principal.profileId)
@@ -316,6 +375,7 @@ export function createExpertCatalog(options: {
     stop() {
       stopped = true
       for (const { controller } of refreshing.values()) controller.abort()
+      publications.clear()
       snapshots.clear()
       configs.clear()
     },

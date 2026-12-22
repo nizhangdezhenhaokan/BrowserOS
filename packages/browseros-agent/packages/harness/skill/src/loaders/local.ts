@@ -31,6 +31,7 @@ export async function discoverLocalSkills(
   maxBytes: number,
   signal: AbortSignal,
   openFile?: OpenWorkspaceFile,
+  include?: (id: string) => boolean,
 ) {
   const assertActive = () => signal.throwIfAborted()
   assertActive()
@@ -42,7 +43,11 @@ export async function discoverLocalSkills(
   for await (const entry of directory) {
     assertActive()
     if (++count > MAX_ROOT_ENTRIES) throw new Error('技能目录枚举超出容量')
-    if (entry.isDirectory() && SKILL_ID_PATTERN.test(entry.name))
+    if (
+      entry.isDirectory() &&
+      SKILL_ID_PATTERN.test(entry.name) &&
+      (!include || include(entry.name))
+    )
       names.push(entry.name)
   }
   const candidates = []

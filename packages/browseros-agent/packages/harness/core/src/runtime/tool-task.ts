@@ -1,9 +1,17 @@
 import { createHash } from 'node:crypto'
 import type {
+  ExecutionAuthorization,
   ExecutionPrincipal,
   ExecutionResourceReference,
+  ExecutionResources,
 } from '@browseros/harness-core-api/execution-context'
 import type { DriverToolTaskInput } from '@browseros/harness-core-api/execution-driver'
+import {
+  EXPERT_RESOURCE_NAMESPACE,
+  EXPERT_TASK_CANCEL_SCOPE,
+  EXPERT_TASK_CONTROL_AGENT,
+  EXPERT_TASK_NAMESPACE,
+} from '@browseros/harness-core-api/ports/expert-task'
 import type { RuntimeResult } from '@browseros/harness-core-api/runtime-facade'
 import {
   type TurnStartParams,
@@ -14,6 +22,29 @@ import type { WorkflowRunTarget } from '@browseros/harness-protocol/domain/workf
 import { captureResource, freeze } from '../access/execution-data'
 import { captureToolReference } from '../tools/tool-context'
 import { compactToolJson, snapshotToolJson } from '../tools/tool-json'
+
+/** 普通 ToolTask 一律只读。仅原任务管理入口能为一次待审批的取消固定这组资源。 */
+export function expertCancellationTarget(
+  agent: string,
+  authorization: ExecutionAuthorization,
+  resources: ExecutionResources,
+) {
+  const [task, expert, source, revision] = resources.references
+  if (
+    agent === EXPERT_TASK_CONTROL_AGENT &&
+    authorization.scopeId === EXPERT_TASK_CANCEL_SCOPE &&
+    !authorization.readOnly &&
+    !resources.workspace &&
+    resources.references.length === 4 &&
+    task?.namespace === EXPERT_TASK_NAMESPACE &&
+    expert?.namespace === EXPERT_RESOURCE_NAMESPACE &&
+    source?.namespace === 'harness-a2a-source-thread' &&
+    revision?.namespace === 'harness-a2a-binding' &&
+    /^[a-f0-9]{64}$/u.test(revision.resourceId)
+  )
+    return task.resourceId
+  return undefined
+}
 
 /** 仅供可信 Host，主体与注册版本都由 Host 选择。 */
 export interface ToolTaskStart {

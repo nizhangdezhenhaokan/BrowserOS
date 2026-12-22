@@ -15,6 +15,7 @@ import {
   NATIVE_BROWSER_SNAPSHOT,
   NativeBrowserSnapshotSchema,
 } from '@browseros/harness-protocol/native/browser-gateway'
+import { NATIVE_CLIENT_CONNECTION } from '@browseros/harness-protocol/native/client-connection'
 import {
   HOST_IPC_HANDSHAKE_METHOD,
   HOST_IPC_VERSION,
@@ -30,6 +31,7 @@ import { parseJsonRpcMessage } from '@browseros/harness-protocol/rpc/schema'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import { runNativeHost } from '../../../../../apps/server/src/harness/native-host'
 import { createNativeProductOptions } from '../../../../../apps/server/src/harness/native-product-bootstrap'
+import { directoryAuthorization } from '../../../../../apps/server/src/harness/native-product-experts'
 import {
   isNativeWorkspaceThread,
   NATIVE_WORKSPACE_AGENT,
@@ -48,6 +50,8 @@ import {
   startBrowserPresetProvider,
 } from '../fixtures/deepseek-sse'
 import { driveNativeBrowserDelegation } from '../fixtures/delegate-agent-setup'
+import { readExpertBinding } from '../fixtures/expert-catalog'
+import { startNativeExpertFixture } from '../fixtures/native-product-experts'
 import { directoryIdentity } from '../fixtures/native-workspace-identity'
 import { readPresetTurn } from '../fixtures/preset'
 import { waitForValue } from '../fixtures/tool-task'
@@ -78,6 +82,9 @@ for (const composition of ['static', 'cordis'] as const) {
           profileBinding: caller('fixture').principal,
         }
         const granted = Promise.withResolvers<HostControlPlaneServices>()
+        await using expert = await startNativeExpertFixture(
+          identity.profileBinding,
+        )
         const provider = await startBrowserPresetProvider(path)
         using _providerServer = provider.server
         let hasTokenBound = true
@@ -96,6 +103,7 @@ for (const composition of ['static', 'cordis'] as const) {
             },
             onGrant: (_grant, services) => granted.resolve(services),
           },
+          await expert.options(),
         )
         const { hostEpoch } = product.bootstrap
         const turnInput = browserPresetTurnInput
@@ -186,13 +194,25 @@ for (const composition of ['static', 'cordis'] as const) {
               ...identity,
               ipcVersion: HOST_IPC_VERSION,
               browserGateway: NATIVE_BROWSER_GATEWAY,
+              clientConnection: NATIVE_CLIENT_CONNECTION,
               workspaceGrant: NATIVE_WORKSPACE_GRANT_CAPABILITY,
             }),
           )
           expect(handshake.capabilities).toMatchObject({
             browserGateway: NATIVE_BROWSER_GATEWAY,
+            clientConnection: NATIVE_CLIENT_CONNECTION,
             workspaceGrant: NATIVE_WORKSPACE_GRANT_CAPABILITY,
           })
+          // 用同一通道的后续响应确认握手已写出，且发现已进入本代 Boot。
+          await request(4, HEALTH_PING_METHOD)
+          await product.bootstrap.experts?.drain()
+          expert.assertDiscoveredOnce()
+          expect(
+            product.bootstrap.experts?.readDirectory({
+              principal: identity.profileBinding,
+              authorization: directoryAuthorization,
+            }).experts,
+          ).toHaveLength(1)
           const { workspaceId } = NativeWorkspaceGrantReceiptSchema.parse(
             await request(2, NATIVE_WORKSPACE_GRANT, {
               hostEpoch,
@@ -332,6 +352,8 @@ for (const composition of ['static', 'cordis'] as const) {
           const workspace = readPresetTurn(path, receipt.turnId)
           const orchestrator = readPresetTurn(path, parent.turnId)
           const browser = readPresetTurn(path, child.turnId)
+          for (const turnId of [receipt.turnId, parent.turnId, child.turnId])
+            expect(readExpertBinding(path, turnId)).toBeUndefined()
           expect(workspace.admission.configuration.driver.kind).toBe(
             'tool-task',
           )
@@ -467,6 +489,7 @@ for (const composition of ['static', 'cordis'] as const) {
           ).toBe('failed')
           expect(provider.received).toHaveLength(beforeBlocked)
           expect(readPresetTurn(path, unknown.turnId).requests).toEqual([])
+          expert.assertDiscoveredOnce()
           expect(
             db.query('SELECT child_turn_id FROM harness_delegations').all(),
           ).toHaveLength(1)

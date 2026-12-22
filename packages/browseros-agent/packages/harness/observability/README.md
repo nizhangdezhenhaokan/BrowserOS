@@ -2,6 +2,10 @@
 
 Boot 创建并持有 `ObservabilityController`。Core、模型执行账本和工具执行器共用它的 `observability` 观察面。静态与 Cordis 装配均可在 `CoreBootstrapOptions.observability` 注入本地 `sink`，通过 Boot 的 `readStats()` 读取本次 Host 的累计缺口。[观察契约](../core-api/src/ports/observability.ts) · [Boot 工厂](../boot/src/core-bootstrap.ts)
 
+## 执行诊断、上下文与签名下载
+
+启用 [recent-records](src/diagnostics/recent-records.ts) 后先核对 Host、Profile、主体、Thread 和可选原 Turn，再截取最近 32 条，最多 64 条。签名路径在写出前按编码预算裁整条并计入省略数。启用有限淘汰标记及失败分类时也不保留任意错误码或消息。受管导出引用在[原存储](src/artifacts/export-store.ts)按对象身份释放，下载服务和底层观测 sink 仍独立排空。
+
 ## 投递与关闭
 
 | 入口 | 行为 |
@@ -54,6 +58,8 @@ Host 显式启用 `rolloutExport` 后，按一次授权读取的 SQLite 事件�
 | Codex `67f0994b53`，`read_rollout_prefix()`、`history_base_attachments()` 和 `BudgetWriter` | R，采用固定前缀、完整核对与整包发布的行为。Codex 的原始偏移、文件和 zstd 由本仓库的 SQLite 事务、公开事件 `seq` 和有界 Blob 承担。 | [上游前缀](../../../../../../codex/codex-rs/rollout/src/seekable_reader.rs#L48) · [上游前缀绑定](../../../../../../codex/codex-rs/app-server/src/request_processors/feedback_rollout_history.rs#L95) |
 
 ## 验证与变更记录
+
+- 2026-12-21 PR-16 第五十二片 区分过期、未保留与暂无记录，回收已交付或放弃的受管文件。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-diagnostics)
 
 2026-12-02 实现公开日志 `rollout/export`。专项覆盖多字节正文和 manifest 的整行预算、固定水位、读取期间的新提交、旧水位、撤权、过期、取消和缺页失败。 [双装配联调](../storage/tests/integration/rollout-export-sqlite.test.ts)
 

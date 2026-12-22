@@ -12,6 +12,10 @@ import {
   workflowToolTask,
   workflowToolTurnRequestId,
 } from '@browseros/harness-core-api/ports/workflow'
+import {
+  BACKGROUND_AGENT,
+  WORKFLOW_TOOL_AGENT,
+} from '@browseros/harness-protocol/app/thread'
 import type { AgentJobRequest } from '@browseros/harness-protocol/domain/job'
 import {
   type WorkflowConditionResult,
@@ -26,6 +30,7 @@ import {
 import { EventTimestampSchema } from '@browseros/harness-protocol/events/envelope'
 import { type SqliteAccessScope, sqliteIdentity } from '../access-scope'
 import type { LeasedDatabase } from '../connection-lease'
+import type { BackgroundCursor } from '../pagination-cursor'
 import type { SqliteTransactionContext } from '../transaction-context'
 import {
   readSqliteAdmission,
@@ -74,7 +79,7 @@ interface WorkflowRow {
 }
 
 const selectWorkflow = `
-  SELECT run.*, node.job_id, node.kind, node.tool_thread_id, node.turn_id AS tool_turn_id,
+  SELECT run.*,run.rowid AS ordinal, node.job_id, node.kind, node.tool_thread_id, node.turn_id AS tool_turn_id,
     node.turn_request_id AS tool_turn_request_id, node.failure_code AS tool_failure_code,
     definition.definition_json, next.node_id AS next_node_id, next.kind AS next_kind,
     next.tool_thread_id AS next_tool_thread_id, next.turn_id AS next_turn_id,
@@ -492,13 +497,124 @@ function checkpointFields(checkpoint: WorkflowInputCheckpoint | null) {
   ] as const
 }
 
+/** 目录查询在 LIMIT 前同时校验主根与混合节点归属，排除受其他业务管理的普通流程。 */
+function workflowDirectory(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  context: SqliteTransactionContext,
+  cursor: BackgroundCursor,
+  maximum: number,
+) {
+  const root = scope.whereThreads('run'),
+    member = scope.whereThreads('owner')
+  const { subjectId } = scope.scope.principal
+  type Row = WorkflowRow & { ordinal: bigint }
+  const sql = `${selectWorkflow}
+ WHERE ${root.sql} AND run.subject_id = ?
+ AND NOT EXISTS (
+  SELECT 1 FROM harness_workflow_nodes n
+  LEFT JOIN harness_threads owner ON owner.profile_id=n.profile_id
+   AND owner.thread_id=coalesce(n.job_thread_id,n.tool_thread_id)
+  WHERE n.profile_id=run.profile_id AND n.run_id=run.run_id AND
+  (owner.thread_id IS NULL OR NOT ${member.sql} OR owner.origin_kind!='root'
+   OR n.subject_id!=run.subject_id OR n.thread_id!=run.thread_id
+   OR json_extract(owner.thread_json,'$.agentDefinitionId') IS NOT (CASE n.kind WHEN 'agent' THEN ? ELSE ? END)
+   OR json_extract(owner.thread_json,'$.driver') IS NOT (CASE n.kind WHEN 'agent' THEN 'native-loop' ELSE 'tool-task' END))
+ )`
+  const bindings = [
+    ...root.bindings,
+    subjectId,
+    ...member.bindings,
+    BACKGROUND_AGENT,
+    WORKFLOW_TOOL_AGENT,
+  ]
+  function entry(row: Row) {
+    const parents = db
+      .query<{ job_id: string }, string[]>(`SELECT job_id FROM harness_jobs
+   WHERE profile_id=? AND subject_id=? AND thread_id=? AND workflow_run_id=? AND kind='workflow' LIMIT 2`)
+      .all(row.profile_id, subjectId, row.thread_id, row.run_id)
+    if (parents.length > 1) throw Error('工作流父任务归属不唯一')
+    return { record: capture(row), parentJobId: parents[0]?.job_id ?? null }
+  }
+  return {
+    listRoots: (params) =>
+      context.run(() => {
+        const range = cursor(scope, 'workflow', BACKGROUND_AGENT, params.cursor)
+        const size = Math.min(params.limit ?? 6, maximum)
+        if (!Number.isSafeInteger(size) || size <= 0) throw Error('无效分页')
+        const before = range.before
+        const rows = db
+          .query<Row, (string | number)[]>(
+            `${sql} ${before === null ? '' : 'AND run.rowid < ?'} ORDER BY run.rowid DESC LIMIT ?`,
+          )
+          .all(...bindings, ...(before === null ? [] : [before]), size + 1)
+        const items = rows.slice(0, size)
+        const last = items.at(-1)
+        return {
+          items: items.map(entry),
+          nextCursor:
+            last && rows.length > size ? range.next(last.ordinal) : null,
+        }
+      }),
+    readRoot: (target) =>
+      context.run(() => {
+        const row = db
+          .query<Row, string[]>(`${sql} AND run.thread_id=? AND run.run_id=?`)
+          .get(
+            ...bindings,
+            sqliteIdentity(target.threadId),
+            sqliteIdentity(target.workflowRunId),
+          )
+        return row && entry(row)
+      }),
+    verifyCheckpoints: (target) =>
+      context.run(() => {
+        const record = readSqliteWorkflow(db, scope, target)
+        if (!record) return false
+        const input =
+          record.next?.inputCheckpoint ?? record.tool?.inputCheckpoint
+        if (input) {
+          const actual = completedAgentInput(db, scope, record)
+          if (
+            actual?.status !== 'ready' ||
+            !isDeepStrictEqual(input, actual.checkpoint)
+          )
+            return false
+          const [, tail] = workflowNodes(record.request.definition)
+          if (
+            tail?.kind === 'tool-task' &&
+            tail.when &&
+            record.tool?.conditionResult !==
+              (tail.when.value === actual.text ? 'matched' : 'not_matched')
+          )
+            return false
+        }
+        const output = record.next?.toolOutputCheckpoint
+        if (output) {
+          const actual = completedToolInput(db, scope, record)
+          if (
+            actual?.status !== 'ready' ||
+            !isDeepStrictEqual(output, actual.checkpoint)
+          )
+            return false
+        }
+        return true
+      }),
+  } satisfies Pick<
+    WorkflowReader,
+    'listRoots' | 'readRoot' | 'verifyCheckpoints'
+  >
+}
 export function createSqliteWorkflowReader(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
   context: SqliteTransactionContext,
+  cursor: BackgroundCursor,
+  maximum: number,
 ): WorkflowReader {
   const { subjectId } = scope.scope.principal
   return {
+    ...workflowDirectory(db, scope, context, cursor, maximum),
     read: (input) => context.run(() => readSqliteWorkflow(db, scope, input)),
     prepareTool: (input) => context.run(() => prepareTool(db, scope, input)),
     find: (requestId) =>
@@ -523,6 +639,7 @@ export function createSqliteWorkflowWriter(
   appendedEvents: () => Parameters<typeof requireSqliteAdmissionInputFact>[1],
   recordNewWorkflow: (workflowRunId: string, request: WorkflowRequest) => void,
   syncWorkflowJob: (target: WorkflowRunTarget) => void,
+  touched: (target: WorkflowRunTarget) => void,
 ): WorkflowWriter {
   const { profileId, subjectId } = scope.scope.principal
 
@@ -736,6 +853,7 @@ export function createSqliteWorkflowWriter(
         })
         if (!record) throw new Error('Workflow 接纳记录缺失')
         recordNewWorkflow(runId, record.request)
+        touched({ threadId, workflowRunId: runId })
         return record
       }),
     attachToolTurn: (target, admission) =>
@@ -783,6 +901,7 @@ export function createSqliteWorkflowWriter(
             request.clientRequestId,
           )
         if (result.changes !== 1) throw new Error('Workflow 工具节点关联未提交')
+        touched(target)
       }),
     skipToolNode: (target, observedCheckpoint) =>
       context.run(() => {
@@ -793,7 +912,7 @@ export function createSqliteWorkflowWriter(
           !isDeepStrictEqual(prepared.checkpoint, observedCheckpoint)
         )
           return false
-        return (
+        const changed =
           db
             .query(`
           UPDATE harness_workflow_nodes SET condition_result = 'not_matched',
@@ -809,7 +928,8 @@ export function createSqliteWorkflowWriter(
               target.threadId,
               target.workflowRunId,
             ).changes === 1
-        )
+        if (changed) touched(target)
+        return changed
       }),
     failToolNode: (target, code) =>
       context.run(() => {
@@ -823,7 +943,7 @@ export function createSqliteWorkflowWriter(
           record.tool.conditionResult !== null
         )
           return false
-        return (
+        const changed =
           db
             .query(`
           UPDATE harness_workflow_nodes SET failure_code = ?
@@ -837,7 +957,8 @@ export function createSqliteWorkflowWriter(
               target.threadId,
               target.workflowRunId,
             ).changes === 1
-        )
+        if (changed) touched(target)
+        return changed
       }),
     prepareContinuation: (target) =>
       context.run(() => prepareContinuation(target)),
@@ -873,6 +994,7 @@ export function createSqliteWorkflowWriter(
             step.request.jobRequestId,
           )
         if (result.changes !== 1) throw new Error('Workflow 后续节点关联未提交')
+        touched(target)
       }),
     failContinuation: (target, code) =>
       context.run(() => {
@@ -890,19 +1012,27 @@ export function createSqliteWorkflowWriter(
               target.threadId,
               target.workflowRunId,
             ).changes === 1
-        if (changed) syncWorkflowJob(target)
+        if (changed) {
+          syncWorkflowJob(target)
+          touched(target)
+        }
         return changed
       }),
     cancelPending: (target) =>
       context.run(() => {
         scope.assertThreadWrite(profileId, target.threadId)
         const record = readSqliteWorkflow(db, scope, target)
-        if (record?.tool?.conditionResult === 'not_matched') return
+        if (
+          record?.cancelRequested ||
+          record?.tool?.conditionResult === 'not_matched'
+        )
+          return
         if (!record?.tool && !pending(target)) return
         db.query(`
         UPDATE harness_workflow_runs SET cancel_requested = 1
         WHERE profile_id = ? AND subject_id = ? AND thread_id = ? AND run_id = ?
       `).run(profileId, subjectId, target.threadId, target.workflowRunId)
+        touched(target)
         if (record?.next) syncWorkflowJob(target)
       }),
   }

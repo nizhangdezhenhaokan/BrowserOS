@@ -28,6 +28,8 @@ import {
   revokeHarnessWorkspace,
 } from '../../../../../apps/app/lib/browseros/harness-workspace-task'
 
+import { expertHistoryFixture } from './native-expert-history-fixture'
+
 /** 在 Chromium 安装的扩展页面执行，只返回连接证据。 */
 async function runProbe() {
   const grant = await requestBrowserOSHarnessConnection()
@@ -58,7 +60,11 @@ async function runProbe() {
     const resumed = await client.reconnect()
     const secondPing = await client.request('health/ping', undefined)
     const { harnessProductThreads } = globalThis as typeof globalThis & {
-      harnessProductThreads?: { selectedId: string; foreignId: string }
+      harnessProductThreads?: {
+        selectedId: string
+        foreignId: string
+        directory?: boolean
+      }
     }
     const product = harnessProductThreads
       ? await verifyProductReads(client, harnessProductThreads)
@@ -82,16 +88,91 @@ async function runProbe() {
 /** 读取预置真实线程，并保留访问越界及写入请求的返回码。 */
 async function verifyProductReads(
   client: ReturnType<typeof createBrowserOSHarnessClient>,
-  { selectedId, foreignId }: { selectedId: string; foreignId: string },
+  {
+    selectedId,
+    foreignId,
+    directory,
+  }: { selectedId: string; foreignId: string; directory?: boolean },
 ) {
-  const list = await client.request('thread/list', {})
+  const list = await client.request(
+    'thread/list',
+    directory ? { limit: 32 } : {},
+  )
   const selected = await client.request('thread/read', { threadId: selectedId })
   const lookup = {
     clientRequestId: 'foreign-workspace-admission',
     workspaceId: crypto.randomUUID(),
     path: 'fixture.txt',
   }
+  const hiddenWatch = []
+  if (directory) {
+    for (const threadId of [
+      foreignId,
+      'internal-browser',
+      'internal-query',
+      'internal-control',
+    ]) {
+      hiddenWatch.push(
+        await failureCode(
+          client.request('history/watch', { threadId, throughSeq: 1 }),
+        ),
+      )
+    }
+  }
   return {
+    ...(directory && {
+      visibility: {
+        search: await failureCode(
+          client.request('thread/list', { query: '原生' }),
+        ),
+        internal: await failureCode(
+          client.request('thread/list', { includeInternal: true }),
+        ),
+        child: await failureCode(
+          client.request('thread/read', { threadId: 'internal-browser' }),
+        ),
+        query: await failureCode(
+          client.request('thread/read', { threadId: 'internal-query' }),
+        ),
+        control: await failureCode(
+          client.request('thread/read', { threadId: 'internal-control' }),
+        ),
+        history: await failureCode(
+          client.request('history/read', { threadId: selectedId }),
+        ),
+        hiddenHistory: await Promise.all(
+          [
+            foreignId,
+            'internal-browser',
+            'internal-query',
+            'internal-control',
+          ].map((threadId) =>
+            failureCode(
+              client.request('history/read', { threadId, throughSeq: 1 }),
+            ),
+          ),
+        ),
+        hiddenWatch,
+        futureWatch: await failureCode(
+          client.request('history/watch', {
+            threadId: selectedId,
+            throughSeq: selected.throughSeq + 1,
+          }),
+        ),
+        future: await failureCode(
+          client.request('history/read', {
+            threadId: selectedId,
+            throughSeq: selected.throughSeq + 1,
+          }),
+        ),
+        events: await failureCode(
+          client.request('events/read', { threadId: selectedId, afterSeq: 0 }),
+        ),
+        resume: await failureCode(
+          client.request('thread/resume', { threadId: selectedId }),
+        ),
+      },
+    }),
     ids: list.items.map(({ threadId }) => threadId),
     nextCursor: list.nextCursor,
     id: selected.thread.threadId,
@@ -352,6 +433,19 @@ async function submitBrowserTurnProbe(tabId: number) {
   }
 }
 
+/** 测试控制页独立发起一次明确取消，历史视图的两条连接始终只有读请求。 */
+async function interruptBrowserTurnProbe(
+  receipt: Awaited<ReturnType<typeof submitBrowserTurnProbe>>['receipt'],
+) {
+  const client = createHarnessBrowserTurnClient()
+  try {
+    await client.connect()
+    return await client.interrupt(receipt, AbortSignal.timeout(5000))
+  } finally {
+    client.close()
+  }
+}
+
 /** 新 Host 用真实签名 RPC 核对旧代授予，原请求不得被接纳。 */
 async function verifyPreviousSnapshotGrant(grantId: string) {
   const client = createHarnessBrowserTurnClient()
@@ -372,9 +466,37 @@ async function verifyPreviousSnapshotGrant(grantId: string) {
   }
 }
 
+/** 只在临时 Profile 建立一次真实读取。故意不写最近回执，随后关闭发起连接。 */
+async function submitWorkspaceHistoryFixture(path: string) {
+  const client = createBrowserOSHarnessClient()
+  try {
+    await client.connect()
+    const { workspaceId } = await client.request(
+      'workspace/read/grant/current',
+      undefined,
+    )
+    if (!workspaceId) throw new Error('原生授予未就绪')
+    const {
+      thread: { threadId },
+    } = await client.request('workspace/read/thread/create', undefined)
+    const receipt = await client.request('workspace/read/start', {
+      threadId,
+      workspaceId,
+      clientRequestId: crypto.randomUUID(),
+      path,
+    })
+    return { workspaceId, receipt }
+  } finally {
+    client.close()
+  }
+}
+
 Object.assign(globalThis, {
+  expertHistoryFixture,
+  submitWorkspaceHistoryFixture,
   harnessExtensionProbe: runProbe(),
   harnessSubmitBrowserTurnProbe: submitBrowserTurnProbe,
+  harnessInterruptBrowserTurnProbe: interruptBrowserTurnProbe,
   harnessVerifyPreviousSnapshotGrant: verifyPreviousSnapshotGrant,
   harnessChooseWorkspaceProbe: chooseHarnessWorkspace,
   harnessReadWorkspaceGrantProbe: readWorkspaceGrantProbe,

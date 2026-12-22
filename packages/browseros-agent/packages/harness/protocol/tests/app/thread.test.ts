@@ -1,5 +1,8 @@
 import { describe, expect, expectTypeOf, test } from 'bun:test'
 import {
+  EXPERT_TASK_CONTROL_AGENT,
+  EXPERT_TASK_READ_AGENT,
+  isDirectoryThread,
   THREAD_CREATE_METHOD,
   THREAD_LIST_METHOD,
   THREAD_READ_METHOD,
@@ -11,11 +14,14 @@ import {
   ThreadCreateRequestSchema,
   ThreadCreateResultSchema,
   ThreadCreateSuccessResponseSchema,
+  ThreadListChangedNotificationSchema,
   type ThreadListParams,
   ThreadListParamsSchema,
   ThreadListRequestSchema,
   ThreadListResultSchema,
   ThreadListSuccessResponseSchema,
+  ThreadListWatchRequestSchema,
+  ThreadListWatchSuccessResponseSchema,
   ThreadOriginSchema,
   ThreadReadParamsSchema,
   ThreadReadRequestSchema,
@@ -444,4 +450,83 @@ describe('线程快照边界', () => {
     const page = ThreadListResultSchema.parse(fixtures.list.response.result)
     expectTypeOf(page.items).toEqualTypeOf<Thread[]>()
   })
+})
+
+test('原生会话目录只允许用户根线程，管理线程不能按普通会话恢复', () => {
+  const root = ThreadSchema.parse(fixtures.create.response.result.thread)
+  expect(isDirectoryThread(root)).toBe(true)
+  expect(
+    isDirectoryThread({
+      ...root,
+      archived: true,
+      agentDefinitionId: 'native-expert-text',
+    }),
+  ).toBe(true)
+  for (const agentDefinitionId of [
+    EXPERT_TASK_READ_AGENT,
+    EXPERT_TASK_CONTROL_AGENT,
+  ])
+    expect(isDirectoryThread({ ...root, agentDefinitionId })).toBe(false)
+  expect(
+    isDirectoryThread({
+      ...root,
+      origin: {
+        type: 'delegation',
+        parentThreadId: 'parent',
+        delegationId: 'child',
+      },
+    }),
+  ).toBe(false)
+})
+
+test('目录观察只接受空参数，只通知核对或失效，拒绝回执与通知夹带私有字段', () => {
+  const { request, response, changed } = fixtures.watch
+  expect<unknown>(ThreadListWatchRequestSchema.parse(request)).toEqual(request)
+  expect<unknown>(ThreadListWatchSuccessResponseSchema.parse(response)).toEqual(
+    response,
+  )
+  for (const params of [
+    undefined,
+    null,
+    { profileId: 'other' },
+    { threadId: 'root' },
+    { query: '正文' },
+    { archived: true },
+    { includeInternal: true },
+    { cursor: 'a' },
+  ])
+    expect(
+      ThreadListWatchRequestSchema.safeParse({ ...request, params }).success,
+    ).toBe(false)
+  for (const status of ['changed', 'unavailable']) {
+    const message = { ...changed, params: { status } }
+    expect<unknown>(ThreadListChangedNotificationSchema.parse(message)).toEqual(
+      message,
+    )
+  }
+  for (const extra of [
+    { threadId: 'root' },
+    { title: '私有' },
+    { items: [] },
+    { throughSeq: 2 },
+    { event: {} },
+    { status: 'ready' },
+  ]) {
+    expect(
+      ThreadListChangedNotificationSchema.safeParse({
+        ...changed,
+        params: { ...changed.params, ...extra },
+      }).success,
+    ).toBe(false)
+    expect(
+      ThreadListWatchSuccessResponseSchema.safeParse({
+        ...response,
+        result: { ...response.result, ...extra },
+      }).success,
+    ).toBe(false)
+  }
+  expect(
+    ThreadListChangedNotificationSchema.safeParse({ ...changed, id: 0 })
+      .success,
+  ).toBe(false)
 })

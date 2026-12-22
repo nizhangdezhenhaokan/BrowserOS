@@ -1,0 +1,122 @@
+/* 上游 Modal 挂在 body。按本地风险确认标记限定主题，不依赖标题文案或业务入口。 */
+[role="presentation"]:has(
+  > :is(.harness-expert-registration, [role="dialog"][data-harness-risk])
+) {
+  --dsw-alias-bg-mask-1: rgb(0 0 0 / 32%);
+  --dsw-mask-blur: blur(2px);
+  --dsw-shadow-lv3: 0 24px 64px rgb(0 0 0 / 20%);
+  --dsw-alias-bg-layer-1: var(--background, #f7f9fa);
+  --dsw-alias-bg-layer-2: var(--card, #fff);
+  --dsw-alias-border-inverted: var(--border, #dde4e4);
+  --dsw-alias-state-error-primary: var(--destructive, #b42318);
+  --dsw-alias-border-l4: var(--dsw-alias-brand-primary);
+  --dsw-alias-border-l2: var(--border, #cbd5df);
+  --dsw-alias-label-primary: var(--foreground, #102e32);
+  --dsw-alias-label-primary-foreground: var(--primary-foreground, #fff);
+  --dsw-alias-label-secondary: var(--muted-foreground, #506367);
+  --dsw-alias-label-tertiary: var(--muted-foreground, #587176);
+  --dsw-alias-label-dimmed: var(--muted-foreground, #587176);
+  --dsw-alias-brand-primary: var(--primary, #007a70);
+  --dsw-alias-button-primary-fill: var(--dsw-alias-brand-primary);
+  --dsw-alias-button-primary-hover: color-mix(
+    in srgb,
+    var(--dsw-alias-brand-primary) 88%,
+    black
+  );
+  --dsw-alias-interactive-bg-hover: var(--muted, #f0f6f6);
+  --dsw-alias-interactive-bg-active: color-mix(
+    in srgb,
+    var(--dsw-alias-brand-primary) 12%,
+    transparent
+  );
+}
+
+:is(
+  .harness-expert-registration,
+  [role="dialog"][data-harness-risk]
+)[role="dialog"] {
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 48px);
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+:is(.harness-expert-registration, [role="dialog"][data-harness-risk])
+  button:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+
+:is(.harness-expert-registration, [role="dialog"][data-harness-risk])
+  > :last-child {
+  flex-wrap: wrap;
+}
+
+:is(.harness-expert-registration, [role="dialog"][data-harness-risk])
+  > :last-child
+  button {
+  white-space: nowrap;
+}
+
+[role="dialog"][data-harness-risk] {
+  --dsw-alias-brand-primary: var(--dsw-alias-state-error-primary);
+  --dsw-alias-button-primary-fill: var(--dsw-alias-brand-primary);
+  --dsw-alias-button-primary-hover: color-mix(
+    in srgb,
+    var(--dsw-alias-brand-primary) 88%,
+    black
+  );
+}
+
+[role="dialog"][data-harness-risk] > :first-child {
+  min-width: 0;
+}
+
+[role="dialog"][data-harness-risk] > :last-child button {
+  min-width: 0;
+}
+
+@media (max-width: 380px), (max-height: 420px) {
+  [role="presentation"]:has(
+    > :is(.harness-expert-registration, [role="dialog"][data-harness-risk])
+  ) {
+    padding: 10px;
+  }
+
+  :is(
+    .harness-expert-registration,
+    [role="dialog"][data-harness-risk]
+  )[role="dialog"] {
+    max-height: calc(100dvh - 20px);
+    gap: 12px;
+    padding-bottom: 14px;
+  }
+
+  :is(
+      .expert-registration-scroll,
+      [role="dialog"][data-harness-risk] > :first-child
+    )
+    > *,
+  :is(.harness-expert-registration, [role="dialog"][data-harness-risk])
+    > :last-child {
+    padding-inline: 16px;
+  }
+
+  :is(
+      .expert-registration-scroll,
+      [role="dialog"][data-harness-risk] > :first-child
+    )
+    > :first-child {
+    padding-block: 12px 6px;
+  }
+
+  :is(
+      .expert-registration-scroll,
+      [role="dialog"][data-harness-risk] > :first-child
+    )
+    > :last-child {
+    margin-top: 10px;
+  }
+}

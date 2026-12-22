@@ -17,11 +17,6 @@ import type {
   Turn,
   TurnStartParams,
 } from '@browseros/harness-protocol/app/turn'
-import type {
-  TurnSettledEvent,
-  TurnStartedEvent,
-  TurnStatusChangedEvent,
-} from '@browseros/harness-protocol/events/lifecycle'
 import {
   type AdmissionPlanResolver,
   createAdmissionResolver,
@@ -34,6 +29,7 @@ import {
 } from '../../core/src/events/project-event'
 import { loadProjection } from '../../core/src/persistence/projection-transaction'
 import { createTurnAdmission } from '../../core/src/runtime/turn-admission'
+import { advanceProjectedTurn } from './fixtures/history-projection'
 import { openThreadEventStorage } from './fixtures/sqlite-thread-event-storage'
 
 const access = {
@@ -161,35 +157,7 @@ async function acceptTurn(
   throw new Error('测试 Turn 接纳失败', { cause: result })
 }
 
-/** 状态与 Thread 水位由 Core 投影，再由两个仓储一起保存。 */
-async function advanceTurn(
-  storage: TestStorage,
-  before: ThreadProjectionCheckpoint,
-  turn: Turn,
-  type: (TurnStartedEvent | TurnStatusChangedEvent | TurnSettledEvent)['type'],
-) {
-  const previous = before.turns.find((entry) => entry.turnId === turn.turnId)
-  if (previous === undefined) throw new Error('缺少测试 Turn 前态')
-  const result = await storage.write(writeScope, async (tx) => {
-    const fact = await tx.events.append(
-      turn.threadId,
-      before.snapshot.throughSeq,
-      (position) => ({
-        ...position,
-        type,
-        turnId: turn.turnId,
-        payload: { turn },
-      }),
-    )
-    const state = projectEvent(before, fact)
-    await tx.turns.save(turn, previous.status)
-    await tx.threads.save(state.snapshot, before.snapshot.throughSeq)
-    await tx.checkpoints.insert(state)
-    return { action: 'commit', value: state }
-  })
-  if (result.status === 'committed') return result.value
-  throw new Error('测试 Turn 状态推进失败', { cause: result })
-}
+const advanceTurn = advanceProjectedTurn.bind(undefined, writeScope)
 
 function list(
   storage: TestStorage,
@@ -2556,6 +2524,98 @@ test('同一事务核对多个 Thread，确认提交后按实际追加顺序返�
       [left.threadId, 2],
       [right.threadId, 2],
     ])
+  } finally {
+    await storage.close()
+  }
+})
+
+test('只读根会话范围先排除委派和专家管理，再分页和点查，不能借用正文、事件和写授权', async () => {
+  const directory = {
+    ...readScope,
+    authorization: { ...readScope.authorization, scopeId: 'directory' },
+  }
+  const storage = await openStorage({
+    resolveAccess: async (scope) =>
+      scope.authorization.scopeId === 'directory'
+        ? { type: 'root-metadata' }
+        : { type: 'profile' },
+  })
+  try {
+    const a = thread('a', { updatedAt: 10 })
+    const b = thread('b', { updatedAt: 10 })
+    const archived = thread('archived', { archived: true })
+    const hidden = [
+      thread('child', {
+        updatedAt: 20,
+        origin: {
+          type: 'delegation',
+          parentThreadId: 'a',
+          delegationId: 'child',
+        },
+      }),
+      thread('manage-read', {
+        updatedAt: 20,
+        agentDefinitionId: 'native-expert-task-read',
+      }),
+      thread('manage-cancel', {
+        updatedAt: 20,
+        agentDefinitionId: 'native-expert-task-control',
+      }),
+    ]
+    for (const row of [b, a, archived, ...hidden]) await seed(storage, row)
+    await seed(
+      storage,
+      thread('foreign', {
+        profileId: foreignWrite.principal.profileId,
+        updatedAt: 99,
+      }),
+      foreignWrite,
+    )
+    expect(
+      await storage.read(directory, async (view) => view.inspection),
+    ).toBeUndefined()
+    const first = await list(storage, { limit: 1 }, directory)
+    expect(first.items).toEqual([a])
+    const cursor = first.nextCursor
+    if (!cursor) throw new Error('缺少续页游标')
+    await expect(list(storage, { cursor }, readScope)).rejects.toThrow(
+      '游标无效',
+    )
+    await expect(
+      list(storage, { cursor, archived: true }, directory),
+    ).rejects.toThrow('游标无效')
+    expect(await list(storage, { cursor }, directory)).toEqual({
+      items: [b],
+      nextCursor: null,
+    })
+    expect(await list(storage, { archived: true }, directory)).toEqual({
+      items: [archived],
+      nextCursor: null,
+    })
+    for (const params of [{ query: '无标题' }, { includeInternal: true }])
+      await expect(list(storage, params, directory)).rejects.toThrow('会话目录')
+    const read = (id: string) =>
+      storage.read(directory, (view) => view.threads.read(id))
+    for (const id of ['foreign', ...hidden.map((row) => row.threadId)])
+      expect(await read(id)).toBeNull()
+    expect(await read('a')).toMatchObject({ thread: a, throughSeq: 1 })
+    await expect(
+      storage.read(directory, (view) =>
+        view.events.read({ threadId: 'a', afterSeq: 0 }),
+      ),
+    ).rejects.toThrow('授权')
+    await expect(
+      storage.read(directory, (view) => view.items.read('a', 'item')),
+    ).rejects.toThrow('授权')
+    const enter = mock(async () => ({ action: 'commit', value: null }) as const)
+    expect(
+      await storage.write({ ...directory, access: 'write' }, enter),
+    ).toMatchObject({ status: 'failed' })
+    expect(enter).not.toHaveBeenCalled()
+    // 受信任的内部恢复仍使用原 Profile 范围。
+    expect(
+      await storage.read(readScope, (view) => view.threads.read('child')),
+    ).not.toBeNull()
   } finally {
     await storage.close()
   }

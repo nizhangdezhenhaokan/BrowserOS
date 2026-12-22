@@ -6,6 +6,11 @@ import {
 import { storage } from '@wxt-dev/storage'
 import { z } from 'zod'
 import {
+  dismissSessionAdmission,
+  parsePendingAdmissions,
+  pendingAdmissionIdentity as requestIdentity,
+} from './harness-session-receipt'
+import {
   type HarnessWorkspaceReceiptBinding,
   harnessWorkspaceReceiptBindingSchema,
   readWorkspaceReceiptAdmissionOrder,
@@ -30,21 +35,6 @@ export type PendingHarnessWorkspaceAdmission = z.infer<
   typeof pendingEntrySchema
 >
 
-function requestIdentity({
-  hostEpoch,
-  profileId,
-  subjectId,
-  request: { threadId, clientRequestId },
-}: z.infer<typeof pendingSchema>) {
-  return JSON.stringify([
-    hostEpoch,
-    profileId,
-    subjectId,
-    threadId,
-    clientRequestId,
-  ])
-}
-
 async function readPending() {
   const raw = await storage.getItem<unknown>(pendingKey)
   const registry = pendingEntriesSchema.safeParse(raw)
@@ -55,20 +45,10 @@ async function readPending() {
       lastAdmissionOrder: 0,
     }
   }
-  // 逐项校验，新格式中一个损坏项不能让其他原请求消失。
-  const valid = registry.data.entries.flatMap((value) => {
-    const parsed = pendingEntrySchema.safeParse(value)
-    return parsed.success ? [parsed.data] : []
-  })
-  const seen = new Set<string>()
-  const entries = valid
-    .sort((left, right) => right.admissionOrder - left.admissionOrder)
-    .filter((entry) => {
-      const identity = requestIdentity(entry)
-      if (seen.has(identity)) return false
-      seen.add(identity)
-      return true
-    })
+  const entries = parsePendingAdmissions(
+    registry.data.entries,
+    pendingEntrySchema,
+  )
   return {
     entries,
     lastAdmissionOrder: Math.max(
@@ -78,26 +58,28 @@ async function readPending() {
   }
 }
 
+/** 存储读取失败不代表其他页面已经移除了登记。 */
+async function readSnapshot() {
+  try {
+    return (await readPending()).entries
+  } catch {
+    return undefined
+  }
+}
+
 /** 待核对记录仅提供线索，使用者须先核对当前签名连接。 */
 export async function readPendingHarnessWorkspaceAdmissions(): Promise<
   readonly PendingHarnessWorkspaceAdmission[]
 > {
-  try {
-    return (await readPending()).entries
-  } catch {
-    return []
-  }
+  return (await readSnapshot()) ?? []
 }
 
 export function watchPendingHarnessWorkspaceAdmissions(
-  onChange: (entries: readonly PendingHarnessWorkspaceAdmission[]) => void,
+  onChange: (
+    entries: readonly PendingHarnessWorkspaceAdmission[] | undefined,
+  ) => void,
 ) {
-  // 接纳列表由原 storage 通知驱动，调用方只需释放监听。
-  return watchWorkspaceSessionRecords(
-    pendingKey,
-    readPendingHarnessWorkspaceAdmissions,
-    onChange,
-  ).unwatch
+  return watchWorkspaceSessionRecords(pendingKey, readSnapshot, onChange)
 }
 
 export function rememberPendingHarnessWorkspaceAdmission(
@@ -154,7 +136,11 @@ export async function findPendingWorkspaceAdmission(
   request: Readonly<WorkspaceReadStartParams>,
   selectedOrder?: number,
 ) {
-  const entries = await readPendingHarnessWorkspaceAdmissions()
+  // 旧调用方可以仅凭原请求查接纳。已经选中登记时，读取出错不能当作已移除。
+  const entries =
+    selectedOrder === undefined
+      ? await readPendingHarnessWorkspaceAdmissions()
+      : (await readPending()).entries
   return entries.find(
     (entry) =>
       (selectedOrder === undefined || entry.admissionOrder === selectedOrder) &&
@@ -165,19 +151,14 @@ export async function findPendingWorkspaceAdmission(
 /** 只移除用户选中的会话记录，空列表仍保留已分配序号。 */
 export async function dismissPendingHarnessWorkspaceAdmission(
   selection: PendingHarnessWorkspaceAdmission,
+  signal?: AbortSignal,
 ) {
-  return withWorkspaceSessionLock(pendingKey, async () => {
-    const { entries, lastAdmissionOrder } = await readPending()
-    const pending = entries.find((entry) =>
-      matchesPendingWorkspaceAdmission(entry, selection),
-    )
-    if (!pending) return false
-    await storage.setItem(pendingKey, {
-      entries: entries.filter((entry) => entry !== pending),
-      lastAdmissionOrder,
-    })
-    return true
-  })
+  return dismissSessionAdmission(
+    pendingKey,
+    readPending,
+    (entry) => matchesPendingWorkspaceAdmission(entry, selection),
+    signal,
+  )
 }
 
 /** 只结清原请求。较早回执仍可恢复原 Turn，最近回执按登记顺序保留。 */
@@ -196,7 +177,8 @@ export function confirmPendingHarnessWorkspaceAdmission(
         entry.admissionOrder === selectedOrder &&
         isSamePending(entry, binding, request),
     )
-    if (!pending || signal?.aborted) return
+    if (signal?.aborted) return
+    if (!pending) return 'changed' as const
     const currentOrder = await readWorkspaceReceiptAdmissionOrder()
     if (signal?.aborted) return
     if (
@@ -221,5 +203,6 @@ export function confirmPendingHarnessWorkspaceAdmission(
         entries: remaining,
         lastAdmissionOrder,
       })
+    return 'confirmed' as const
   })
 }

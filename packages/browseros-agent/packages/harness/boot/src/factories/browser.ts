@@ -20,6 +20,7 @@ import type {
 import type { ToolRegistrationReference } from '@browseros/harness-core-api/ports/tool-executor'
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import { bindBrowserPolicy } from './browser-policy'
+import { type BrowserReads, bindBrowserReads, frozenRead } from './browser-read'
 import type { bindDelegateAgent, RegisterDelegateAgent } from './delegate-agent'
 import type { ResolveToolPolicyDependencies } from './resolve-tool-policy'
 
@@ -45,6 +46,7 @@ export function bindBrowser(
   register: RegisterDelegateAgent,
   readCurrent: ResolveToolPolicyDependencies['readCurrent'],
   now: () => number,
+  reads?: BrowserReads,
 ) {
   const scopeId = `${service.hostEpoch}:browser-snapshot`
   const registration = register(
@@ -54,18 +56,25 @@ export function bindBrowser(
   const { reference } = registration.descriptor
   const matches = (candidate: ToolRegistrationReference) =>
     isDeepStrictEqual(candidate, reference)
+  const bound = bindBrowserReads(reads, delegate.reference)
   const policy = bindBrowserPolicy(
     service,
     readCurrent,
     now,
     delegate.reference,
     reference,
+    bound,
   )
   function selected(
     context: Pick<ExecutionContext, 'principal' | 'resources'>,
   ) {
     const ref = tabReference(context.resources.references)
-    return ref && service.resolve(ref, context.principal)?.reference
+    return ref &&
+      (!context.resources.references.some(bound.marker) ||
+        reads?.owns(context.principal)) &&
+      bound.resolve(context.resources.references, ref) !== undefined
+      ? service.resolve(ref, context.principal)?.reference
+      : undefined
   }
   delegate.attachBrowser({
     select(context) {
@@ -77,22 +86,50 @@ export function bindBrowser(
     track: policy.track,
   })
 
-  const definition = {
-    name: BROWSER_SNAPSHOT,
-    description: snapshotDefinition.description,
-    inputSchema: snapshotDefinition.inputSchema,
+  function childChoice(
+    request: AdmissionPlanRequest,
+    original: Parameters<typeof bound.plan>[0],
+  ) {
+    if (!request.parent) return
+    const ref = tabReference(request.parent.approvedResources ?? [])
+    const grant = ref && service.resolve(ref, request.principal)
+    const card = request.parent.item.payload
+    const parent =
+      card.type === 'tool_call'
+        ? policy.parentResources(card.invocationId)
+        : undefined
+    return (
+      grant &&
+      parent &&
+      bound.plan(original, grant.reference, undefined, parent)
+    )
   }
-  const contribution = {
-    definition,
-    source: {
-      type: 'tool-definition' as const,
-      toolName: reference.toolName,
-      revision: reference.revision,
-      digest: contextDigest(definition),
-    },
+  function toolFor(
+    context: Pick<ExecutionContext, 'principal' | 'resources'>,
+    parentId: string,
+  ) {
+    const tab = selected(context)
+    if (!tab) return
+    const parent = policy.parentResources(parentId)
+    if (!parent) return
+    const current = bound.resolve(parent, tab)
+    if (current === undefined) return
+    return (
+      current ?? {
+        definition: snapshotDefinition,
+        scopeId,
+        reference,
+        binding: undefined,
+      }
+    )
   }
   return {
-    matches,
+    matches: (candidate: ToolRegistrationReference) =>
+      matches(candidate) || candidate.toolName === reads?.name,
+    matchesSnapshot: matches,
+    reads,
+    accepts: (selection: NonNullable<AdmissionPlanRequest['browserRead']>) =>
+      isDeepStrictEqual(selection, reads?.current()?.selection),
     grantFor: policy.grantFor,
     readCurrent: policy.readCurrent,
     bindAdmission(resolvePlan: AdmissionPlanResolver): AdmissionPlanResolver {
@@ -105,9 +142,12 @@ export function bindBrowser(
           ({ namespace }) => namespace !== BROWSER_TAB_NAMESPACE,
         )
         if (request.parent && thread.agentDefinitionId === 'browser') {
-          const ref = tabReference(request.parent.approvedResources ?? [])
-          const grant = ref && service.resolve(ref, request.principal)
-          if (!grant)
+          const choice = childChoice(request, plan.value)
+          if (
+            !choice ||
+            (frozenRead(choice.configuration) &&
+              !reads?.owns(request.principal))
+          )
             return {
               ok: false,
               error: {
@@ -122,11 +162,12 @@ export function bindBrowser(
             ok: true,
             value: {
               ...plan.value,
+              configuration: choice.configuration,
               authorization: { ...plan.value.authorization, readOnly: true },
               resources: {
                 scopeId: `browser:${request.execution.agentInstanceId}`,
                 workspace: null,
-                references: [grant.reference],
+                references: choice.references,
               },
             },
           }
@@ -136,7 +177,14 @@ export function bindBrowser(
         // 可信 Browser Turn 一旦指定原 Tab，换授后不能退回当前选择。
         const ref = request.browserTab ?? selectTab(request)
         const grant = ref && service.resolve(ref, request.principal)
-        if (request.browserTab && !grant)
+        const choice =
+          grant && bound.plan(plan.value, grant.reference, request.browserRead)
+        if (
+          request.browserTab &&
+          (!grant ||
+            !choice ||
+            (request.browserRead && !reads?.owns(request.principal)))
+        )
           return {
             ok: false,
             error: {
@@ -151,9 +199,12 @@ export function bindBrowser(
           ok: true,
           value: {
             ...plan.value,
+            ...(choice && { configuration: choice.configuration }),
             resources: {
               ...resources,
-              references: grant ? [...remaining, grant.reference] : remaining,
+              references: choice
+                ? [...remaining, ...choice.references]
+                : remaining,
             },
           },
         }
@@ -202,21 +253,49 @@ export function bindBrowser(
               setup.assembly.tools.length
             )
               return fixed.restrict(setup)
+            const tool = toolFor(context, lineage.parentInvocationId)
+            if (
+              !tool ||
+              !isDeepStrictEqual(frozenRead(configuration), tool.binding)
+            )
+              throw new Error('原只读工具已失效')
+            const { reference } = tool
+            const definition = {
+              name: reference.toolName,
+              description: tool.definition.description,
+              inputSchema: tool.definition.inputSchema,
+            }
+            const contribution = {
+              definition,
+              source: {
+                type: 'tool-definition' as const,
+                toolName: reference.toolName,
+                revision: reference.revision,
+                digest: contextDigest(definition),
+              },
+            }
             if (
               setup.toolReferences.some(
-                ({ toolName }) => toolName === BROWSER_SNAPSHOT,
+                (r) =>
+                  r.toolName === BROWSER_SNAPSHOT || r.toolName === reads?.name,
               ) ||
               setup.assembly.tools.some(
-                ({ definition }) => definition.name === BROWSER_SNAPSHOT,
+                (r) =>
+                  r.definition.name === BROWSER_SNAPSHOT ||
+                  r.definition.name === reads?.name,
               )
             )
-              throw new Error('Browser 快照与已有贡献重名')
+              throw new Error('Browser 只读工具与已有贡献重名')
             return fixed.restrict({
               ...setup,
-              toolReferences: [...setup.toolReferences, reference],
+              toolReferences: tool.binding
+                ? [reference]
+                : [...setup.toolReferences, reference],
               assembly: {
                 ...setup.assembly,
-                tools: [...setup.assembly.tools, contribution],
+                tools: tool.binding
+                  ? [contribution]
+                  : [...setup.assembly.tools, contribution],
                 toolChoice: 'auto',
               },
             })
@@ -224,18 +303,21 @@ export function bindBrowser(
         }
       }
     },
-    resolveScope: ((context, origin, candidate) =>
-      origin.source === 'model' &&
-      origin.lineage.type === 'delegation' &&
-      matches(candidate) &&
-      service.lease({
-        hostEpoch: context.hostEpoch,
-        principal: context.principal,
-        execution: origin.turn,
-        resourceScopeId: context.resources.scopeId,
-      })
-        ? scopeId
-        : undefined) satisfies ToolExecutorDependencies['resolveScope'],
+    resolveScope: ((context, origin, candidate) => {
+      if (origin.source !== 'model' || origin.lineage.type !== 'delegation')
+        return
+      const tool = toolFor(context, origin.lineage.parentInvocationId)
+      return tool &&
+        isDeepStrictEqual(tool.reference, candidate) &&
+        service.lease({
+          hostEpoch: context.hostEpoch,
+          principal: context.principal,
+          execution: origin.turn,
+          resourceScopeId: context.resources.scopeId,
+        })
+        ? tool.scopeId
+        : undefined
+    }) satisfies ToolExecutorDependencies['resolveScope'],
     resolveAction: ((_registered, _args, context) => {
       const resource = selected(context)
       return resource ? { effects: ['read'], resources: [resource] } : undefined

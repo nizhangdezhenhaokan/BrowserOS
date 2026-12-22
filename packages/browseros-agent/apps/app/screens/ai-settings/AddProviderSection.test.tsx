@@ -1,124 +1,86 @@
-import { beforeAll, describe, expect, it, mock } from 'bun:test'
-import { createElement, type FC } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, mock } from 'bun:test'
+import { act } from 'react'
+import type { Root } from 'react-dom/client'
+import { providerTemplates } from '@/lib/llm-providers/providerTemplates'
+import { setupReactRoot } from '../../../../packages/harness/client-ui/tests/react-root'
+import type { AddProviderSectionProps } from './AddProviderSection'
 
-mock.module('@/components/agents/AdapterIcon', () => ({
-  AdapterIcon: () => createElement('span', { 'data-icon': 'adapter' }),
-  adapterLabel: (type: string) => (type === 'codex' ? 'Codex' : 'Claude Code'),
-}))
 mock.module('@/lib/llm-providers/providerIcons', () => ({
-  ProviderIcon: () => createElement('span', { 'data-icon': 'provider' }),
-}))
-mock.module('@/components/agents/agent-brand-marks', () => ({
-  BRAND_MARKS: {
-    opencode: () => createElement('span', { 'data-mark': 'opencode' }),
-    hermes: () => createElement('span', { 'data-mark': 'hermes' }),
-    openclaw: () => createElement('span', { 'data-mark': 'openclaw' }),
-    pi: () => createElement('span', { 'data-mark': 'pi' }),
-    antigravity: () => createElement('span', { 'data-mark': 'antigravity' }),
-  },
-  agentBrandKey: () => undefined,
-}))
-mock.module('@/modules/browseros/capabilities.hooks', () => ({
-  useCapabilities: () => ({ supports: () => true }),
+  ProviderIcon: ({ type }: { type: string }) => (
+    <span data-provider-icon={type} />
+  ),
 }))
 
-let AddProviderSection: FC<
-  import('./AddProviderSection').AddProviderSectionProps
->
-
-beforeAll(async () => {
-  AddProviderSection = (await import('./AddProviderSection')).AddProviderSection
+const { AddProviderSection } = await import('./AddProviderSection')
+let root: Root
+let container: HTMLElement
+setupReactRoot((renderRoot, element) => {
+  root = renderRoot
+  container = element
 })
 
-function render() {
-  return renderToStaticMarkup(
-    createElement(AddProviderSection, {
-      onCreateAgent: () => {},
-      onCreateCustomAgent: () => {},
-      onUseTemplate: () => {},
-    }),
-  )
+async function render() {
+  const onCreateAgent = mock(() => {})
+  const onCreateCustomAgent = mock(() => {})
+  const onUseTemplate = mock<AddProviderSectionProps['onUseTemplate']>(() => {})
+  await act(async () => {
+    root.render(
+      <AddProviderSection
+        onCreateAgent={onCreateAgent}
+        onCreateCustomAgent={onCreateCustomAgent}
+        onUseTemplate={onUseTemplate}
+      />,
+    )
+  })
+  return { onCreateAgent, onCreateCustomAgent, onUseTemplate }
 }
 
 describe('AddProviderSection', () => {
-  it('renders every category heading', () => {
-    const html = render()
-    for (const heading of [
-      'Coding agents',
-      'Sign in with a subscription',
-      'Bring your own API key',
-      'Runs on this machine',
-    ]) {
-      expect(html).toContain(heading)
-    }
-  })
-
-  it('puts the coding agents ahead of the provider templates', () => {
-    const html = render()
-    expect(html.indexOf('Coding agents')).toBeLessThan(
-      html.indexOf('Bring your own API key'),
+  it('只展示 OpenAI 兼容模型，保留旧回调也不会开放其他入口', async () => {
+    await render()
+    expect(container.querySelector('h3')?.textContent).toBe('添加模型')
+    expect(container.querySelectorAll('button, a, input')).toHaveLength(1)
+    const button = container.querySelector('button')
+    expect(button?.type).toBe('button')
+    expect(button?.textContent).toContain('OpenAI 兼容模型')
+    expect(button?.getAttribute('aria-label')).toBe('添加 OpenAI 兼容模型')
+    expect(button?.querySelector('[aria-hidden="true"]')?.textContent).toBe(
+      '添加',
     )
+    expect(
+      button?.querySelector('[data-provider-icon="openai-compatible"]'),
+    ).not.toBeNull()
   })
 
-  // The old grid injected agent tiles inside the provider loop, which put the
-  // custom-agent tile in the middle of the providers.
-  it('keeps the custom agent tile inside the coding agents group', () => {
-    const html = render()
-    const agentsStart = html.indexOf('Coding agents')
-    const nextGroup = html.indexOf('Sign in with a subscription')
-    const custom = html.indexOf('Custom ACP agent')
-    expect(custom).toBeGreaterThan(agentsStart)
-    expect(custom).toBeLessThan(nextGroup)
-  })
-
-  it('groups the on-device runtimes under the local heading', () => {
-    const html = render()
-    const localStart = html.indexOf('Runs on this machine')
-    expect(html.indexOf('Ollama')).toBeGreaterThan(localStart)
-    expect(html.indexOf('LMStudio')).toBeGreaterThan(localStart)
-  })
-
-  // One verb for every entry: the old grid mixed USE and ADD badges.
-  it('labels every entry with the same action', () => {
-    const html = render()
-    expect(html).not.toContain('>USE<')
-    expect(html).not.toContain('>ADD<')
-    expect((html.match(/>Add</g) ?? []).length).toBeGreaterThan(10)
-  })
-
-  it('names the target in each button accessible name', () => {
-    const html = render()
-    expect(html).toContain('aria-label="Add OpenAI"')
-    expect(html).toContain('aria-label="Add Ollama"')
-    expect(html).toContain('aria-label="Add Custom ACP agent"')
-  })
-
-  it('gives the search field a real label rather than a placeholder', () => {
-    const html = render()
-    expect(html).toContain('Search providers and agents')
-    expect(html).toMatch(/<label[^>]*for="[^"]+"/)
-  })
-
-  // "Custom ACP agent" says what it is, not what it gets you. The marks of the
-  // agents the picker offers are what make the tile worth clicking.
-  it('shows the popular agent marks on the custom agent tile', () => {
-    const html = render()
-    for (const id of ['opencode', 'hermes', 'openclaw', 'pi', 'antigravity']) {
-      expect(html).toContain(`data-mark="${id}"`)
+  it('缺少兼容模板时隐藏入口，不回退到其他提供商', async () => {
+    const originals = providerTemplates
+    try {
+      mock.module('@/lib/llm-providers/providerTemplates', () => ({
+        providerTemplates: originals.filter(
+          ({ id }) => id !== 'openai-compatible',
+        ),
+      }))
+      const { onUseTemplate } = await render()
+      expect(container.childElementCount).toBe(0)
+      expect(onUseTemplate).not.toHaveBeenCalled()
+    } finally {
+      mock.module('@/lib/llm-providers/providerTemplates', () => ({
+        providerTemplates: originals,
+      }))
     }
   })
 
-  it('names those agents in the custom tile copy', () => {
-    const html = render()
-    expect(html).toContain('opencode')
-    expect(html).toContain('OpenClaw')
-    expect(html).toContain('any other ACP compatible agent')
-  })
-
-  it('keeps a brand icon on every tile', () => {
-    const html = render()
-    expect(html).toContain('data-icon="provider"')
-    expect(html).toContain('data-icon="adapter"')
+  it('仅在点击时传递原始兼容模板一次，不创建智能体', async () => {
+    const { onUseTemplate, onCreateAgent, onCreateCustomAgent } = await render()
+    const template = providerTemplates.find(
+      ({ id }) => id === 'openai-compatible',
+    )
+    if (!template) throw new Error('缺少 OpenAI 兼容模型模板')
+    expect(onUseTemplate).not.toHaveBeenCalled()
+    await act(async () => container.querySelector('button')?.click())
+    expect(onUseTemplate).toHaveBeenCalledTimes(1)
+    expect(onUseTemplate.mock.calls[0]?.[0]).toBe(template)
+    expect(onCreateAgent).not.toHaveBeenCalled()
+    expect(onCreateCustomAgent).not.toHaveBeenCalled()
   })
 })

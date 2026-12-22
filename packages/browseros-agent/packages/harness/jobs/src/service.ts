@@ -132,11 +132,24 @@ export function createJobsService(dependencies: JobsDependencies) {
     scope: PersistenceScope,
     work: (tx: PersistenceTransaction) => Promise<T>,
     control = false,
+    check?: () => void,
   ): Promise<T> {
     if (scope.access !== 'write') throw unavailable()
     const result = await persistence.write<T>(
       scope,
-      async (tx) => ({ action: 'commit', value: await work(tx) }),
+      async (tx) => {
+        check?.()
+        return {
+          action: 'commit',
+          value: await work(tx),
+          ...(check && {
+            checkCommit: () => {
+              check()
+              return undefined
+            },
+          }),
+        }
+      },
       control ? { priority: 'control' } : undefined,
     )
     if (result.status === 'committed') return result.value
@@ -357,7 +370,7 @@ export function createJobsService(dependencies: JobsDependencies) {
   }
 
   const service: JobsService = Object.freeze<JobsService>({
-    submit: (caller, input) =>
+    submit: (caller, input, guard) =>
       invoke(async () => {
         const parsed = JobRequestSchema.safeParse(input)
         if (!parsed.success)
@@ -371,7 +384,18 @@ export function createJobsService(dependencies: JobsDependencies) {
         )
         let job: PersistedJob
         try {
-          job = await write(scope, (writer) => enqueue(writer, request))
+          job = await writeTransaction(
+            scope,
+            async (tx) => {
+              if (!tx.writeJobs) throw unavailable()
+              // 先查旧键，冲突或重复提交均不新建 Thread。
+              if (guard && !(await tx.jobs?.find(request.jobRequestId)))
+                await guard.prepare(tx)
+              return enqueue(tx.writeJobs, request)
+            },
+            false,
+            guard?.check,
+          )
         } catch (cause) {
           if (
             !(cause instanceof JobFailure) ||
@@ -421,7 +445,7 @@ export function createJobsService(dependencies: JobsDependencies) {
           lifetime.signal,
         )
       }),
-    cancel: (caller, input) =>
+    cancel: (caller, input, check) =>
       invoke(async () => {
         const target = JobTargetSchema.parse(input)
         const scope = await authorize(
@@ -435,6 +459,7 @@ export function createJobsService(dependencies: JobsDependencies) {
           (tx) =>
             cancelJobInTransaction(tx, target, dependencies.cancelWorkflow),
           true,
+          check,
         )
         if (!job) throw stale()
         afterCancel(

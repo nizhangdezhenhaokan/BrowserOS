@@ -1,6 +1,7 @@
 /** 静态与 Cordis 借用同一实际 HTTPS Card 端点及 SQLite 证据。 */
 
 import { Database } from 'bun:sqlite'
+import { fileURLToPath } from 'node:url'
 import type { TurnExpertBinding } from '@browseros/harness-core-api/configuration'
 import {
   EXPERT_TASK_PURPOSE,
@@ -81,18 +82,26 @@ export function readExpertTaskBindings(
 export async function createExpertFixtureServer(
   key: string,
   task?: (request: Request) => Promise<Response>,
+  hostname: 'expert.test' | '127.0.0.1' = 'expert.test',
 ) {
   const fixtures = new URL(
     '../../../../../apps/server/tests/__fixtures__/a2a-tls/',
     import.meta.url,
   )
-  const ca = await Bun.file(new URL('test-cert.pem', fixtures)).text()
+  const caPath = fileURLToPath(
+    new URL(
+      hostname === 'expert.test' ? 'test-cert.pem' : 'test-loopback-cert.pem',
+      fixtures,
+    ),
+  )
+  const ca = await Bun.file(caPath).text()
   const privateKey = await Bun.file(new URL('test-key.pem', fixtures)).text()
   let version = 'first'
   let invalid = false
   let calls = 0
   let nonDiscovery = 0
   let authenticated = 0
+  let pendingCard: ReturnType<typeof Promise.withResolvers<void>> | undefined
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -102,7 +111,7 @@ export async function createExpertFixtureServer(
       if (task && url.pathname === '/tasks' && request.method === 'POST') {
         nonDiscovery++
         if (
-          request.headers.get('host') !== `expert.test:${serving.port}` ||
+          request.headers.get('host') !== `${hostname}:${serving.port}` ||
           request.headers.get('A2A-Version') !== '1.0'
         )
           return new Response(null, { status: 400 })
@@ -117,12 +126,17 @@ export async function createExpertFixtureServer(
       }
       calls++
       if (
-        request.headers.get('host') !== `expert.test:${serving.port}` ||
+        request.headers.get('host') !== `${hostname}:${serving.port}` ||
         request.headers.get('A2A-Version') !== '1.0' ||
         request.headers.get('authorization') !== `Bearer ${key}`
       )
         return new Response(null, { status: 401 })
       authenticated++
+      if (pendingCard) {
+        // 只对故意暂缓的测试响应留出余量，由 Host 的 12 秒整批期限决定成败。
+        serving.timeout(request, 20)
+        await pendingCard.promise
+      }
       if (invalid) return Response.json({ name: 'invalid candidate' })
       return Response.json({
         name: `Expert ${version}`,
@@ -131,7 +145,7 @@ export async function createExpertFixtureServer(
         capabilities: { streaming: false },
         supportedInterfaces: [
           {
-            url: `https://expert.test:${serving.port}/tasks`,
+            url: `https://${hostname}:${serving.port}/tasks`,
             protocolBinding: 'JSONRPC',
             protocolVersion: '1.0',
             ...(task ? { tenant: 'fixture-tenant' } : {}),
@@ -152,9 +166,10 @@ export async function createExpertFixtureServer(
       })
     },
   })
-  const origin = `https://expert.test:${server.port}`
+  const origin = `https://${hostname}:${server.port}`
   return {
     ca,
+    caPath,
     key,
     cardUrl: `${origin}/.well-known/agent-card.json`,
     calls: () => calls,
@@ -166,11 +181,73 @@ export async function createExpertFixtureServer(
     invalid(on: boolean) {
       invalid = on
     },
-    stop: () => server.stop(true),
+    holdDiscovery() {
+      if (pendingCard) throw new Error('已有暂缓中的 Card')
+      const held = Promise.withResolvers<void>()
+      pendingCard = held
+      return () => {
+        if (pendingCard === held) pendingCard = undefined
+        held.resolve()
+      }
+    },
+    stop() {
+      pendingCard?.resolve()
+      return server.stop(true)
+    },
   }
 }
 
 type Loop = ReturnType<typeof loopFixture>
+
+/** 两种目录装配共用真实工具授权与原执行资源检查。 */
+export function expertFixturePolicy(
+  fixture: Loop,
+  controls: {
+    readonly policyAllowed?: () => boolean
+    readonly tasks?: { readonly needsApproval?: boolean }
+  } = {},
+) {
+  const { hostEpoch } = fixture.options
+  return createReadCurrentToolPolicy({
+    hostEpoch,
+    scopes: fixture.scopes,
+    now: Date.now,
+    async readOwnerPolicy(_live, { binding, intent }) {
+      if (controls.policyAllowed?.() === false) return null
+      const effects = intent.effects
+      const readOnly = effects.every((effect) => effect === 'read')
+      return {
+        binding,
+        policyRevision: intent.context.authorization.policyRevision,
+        active: true,
+        expiresAt: null,
+        limits: { readOnly, effects, capabilities: [] },
+        approval:
+          !readOnly && controls.tasks?.needsApproval
+            ? {
+                reason: '端到端专家任务测试',
+                argumentsSummary: '专家任务',
+                resourceScopeSummary: '当前 Thread',
+                expiresAt: intent.deadlineAt,
+              }
+            : null,
+        resourceGrants: intent.context.resources.references
+          .filter(
+            ({ namespace }) =>
+              namespace === EXPERT_RESOURCE_NAMESPACE ||
+              (controls.tasks && namespace === EXPERT_TASK_NAMESPACE),
+          )
+          .map((resource) => ({
+            resource,
+            resourceScopeId: binding.resourceScopeId,
+            active: true,
+            expiresAt: null,
+          })),
+      }
+    },
+  })
+}
+
 export function attachFixtureExperts(
   fixture: Loop,
   bootstrap: Loop['options'],
@@ -275,44 +352,7 @@ export function attachFixtureExperts(
     fixture.scopes,
     Date.now,
   )
-  const expertPolicy = createReadCurrentToolPolicy({
-    hostEpoch,
-    scopes: fixture.scopes,
-    now: Date.now,
-    async readOwnerPolicy(_live, { binding, intent }) {
-      if (controls.policyAllowed?.() === false) return null
-      const effects = intent.effects
-      const readOnly = effects.every((effect) => effect === 'read')
-      return {
-        binding,
-        policyRevision: intent.context.authorization.policyRevision,
-        active: true,
-        expiresAt: null,
-        limits: { readOnly, effects, capabilities: [] },
-        approval:
-          !readOnly && controls.tasks?.needsApproval
-            ? {
-                reason: '端到端专家任务测试',
-                argumentsSummary: '专家任务',
-                resourceScopeSummary: '当前 Thread',
-                expiresAt: intent.deadlineAt,
-              }
-            : null,
-        resourceGrants: intent.context.resources.references
-          .filter(
-            ({ namespace }) =>
-              namespace === EXPERT_RESOURCE_NAMESPACE ||
-              (controls.tasks && namespace === EXPERT_TASK_NAMESPACE),
-          )
-          .map((resource) => ({
-            resource,
-            resourceScopeId: binding.resourceScopeId,
-            active: true,
-            expiresAt: null,
-          })),
-      }
-    },
-  })
+  const expertPolicy = expertFixturePolicy(fixture, controls)
   return {
     experts,
     catalog,

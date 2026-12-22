@@ -6,6 +6,7 @@ import {
   DEFAULT_DIAGNOSTIC_ENTRIES,
   type DiagnosticEntry,
   DiagnosticStateSchema,
+  type FailureCategory,
   MAX_DIAGNOSTIC_ENTRIES,
 } from '@browseros/harness-protocol/app/diagnostics'
 import { ItemRetainer } from './item-retainer'
@@ -14,6 +15,8 @@ export interface RecentDiagnosticsOptions {
   readonly maxRecords?: number
   readonly maxBytes?: number
   readonly retentionMs?: number
+  readonly trackLoss?: boolean
+  readonly includeFailureCategory?: boolean
 }
 
 interface RetainedRecord {
@@ -88,6 +91,7 @@ export function createRecentDiagnosticRecords(
     maxRecords = 256,
     maxBytes = 256 * 1024,
     retentionMs = 15 * 60 * 1000,
+    trackLoss = false,
   }: RecentDiagnosticsOptions,
   now: () => number,
 ) {
@@ -110,9 +114,33 @@ export function createRecentDiagnosticRecords(
     return lastTime
   }
 
-  function evict() {
+  // 不保存丢失的正文。只为已知窗口淘汰保留有限个线程与执行标记。
+  const loss = new Map<string, 'expired' | 'not-retained'>()
+  function lost(
+    item: Pick<RetainedRecord, 'key' | 'entry'>,
+    why: 'expired' | 'not-retained',
+  ) {
+    if (!trackLoss) return
+    for (const key of [
+      item.key,
+      ...(item.entry.turnId
+        ? [JSON.stringify([item.key, item.entry.turnId])]
+        : []),
+    ]) {
+      loss.delete(key)
+      loss.set(key, why)
+      if (loss.size > Math.min(maxRecords * 2, 512)) {
+        const oldest = loss.keys().next()
+        if (!oldest.done) loss.delete(oldest.value)
+      }
+    }
+  }
+  function evict(why: 'expired' | 'not-retained' = 'not-retained') {
     const first = records.shift()
-    if (first) bytes -= first.bytes
+    if (first) {
+      bytes -= first.bytes
+      lost(first, why)
+    }
   }
 
   function expire(time: number) {
@@ -121,12 +149,12 @@ export function createRecentDiagnosticRecords(
       first && time - first.retainedAt >= retentionMs;
       first = records[0]
     )
-      evict()
+      evict('expired')
   }
 
   const read: RecentDiagnosticsReader = (
     { hostEpoch, principal },
-    { threadId, limit = DEFAULT_DIAGNOSTIC_ENTRIES },
+    { threadId, execution, limit = DEFAULT_DIAGNOSTIC_ENTRIES },
   ) => {
     if (
       !Number.isSafeInteger(limit) ||
@@ -148,12 +176,20 @@ export function createRecentDiagnosticRecords(
     })
     for (let index = records.length - 1; index >= 0; index--) {
       const item = records[index]
-      if (item?.key === key) retainer.push(item.entry)
+      if (
+        item?.key === key &&
+        (!execution || execution.turnId === item.entry.turnId)
+      )
+        retainer.push(item.entry)
     }
     const { items, omitted } = retainer.finish()
+    const reason =
+      items.length === 0 &&
+      loss.get(execution ? JSON.stringify([key, execution.turnId]) : key)
     return {
       threadId,
       coverage: 'retained-window',
+      ...(reason && { unavailable: reason }),
       omittedInWindow: omitted.kind === 'exact' ? omitted.count : 0,
       entries: structuredClone(items),
     }
@@ -161,21 +197,26 @@ export function createRecentDiagnosticRecords(
 
   return {
     read,
-    retain(record: DiagnosticRecord) {
+    retain(record: DiagnosticRecord, failure?: FailureCategory) {
       const value = project(record)
       if (!value) return
+      if (value.entry.failed && failure) value.entry.failure = failure
       const retainedAt = currentTime()
       expire(retainedAt)
       const size = Buffer.byteLength(
         JSON.stringify({ ...value, retainedAt }),
         'utf8',
       )
-      if (size > maxBytes) return
+      if (size > maxBytes) {
+        lost(value, 'not-retained')
+        return
+      }
       while (records.length >= maxRecords || bytes > maxBytes - size) evict()
       records.push({ ...value, retainedAt, bytes: size })
       bytes += size
     },
     clear() {
+      loss.clear()
       records.length = 0
       bytes = 0
     },

@@ -1,3 +1,29 @@
+import type {
+  ContextCategory,
+  ContextEvidence,
+} from '@browseros/harness-protocol/app/inspection'
+
+/** 只汇总来源引用次数，具体来源、版本、内部地址和正文均留在组装器。 */
+function contextEvidence({
+  boundary,
+  provenance,
+  measurement,
+}: ContextSnapshot): ContextEvidence {
+  const counts = new Map<ContextCategory, number>()
+  for (const unit of provenance)
+    for (const { type } of unit.sources)
+      counts.set(type, (counts.get(type) ?? 0) + 1)
+  return {
+    version: 1,
+    throughSeq: boundary.throughSeq,
+    projectorVersion: boundary.projectorVersion,
+    sources: [...counts].map(([type, count]) => ({ type, count })),
+    inputBytes: measurement.inputBytes,
+    estimatedTokens: measurement.tokens.estimatedTokens,
+    upperBoundTokens: measurement.tokens.upperBoundTokens,
+  }
+}
+
 /** 在一个普通 step 内组装、按需压缩，并通过模型账本监督一次主请求。 */
 import { isDeepStrictEqual } from 'node:util'
 import type {
@@ -290,6 +316,11 @@ export async function runModelStep(
           if (result?.status !== 'ready')
             throw new Error('缺少普通模型输入计量')
           return result.snapshot.measurement.tokens.upperBoundTokens
+        },
+        contextEvidence() {
+          const result = assembled.frame?.result
+          if (result?.status !== 'ready') throw new Error('缺少组装来源证据')
+          return contextEvidence(result.snapshot)
         },
         async authorizeAttempt(tx, snapshot) {
           if (

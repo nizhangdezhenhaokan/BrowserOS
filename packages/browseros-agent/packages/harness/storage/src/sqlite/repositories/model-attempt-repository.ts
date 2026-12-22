@@ -17,10 +17,12 @@ import type {
   PersistenceReadView,
   PersistenceTransaction,
 } from '@browseros/harness-core-api/ports/persistence'
+import { ContextEvidenceSchema } from '@browseros/harness-protocol/app/inspection'
 import { ItemCreatedEventSchema } from '@browseros/harness-protocol/events/lifecycle'
 import { JsonValueSchema } from '@browseros/harness-protocol/rpc/schema'
 import { type SqliteAccessScope, sqliteIdentity } from '../access-scope'
 import type { LeasedDatabase } from '../connection-lease'
+import { readSqliteEventHead } from '../event-store'
 import type { SqliteTransactionContext } from '../transaction-context'
 import { readSqliteAdmission } from './admission-repository'
 import {
@@ -452,6 +454,27 @@ function followsPreviousAttempt(
   )
 }
 
+function captureEvidence(
+  db: LeasedDatabase,
+  scope: SqliteAccessScope,
+  admission: PersistedTurnAdmission,
+  call: ModelCallIdentity,
+  upperBound: number | null,
+  input: unknown,
+) {
+  if (input === undefined) return null
+  const evidence = ContextEvidenceSchema.parse(input)
+  if (
+    call.purpose.type !== 'step' ||
+    evidence.upperBoundTokens !== upperBound ||
+    evidence.throughSeq < admission.receipt.acceptedSeq ||
+    evidence.throughSeq !==
+      readSqliteEventHead(db, scope.whereThread(admission.receipt.threadId))
+  )
+    throw Error('上下文计量与原接纳不一致')
+  return JSON.stringify(evidence)
+}
+
 export function createSqliteModelAttemptRepository(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
@@ -479,6 +502,14 @@ export function createSqliteModelAttemptRepository(
         scope.assertThreadWrite(principal.profileId, execution.threadId)
         const admission = requireActiveAdmission(db, scope, execution)
         if (!admission) return false
+        const evidence = captureEvidence(
+          db,
+          scope,
+          admission,
+          call,
+          upperBound,
+          budget?.contextEvidence,
+        )
         const driver = admission.configuration.driver
         if (
           driver.kind !== 'native-loop' ||
@@ -541,8 +572,8 @@ export function createSqliteModelAttemptRepository(
           .query(
             `INSERT INTO harness_model_attempts
            (profile_id, thread_id, turn_id, model_request_id, attempt, subject_id,
-            host_epoch, agent_instance_id, recorded_at, request_json, input_upper_bound_tokens)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            host_epoch, agent_instance_id, recorded_at, request_json, input_upper_bound_tokens, context_evidence_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (profile_id, thread_id, turn_id, model_request_id, attempt) DO NOTHING`,
           )
           .run(
@@ -557,6 +588,7 @@ export function createSqliteModelAttemptRepository(
             recordedAt,
             requestJson,
             upperBound,
+            evidence,
           )
         return inserted.changes === 1
       }),

@@ -119,6 +119,7 @@ export function createNativeStdio(
   },
   issueClientTicket?: (extensionId: string) => NativeClientConnection | null,
   workspace?: NativeWorkspace,
+  onClientNegotiated?: (signal: AbortSignal) => void,
 ) {
   const principal = identity.profileBinding
   if (browser && !principal)
@@ -345,8 +346,17 @@ export function createNativeStdio(
         if (!(chunk instanceof Uint8Array))
           throw new Error('Native stdio expects bytes')
         for (const line of framer.push(chunk)) {
+          const negotiating = !handshaken
           const response = await dispatch(line)
           if (response) await send(response)
+          // 成功写出本代握手后才允许可选发现。远端响应不会阻塞管道或取票。
+          if (
+            negotiating &&
+            clientNegotiated &&
+            !input.readableEnded &&
+            !input.destroyed
+          )
+            onClientNegotiated?.(stopping.signal)
         }
       }
       stopping.signal.throwIfAborted()

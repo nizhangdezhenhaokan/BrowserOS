@@ -114,6 +114,13 @@ export function createArtifactExportStore<T extends ArtifactRef>(
       signal.throwIfAborted()
       return stored?.binding === binding ? stored.body : null
     },
+    /** 仅原发布者持有的引用可以提前释放配额。 */
+    discard(ref: T) {
+      const saved = artifacts.get(ref.artifactId)
+      if (saved?.binding.ref !== ref) return
+      artifacts.delete(ref.artifactId)
+      bytes -= ref.byteLength
+    },
     stop() {
       closed = true
       artifacts.clear()

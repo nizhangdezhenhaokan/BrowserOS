@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import type { A2AExpert } from '@browseros/shared/schemas/a2a-agent'
-import { createElement, type FC } from 'react'
+import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ExpertAgentRow } from './ExpertAgentRow'
 
@@ -19,7 +19,7 @@ const registry = {
 mock.module('@/modules/agents/a2a-agents.hooks', () => ({
   useA2AExperts: () => registry,
 }))
-let IntegrationsSection: FC
+let IntegrationsSection: typeof import('./IntegrationsSection').IntegrationsSection
 beforeAll(async () => {
   IntegrationsSection = (await import('./IntegrationsSection'))
     .IntegrationsSection
@@ -55,6 +55,33 @@ function expert(id: string, name: string, enabled = true): A2AExpert {
   }
 }
 describe('A2A expert settings', () => {
+  it('keeps the published legacy service on Chromium with the ticket API and separates Native registration', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'chrome')
+    const getHarnessConnection = mock(() => {})
+    Object.defineProperty(globalThis, 'chrome', {
+      configurable: true,
+      value: { browserOS: { getHarnessConnection } },
+    })
+    try {
+      registry.agents = [expert('legacy', 'Legacy expert')]
+      const waiting = renderToStaticMarkup(
+        createElement(IntegrationsSection, { resolvingEndpoint: true }),
+      )
+      expect(waiting).toMatch(/<button[^>]*disabled[^>]*aria-haspopup="dialog"/)
+      const native = render()
+      expect(native).toContain('已授权的 A2A 专家')
+      expect(native).not.toContain('Legacy expert')
+      const legacy = renderToStaticMarkup(
+        createElement(IntegrationsSection, { legacyReady: true }),
+      )
+      expect(legacy).toContain('Legacy expert')
+      expect(legacy).not.toContain('已授权的 A2A 专家')
+      expect(getHarnessConnection).not.toHaveBeenCalled()
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'chrome', original)
+      else Reflect.deleteProperty(globalThis, 'chrome')
+    }
+  })
   it('renders additions and disabled experts from the current registry', () => {
     const empty = render()
     expect(empty).not.toContain('税务专家')

@@ -16,13 +16,36 @@ import {
   type InitializeSession,
   InitializeSessionSchema,
 } from '@browseros/harness-protocol/app/initialize'
+import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import { websocketFrames } from '@browseros/harness-protocol/rpc/websocket-framing'
 import {
   ARTIFACT_DOWNLOAD_PREFIX,
   createArtifactDownloadHandler,
 } from './artifact-download'
 
-type SignedControls = Pick<HarnessAppPeer, 'workspaceRead' | 'browserTurn'>
+type SignedControls = Pick<
+  HarnessAppPeer,
+  | 'listAgents'
+  | 'readExpertSkills'
+  | 'watchAgents'
+  | 'readThreadTurn'
+  | 'readAgentExecution'
+  | 'locateThreadTurn'
+  | 'inspection'
+  | 'background'
+  | 'serviceCatalog'
+  | 'watchThreadList'
+  | 'watchHistory'
+  | 'watchDiscovery'
+  | 'refreshAgents'
+  | 'expertRegistration'
+  | 'readExpertSettings'
+  | 'setExpertEnabled'
+  | 'workspaceRead'
+  | 'browserTurn'
+  | 'chatTurn'
+  | 'expertTurn'
+>
 
 export interface HarnessWebSocketOptions
   extends Pick<
@@ -49,6 +72,8 @@ export interface HarnessWebSocketOptions
   readonly maxBufferedBytes: number
   /** 只读产品连接不公告进程内执行驱动。 */
   readonly advertiseDrivers?: false
+  /** 正式 Native Host 的历史正文只交付给兑换一次性票的连接。 */
+  readonly signedHistoryOnly?: true
 }
 
 interface SocketData {
@@ -162,6 +187,29 @@ export function createHarnessWebSocket(
         options.advertiseDrivers === false ? [] : services.driverDescriptors,
       runtime: {
         ...services.facade,
+        async readHistory(caller, params, readOptions) {
+          if (
+            options.signedHistoryOnly &&
+            (caller.type !== 'connection' ||
+              !Array.from(sockets).some(
+                ({ session, signedControls }) =>
+                  signedControls &&
+                  session.connectionId === caller.session.connectionId,
+              ))
+          ) {
+            return {
+              ok: false,
+              error: {
+                message: '历史对话需要签名连接',
+                data: {
+                  code: HARNESS_ERROR_CODES.PERMISSION_DENIED,
+                  retryable: false,
+                },
+              },
+            }
+          }
+          return services.facade.readHistory(caller, params, readOptions)
+        },
         // 只向 RPC 借出已装配的授权读取入口。
         ...(services.listModels && { listModels: services.listModels }),
         ...(services.readPlugins && { readPlugins: services.readPlugins }),

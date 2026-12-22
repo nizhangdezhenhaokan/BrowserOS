@@ -108,20 +108,85 @@ export function captureScope(
 ): PersistenceScope {
   if (
     ![
+      'agent/list',
+      'expert/task/read',
+      'expert/task/refresh',
+      'expert/task/cancel',
+      'expert/task/cancel/approval/respond',
+      'chat/turn/thread/create',
+      'chat/turn/start',
+      'chat/turn/admission',
+      'expert/turn/capability',
+      'expert/turn/thread/create',
+      'expert/turn/start',
+      'expert/turn/admission',
+      'expert/turn/read',
+      'expert/turn/watch',
+      'expert/turn/approval/respond',
+      'expert/turn/interrupt',
+      'agent/expert/skills/read',
+      'agent/discovery/refresh',
+      'agent/expert/candidates/read',
+      'agent/expert/register',
+      'agent/expert/registration/read',
+      'agent/expert/registration/list',
+      'agent/expert/unregister',
+      'agent/expert/unregistration/read',
+      'agent/expert/config/candidates/read',
+      'agent/expert/config/change',
+      'agent/expert/config/change/read',
+      'agent/expert/settings/read',
+      'agent/expert/enabled/set',
       'model/list',
+      'mcp/list',
+      'mcp/discover',
+      'skill/list',
+      'skill/read',
+      'diagnostics/access',
+      'context/read',
+      'artifact/read',
+      'artifact/release',
+      'workflow/list',
+      'workflow/read',
+      'workflow/submit',
+      'workflow/admission/read',
+      'workflow/cancel',
+      'jobs/list',
+      'jobs/read',
+      'jobs/events/read',
+      'jobs/submit',
+      'jobs/admission/read',
+      'jobs/cancel',
+      'jobs/watch',
+      'service/catalog/watch',
+      'preset/list',
+      'ui/contributions/read',
+      'ui/presentation/set',
+      'plugins/settings/read',
+      'plugins/enabled/set',
+      'plugins/mutation/read',
       'plugins/snapshot',
       'diagnostics/read',
       'diagnostics/export',
       'rollout/export',
       'workspace/read/admission',
       'workspace/read/result',
+      'browser/turn/admission',
       'browser/turn/approval/read',
       'browser/turn/approval/receipt/read',
+      'browser/turn/delegation/read',
+      'browser/turn/delegation/watch',
+      'browser/turn/outline/read',
       'browser/turn/result/read',
       'thread/create',
       'thread/read',
       'thread/list',
+      'thread/list/watch',
+      'agent/execution/read',
+      'thread/turn/read',
+      'thread/turn/locate',
       'history/read',
+      'history/watch',
       'events/read',
       'thread/subscribe',
     ].includes(request.method)
@@ -145,7 +210,31 @@ export function captureScope(
   keys(principal, ['profileId', 'subjectId'])
   const source =
     caller.type === 'connection' ? caller.session : caller.principal
-  const access = request.method === 'thread/create' ? 'write' : 'read'
+  const access =
+    request.method === 'thread/create' ||
+    request.method === 'chat/turn/thread/create' ||
+    request.method === 'chat/turn/start' ||
+    request.method === 'expert/turn/thread/create' ||
+    request.method === 'expert/task/refresh' ||
+    request.method === 'expert/task/cancel' ||
+    request.method === 'expert/task/cancel/approval/respond' ||
+    request.method === 'expert/turn/start' ||
+    request.method === 'expert/turn/approval/respond' ||
+    request.method === 'expert/turn/interrupt' ||
+    request.method === 'workflow/submit' ||
+    request.method === 'workflow/cancel' ||
+    request.method === 'jobs/submit' ||
+    request.method === 'jobs/cancel' ||
+    request.method === 'ui/presentation/set' ||
+    request.method === 'plugins/enabled/set' ||
+    request.method === 'mcp/discover' ||
+    request.method === 'agent/discovery/refresh' ||
+    request.method === 'agent/expert/register' ||
+    request.method === 'agent/expert/unregister' ||
+    request.method === 'agent/expert/config/change' ||
+    request.method === 'agent/expert/enabled/set'
+      ? 'write'
+      : 'read'
   if (
     caller.hostEpoch !== hostEpoch ||
     scope.hostEpoch !== hostEpoch ||

@@ -53,6 +53,47 @@
       }
     }
   },
+  "locateTurn": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": "ui:turn:locate:1",
+      "method": "thread/turn/locate",
+      "params": { "threadId": "thr_1", "throughSeq": 15 }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": "ui:turn:locate:1",
+      "result": {
+        "reference": {
+          "threadId": "thr_1",
+          "turnId": "turn_1",
+          "acceptedSeq": 5
+        }
+      }
+    }
+  },
+  "threadTurn": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": "ui:thread:turn:1",
+      "method": "thread/turn/read",
+      "params": { "threadId": "thr_1", "turnId": "turn_1", "throughSeq": 15 }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": "ui:thread:turn:1",
+      "result": {
+        "threadId": "thr_1",
+        "turnId": "turn_1",
+        "status": "completed",
+        "acceptedSeq": 12,
+        "throughSeq": 18,
+        "createdAt": 1793491200000,
+        "startedAt": 1793491200100,
+        "completedAt": 1793491200300
+      }
+    }
+  },
   "interrupt": {
     "request": {
       "jsonrpc": "2.0",

@@ -8,11 +8,13 @@ import type {
   DriverConfigurationSnapshot,
   ModelSelectionReference,
 } from '@browseros/harness-core-api/configuration'
+import type { ExecutionPrincipal } from '@browseros/harness-core-api/execution-context'
 import type {
   ModelListQuery,
   RuntimeResult,
 } from '@browseros/harness-core-api/runtime-facade'
 import type { ModelCatalog } from '@browseros/harness-models/catalog/registry'
+import type { ModelListResult } from '@browseros/harness-protocol/app/model'
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 
 type Native = Extract<DriverConfigurationSnapshot, { kind: 'native-loop' }>
@@ -39,6 +41,10 @@ export function bindModelCatalog(
   access: HarnessCoreDependencies['callerAccess'],
   resolvePlan: CatalogPlanResolver,
   bindPlan?: BindCatalogPlan,
+  visible?: (
+    principal: ExecutionPrincipal,
+    catalog: ModelListResult,
+  ) => ModelListResult,
 ) {
   if (catalog.hostEpoch !== access.hostEpoch)
     throw new Error('模型目录与 CallerAccess 所属 Host 不一致')
@@ -46,7 +52,8 @@ export function bindModelCatalog(
     const result = await authorizeModelList(access, caller, params, options)
     if (!result.ok) return result
     options?.signal?.throwIfAborted()
-    return { ok: true, value: catalog.list(result.value) }
+    const list = catalog.list(result.value)
+    return { ok: true, value: visible ? visible(result.value, list) : list }
   }
   const resolveAdmissionPlan: AdmissionPlanResolver = async (
     request,

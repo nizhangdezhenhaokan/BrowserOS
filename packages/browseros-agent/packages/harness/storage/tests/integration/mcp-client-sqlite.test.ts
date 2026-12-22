@@ -234,6 +234,12 @@ for (const composition of ['static', 'cordis'] as const) {
             tools: [{ toolName: mcpTool }],
           },
         ])
+        const originalDirectory = f.binding.remote.inspect()
+        if (!original[0]) throw new Error('缺少原 MCP 接纳')
+        expect(originalDirectory).toEqual({
+          catalogRevision: original[0].catalogRevision,
+          tools: [mcpTool],
+        })
         const request = JSON.stringify(f.model.requests[0])
         expect(request).toContain('Note revision 1')
         expect(request).not.toContain('hidden')
@@ -245,6 +251,7 @@ for (const composition of ['static', 'cordis'] as const) {
             '目录刷新失败',
           )
         }
+        expect(f.binding.remote.inspect()).toEqual(originalDirectory)
         // 原连接仍可派发，验证失败的候选从未替换旧注册。
         f.resume()
         await f.wait(old)
@@ -257,6 +264,9 @@ for (const composition of ['static', 'cordis'] as const) {
         expect(f.upstream.calls()).toBe(1)
         f.upstream.bad(undefined)
         await f.binding.remote.refresh(signal())
+        expect(f.binding.remote.inspect()?.catalogRevision).not.toBe(
+          originalDirectory?.catalogRevision,
+        )
         const next = await f.begin()
         await f.wait(next)
         expect(readMcpBinding(path, next)[0]?.connectionId).not.toBe(

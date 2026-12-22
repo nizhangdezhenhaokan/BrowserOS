@@ -4,15 +4,24 @@ import type {
 } from '@browseros/harness-core-api/ports/persistence'
 import { PaginationLimitSchema } from '@browseros/harness-protocol/app/common'
 import {
+  BACKGROUND_AGENT,
+  EXPERT_TASK_CONTROL_AGENT,
+  EXPERT_TASK_READ_AGENT,
+  isDirectoryThread,
   ThreadListParamsSchema,
   ThreadListResultSchema,
   ThreadSchema,
   type ThreadSnapshot,
   ThreadSnapshotSchema,
+  WORKFLOW_TOOL_AGENT,
 } from '@browseros/harness-protocol/app/thread'
 import { ThreadEventCursorSchema } from '@browseros/harness-protocol/events/envelope'
 import type { SqliteStorageLimits } from '../../api'
-import { type SqliteAccessScope, sqliteIdentity } from '../access-scope'
+import {
+  isRootHistoryAccess,
+  type SqliteAccessScope,
+  sqliteIdentity,
+} from '../access-scope'
 import type { LeasedDatabase } from '../connection-lease'
 import type { SqliteThreadListCursor } from '../pagination-cursor'
 import type {
@@ -56,19 +65,92 @@ function decodeSnapshot(row: ThreadRow): ThreadSnapshot {
   return snapshot
 }
 
+/** 原接纳点查与定位共用完全相同的主体、执行及接纳证明。 */
+export const rootAdmissionProof = `
+AND json_extract(a.admission_json, '$.request.threadId') = r.thread_id
+        AND json_extract(a.admission_json, '$.request.clientRequestId') = r.client_request_id
+        AND json_extract(a.admission_json, '$.receipt.status') = 'created'
+        AND json_extract(a.admission_json, '$.receipt.acceptedSeq') = r.accepted_seq
+        AND json_extract(a.admission_json, '$.receipt.turnId') = r.turn_id
+        AND json_extract(a.admission_json, '$.receipt.threadId') = r.thread_id
+        AND json_extract(a.admission_json, '$.context.execution.threadId') = r.thread_id
+        AND json_extract(a.admission_json, '$.context.execution.turnId') = r.turn_id
+        AND json_extract(a.admission_json, '$.context.lineage.type') = 'root'
+        AND json_extract(a.admission_json, '$.context.principal.profileId') = t.profile_id
+        AND json_extract(a.admission_json, '$.context.principal.subjectId') = ?`
+
+/** 根 Thread 元数据与单轮执行共用可见性过滤，筛选在分页前完成。 */
+export function directoryFilter(scope: SqliteAccessScope) {
+  const access = scope.threadAccess
+  const history = isRootHistoryAccess(access)
+  // 一页可能涵盖多轮。存在其他主体的接纳时整条拒绝，不能先把混合正文取出再过滤。
+  const owner = history
+    ? ` AND NOT EXISTS (
+      SELECT 1 FROM harness_admissions AS a
+      WHERE a.profile_id = t.profile_id AND a.thread_id = t.thread_id
+        AND json_extract(a.admission_json, '$.context.principal.subjectId') IS NOT ?
+    )`
+    : ''
+  // 精确绑定原接纳和水位。缺失接纳的历史导入行不能充当当前执行。
+  const turn =
+    access.type === 'root-turn'
+      ? ` AND t.thread_id = ? AND t.through_seq >= ?
+    AND EXISTS (
+      SELECT 1 FROM harness_turns AS r
+      JOIN harness_admissions AS a ON a.profile_id = r.profile_id AND a.thread_id = r.thread_id
+        AND a.client_request_id = r.client_request_id
+      WHERE r.profile_id = t.profile_id AND r.thread_id = t.thread_id AND r.turn_id = ?
+        AND r.accepted_seq <= ?
+                ${rootAdmissionProof}
+    )`
+      : ''
+  return {
+    sql: `t.profile_id COLLATE BINARY = ? AND t.origin_kind = 'root'
+      AND json_extract(t.thread_json, '$.agentDefinitionId') NOT IN (?, ?, ?, ?)${owner}${turn}`,
+    bindings: [
+      scope.scope.principal.profileId,
+      EXPERT_TASK_READ_AGENT,
+      EXPERT_TASK_CONTROL_AGENT,
+      BACKGROUND_AGENT,
+      WORKFLOW_TOOL_AGENT,
+      ...(history ? [scope.scope.principal.subjectId] : []),
+      ...(access.type === 'root-turn'
+        ? [
+            access.threadId,
+            BigInt(access.throughSeq),
+            access.turnId,
+            BigInt(access.throughSeq),
+            scope.scope.principal.subjectId,
+          ]
+        : []),
+    ],
+  }
+}
+
 /** 点查和提交检查共用同一项归属与索引校验。 */
 export function readSqliteThreadSnapshot(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
   threadId: string,
 ): ThreadSnapshot | null {
-  const filter = scope.whereThread(threadId)
+  const { threadAccess } = scope
+  const exact =
+    isRootHistoryAccess(threadAccess) ||
+    threadAccess.type === 'root-turn' ||
+    threadAccess.type === 'root-locator'
+  if (exact && threadAccess.threadId !== threadId) return null
+  const directory = threadAccess.type === 'root-metadata' || exact
+  const filter = directory
+    ? directoryFilter(scope)
+    : scope.whereThread(threadId)
   const row = db
-    .query<ThreadRow, string[]>(
-      `SELECT * FROM harness_threads WHERE ${filter.sql}`,
+    .query<ThreadRow, (string | bigint)[]>(
+      `SELECT t.* FROM harness_threads AS t WHERE ${filter.sql}${directory ? ' AND t.thread_id COLLATE BINARY = ?' : ''}`,
     )
-    .get(...filter.bindings)
-  return row === null ? null : decodeSnapshot(row)
+    .get(...filter.bindings, ...(directory ? [sqliteIdentity(threadId)] : []))
+  if (row === null) return null
+  const value = decodeSnapshot(row)
+  return directory && !isDirectoryThread(value.thread) ? null : value
 }
 
 /** 按字面匹配标题或当前投影中公开的用户和助手正文。 */
@@ -112,15 +194,21 @@ export function createSqliteThreadReader(
     list: (input) =>
       context.run(() => {
         const params = ThreadListParamsSchema.parse(input)
+        const directory = scope.threadAccess.type === 'root-metadata'
+        if (directory && (params.includeInternal || params.query !== undefined))
+          throw new Error('会话目录不允许检索正文或内部线程')
         const limit = Math.min(params.limit ?? maximum, maximum)
         const cursor = listCursor.page(scope, params)
-        const filter = scope.whereThreads('t')
+        const filter = directory
+          ? directoryFilter(scope)
+          : scope.whereThreads('t')
         const clauses = [filter.sql, 't.archived = ?']
         const bindings: (string | number | bigint)[] = [
           ...filter.bindings,
           Number(params.archived ?? false),
         ]
-        if (!params.includeInternal) clauses.push("t.origin_kind = 'root'")
+        if (!directory && !params.includeInternal)
+          clauses.push("t.origin_kind = 'root'")
         if (params.query !== undefined) {
           // 用 JSON 字符串绑定原文，保留 NUL 与孤立 UTF-16 单元。
           const query = JSON.stringify(params.query)
@@ -145,6 +233,8 @@ export function createSqliteThreadReader(
         const items = rows
           .slice(0, limit)
           .map((row) => decodeSnapshot(row).thread)
+        if (directory && !items.every(isDirectoryThread))
+          throw new Error('会话目录包含内部线程')
         const last = items.at(-1)
         return ThreadListResultSchema.parse({
           items,

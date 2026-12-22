@@ -31,10 +31,13 @@ type CreateView<T> = (
   context: SqliteTransactionContext,
 ) => T
 
+type WatchBackground = NonNullable<HarnessPersistence['watchBackgroundCommits']>
+type NotifyBackground = Parameters<WatchBackground>[1]
 interface SqliteWriteView {
+  readonly backgroundChanges?: readonly Parameters<NotifyBackground>[0][]
   readonly transaction: PersistenceTransaction
   /** 排空后直接用同一连接核对暂存记录，返回本次实际追加的事实。 */
-  readonly validateCommit: () => CommitEvents['events']
+  readonly validateCommit: (observing?: boolean) => CommitEvents['events']
 }
 
 /** 仓储方法用 context.run 包住完整操作，并在其同步部分完成 SQLite 访问。 */
@@ -109,6 +112,20 @@ export function createSqliteUnitOfWork({
   createReadView,
   createWriteView,
 }: SqliteUnitOfWorkDependencies): HarnessPersistence {
+  const taskObservers = new Map<string, Set<NotifyBackground>>()
+  const watchBackgroundCommits: WatchBackground = (
+    { profileId, subjectId },
+    notify,
+  ) => {
+    const key = threadKey(profileId, subjectId)
+    const group = taskObservers.get(key) ?? new Set<NotifyBackground>()
+    const wake: NotifyBackground = (target) => notify(target)
+    group.add(wake)
+    taskObservers.set(key, group)
+    return () => {
+      if (group.delete(wake) && !group.size) taskObservers.delete(key)
+    }
+  }
   const watchers = new Map<string, Set<() => void>>()
   const threadKey = (profileId: string, threadId: string) =>
     JSON.stringify([profileId, threadId])
@@ -126,18 +143,42 @@ export function createSqliteUnitOfWork({
     }
   }
 
+  type NotifyDirectory = Parameters<
+    NonNullable<HarnessPersistence['watchThreadDirectoryCommits']>
+  >[1]
+  const directories = new Map<string, Set<NotifyDirectory>>()
+  const watchThreadDirectoryCommits: NonNullable<
+    HarnessPersistence['watchThreadDirectoryCommits']
+  > = (profileId, wake) => {
+    const group = directories.get(profileId) ?? new Set<NotifyDirectory>()
+    const notify: NotifyDirectory = (id, seq) => wake(id, seq)
+    directories.set(profileId, group)
+    group.add(notify)
+    return () => {
+      if (group.delete(notify) && !group.size) directories.delete(profileId)
+    }
+  }
+
   /** 信号只提示读取，监听失败不能改变提交结果。 */
   function wakeThreads(events: CommitEvents['events']) {
-    if (watchers.size === 0) return
-    const keys = new Set(
-      events.map((event) => threadKey(event.profileId, event.threadId)),
-    )
-    for (const key of keys) {
+    if (!watchers.size && !directories.size) return
+    // 同批每条线程内有序。只交接末尾水位，不让回调获得原始事件或跨线程比较 seq。
+    const last = new Map<string, CommitEvents['events'][number]>()
+    for (const event of events)
+      last.set(threadKey(event.profileId, event.threadId), event)
+    for (const [key, { profileId, threadId, seq }] of last) {
       for (const notify of [...(watchers.get(key) ?? [])]) {
         try {
           notify()
         } catch {
           // 订阅读取仍须从最后应用的游标重新校验。
+        }
+      }
+      for (const notify of [...(directories.get(profileId) ?? [])]) {
+        try {
+          notify(threadId, seq)
+        } catch {
+          // 观察者互不影响，不改变 COMMIT 结果。
         }
       }
     }
@@ -189,6 +230,22 @@ export function createSqliteUnitOfWork({
       const operation = captureOperation(options)
       const signal = operation?.signal
       let events: CommitEvents['events'] = []
+      let tasks: SqliteWriteView['backgroundChanges']
+      function wakeCommitted() {
+        wakeThreads(events)
+        if (!tasks?.length || !taskObservers.size) return
+        const { profileId, subjectId } = request.principal
+        const observers = taskObservers.get(threadKey(profileId, subjectId))
+        if (!observers) return
+        for (const target of tasks)
+          for (const notify of [...observers]) {
+            try {
+              notify(Object.freeze(target))
+            } catch {
+              /* 失效提示不能回滚持久提交。 */
+            }
+          }
+      }
       return await lease.run<PersistenceWriteResult<T>>(async (db) => {
         const scope = await resolveSqliteAccessScope(
           resolveAccess,
@@ -206,7 +263,8 @@ export function createSqliteUnitOfWork({
               scope,
               guardOperations(db, context, signal),
             )
-            validateCommit = () => view.validateCommit()
+            tasks = view.backgroundChanges
+            validateCommit = (observing) => view.validateCommit(observing)
             return work(view.transaction)
           })
           const { action, value, checkCommit } = captureDecision(returned)
@@ -217,7 +275,16 @@ export function createSqliteUnitOfWork({
           }
 
           signal?.throwIfAborted()
-          events = Object.freeze([...validateCommit()])
+          events = Object.freeze([
+            ...validateCommit(
+              taskObservers.has(
+                threadKey(
+                  request.principal.profileId,
+                  request.principal.subjectId,
+                ),
+              ),
+            ),
+          ])
           assertInTransaction(db)
           const rejected = checkCommit?.()
           if (rejected !== undefined) {
@@ -233,7 +300,7 @@ export function createSqliteUnitOfWork({
           commitAttempted = true
           db.query('COMMIT').run()
           if (db.inTransaction) throw new Error('SQLite 未确认事务已提交')
-          wakeThreads(events)
+          wakeCommitted()
           return result
         } catch (cause) {
           // 提交报错且已退出事务时，连接状态无法区分已提交与自动回滚。
@@ -249,7 +316,7 @@ export function createSqliteUnitOfWork({
               ),
             }
           }
-          if (lostCommitConfirmation) wakeThreads(events)
+          if (lostCommitConfirmation) wakeCommitted()
           return lostCommitConfirmation
             ? { status: 'indeterminate', cause }
             : { status: 'failed', cause }
@@ -262,5 +329,11 @@ export function createSqliteUnitOfWork({
     }
   }
 
-  return Object.freeze({ read, write, watchThreadCommits })
+  return Object.freeze({
+    read,
+    write,
+    watchBackgroundCommits,
+    watchThreadCommits,
+    watchThreadDirectoryCommits,
+  })
 }

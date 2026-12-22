@@ -1,4 +1,22 @@
 {
+  "watch": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": "roots",
+      "method": "thread/list/watch",
+      "params": {}
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": "roots",
+      "result": { "status": "watching" }
+    },
+    "changed": {
+      "jsonrpc": "2.0",
+      "method": "thread/list/changed",
+      "params": { "status": "changed" }
+    }
+  },
   "create": {
     "request": {
       "jsonrpc": "2.0",

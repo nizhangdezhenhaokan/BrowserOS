@@ -15,7 +15,13 @@ Host 以 `createSkillCatalog({ hostEpoch, profiles, isAllowed })` 声明 Profile
 
 目录摘要的规范化与限长由 Context 数据模块提供，A2A 专家目录使用同一实现。 [摘要函数](../context/src/data.ts)
 
+## 原生技能查看与原文件授权
+
+`createSkillCatalog` 的 `include` 在读取前过滤非授权 ID。仅指定 `canInspect` 时允许 `viewer` 模式，仍检查原文件版本和读取中授权。模型默认路径继续核验 `modelInvocable`、`isAllowed` 和原执行，用户查看不会扩展模型能力。
+
 ## 验证与变更
+
+- 2026-12-21 PR-16 第四十七片 分开查看与模型加载。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-skill-directory)
 
 - 2026-11-30 新增技能目录、接纳绑定和只读加载。单测覆盖 CRLF、Profile/主体隔离、同内容替换、非法更新、根外链接、超限及取消。静态与 Cordis 各使用正式 Client 检查已提交接纳、实际文件句柄和工具结算。后续切片包括公开目录 RPC、自动刷新、管理写入、辅助资源和脚本。 [目录单测](tests/skill-catalog.test.ts) · [双装配验收](../storage/tests/integration/skill-catalog-sqlite.test.ts)
 

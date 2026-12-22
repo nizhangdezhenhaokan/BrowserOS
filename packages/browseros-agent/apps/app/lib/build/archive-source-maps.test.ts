@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { execFile } from 'node:child_process'
 import {
   mkdir,
   mkdtemp,
@@ -9,8 +10,8 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { type BuildOutput, build } from 'wxt'
-import appConfig from '../../wxt.config'
+import { promisify } from 'node:util'
+import type { BuildOutput } from 'wxt'
 import { archiveSourceMaps } from './archive-source-maps'
 
 let fixture: string
@@ -189,80 +190,31 @@ describe('archiveSourceMaps', () => {
       'entrypoints/second.ts',
       'export default { main() { console.log("second fixture") } }',
     )
-    const uploadedMaps = new Map<string, string>()
-    let completedUploads = 0
-    let archived = false
-    if (!appConfig.hooks || !('build:done' in appConfig.hooks)) {
-      throw new Error('Missing app build hook')
-    }
-    const buildDone = appConfig.hooks['build:done']
-    if (typeof buildDone !== 'function')
-      throw new Error('Missing app build hook')
+    // 与扩展生产构建使用同一工作区 CLI，避开 Windows 上 Bun 对 WXT 自引用的解析差异。
+    const app = join(import.meta.dir, '../..')
+    await promisify(execFile)(
+      process.execPath,
+      [
+        '--no-install',
+        'run',
+        'wxt',
+        'build',
+        fixture,
+        '--config',
+        join(app, 'tests/fixtures/source-map-build.config.ts'),
+      ],
+      { cwd: app, windowsHide: true },
+    )
 
-    const result = await build({
-      root: fixture,
-      configFile: false,
-      mode: 'production',
-      outDir: 'dist',
-      modules: [],
-      imports: false,
-      manifest: { name: 'Source map fixture', version: '1.0.0' },
-      vite: () => ({
-        build: { sourcemap: 'hidden' },
-        plugins: [
-          {
-            name: 'local-upload-recorder',
-            async writeBundle(options, bundle) {
-              if (!options.dir) throw new Error('Missing output directory')
-              for (const fileName of Object.keys(bundle).filter((file) =>
-                file.endsWith('.map'),
-              )) {
-                const map = await readFile(join(options.dir, fileName), 'utf8')
-                expect(JSON.parse(map).sourcesContent.length).toBeGreaterThan(0)
-                uploadedMaps.set(fileName, map)
-              }
-              completedUploads++
-            },
-            async closeBundle() {
-              for (const [fileName, map] of uploadedMaps) {
-                expect(
-                  await readFile(join(config().outDir, fileName), 'utf8'),
-                ).toBe(map)
-              }
-            },
-          },
-        ],
-      }),
-      hooks: {
-        'build:done': async (wxt, buildOutput) => {
-          expect(completedUploads).toBe(buildOutput.steps.length)
-          expect(uploadedMaps.size).toBeGreaterThan(0)
-          await buildDone(wxt, buildOutput)
-          archived = true
-        },
-      },
-    })
-
-    expect(archived).toBe(true)
-    for (const [fileName, map] of uploadedMaps) {
-      expect(
-        await readFile(
-          join(fixture, 'dist/sourcemaps/chrome-mv3', fileName),
-          'utf8',
-        ),
-      ).toBe(map)
-    }
-    for (const file of [
-      ...result.publicAssets,
-      ...result.steps.flatMap((step) => step.chunks),
-    ]) {
-      expect(file.fileName.endsWith('.map')).toBe(false)
-      expect(await readFile(join(config().outDir, file.fileName))).toBeDefined()
-    }
+    const archive = join(fixture, 'dist/sourcemaps/chrome-mv3')
+    expect((await readdir(archive)).sort()).toEqual([
+      'main.js.map',
+      'second.js.map',
+    ])
     expect(
       (await readdir(config().outDir, { recursive: true })).filter((file) =>
         file.endsWith('.map'),
       ),
     ).toEqual([])
-  })
+  }, 30_000)
 })

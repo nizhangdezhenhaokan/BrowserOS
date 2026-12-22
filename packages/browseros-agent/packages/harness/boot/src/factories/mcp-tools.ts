@@ -44,6 +44,8 @@ interface ServerConfiguration extends Audience {
   readonly url: string
   /** 宿主审查后的原始工具名。远端 annotations 不改变效果。 */
   readonly readOnlyTools: readonly string[]
+  /** 仅已发布代意外退出时通知。候选失败、计划换版和 owner 释放由调用方结算。 */
+  readonly onInvalidated?: () => void
 }
 
 interface Generation {
@@ -60,6 +62,7 @@ interface Server {
   readonly audience: Audience
   readonly endpoint: URL
   readonly allow: ReadonlySet<string>
+  readonly onInvalidated?: () => void
   current?: Generation
   candidate?: Generation
   active: boolean
@@ -150,6 +153,38 @@ export function createOutboundMcpTools(options: {
         },
       ),
     )
+  }
+
+  function invalidate(server: Server, generation: Generation) {
+    const published = server.current === generation
+    retire(server, generation)
+    if (published && server.active) server.onInvalidated?.()
+  }
+
+  /** 读取同一 owner 的当前注册。过期引用、已撤下凭据和连接一律不能作为可用目录。 */
+  function inspect(server: Server) {
+    const generation = server.current
+    if (!open || !server.active || !generation) return null
+    if (
+      !generation.active ||
+      !generation.credentials.isGranted() ||
+      generation.registrations.some(({ descriptor }) => {
+        const { reference } = descriptor
+        return (
+          entries.get(reference.registrationId)?.generation !== generation ||
+          !registry.resolve(generation.scopeId, reference)
+        )
+      })
+    ) {
+      invalidate(server, generation)
+      return null
+    }
+    return {
+      catalogRevision: generation.catalogRevision,
+      tools: generation.registrations.map(
+        ({ descriptor }) => descriptor.reference.toolName,
+      ),
+    }
   }
 
   function remove(server: Server) {
@@ -268,7 +303,7 @@ export function createOutboundMcpTools(options: {
       authorize: material.authorize,
       // 已由本地撤下的代次仍可用原授权向同一目标发送一次会话清理。
       isAllowed: () => material.isGranted(),
-      invalidate: () => retire(server, generation),
+      invalidate: () => invalidate(server, generation),
     })
     const generation: Generation = {
       connectionId: crypto.randomUUID(),
@@ -424,6 +459,7 @@ export function createOutboundMcpTools(options: {
       const server: Server = {
         endpoint,
         allow,
+        ...(config.onInvalidated && { onInvalidated: config.onInvalidated }),
         active: true,
         audience: {
           principal: { profileId, subjectId },
@@ -433,6 +469,7 @@ export function createOutboundMcpTools(options: {
       }
       servers.set(key, server)
       return Object.freeze({
+        inspect: () => inspect(server),
         refresh: (signal: AbortSignal) => refresh(server, signal),
         dispose() {
           if (servers.get(key) === server) {

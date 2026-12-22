@@ -4,6 +4,10 @@ import { createHash } from 'node:crypto'
 import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import {
+  AgentExpertConfigChangeParamsSchema,
+  AgentExpertUnregistrationParamsSchema,
+} from '@browseros/harness-protocol/app/agent'
+import {
   type ApprovalRespondParams,
   ApprovalRespondResultSchema,
   type ApprovalTarget,
@@ -26,6 +30,7 @@ import {
   TurnStartResultSchema,
 } from '@browseros/harness-protocol/app/turn'
 import {
+  WORKSPACE_READ_PREVIEW_BYTES,
   type WorkspaceReadResult,
   WorkspaceReadStartParamsSchema,
 } from '@browseros/harness-protocol/app/workspace-read'
@@ -43,9 +48,49 @@ import {
   browserPresetChildSummary,
   browserPresetRootSummary,
 } from '../fixtures/deepseek-sse'
+import { startNativeExpertFixture } from '../fixtures/native-product-experts'
 import { readPresetSummary, readPresetTurn } from '../fixtures/preset'
 import { connectWire } from '../fixtures/wire-client'
 import type { verifyWorkspaceSubscriptionBudget } from './native-extension-page'
+import { verifyBrowserSidebarInterrupt } from './sidebar-browser-interrupt'
+import {
+  outlineProbeDocument,
+  verifyOutlineLedger,
+  verifySignedBrowserPlugin,
+} from './sidebar-browser-plugin'
+import {
+  verifySignedChatPresets,
+  verifySignedChatSubmit,
+} from './sidebar-chat-submit'
+import type { SignedDiscoveryProbe } from './sidebar-expert-refresh'
+import {
+  type ExpertTurnProbe,
+  verifySignedExpertTurn,
+} from './sidebar-expert-turn'
+import {
+  confirmAdmissionDismissal,
+  mountSignedProgress,
+  type StartupExpertMode,
+  type StartupExpertRecovery,
+  startBrowserProgressProbe,
+  verifyBrowserAdmissionDismissal,
+  verifyStartupProfileDirectory,
+  verifyWorkspacePreview,
+  verifyWorkspaceShellInterrupt,
+  verifyWorkspaceSidebarSubmission,
+} from './sidebar-progress'
+import { verifySignedSkills } from './sidebar-skill'
+import { verifySignedThreadExpert } from './sidebar-thread-expert'
+import {
+  verifyLiveThreadHistory,
+  verifySignedThreadHistory,
+} from './sidebar-thread-history'
+import { verifyThreadListWatch } from './sidebar-thread-list-watch'
+import {
+  type ThreadTurnScenario,
+  verifySignedThreadTurn,
+} from './sidebar-thread-turn'
+import { verifyThreadWorkspace } from './sidebar-thread-workspace'
 
 const marker = 'PR15 selected main document'
 const iframeMarker = 'PR15 same-origin iframe must stay private'
@@ -64,9 +109,29 @@ type Probe =
 interface WorkspaceFixture {
   readonly mode:
     | 'picker'
+    | 'sidebar-picker'
+    | 'seeded-sidebar-submit'
+    | 'seeded-sidebar-submit-receipt'
+    | 'seeded-sidebar-submit-request'
+    | 'seeded-sidebar-submit-late'
+    | 'seeded-sidebar-submit-dismiss'
     | 'seeded'
     | 'seeded-subscription-budget'
     | 'seeded-turn-events'
+    | 'seeded-sidebar-progress'
+    | 'seeded-thread-preview'
+    | 'seeded-thread-empty'
+    | 'seeded-thread-replace'
+    | 'seeded-thread-cancel'
+    | 'seeded-thread-cancel-lost'
+    | 'seeded-thread-cancel-request'
+    | 'seeded-sidebar-preview-pending'
+    | 'seeded-sidebar-preview-empty'
+    | 'seeded-sidebar-cancel'
+    | 'seeded-sidebar-cancel-request'
+    | 'seeded-sidebar-cancel-receipt'
+    | 'seeded-sidebar-cancel-revoked'
+    | 'seeded-sidebar-cancel-completed'
     | 'seeded-restored-turn-events'
     | 'seeded-admission-turn-events'
     | 'seeded-check-admission-turn-events'
@@ -94,17 +159,26 @@ interface WorkspaceFixture {
 
 type RestoredTurnEntry =
   | 'recent'
+  | 'sidebar'
   | 'pending-admission'
   | 'check-admission'
   | 'pending-interrupt'
   | 'resume'
   | 'resume-interrupt'
 
-// 重开和本页续查共用派发闸门与快照交接验收。
+// 侧栏、重开和本页续查共用派发闸门与快照交接验收。
 const restoredTurnEntries: Partial<
   Record<WorkspaceFixture['mode'], RestoredTurnEntry>
 > = {
   'seeded-restored-turn-events': 'recent',
+  'seeded-sidebar-progress': 'sidebar',
+  'seeded-sidebar-preview-pending': 'sidebar',
+  'seeded-sidebar-preview-empty': 'sidebar',
+  'seeded-sidebar-cancel': 'sidebar',
+  'seeded-sidebar-cancel-request': 'sidebar',
+  'seeded-sidebar-cancel-receipt': 'sidebar',
+  'seeded-sidebar-cancel-revoked': 'sidebar',
+  'seeded-sidebar-cancel-completed': 'sidebar',
   'seeded-admission-turn-events': 'pending-admission',
   'seeded-check-admission-turn-events': 'check-admission',
   'seeded-restored-interrupt-events': 'pending-interrupt',
@@ -114,6 +188,7 @@ const restoredTurnEntries: Partial<
 
 const restoredTurnLabels: Record<RestoredTurnEntry, string> = {
   recent: '查看上次读取',
+  sidebar: '查看上次工作区读取',
   'pending-admission': '核对上次未确认的读取',
   'check-admission': '核对原回执',
   'pending-interrupt': '核对上次未确认的取消',
@@ -126,16 +201,31 @@ async function createWorkspaceFixture(
   directory: string,
   mode: WorkspaceFixture['mode'],
 ): Promise<WorkspaceFixture> {
+  let contents: string = crypto.randomUUID()
+  if (mode === 'seeded-sidebar-progress' || mode === 'seeded-thread-preview') {
+    // 最后一个汉字跨越 UTF-8 预览边界。保留字面标签以验证侧栏不会解析 HTML。
+    const prefix = `<em>${contents}</em>\n`.padEnd(
+      WORKSPACE_READ_PREVIEW_BYTES - 1,
+      'x',
+    )
+    contents = `${prefix}尾`
+  }
+  if (mode === 'seeded-sidebar-preview-empty' || mode === 'seeded-thread-empty')
+    contents = ''
+  if (mode === 'seeded-thread-replace')
+    await writeFile(join(directory, 'workspace-replace.gate'), '')
   const workspace = {
     mode,
     root: join(directory, 'workspace'),
     filename: 'stage12.txt',
-    contents: crypto.randomUUID(),
+    contents,
   }
   await mkdir(workspace.root)
   await writeFile(join(workspace.root, workspace.filename), workspace.contents)
-  if (restoredTurnEntries[mode])
+  if (restoredTurnEntries[mode] || mode.startsWith('seeded-thread-cancel'))
     await writeFile(join(directory, 'workspace-dispatch.gate'), '')
+  if (mode === 'seeded-sidebar-submit')
+    await writeFile(join(directory, 'sidebar-expert.gate'), '')
   return workspace
 }
 
@@ -353,10 +443,15 @@ async function waitForProbe(
 interface SignedSnapshotGrantProbe {
   readonly pageUrl: string
   readonly delayReceipt: boolean
-  readonly submitBrowserTurn?: boolean
+  readonly submitBrowserTurn?: boolean | ThreadTurnScenario
   readonly browserTurnCard?: BrowserTurnCardMode | undefined
+  readonly sidebarAction?: SidebarAction | undefined
+  readonly publishedExpert?: boolean
+  readonly discoveryProbe?: SignedDiscoveryProbe | undefined
+  readonly releaseProposal?: (() => void) | undefined
 }
 
+type SidebarAction = 'approval' | 'submit' | 'cancel'
 type BrowserApprovalCardMode =
   | 'approve'
   | 'reject'
@@ -364,7 +459,12 @@ type BrowserApprovalCardMode =
   | 'drop-rejection-receipt'
   | 'approval-without-decision'
   | 'snapshot-limit'
-type BrowserTurnCardMode = 'receipt' | 'drop-receipt' | BrowserApprovalCardMode
+type BrowserTurnCardMode =
+  | 'receipt'
+  | 'drop-receipt'
+  | 'dismiss-receipt'
+  | 'drop-request'
+  | BrowserApprovalCardMode
 type EvaluateExtension = (
   expression: string,
   timeout?: number,
@@ -372,6 +472,7 @@ type EvaluateExtension = (
 ) => Promise<unknown>
 
 type BrowserCardEvidence = {
+  admissionReads: unknown[]
   grants: { tabId: number; grantId?: string }[]
   starts: { grantId: string; clientRequestId: string; threadId: string }[]
   receipts: unknown[]
@@ -522,7 +623,20 @@ async function verifyBrowserApprovalLedger(
     })
   } else {
     assert(output?.status === 'succeeded')
-    assert(output.text?.includes(marker))
+    // 仅输出隔离夹具的结构与固定标记，不将原网页正文写入验收日志。
+    const text = output.text ?? ''
+    assert(
+      text.includes(marker),
+      JSON.stringify({
+        bytes: Buffer.byteLength(text),
+        roles: text
+          .split('\n')
+          .slice(0, 12)
+          .map((line) => line.split(' ')[0]),
+        replacement: text.includes('PR15 another document'),
+        frame: text.includes(iframeMarker),
+      }),
+    )
   }
   return receipt
 }
@@ -590,6 +704,7 @@ async function verifyBrowserSummaryCard(
   console.log(
     `Signed Browser summary PASS (${hasSummary ? 'original root Item and receipt retry' : 'no eligible snapshot'})`,
   )
+  return hasSummary ? original.text : null
 }
 
 async function verifyBrowserApprovalCard(
@@ -623,7 +738,8 @@ async function verifyBrowserApprovalCard(
   await until(
     `(${approve})?.disabled === false && (${reject})?.disabled === false`,
   )
-  if (dropReceipt) await evaluate('harnessBrowserCard.dropNextReceipt()')
+  if (dropReceipt)
+    await evaluate('harnessBrowserCard.dropNextApprovalReceipt()')
   if (withoutDecision)
     await evaluate('harnessBrowserCard.dropNextApprovalSend()')
   // 同一任务内连点两个选项，只有首次选择可以写入。
@@ -673,7 +789,7 @@ async function verifyBrowserApprovalCard(
   }
   if (withoutDecision) {
     await revokeTab()
-    await readStatus('原任务状态 · 运行中', 2)
+    await readStatus('原任务状态 · 运行中', 3)
     await checkReceipt('当前尚未查到持久决定', 1)
     await checkReceipt('当前尚未查到持久决定', 2)
     const checked = await evidence()
@@ -709,7 +825,8 @@ async function verifyBrowserApprovalCard(
   assert.deepEqual(approvalReceipts[0], recorded)
   const receiptText = `${recordedLabel}（审批记录序号 ${recorded.decidedSeq}）`
   if (dropReceipt) await revokeTab()
-  await readStatus('原任务状态 · 已完成', 2)
+  // 第二次读取是答复连接上的原审批复核。
+  await readStatus('原任务状态 · 已完成', 3)
   if (dropReceipt) {
     assert.equal(
       await evaluate(
@@ -725,17 +842,18 @@ async function verifyBrowserApprovalCard(
   if (mode === 'approve') {
     // 已显示的终态和审批回执在刷新断线后仍留在原页面。
     await evaluate('harnessBrowserCard.dropNextReceipt()')
-    await readStatus('暂时无法查询原任务状态。', 3)
+    await readStatus('暂时无法查询原任务状态。', 4)
     assert.equal(
       await evaluate(`${root}.textContent.includes('原任务状态 · 已完成')
         && ${root}.textContent.includes(${JSON.stringify(receiptText)})`),
       true,
     )
-    await readStatus('原任务状态 · 已完成', 4)
+    await readStatus('原任务状态 · 已完成', 5)
   }
   const { approvalReadResults } = await evidence()
+  assert.deepEqual(approvalReadResults[1], approvalReadResults[0])
   const terminal = BrowserTurnApprovalReadResultSchema.parse(
-    approvalReadResults[1],
+    approvalReadResults[2],
   )
   using db = new Database(path, { readonly: true })
   const row = db
@@ -751,7 +869,7 @@ async function verifyBrowserApprovalCard(
     pendingApproval: null,
   })
   assert.equal(terminal.snapshot.turn.status, 'completed')
-  await verifyBrowserSummaryCard(
+  const summary = await verifyBrowserSummaryCard(
     evaluate,
     until,
     root,
@@ -776,6 +894,91 @@ async function verifyBrowserApprovalCard(
   console.log(
     `Signed Browser ${decision} PASS (${mode}): original decision and AX ledger`,
   )
+  return summary
+}
+
+/** 侧栏答复后，核实原审批决定和 AX 账本。由设置页提交时还验证跨页防重。 */
+async function verifySidebarApproval(
+  progress: Awaited<ReturnType<typeof startBrowserProgressProbe>>,
+  path: string,
+  mode: BrowserTurnCardMode,
+  receipt: ReturnType<typeof TurnStartResultSchema.parse>,
+  pending: ApprovalTarget,
+  clientRequestId: string,
+  revokeTab: () => Promise<void>,
+  compete?: () => Promise<void>,
+  evidence?: () => Promise<BrowserCardEvidence>,
+) {
+  const { approvalId, invocationId, threadId, turnId } = pending
+  const target = { approvalId, invocationId, threadId, turnId }
+  const rejecting = mode === 'reject' || mode === 'drop-rejection-receipt'
+  const unsent = mode === 'approval-without-decision'
+  const lost =
+    unsent ||
+    mode === 'drop-approval-receipt' ||
+    mode === 'drop-rejection-receipt'
+  const answer: ApprovalRespondParams = {
+    ...target,
+    decision: rejecting ? 'reject' : 'approve_once',
+  }
+  await progress.answer(
+    receipt,
+    answer,
+    unsent ? 'unsent' : lost ? 'drop' : 'sent',
+    mode === 'approve' ? compete : undefined,
+  )
+  const recorded = unsent
+    ? null
+    : await verifyBrowserApprovalLedger(path, answer, false)
+  if (lost) await revokeTab()
+  await progress.verifyDecision(target, recorded, lost)
+  const summary = recorded
+    ? readPresetSummary(path, threadId, turnId)
+    : undefined
+  if (recorded) assert.equal(summary?.text, browserPresetRootSummary)
+  await progress.verifyRoot(receipt, rejecting ? null : summary?.text, {
+    reopen: lost,
+  })
+  if (unsent) await verifyBrowserAdmissionLedger(path, receipt, clientRequestId)
+  else
+    assert.deepEqual(
+      await verifyBrowserApprovalLedger(path, answer, false),
+      recorded,
+    )
+  if (evidence) {
+    const afterApproval = await evidence()
+    assert.deepEqual(afterApproval.approvalResponses, [])
+    assert.equal(afterApproval.starts.length, 1)
+    assert.equal(afterApproval.grants.length, 1)
+  }
+  console.log(
+    `Signed sidebar approval PASS (${mode}): original target, ledger and release`,
+  )
+}
+
+function interruptedBrowserStart(mode: BrowserTurnCardMode) {
+  if (mode === 'drop-request') return 'request'
+  if (mode === 'dismiss-receipt') return 'dismiss'
+  return mode === 'drop-receipt' ? 'receipt' : false
+}
+
+async function revokeBrowserProbeTab(
+  evaluate: EvaluateExtension,
+  pageUrl: string,
+) {
+  const target = await evaluate('harnessSelectedSnapshotTab')
+  assert(typeof target === 'number')
+  const url = new URL('/replacement', pageUrl).href
+  await evaluate(
+    `chrome.tabs.update(${target}, {url: ${JSON.stringify(url)}}).then(() => true)`,
+  )
+  await waitFor(
+    async () =>
+      (await evaluate(
+        `chrome.tabs.get(${target}).then(tab=>tab.url===${JSON.stringify(url)} && tab.status==='complete')`,
+      )) === true || undefined,
+    8000,
+  )
 }
 
 /** 点击真实卡片，将原 Tab、页面状态和 SQLite 回执对在一起。 */
@@ -784,7 +987,168 @@ async function verifyBrowserTurnCard(
   pageUrl: string,
   path: string,
   mode: BrowserTurnCardMode,
+  openProgress: () => ReturnType<typeof startBrowserProgressProbe>,
+  {
+    sidebarAction,
+    releaseProposal,
+    publishedExpert,
+    discoveryProbe,
+  }: Pick<
+    SignedSnapshotGrantProbe,
+    'sidebarAction' | 'releaseProposal' | 'publishedExpert' | 'discoveryProbe'
+  >,
 ) {
+  const target = await evaluate('harnessSelectedSnapshotTab')
+  assert(typeof target === 'number')
+  function until(expression: string) {
+    return waitFor(
+      async () => (await evaluate(expression)) === true || undefined,
+      8_000,
+    )
+  }
+  async function openOther() {
+    const url = new URL('/replacement', pageUrl).href
+    const tab = await evaluate(
+      `chrome.tabs.create({url: ${JSON.stringify(url)}, active: false}).then(tab => tab.id)`,
+    )
+    assert(typeof tab === 'number' && tab !== target)
+    return tab
+  }
+  const revokeTab = () => revokeBrowserProbeTab(evaluate, pageUrl)
+  async function verifyBoundAdmission(
+    receipt: ReturnType<typeof TurnStartResultSchema.parse>,
+    original: BrowserCardEvidence['starts'][number],
+  ) {
+    assert.equal(receipt.threadId, original.threadId)
+    const admission = await verifyBrowserAdmissionLedger(
+      path,
+      receipt,
+      original.clientRequestId,
+    )
+    assert.equal(
+      admission.browserGrantFingerprint,
+      createHash('sha256')
+        .update('browseros-browser-grant:v1\n')
+        .update(original.grantId)
+        .digest('hex'),
+    )
+  }
+  const verifyFooter = async (action: 'submit' | 'cancel') => {
+    const progress = await openProgress()
+    const { receipt, original } = await progress.submit(
+      target,
+      await openOther(),
+      action === 'cancel' ? false : interruptedBrowserStart(mode),
+      publishedExpert,
+      discoveryProbe && { ...discoveryProbe, inspectPeer: evaluate },
+    )
+    if (!receipt) {
+      assert.equal(mode, 'drop-request')
+      await progress.verifyEmpty()
+      await progress.admission.recover(original, undefined)
+      await progress.admission.dismiss(target)
+      await progress.verifyEmpty()
+      using db = new Database(path, { readonly: true })
+      for (const table of [
+        'harness_turns',
+        'harness_delegations',
+        'harness_tool_invocations',
+      ])
+        assert.deepEqual(db.query(`SELECT count(*) AS n FROM ${table}`).get(), {
+          n: 0,
+        })
+      console.log(
+        'Signed Browser footer PASS (drop-request): empty receipt retained until explicit dismissal, zero turns or dispatches',
+      )
+      return
+    }
+    if (!releaseProposal) await verifyBoundAdmission(receipt, original)
+    if (action === 'cancel') {
+      assert(
+        mode === 'receipt' ||
+          mode === 'drop-request' ||
+          mode === 'drop-receipt',
+      )
+      await progress.verifyPending(receipt, false)
+      if (mode === 'receipt') await revokeTab()
+      await verifyBrowserSidebarInterrupt(
+        progress.inspect,
+        evaluate,
+        path,
+        receipt,
+        mode,
+      )
+      return
+    }
+    if (mode === 'dismiss-receipt') {
+      await progress.admission.dismiss(target)
+      await progress.verifyEmpty()
+      await verifyBoundAdmission(receipt, original)
+      console.log(
+        'Signed Browser footer dismissal PASS: no RPC, fresh selection required, original approval pending',
+      )
+      return
+    }
+    if (mode === 'drop-receipt') {
+      await progress.verifyEmpty()
+      await progress.admission.recover(original, receipt)
+      await verifyBoundAdmission(receipt, original)
+    }
+    const pending = await progress.verifyPending(
+      receipt,
+      mode === 'approve',
+      releaseProposal &&
+        (async () => {
+          releaseProposal()
+          await verifyBoundAdmission(receipt, original)
+        }),
+    )
+    if (mode === 'receipt') {
+      await revokeTab()
+      await progress.verifyStale()
+      await progress.verifyRoot(receipt, undefined)
+      await verifyBrowserAdmissionLedger(
+        path,
+        receipt,
+        original.clientRequestId,
+      )
+    } else {
+      await verifySidebarApproval(
+        progress,
+        path,
+        mode,
+        receipt,
+        pending,
+        original.clientRequestId,
+        revokeTab,
+      )
+    }
+    console.log(
+      `Signed Browser footer PASS (${mode}): selected background Tab, one admission, original grant`,
+    )
+    return
+  }
+
+  if (sidebarAction === 'submit' || sidebarAction === 'cancel') {
+    await verifyFooter(sidebarAction)
+    if (publishedExpert) {
+      using db = new Database(path, { readonly: true })
+      assert.deepEqual(
+        db
+          .query(`
+        SELECT json_extract(admission_json, '$.configuration.driver.experts')
+        FROM harness_admissions`)
+          .values(),
+        mode === 'approve' ? [[null], [null]] : [[null]],
+      )
+      assert.deepEqual(
+        db.query('SELECT count(*) AS n FROM harness_expert_tasks').get(),
+        { n: 0 },
+      )
+    }
+    return
+  }
+  assert(mode !== 'drop-request')
   const bundle = await Bun.build({
     entrypoints: [
       join(
@@ -795,22 +1159,20 @@ async function verifyBrowserTurnCard(
     format: 'iife',
     target: 'browser',
   })
-  assert(bundle.success && bundle.outputs[0])
-  await evaluate(`${await bundle.outputs[0].text()}\n;void 0`)
+  const script = bundle.outputs.find((item) => item.kind === 'entry-point')
+  const styles = bundle.outputs.find((item) => item.path.endsWith('.css'))
+  assert(bundle.success && script && styles)
+  await evaluate(`(() => {
+    const style = document.createElement('style')
+    style.textContent = ${JSON.stringify(await styles.text())}
+    document.head.append(style)
+  })();\n${await script.text()}\n;void 0`)
   const root = "document.getElementById('harness-browser-card-probe')"
   const field = `${root}.querySelector('select')`
   const submit = `Array.from(${root}.querySelectorAll('button'))
     .find(button => button.textContent === '授权并提交网页摘要')`
   const readApproval = `Array.from(${root}.querySelectorAll('button'))
     .find(button => button.textContent === '查看任务状态')`
-  const target = await evaluate('harnessSelectedSnapshotTab')
-  assert(typeof target === 'number')
-  function until(expression: string) {
-    return waitFor(
-      async () => (await evaluate(expression)) === true || undefined,
-      8_000,
-    )
-  }
   async function readStatus(expected: string, reads: number) {
     await until(`(${readApproval})?.disabled === false`)
     await evaluate(
@@ -831,14 +1193,6 @@ async function verifyBrowserTurnCard(
     })()`)
     await until(`${submit}?.disabled === false`)
   }
-  async function openOther() {
-    const url = new URL('/replacement', pageUrl).href
-    const tab = await evaluate(
-      `chrome.tabs.create({url: ${JSON.stringify(url)}, active: false}).then(tab => tab.id)`,
-    )
-    assert(typeof tab === 'number' && tab !== target)
-    return tab
-  }
   function evidence() {
     return evaluate(
       'harnessBrowserCard.evidence()',
@@ -852,6 +1206,7 @@ async function verifyBrowserTurnCard(
   assert.deepEqual(await evidence(), {
     grants: [],
     starts: [],
+    admissionReads: [],
     receipts: [],
     createdThreads: 0,
     approvalReads: [],
@@ -894,8 +1249,9 @@ async function verifyBrowserTurnCard(
     ),
     true,
   )
-  if (mode === 'drop-receipt')
-    await evaluate('harnessBrowserCard.dropNextReceipt()')
+  const progress = await openProgress()
+  const missingReceipt = mode === 'drop-receipt' || mode === 'dismiss-receipt'
+  if (missingReceipt) await evaluate('harnessBrowserCard.dropNextReceipt()')
   await evaluate(
     `(() => {
     const button = ${submit};
@@ -907,7 +1263,7 @@ async function verifyBrowserTurnCard(
   )
   await until(
     `${root}.querySelector('[role="status"]')?.textContent.includes(${JSON.stringify(
-      mode === 'drop-receipt' ? '接纳未确认' : '已接纳',
+      missingReceipt ? '接纳未确认' : '已接纳',
     )})`,
   )
   const { grants, starts, receipts, createdThreads } = await evidence()
@@ -921,19 +1277,28 @@ async function verifyBrowserTurnCard(
   const original = starts[0]
   assert(original && original.grantId === grants.at(-1)?.grantId)
   const receipt = TurnStartResultSchema.parse(receipts[0])
-  assert.equal(receipt.threadId, original.threadId)
-  const admission = await verifyBrowserAdmissionLedger(
-    path,
-    receipt,
-    original.clientRequestId,
-  )
-  assert.equal(
-    admission.browserGrantFingerprint,
-    createHash('sha256')
-      .update('browseros-browser-grant:v1\n')
-      .update(original.grantId)
-      .digest('hex'),
-  )
+  await verifyBoundAdmission(receipt, original)
+  if (mode === 'dismiss-receipt') {
+    const before = await evidence()
+    const release = await progress.admission.holdForPeerDismissal()
+    await verifyBrowserAdmissionDismissal(evaluate, root, target)
+    await release()
+    await evaluate('harnessBrowserCard.unmount(); harnessBrowserCard.mount()')
+    await until(
+      `${field}?.value === '' && !${field}.disabled && ${submit}?.disabled`,
+    )
+    assert.equal(
+      await evaluate(`${root}.textContent.includes('核对原回执')`),
+      false,
+    )
+    assert.deepEqual(await evidence(), before)
+    await progress.verifyEmpty()
+    await verifyBoundAdmission(receipt, original)
+    console.log(
+      'Signed Browser card dismissal PASS: peer read released, no stale publication or second start, original approval pending',
+    )
+    return
+  }
   if (mode !== 'drop-receipt') {
     assert.equal(
       await evaluate(`${root}.querySelector('code')?.textContent`),
@@ -950,17 +1315,32 @@ async function verifyBrowserTurnCard(
     assert.equal(initial.snapshot.turn.status, 'running')
     assert.equal(initial.snapshot.turn.acceptedSeq, receipt.acceptedSeq)
     assert.equal(initial.snapshot.turn.turnId, receipt.turnId)
-    const revokeTab = async () => {
-      const url = new URL('/replacement', pageUrl).href
-      await evaluate(
-        `chrome.tabs.update(${target}, {url: ${JSON.stringify(url)}}).then(() => true)`,
-      )
-      await until(
-        `chrome.tabs.get(${target}).then(tab => tab.url === ${JSON.stringify(url)} && tab.status === 'complete')`,
+    await progress.verifyPending(receipt, mode === 'approve')
+    if (sidebarAction === 'approval') {
+      assert(initial.pendingApproval)
+      return verifySidebarApproval(
+        progress,
+        path,
+        mode,
+        receipt,
+        initial.pendingApproval,
+        original.clientRequestId,
+        revokeTab,
+        async () => {
+          // 侧栏答复已到 Host，回执暂扣。设置页的反向选择只能得到待核对提示。
+          await evaluate(
+            `Array.from(${root}.querySelectorAll('button')).find(b => b.textContent==='拒绝').click()`,
+          )
+          await until(`${root}.textContent.includes('审批结果未确认')`)
+          assert.deepEqual((await evidence()).approvalResponses, [])
+        },
+        evidence,
       )
     }
     if (mode !== 'receipt') {
-      await verifyBrowserApprovalCard(
+      if (mode === 'approve' || mode === 'reject' || mode === 'snapshot-limit')
+        await progress.follow()
+      const summary = await verifyBrowserApprovalCard(
         evaluate,
         until,
         root,
@@ -968,10 +1348,15 @@ async function verifyBrowserTurnCard(
         { mode, revokeTab, readStatus },
         evidence,
       )
+      assert.equal(summary === undefined, mode === 'approval-without-decision')
+      await progress.verifyRoot(receipt, summary, {
+        remount: mode === 'approve',
+        snapshotFailed: mode === 'snapshot-limit',
+      })
       const afterApproval = await evidence()
       assert.deepEqual(
         afterApproval.approvalReads,
-        Array.from({ length: mode === 'approve' ? 4 : 2 }, () => ({
+        Array.from({ length: mode === 'approve' ? 5 : 3 }, () => ({
           threadId: receipt.threadId,
           turnId: receipt.turnId,
         })),
@@ -983,6 +1368,8 @@ async function verifyBrowserTurnCard(
     }
     await revokeTab()
     await readStatus('当前没有待审批的浏览器委派。', 2)
+    await progress.verifyStale()
+    await progress.verifyRoot(receipt, undefined)
     assert.equal(
       await evaluate(`${root}.querySelector('code')?.textContent`),
       receipt.turnId,
@@ -1016,6 +1403,39 @@ async function verifyBrowserTurnCard(
     assert.equal((await evidence()).starts.length, 1)
     assert.equal(await evaluate(`(${readApproval}) === undefined`), true)
     assert.deepEqual((await evidence()).approvalReads, [])
+    await progress.verifyEmpty()
+    await progress.admission.open()
+    // 原设置页卸载重挂。只由用户点击签名核对，另一页面的候选随发布清除。
+    await evaluate('harnessBrowserCard.unmount(); harnessBrowserCard.mount()')
+    const check = `Array.from(${root}.querySelectorAll('button')).find(b => b.textContent === '核对原回执')`
+    await until(`(${check})?.disabled === false`)
+    assert.deepEqual((await evidence()).admissionReads, [])
+    await evaluate(`(() => { const b = ${check}; b.click(); b.click() })()`)
+    await until(
+      `${root}.querySelector('code')?.textContent === '${receipt.turnId}' && ${root}.textContent.includes('确认本次 Browser 委派')`,
+    )
+    await progress.admission.cleared()
+    await progress.verifyPending(receipt, false)
+    await progress.unmount()
+    const after = await evidence()
+    assert.deepEqual(after.admissionReads, [
+      {
+        threadId: original.threadId,
+        clientRequestId: original.clientRequestId,
+        browserGrantFingerprint: createHash('sha256')
+          .update('browseros-browser-grant:v1\n')
+          .update(original.grantId)
+          .digest('hex'),
+        input: [{ type: 'text', text: '请根据当前页面的快照总结内容' }],
+      },
+    ])
+    assert.deepEqual(after.approvalReads, [
+      { threadId: receipt.threadId, turnId: receipt.turnId },
+    ])
+    assert.deepEqual(after.starts, starts)
+    assert.deepEqual(after.grants, grants)
+    assert.equal(after.createdThreads, 1)
+    await verifyBoundAdmission(receipt, original)
   }
   console.log(
     `Signed Browser Turn card PASS (${mode}): selected Tab, one admission, approval pending`,
@@ -1747,6 +2167,7 @@ async function readStartupProfileGrants(
 }
 
 type ExtensionPage = { id: string; socket: WebSocket }
+type ExtensionTarget = { id: string; webSocketDebuggerUrl: string }
 
 /** 签名页探针同时用于已就绪 Host 和启动失败的 Chromium。 */
 async function createExtensionProbe(profile: string, extensionId: string) {
@@ -1759,10 +2180,10 @@ async function createExtensionProbe(profile: string, extensionId: string) {
       method: 'PUT',
     })
     assert(response.ok)
-    const target = (await response.json()) as {
-      id: string
-      webSocketDebuggerUrl: string
-    }
+    return attach((await response.json()) as ExtensionTarget)
+  }
+
+  async function attach(target: ExtensionTarget) {
     assert(target.id && target.webSocketDebuggerUrl)
     const socket = new WebSocket(target.webSocketDebuggerUrl)
     try {
@@ -1880,14 +2301,94 @@ async function createExtensionProbe(profile: string, extensionId: string) {
       10_000,
     )
   }
+  async function openSidebar(owner: ExtensionPage, newWindow = false) {
+    const url = await evaluate(
+      owner,
+      `(async () => {
+        const { id: tabId } = ${newWindow}
+          ? (await chrome.windows.create({ url: 'about:blank', focused: false })).tabs[0]
+          : await chrome.tabs.getCurrent()
+        await chrome.tabs.update(tabId, { active: true })
+        const path = chrome.runtime.getManifest().side_panel.default_path + '?tabId=' + tabId
+        await chrome.sidePanel.setOptions({ tabId, path, enabled: true })
+        await chrome.sidePanel.browserosToggle({ tabId, open: true })
+        if (!await chrome.sidePanel.browserosIsOpen({ tabId })) throw new Error('Sidebar did not open')
+        return chrome.runtime.getURL(path)
+      })()`,
+      5000,
+      true,
+    )
+    assert(
+      typeof url === 'string' &&
+        url.startsWith(`chrome-extension://${extensionId}/`),
+    )
+    const target = await waitFor(async () => {
+      const targets = (await (
+        await fetch(`${devTools}/json/list`)
+      ).json()) as (ExtensionTarget & { url: string })[]
+      return targets.find((candidate) => candidate.url.split('#')[0] === url)
+    }, 10_000)
+    const panel = await attach(target)
+    await waitForExtension(panel)
+    await waitFor(
+      async () =>
+        (await evaluate(
+          panel,
+          "document.readyState === 'complete' && !document.hidden",
+        )) === true || undefined,
+      5000,
+    )
+    return panel
+  }
   return {
     openPage,
+    openSidebar,
     closePage,
     evaluate,
     waitForExtension,
     close() {
       for (const target of pages) target.socket.close()
     },
+  }
+}
+
+/** 仅对一次性验收 Profile 设置下载目录。文件必须由真实 Chromium 下载管理器写入。 */
+async function configureDownloads(
+  profile: string,
+  path: string,
+  mode: ProductThreads['inspection'],
+) {
+  if (mode !== 'artifact-download') return
+  const downloadPath = join(dirname(path), 'signed-downloads')
+  await mkdir(downloadPath)
+  const socket = await openBrowserDevToolsSocket(profile)
+  try {
+    const result = await createDevToolsRequest(socket)(
+      'Browser.setDownloadBehavior',
+      { behavior: 'allow', downloadPath, eventsEnabled: true },
+    )
+    assert(!result.error && result.result)
+    socket.addEventListener('message', (event) => {
+      const update = JSON.parse(String(event.data))
+      if (
+        update.method === 'Browser.downloadProgress' &&
+        update.params.state !== 'inProgress'
+      )
+        console.log(
+          'Chromium download manager',
+          update.params.state,
+          update.params.receivedBytes,
+        )
+    })
+    // Browser 域在 CDP 会话结束时会恢复用户下载目录，持有至文件验收结束。
+    return {
+      [Symbol.dispose]() {
+        socket.close()
+      },
+    }
+  } catch (error) {
+    socket.close()
+    throw error
   }
 }
 
@@ -1903,7 +2404,9 @@ async function verifyExtensionClient(
   startup?: {
     principal: { profileId: string; subjectId: string }
     previous?: StartupProfileGrants
+    directory: StartupExpertMode
   },
+  expertTurn?: ExpertTurnProbe,
 ) {
   const probe = await createExtensionProbe(profile, extensionId)
   const { openPage, closePage } = probe
@@ -1986,21 +2489,23 @@ async function verifyExtensionClient(
     )
     assert.deepEqual(evidence.firstPing, { status: 'ok', hostEpoch })
     assert.deepEqual(evidence.secondPing, { status: 'ok', hostEpoch })
-    if (threads) {
-      assert.equal(evidence.initial.serverInfo.name, 'browseros-harness-native')
-      assert.deepEqual(evidence.initial.capabilities.drivers, [])
-      assert.deepEqual(evidence.product, {
-        ids: [threads.selectedId],
-        nextCursor: null,
-        id: threads.selectedId,
-        title: threads.title,
-        foreign: HARNESS_ERROR_CODES.STALE_RESOURCE,
-        foreignAdmission: HARNESS_ERROR_CODES.STALE_RESOURCE,
-        unrelatedAdmission: HARNESS_ERROR_CODES.STALE_RESOURCE,
-        write: HARNESS_ERROR_CODES.PERMISSION_DENIED,
-      })
+    async function verifyDirectoryWindows(directory: ProductThreads) {
+      const panel = await probe.openSidebar(opened)
+      // 两个窗口各有一个真实侧栏，不能共用标签页的 sessionStorage。
+      const peer = await probe.openSidebar(opened, true)
+      assert.notEqual(panel.id, peer.id)
+      const verifyDirectory = directory.directoryWatch
+        ? verifyThreadListWatch
+        : verifySignedThreadHistory
+      await verifyDirectory(
+        (script) => evaluate(script, 5000, false, panel),
+        (script) => evaluate(script, 5000, false, peer),
+        sqlitePath,
+        directory.selectedId,
+        directory.transcript,
+      )
     }
-    if (grantProbe?.submitBrowserTurn) {
+    async function verifySubmittedTurn(grantProbe: SignedSnapshotGrantProbe) {
       const run = (await evaluate(
         'harnessSubmitBrowserTurnProbe(harnessSelectedSnapshotTab)',
         20_000,
@@ -2008,6 +2513,44 @@ async function verifyExtensionClient(
       )) as { receipt: unknown; repeated: unknown; clientRequestId: string }
       const receipt = TurnStartResultSchema.parse(run.receipt)
       assert.deepEqual(run.repeated, receipt)
+      if (grantProbe.releaseProposal) {
+        const left = await probe.openSidebar(opened)
+        const right = await probe.openSidebar(opened, true)
+        assert.notEqual(left.id, right.id)
+        if (typeof grantProbe.submitBrowserTurn === 'string') {
+          await verifySignedThreadTurn(
+            (script) => evaluate(script, 5000, false, left),
+            (script) => evaluate(script, 5000, false, right),
+            receipt,
+            sqlitePath,
+            grantProbe.releaseProposal,
+            grantProbe.submitBrowserTurn,
+            () =>
+              verifyBrowserAdmissionLedger(
+                sqlitePath,
+                receipt,
+                run.clientRequestId,
+              ),
+            () =>
+              evaluate(
+                `harnessInterruptBrowserTurnProbe(${JSON.stringify(receipt)})`,
+                10000,
+              ),
+            {
+              revoke: () => revokeBrowserProbeTab(evaluate, grantProbe.pageUrl),
+              verify: (answer) =>
+                verifyBrowserApprovalLedger(sqlitePath, answer, false),
+            },
+          )
+          return
+        }
+        await verifyLiveThreadHistory(
+          (script) => evaluate(script, 5000, false, left),
+          (script) => evaluate(script, 5000, false, right),
+          receipt.threadId,
+          grantProbe.releaseProposal,
+        )
+      }
       await verifyBrowserAdmissionLedger(
         sqlitePath,
         receipt,
@@ -2017,19 +2560,164 @@ async function verifyExtensionClient(
         'Signed Browser Turn PASS: original receipt confirmed in SQLite, approval pending',
       )
     }
-    if (grantProbe?.browserTurnCard)
-      await verifyBrowserTurnCard(
-        evaluate,
-        grantProbe.pageUrl,
-        sqlitePath,
-        grantProbe.browserTurnCard,
-      )
-    if (!threads && !workspace) {
+    function assertSelectedProfileRead(threads: ProductThreads) {
+      assert.equal(evidence.initial.serverInfo.name, 'browseros-harness-native')
+      assert.deepEqual(evidence.initial.capabilities.drivers, [])
+      assert.deepEqual(evidence.product, {
+        ...(threads.directory && {
+          visibility: {
+            search: HARNESS_ERROR_CODES.PERMISSION_DENIED,
+            internal: HARNESS_ERROR_CODES.PERMISSION_DENIED,
+            child: HARNESS_ERROR_CODES.STALE_RESOURCE,
+            query: HARNESS_ERROR_CODES.STALE_RESOURCE,
+            control: HARNESS_ERROR_CODES.STALE_RESOURCE,
+            history: HARNESS_ERROR_CODES.PERMISSION_DENIED,
+            hiddenHistory: Array(4).fill(HARNESS_ERROR_CODES.STALE_RESOURCE),
+            hiddenWatch: Array(4).fill(HARNESS_ERROR_CODES.STALE_RESOURCE),
+            futureWatch: HARNESS_ERROR_CODES.STALE_RESOURCE,
+            future: HARNESS_ERROR_CODES.STALE_RESOURCE,
+            events: HARNESS_ERROR_CODES.PERMISSION_DENIED,
+            resume: HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED,
+          },
+        }),
+        ids: threads.directory
+          ? [
+              ...Array.from(
+                { length: 17 },
+                (_, index) => `root-${String(index + 1).padStart(2, '0')}`,
+              ),
+              threads.selectedId,
+            ]
+          : threads.agentThreadId
+            ? [threads.agentThreadId, threads.selectedId]
+            : [threads.selectedId],
+        nextCursor: null,
+        id: threads.selectedId,
+        title: threads.title,
+        foreign: HARNESS_ERROR_CODES.STALE_RESOURCE,
+        foreignAdmission: HARNESS_ERROR_CODES.STALE_RESOURCE,
+        unrelatedAdmission: HARNESS_ERROR_CODES.STALE_RESOURCE,
+        write: HARNESS_ERROR_CODES.PERMISSION_DENIED,
+      })
+    }
+    // 签名入口共用本次握手身份。仅 Profile 探针到此结束，其余继续工作区验收。
+    async function verifySignedClientRoutes() {
+      if (threads) assertSelectedProfileRead(threads)
+      if (threads?.outline) {
+        assert(grantProbe)
+        const panel = await probe.openSidebar(opened)
+        const peer = await probe.openSidebar(opened, true)
+        assert.notEqual(panel.id, peer.id)
+        const target = await evaluate('harnessSelectedSnapshotTab')
+        assert(typeof target === 'number')
+        await verifySignedBrowserPlugin(
+          (script, gesture) => evaluate(script, 5000, gesture, panel),
+          (script) => evaluate(script, 5000, false, peer),
+          sqlitePath,
+          target,
+          () => revokeBrowserProbeTab(evaluate, grantProbe.pageUrl),
+          threads.outline,
+          (script) => evaluate(script, 5000, false, opened),
+        )
+        return { port: evidence.port }
+      }
+      if (threads?.surface) {
+        const panel = await probe.openSidebar(opened)
+        const peer = await probe.openSidebar(opened, true)
+        assert.notEqual(panel.id, peer.id)
+        using _downloads = await configureDownloads(
+          profile,
+          sqlitePath,
+          threads.inspection,
+        )
+        const run = signedSurface(threads.surface)
+        await run(
+          (script) => evaluate(script, 5000, false, panel),
+          (script) => evaluate(script, 5000, false, peer),
+          sqlitePath,
+        )
+        return { port: evidence.port }
+      }
+      if (threads?.directory) {
+        await verifyDirectoryWindows(threads)
+        return { port: evidence.port }
+      }
+      if (expertTurn) {
+        const panel = await probe.openSidebar(opened)
+        if (expertTurn.threadHistory) {
+          const peer = await probe.openSidebar(opened, true)
+          assert.notEqual(panel.id, peer.id)
+          await verifySignedThreadExpert(
+            (script) => evaluate(script, 5000, false, panel),
+            (script) => evaluate(script, 5000, false, peer),
+            (script) => evaluate(script, 14000),
+            sqlitePath,
+            expertTurn,
+          )
+          return { port: evidence.port }
+        }
+        await verifySignedExpertTurn(
+          (script) => evaluate(script, 5000, false, panel),
+          evaluate,
+          sqlitePath,
+          expertTurn,
+        )
+        return { port: evidence.port }
+      }
+      if (grantProbe?.submitBrowserTurn) await verifySubmittedTurn(grantProbe)
+      if (grantProbe?.browserTurnCard)
+        await verifyBrowserTurnCard(
+          evaluate,
+          grantProbe.pageUrl,
+          sqlitePath,
+          grantProbe.browserTurnCard,
+          async () => {
+            const panel = await probe.openSidebar(opened)
+            const { profileId, subjectId } = evidence.initial.session
+            return startBrowserProgressProbe(
+              (script, userGesture) =>
+                evaluate(script, 5000, userGesture, panel),
+              { hostEpoch, profileId, subjectId },
+            )
+          },
+          grantProbe,
+        )
+      if (workspace?.mode.startsWith('seeded-thread-')) {
+        const left = await probe.openSidebar(opened)
+        const right = await probe.openSidebar(opened, true)
+        assert.notEqual(left.id, right.id)
+        const turnId = await verifyThreadWorkspace(
+          (script) =>
+            evaluate(
+              script,
+              5000,
+              script.startsWith('harnessWorkspaceCardDropNativeRevokeReceipt('),
+              left,
+            ),
+          (script) => evaluate(script, 5000, false, right),
+          async () =>
+            evaluate(
+              `submitWorkspaceHistoryFixture(${JSON.stringify(workspace.filename)})`,
+              6000,
+            ),
+          workspace,
+          sqlitePath,
+        )
+        return { port: evidence.port, workspaceTurnIds: [turnId] }
+      }
+      if (threads || workspace) return
       if (startup?.previous) {
         await verifyPreviousProfileGrants(
           evaluate,
           evidence.port,
           startup.previous,
+        )
+      }
+      if (startup && !grantProbe) {
+        const panel = await probe.openSidebar(opened)
+        await verifyStartupProfileDirectory(
+          (script) => evaluate(script, 5000, false, panel),
+          startup.directory,
         )
       }
       if (startup && grantProbe) {
@@ -2041,6 +2729,8 @@ async function verifyExtensionClient(
       }
       return { port: evidence.port }
     }
+    const profileResult = await verifySignedClientRoutes()
+    if (profileResult) return profileResult
 
     if (workspace?.mode === 'seeded-subscription-budget') {
       assert(threads)
@@ -2229,18 +2919,40 @@ async function verifyExtensionClient(
     }
 
     const { filename, root: workspaceRoot, contents } = workspace
-    if (workspace.mode === 'picker')
+    if (
+      workspace.mode === 'sidebar-picker' ||
+      workspace.mode.startsWith('seeded-sidebar-submit')
+    ) {
+      const panel = await probe.openSidebar(opened)
+      const { profileId, subjectId } = evidence.initial.session
+      const receipt = await verifyWorkspaceSidebarSubmission(
+        (script, gesture) => evaluate(script, 5000, gesture, panel),
+        workspace,
+        { hostEpoch, profileId, subjectId },
+        () => evaluate('globalThis.harnessReadWorkspaceGrantProbe()', 20_000),
+      )
+      using db = new Database(sqlitePath, { readonly: true })
+      assert.deepEqual(
+        db.query('SELECT thread_id, turn_id, status FROM harness_turns').all(),
+        [
+          {
+            thread_id: receipt.threadId,
+            turn_id: receipt.turnId,
+            status: 'completed',
+          },
+        ],
+      )
+      return { port: evidence.port, workspaceTurnIds: [receipt.turnId] }
+    }
+    async function getWorkspaceId(mode: WorkspaceFixture['mode']) {
+      if (mode !== 'picker')
+        return evaluate('globalThis.harnessReadWorkspaceGrantProbe()', 20_000)
       console.log(
         `Select the test directory in the Chromium picker: ${workspaceRoot}`,
       )
-    const workspaceId =
-      workspace.mode !== 'picker'
-        ? await evaluate('globalThis.harnessReadWorkspaceGrantProbe()', 20_000)
-        : await evaluate(
-            'globalThis.harnessChooseWorkspaceProbe()',
-            180_000,
-            true,
-          )
+      return evaluate('globalThis.harnessChooseWorkspaceProbe()', 180_000, true)
+    }
+    const workspaceId = await getWorkspaceId(workspace.mode)
     assert(typeof workspaceId === 'string')
 
     function fillPath(page = opened) {
@@ -3139,9 +3851,203 @@ async function verifyExtensionClient(
       return { port: evidence.port, workspaceTurnIds: [turnId] }
     }
 
-    async function verifyRestoredTurnEvents(entry: RestoredTurnEntry) {
+    async function submitRunningWorkspaceRead() {
+      const method = 'workspace/read/start'
+      await holdNextResponse(method, opened)
+      await fillPath()
+      await clickCard('提交读取')
+      await waitForHeldResponse(method, opened)
+      const receipt = TurnStartResultSchema.parse(
+        await evaluate(
+          `globalThis.harnessWorkspaceCardHeldResult('${method}')`,
+        ),
+      )
+      await releaseResponse(method, opened)
+      await waitForCardText(`读取中 · Turn ${receipt.turnId}`)
+      return receipt
+    }
+
+    function waitForSubscription(previousId?: string, target = opened) {
+      return waitFor(async () => {
+        const result = ThreadSubscribeResultSchema.safeParse(
+          await evaluate(
+            'globalThis.harnessWorkspaceCardEvidence.threadSubscription',
+            1500,
+            false,
+            target,
+          ),
+        )
+        if (result.success && result.data.subscriptionId !== previousId)
+          return result.data
+      }, 10_000)
+    }
+
+    const verifySidebarProgress = async () => {
       const gate = join(dirname(workspaceRoot), 'workspace-dispatch.gate')
-      const startMethod = 'workspace/read/start'
+      const panel = await probe.openSidebar(opened)
+      const inspect = (script: string) => evaluate(script, 5000, false, panel)
+      const root = "document.querySelector('#harness-sidebar-progress-probe')"
+      const text = (label: string) =>
+        waitFor(
+          async () =>
+            (await inspect(
+              `(${root}?.querySelector('.workspace-task-progress')?.textContent ?? '') === ${JSON.stringify(label)}
+                && (${root}?.querySelector('.workspace-task-interrupt button')?.textContent ?? '') === ${JSON.stringify(label === running ? '取消本次读取' : '')}`,
+            )) === true || undefined,
+          6000,
+        )
+      const click = (label: string) =>
+        inspect(
+          `Array.from(${root}.querySelectorAll('button')).find(button =>
+          button.textContent === ${JSON.stringify(label)}).click()`,
+        )
+      const released = () =>
+        waitFor(
+          async () =>
+            (await inspect('globalThis.harnessWorkspaceSocketCount()')) === 0 ||
+            undefined,
+          5000,
+        )
+      const entry = restoredTurnLabels.sidebar
+      const running = '工作区读取 · 读取中收起'
+      const completed = '工作区读取 · 已完成查看结果收起'
+      try {
+        await mountSignedProgress(inspect)
+        await text('')
+        const receipt = await submitRunningWorkspaceRead()
+        const { threadId, turnId, acceptedSeq } = receipt
+        await text(entry)
+        assert.deepEqual(
+          await inspect('globalThis.harnessWorkspaceCardCalls'),
+          [],
+        )
+        const read = { method: 'turn/read', params: { threadId, turnId } }
+        const subscribe = (afterSeq: number) => ({
+          method: 'thread/subscribe',
+          params: { threadId, afterSeq },
+        })
+        const unsubscribe = (subscriptionId: string) => ({
+          method: 'thread/unsubscribe',
+          params: { threadId, subscriptionId },
+        })
+        await holdNextResponse(read.method, panel)
+        await click(entry)
+        await waitForHeldResponse(read.method, panel, 5000)
+        await text('工作区读取 · 查询中收起')
+        const start = TurnReadResultSchema.parse(
+          await inspect(
+            "globalThis.harnessWorkspaceCardHeldResult('turn/read')",
+          ),
+        )
+        assert.equal(start.turn.threadId, threadId)
+        assert.equal(start.turn.turnId, turnId)
+        assert.equal(start.turn.acceptedSeq, acceptedSeq)
+        assert.equal(start.turn.status, 'running')
+        assert(start.throughSeq > acceptedSeq)
+        await releaseResponse(read.method, panel)
+        await text(running)
+        let current = await waitForSubscription(undefined, panel)
+        const { profileId, subjectId } = evidence.initial.session
+        const saved = { hostEpoch, profileId, subjectId, workspaceId, receipt }
+        const revoke = async () => {
+          // 设置页不转发撤权回执，侧栏只能依靠 Host 和原连接。
+          await evaluate(
+            `globalThis.harnessWorkspaceCardDropNativeRevokeReceipt(${JSON.stringify(workspaceId)})`,
+            20_000,
+            true,
+          )
+          await waitForCardText('当前没有工作区授权')
+        }
+        if (workspace.mode.startsWith('seeded-sidebar-cancel')) {
+          await verifyWorkspaceShellInterrupt(
+            inspect,
+            evaluate,
+            workspace.mode,
+            saved,
+            workspace.contents,
+            () => rm(gate),
+            revoke,
+          )
+          return { port: evidence.port, workspaceTurnIds: [turnId] }
+        }
+        for (const detach of [
+          () => click('收起'),
+          () => inspect('globalThis.changeHarnessConversation()'),
+        ]) {
+          assert.equal(current.afterSeq, start.throughSeq)
+          await detach()
+          await text(entry)
+          await released()
+          assert.deepEqual(await calls(panel), [
+            read,
+            subscribe(start.throughSeq),
+            unsubscribe(current.subscriptionId),
+          ])
+          assert.equal(await grantWatches(panel), 0)
+          await clearCalls(panel)
+          await click(entry)
+          await text(running)
+          current = await waitForSubscription(current.subscriptionId, panel)
+        }
+        await inspect('globalThis.harnessWorkspaceCardDisconnect()')
+        await text('工作区读取 · 连接已断开重新连接收起')
+        assert.deepEqual(await calls(panel), [
+          read,
+          subscribe(current.afterSeq),
+        ])
+        await clearCalls(panel)
+        await inspect('globalThis.harnessWorkspaceCardHoldThreadEvents()')
+        await click('重新连接')
+        await text(running)
+        const active = await waitForSubscription(current.subscriptionId, panel)
+        assert.equal(active.afterSeq, start.throughSeq)
+        await rm(gate)
+        await waitForCardText(`已完成 · Turn ${turnId}`)
+        // 暂扣真实通知超过轮询间隔，观察中的视图不能提前推断终态。
+        await Bun.sleep(900)
+        await text(running)
+        assert.deepEqual(await calls(panel), [read, subscribe(active.afterSeq)])
+        await inspect('globalThis.harnessWorkspaceCardReleaseThreadEvents()')
+        await text(completed)
+        await released()
+        assert.deepEqual(await calls(panel), [
+          read,
+          subscribe(active.afterSeq),
+          read,
+          unsubscribe(active.subscriptionId),
+        ])
+        assert.equal(await grantWatches(panel), 0)
+        await clearCalls(panel)
+        await click('收起')
+        await text(entry)
+        await click(entry)
+        await text(completed)
+        await released()
+        assert.deepEqual(await calls(panel), [read])
+        assert.equal(await grantWatches(panel), 0)
+        await clearCalls(panel)
+        await writeFile(join(workspaceRoot, filename), 'Later file revision')
+        await verifyWorkspacePreview(
+          inspect,
+          saved,
+          contents,
+          revoke,
+          workspace.mode === 'seeded-sidebar-preview-pending',
+        )
+        await inspect('globalThis.unmountHarnessProgress()')
+        await text('')
+        console.log(
+          'Signed native sidebar progress PASS: explicit read, collapse, conversation change, reconnect, exact event refresh and terminal release',
+        )
+        return { port: evidence.port, workspaceTurnIds: [turnId] }
+      } finally {
+        await rm(gate, { force: true })
+      }
+    }
+
+    async function verifyRestoredTurnEvents(entry: RestoredTurnEntry) {
+      if (entry === 'sidebar') return verifySidebarProgress()
+      const gate = join(dirname(workspaceRoot), 'workspace-dispatch.gate')
       const readMethod = 'turn/read'
       const subscribeMethod = 'thread/subscribe'
       const unsubscribeMethod = 'thread/unsubscribe'
@@ -3165,17 +4071,7 @@ async function verifyExtensionClient(
           assert.equal(receipt.threadId, original.threadId)
           return { receipt, original }
         }
-        await holdNextResponse(startMethod, opened)
-        await fillPath()
-        await clickCard('提交读取')
-        await waitForHeldResponse(startMethod, opened)
-        const receipt = TurnStartResultSchema.parse(
-          await evaluate(
-            `globalThis.harnessWorkspaceCardHeldResult('${startMethod}')`,
-          ),
-        )
-        await releaseResponse(startMethod, opened)
-        await waitForCardText(`读取中 · Turn ${receipt.turnId}`)
+        const receipt = await submitRunningWorkspaceRead()
         if (checksInterrupt) {
           await dropWorkspaceInterrupt()
           const firstPageCalls = (await calls()) as { method: string }[]
@@ -3190,18 +4086,6 @@ async function verifyExtensionClient(
           )
         }
         return { receipt }
-      }
-
-      function waitForSubscription(previousId?: string) {
-        return waitFor(async () => {
-          const result = ThreadSubscribeResultSchema.safeParse(
-            await evaluate(
-              'globalThis.harnessWorkspaceCardEvidence.threadSubscription',
-            ),
-          )
-          if (result.success && result.data.subscriptionId !== previousId)
-            return result.data
-        }, 10_000)
       }
 
       async function prepareRecovery() {
@@ -3381,13 +4265,17 @@ async function verifyExtensionClient(
       const unsent = await interruptedSubmit('request')
       assert.notEqual(accepted.threadId, unsent.threadId)
       await reopenCard()
-      const peer = await openSiblingCard()
+      // Native Host 同时允许两条签名连接，分别由设置页和侧栏持有。
       const dismissButtons = `document.querySelectorAll('${cardId} button[aria-label$="条待核对记录"]')`
-      function waitForRows(count: number, page = opened) {
+      function waitForRows(count: number) {
         return waitFor(
           async () =>
-            (await evaluate(`${dismissButtons}.length`, 1500, false, page)) ===
-              count || undefined,
+            (await evaluate(
+              `${dismissButtons}.length`,
+              1500,
+              false,
+              opened,
+            )) === count || undefined,
           10_000,
         )
       }
@@ -3405,13 +4293,47 @@ async function verifyExtensionClient(
         [unsent, accepted],
       )
       await waitForRows(2)
-      await waitForRows(2, peer)
+
+      const panel = await probe.openSidebar(opened)
+      const inspect = (script: string) => evaluate(script, 5000, false, panel)
+      await mountSignedProgress(inspect)
+      const row =
+        "document.querySelector('#harness-sidebar-progress-probe .workspace-read-submit')"
+      const field = `${row}?.querySelector('.workspace-read-input input')`
+      const untilPanel = (script: string) =>
+        waitFor(
+          async () => (await inspect(script)) === true || undefined,
+          10_000,
+        )
+      await untilPanel(`!!${row}`)
+      await inspect(`${row}.querySelector('button').click()`)
+      await untilPanel(
+        `${row}.querySelector('[data-dismiss-order="2"]')?.disabled === false`,
+      )
+      await clearCalls(panel)
+      const lookup = 'workspace/read/admission'
+      // 侧栏先查空并锁住原路径。设置页只移除第一行，侧栏应释放同一条重试。
+      await inspect(
+        `${row}.querySelector('.workspace-read-checks button').click()`,
+      )
+      await untilPanel(
+        `${field}?.disabled && ${row}.textContent.includes('当前未查到原接纳回执')`,
+      )
+      assert.equal(await inspect(`${field}.value`), unsent.path)
+      assert.deepEqual(await calls(panel), [{ method: lookup, params: unsent }])
+      await clearCalls(panel)
       await clearCalls()
-      await clearCalls(peer)
-      // 首行是最新登记，先移除真实未送达的请求。
-      await evaluate(`${dismissButtons}[0].click()`)
+      await confirmAdmissionDismissal(
+        (script) => evaluate(script, 5000, false, opened),
+        `document.querySelector('${cardId}')`,
+        'workspace',
+        '2',
+      )
       await waitForRows(1)
-      await waitForRows(1, peer)
+
+      await untilPanel(`${field}?.disabled === false && ${field}.value === '' &&
+        ${row}.querySelector('.workspace-read-input button').disabled &&
+        ${row}.querySelector('[data-dismiss-order="1"]')?.disabled === false`)
       assert.deepEqual(await readLocalRegistry(), {
         entries: [
           {
@@ -3425,18 +4347,48 @@ async function verifyExtensionClient(
         lastAdmissionOrder: 2,
       })
       assert.deepEqual(await calls(), [])
-      assert.deepEqual(await calls(peer), [])
+      assert.deepEqual(await calls(panel), [])
 
-      // 另一页可移除已接纳但未取得回执的记录，原执行由 Host 收尾。
-      await evaluate(`${dismissButtons}[0].click()`, 1500, false, peer)
+      // 在设置页扣住已接纳回执。侧栏移除后迟到的响应不能拉起 Turn 或最近任务。
+      await holdNextResponse(lookup, opened)
+      await clickCard('核对上次未确认的读取', false, opened)
+      await waitForHeldResponse(lookup, opened)
+      assert.deepEqual(await calls(opened), [
+        { method: lookup, params: accepted },
+      ])
+      await clearCalls(opened)
+      await confirmAdmissionDismissal(inspect, row, 'workspace', '1')
       await waitForRows(0)
-      await waitForRows(0, peer)
+
+      await releaseResponse(lookup, opened)
+      await waitFor(
+        async () =>
+          (await evaluate(
+            `document.querySelector('${cardId} input')?.disabled === false`,
+            1500,
+            false,
+            opened,
+          )) === true || undefined,
+        10_000,
+      )
+      assert.equal(
+        await inspect(
+          "chrome.storage.session.get('harness.workspace.recent-receipt').then(v=>v['harness.workspace.recent-receipt'] ?? null)",
+        ),
+        null,
+      )
       assert.deepEqual(await readLocalRegistry(), {
         entries: [],
         lastAdmissionOrder: 2,
       })
       assert.deepEqual(await calls(), [])
-      assert.deepEqual(await calls(peer), [])
+      assert.deepEqual(await calls(panel), [])
+      await inspect('globalThis.unmountHarnessProgress()')
+      await untilPanel('globalThis.harnessWorkspaceSocketCount() === 0')
+      assert.equal(
+        await evaluate('globalThis.harnessReadWorkspaceGrantProbe()', 20_000),
+        workspaceId,
+      )
       await reopenCard()
       await waitForRows(0)
       assert.deepEqual(await readLocalRegistry(), {
@@ -3984,7 +4936,8 @@ async function verifyClientSnapshot(
   return snapshots[0].invocationId
 }
 
-function probeDocument(page: string, probe?: Probe) {
+function probeDocument(page: string, probe?: Probe, outline = false) {
+  if (outline && page === '/selected') return outlineProbeDocument
   // 主文档标记在 iframe 加载后才出现，确保成功用例确实越过了该竞态。
   const selected =
     probe === 'snapshot' ||
@@ -4010,6 +4963,7 @@ async function verifyClientProbe(
   threads?: ProductThreads,
   workspace?: WorkspaceFixture,
   grantProbe?: SignedSnapshotGrantProbe,
+  expertTurn?: ExpertTurnProbe,
 ): Promise<{
   port?: number
   wire?: ReturnType<typeof connectWire>
@@ -4026,6 +4980,8 @@ async function verifyClientProbe(
       threads,
       workspace,
       grantProbe,
+      undefined,
+      expertTurn,
     )
     assert.equal(await Bun.file(`${path}.client`).exists(), false)
     return evidence
@@ -4127,7 +5083,32 @@ function extensionIdFor(probe: Probe | undefined) {
   return id
 }
 
+// 带受控远端的场景只在验收进程保留闭包，JSON 序列化不会向扩展交付它。
+function signedSurface(surface: NonNullable<ProductThreads['surface']>) {
+  return typeof surface === 'function'
+    ? surface
+    : {
+        chat: verifySignedChatSubmit,
+        presets: verifySignedChatPresets,
+        skills: verifySignedSkills,
+      }[surface]
+}
 interface ProductThreads {
+  readonly pluginScenario?:
+    | 'plugins-denied'
+    | 'client-plugins'
+    | 'expert-presentation'
+    | 'registered-presentation'
+    | 'plugin-lifecycle'
+    | 'plugins'
+  readonly outline?: 'guard' | (() => Promise<unknown>)
+  readonly inspection?: 'diagnostics' | 'artifact-download'
+  readonly workflow?: boolean
+  readonly agentThreadId?: string
+  readonly surface?: 'chat' | 'presets' | 'skills' | typeof verifySignedSkills
+  readonly directoryWatch?: boolean
+  readonly directory?: boolean
+  readonly transcript?: boolean
   readonly selectedId: string
   readonly foreignId: string
   readonly title: string
@@ -4203,6 +5184,7 @@ export async function verifyStartupProfileChromium({
     label: string,
     startupArgs: string[],
     nativeHost: string | null = isolatedHost,
+    environment = env,
   ) {
     const logPath = join(directory, `${name}-${label}.log`)
     await rm(join(profile, 'DevToolsActivePort'), { force: true })
@@ -4226,7 +5208,7 @@ export async function verifyStartupProfileChromium({
       ],
       {
         cwd: dirname(resolve(executable)),
-        env,
+        env: environment,
         stderr: Bun.file(logPath),
         stdout: 'ignore',
         windowsHide: true,
@@ -4239,10 +5221,21 @@ export async function verifyStartupProfileChromium({
     await waitFor(async () => {
       if (child.exitCode !== null)
         throw new Error(`Chromium exited ${child.exitCode}`)
-      return (
-        (await Bun.file(join(profile, 'DevToolsActivePort')).exists()) ||
-        undefined
-      )
+      // 端口文件可能尚未写完。等本次启动的空白页可枚举后再检查或关闭实际窗口。
+      try {
+        const { port } = await devToolsAddress(profile)
+        const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
+          signal: AbortSignal.timeout(1000),
+        })
+        const tabs = (await response.json()) as { type: string; url: string }[]
+        return (
+          tabs.some(
+            (tab) => tab.type === 'page' && tab.url === 'about:blank',
+          ) || undefined
+        )
+      } catch {
+        return undefined
+      }
     }, 10_000)
   }
 
@@ -4279,11 +5272,25 @@ export async function verifyStartupProfileChromium({
     name: string,
     first = false,
     previous?: StartupProfileGrants,
+    environment = env,
+    recovery?: StartupExpertRecovery,
   ) {
     const path = sqlite(name)
-    const { child, log } = await launch(name, first ? 'first' : 'next', [
-      first ? pageUrl : 'about:blank',
-    ])
+    // 同一 Profile 连续重启时每代独立日志，不能把前一代的 ready 当成新 owner。
+    const expertMode =
+      name === foreign ? 'foreign' : previous ? 'switch' : 'restore'
+    const stage = recovery
+      ? 'configRequest' in recovery
+        ? 'switched'
+        : 'removed'
+      : expertMode
+    const { child, log } = await launch(
+      name,
+      first ? 'first' : stage,
+      [first ? pageUrl : 'about:blank'],
+      isolatedHost,
+      environment,
+    )
     try {
       const { pid, hostEpoch } = await waitForChromiumReady(child, log, {
         profile,
@@ -4316,13 +5323,30 @@ export async function verifyStartupProfileChromium({
           : undefined,
         {
           principal: { profileId, subjectId: `local:${profileId}` },
+          directory: recovery ?? expertMode,
           ...(previous && { previous }),
         },
       )
       await closeChromium(child, profile)
       assert.equal(child.exitCode, 0)
       await verifyNativeExit(await log(), pid, path, client, undefined, 0)
-      return { hostEpoch, profileId, previous: client.startupEvidence }
+      // 只输出测试场景、进程及 Host 代。重启过程中的不同代不得按同一业务文案合并。
+      console.log(
+        'Chromium native release',
+        JSON.stringify({
+          pid,
+          hostEpoch,
+          scenario: 'startup',
+          seed: first ? 'first' : stage,
+          portChecked: client.port !== undefined,
+        }),
+      )
+      return {
+        hostEpoch,
+        profileId,
+        previous:
+          'startupEvidence' in client ? client.startupEvidence : undefined,
+      }
     } catch (error) {
       console.error((await log()).split('\n').slice(-35).join('\n'))
       throw error
@@ -4460,11 +5484,132 @@ export async function verifyStartupProfileChromium({
     subjectId: `local:${first.profileId}`,
   })
   assert.equal(original.summary.text, browserPresetRootSummary)
-  const restarted = await run(selected, false, first.previous)
+  // 使用 Chromium 首次创建并已持久化的身份，不写入测试 Profile ID。
+  await using successor = await startNativeExpertFixture(original.principal)
+  successor.update('successor')
+  await using expert = await startNativeExpertFixture(
+    original.principal,
+    'candidate',
+    successor,
+  )
+  const withExpert = { ...env, ...expert.environment }
+  const restarted = await run(selected, false, first.previous, withExpert)
   assert.equal(restarted.profileId, first.profileId)
   assert.notEqual(restarted.hostEpoch, first.hostEpoch)
   assert.deepEqual(readStartupProfileSummary(sqlite(selected)), original)
-  const other = await run(foreign)
+  expert.assertDiscoveredOnce()
+  successor.assertDiscoveredOnce()
+  const changeQuery =
+    'SELECT profile_id,subject_id,expert_id,registration_id,config_revision,target_config_revision,length(config_digest),length(target_digest),expected_revision,request_id,previous_discovery_id,discovery_id FROM harness_expert_config_changes'
+  const switched = (() => {
+    using db = new Database(sqlite(selected), { readonly: true })
+    assert.deepEqual(
+      db.query('SELECT * FROM harness_expert_settings').values(),
+      [],
+    )
+    const rows = db.query(changeQuery).values()
+    assert.equal(rows.length, 1)
+    return rows[0]
+  })()
+  assert(switched)
+  assert.deepEqual(switched.slice(0, 3), [
+    first.profileId,
+    original.principal.subjectId,
+    'fixture-expert',
+  ])
+  assert.deepEqual(switched.slice(4, 9), ['v1', 'v2', 64, 64, 0])
+  assert.equal(new Set(switched.slice(9)).size, 3)
+  const configRequest = AgentExpertConfigChangeParamsSchema.parse({
+    expertId: switched[2],
+    registrationId: switched[3],
+    configRevision: switched[4],
+    targetConfigRevision: switched[5],
+    expectedRevision: switched[8],
+    requestId: switched[9],
+    afterDiscoveryId: switched[10],
+  })
+  // 选中后继后整进程重启。只能重新发现后继，旧地址和旧凭据不得回退。
+  const disabled = await run(selected, false, undefined, withExpert, {
+    principal: original.principal,
+    configRequest,
+  })
+  assert.equal(disabled.profileId, first.profileId)
+  assert.notEqual(disabled.hostEpoch, restarted.hostEpoch)
+  assert.deepEqual(readStartupProfileSummary(sqlite(selected)), original)
+  expert.assertDiscoveredOnce()
+  assert.equal(successor.calls(), 2)
+  assert.equal(successor.authenticated(), 2)
+  assert.equal(successor.nonDiscovery(), 0)
+  const registered = (() => {
+    using db = new Database(sqlite(selected), { readonly: true })
+    const settingsQuery =
+      'SELECT profile_id, subject_id, expert_id, config_revision, revision, enabled FROM harness_expert_settings'
+    assert.deepEqual(db.query(settingsQuery).values(), [
+      [
+        first.profileId,
+        original.principal.subjectId,
+        'fixture-expert',
+        'v2',
+        1,
+        0,
+      ],
+    ])
+    const registrationQuery =
+      'SELECT profile_id, subject_id, expert_id, config_revision, length(config_digest), request_id, previous_discovery_id, discovery_id FROM harness_expert_registrations'
+    const rows = db.query(registrationQuery).values()
+    assert.equal(rows.length, 1)
+    assert.deepEqual(rows[0]?.slice(0, 5), [
+      first.profileId,
+      original.principal.subjectId,
+      'fixture-expert',
+      'v1',
+      64,
+    ])
+    assert.equal(new Set(rows[0]?.slice(5)).size, 3)
+
+    return rows[0]
+  })()
+  assert(registered)
+  assert.equal(registered[7], configRequest.registrationId)
+  const restored = await run(selected, false, undefined, withExpert)
+  assert.equal(restored.profileId, first.profileId)
+  assert.notEqual(restored.hostEpoch, disabled.hostEpoch)
+  assert.deepEqual(readStartupProfileSummary(sqlite(selected)), original)
+  expert.assertDiscoveredOnce()
+  // 再启动一次，只给扩展原请求。回执、当前目录及启停状态来自新 Host。
+  const historyQuery =
+    'SELECT profile_id, subject_id, expert_id, config_revision, length(config_digest), request_id, previous_discovery_id, discovery_id, expected_revision, removal_request_id, removal_previous_id, removal_discovery_id FROM harness_expert_unregistrations'
+  const archived = (() => {
+    using db = new Database(sqlite(selected), { readonly: true })
+    const rows = db.query(historyQuery).values()
+    assert.equal(rows.length, 1)
+    assert.deepEqual(rows[0]?.slice(0, 8), registered)
+    return rows[0]
+  })()
+  assert(archived)
+  const request = AgentExpertUnregistrationParamsSchema.parse({
+    expertId: archived[2],
+    configRevision: configRequest.targetConfigRevision,
+    registrationId: archived[7],
+    expectedRevision: archived[8],
+    requestId: archived[9],
+    afterDiscoveryId: archived[10],
+  })
+  assert.equal(request.expectedRevision, 1)
+  assert.equal(new Set(archived.slice(9)).size, 3)
+  const removed = await run(selected, false, undefined, withExpert, {
+    principal: original.principal,
+    request,
+  })
+  assert.equal(removed.profileId, first.profileId)
+  assert.notEqual(removed.hostEpoch, restored.hostEpoch)
+  assert.deepEqual(readStartupProfileSummary(sqlite(selected)), original)
+  expert.assertDiscoveredOnce()
+  const other = await run(foreign, false, undefined, withExpert)
+  expert.assertDiscoveredOnce()
+  console.log(
+    'Chromium A2A Profile PASS: original signed sidebar only, zero discovery for a different profile',
+  )
   assert.notEqual(other.profileId, first.profileId)
   assert.notEqual(other.hostEpoch, restarted.hostEpoch)
   await verifyPrivateStartup('--incognito', 'Profile 4')
@@ -4487,6 +5632,27 @@ export async function verifyStartupProfileChromium({
   }
   using db = new Database(sqlite(selected), { readonly: true })
   using otherDb = new Database(sqlite(foreign), { readonly: true })
+  for (const connection of [db, otherDb]) {
+    assert.deepEqual(
+      connection.query('SELECT * FROM harness_expert_settings').values(),
+      [],
+    )
+    assert.deepEqual(
+      connection.query('SELECT * FROM harness_expert_registrations').values(),
+      [],
+    )
+  }
+  assert.deepEqual(db.query(historyQuery).values(), [archived])
+  assert.deepEqual(otherDb.query(historyQuery).values(), [])
+  assert.deepEqual(db.query(changeQuery).values(), [switched])
+  assert.deepEqual(otherDb.query(changeQuery).values(), [])
+  expert.assertDiscoveredOnce()
+  assert.equal(successor.calls(), 2)
+  assert.equal(successor.authenticated(), 2)
+  assert.equal(successor.nonDiscovery(), 0)
+  console.log(
+    'Chromium expert registration PASS: signed registration and endpoint switch, successor restored, disabled and removed, three receipts retained, no old endpoint fallback, foreign Profile empty',
+  )
   assert.deepEqual(
     db.query('SELECT count(*) AS count FROM harness_turns').get(),
     { count: 2 },
@@ -4540,7 +5706,35 @@ async function verifyNativeExit(
   assert.deepEqual(readOwner(path), { host_epoch: null })
   if (workspace) {
     assert(client.workspaceTurnIds?.length)
-    verifyWorkspaceLedger(path, client.workspaceTurnIds, workspace.contents)
+    if (
+      workspace.mode.startsWith('seeded-thread-cancel') ||
+      (workspace.mode.startsWith('seeded-sidebar-cancel') &&
+        workspace.mode !== 'seeded-sidebar-cancel-completed')
+    ) {
+      using db = new Database(path, { readonly: true })
+      const [turnId] = client.workspaceTurnIds
+      assert(turnId && client.workspaceTurnIds.length === 1)
+      assert.deepEqual(
+        db.query('SELECT turn_id, status FROM harness_turns').all(),
+        [
+          {
+            turn_id: turnId,
+            status:
+              workspace.mode === 'seeded-sidebar-cancel-revoked'
+                ? 'interrupted'
+                : 'cancelled',
+          },
+        ],
+      )
+      assert.deepEqual(
+        db
+          .query(`SELECT invocation_id FROM harness_tool_invocations
+            WHERE json_extract(snapshot_json, '$.tool.toolName') = 'workspace_read_text'`)
+          .all(),
+        [],
+      )
+    } else
+      verifyWorkspaceLedger(path, client.workspaceTurnIds, workspace.contents)
     if (
       workspace.mode === 'seeded' ||
       workspace.mode === 'picker' ||
@@ -4558,7 +5752,7 @@ async function verifyNativeExit(
       )
       console.log(
         workspace.mode === 'seeded-admission-dismiss'
-          ? 'Signed workspace admission dismiss PASS: two tabs, zero removal RPCs, one original dispatch and zero unsent Turns'
+          ? 'Signed workspace admission dismiss PASS: settings and sidebar, late receipt ignored, zero removal RPCs, one original dispatch and zero unsent Turns'
           : 'Signed extension pending admission PASS: reopened both requests, one original dispatch and zero unsent Turns',
       )
     }
@@ -4600,9 +5794,13 @@ export function verifyProductChromium(
   launch?: {
     environment: Record<string, string | undefined>
     grantFromExtension?: boolean
+    expertTurn?: ExpertTurnProbe
     delayGrantReceipt?: boolean
-    submitBrowserTurn?: boolean
+    submitBrowserTurn?: boolean | ThreadTurnScenario
     browserTurnCard?: BrowserTurnCardMode
+    sidebarAction?: SidebarAction
+    discoveryProbe?: SignedDiscoveryProbe | undefined
+    releaseProposal?: (() => void) | undefined
   },
 ) {
   return verifyChromium(executable, host, 'extension-client', {
@@ -4611,6 +5809,68 @@ export function verifyProductChromium(
     workspaceMode,
     ...launch,
   })
+}
+
+function scenarioSeed(
+  product: Parameters<typeof verifyChromium>[3],
+  threads?: ProductThreads,
+) {
+  if (product?.workspaceMode) return product.workspaceMode
+  if (threads?.directoryWatch) return 'watch'
+  if (threads?.transcript) return 'history'
+  if (threads?.directory) return 'list'
+}
+
+function scenarioLabel(
+  product: Parameters<typeof verifyChromium>[3],
+  probe?: Probe,
+  threads?: ProductThreads,
+): string {
+  if (!product) return probe ?? 'v1 ping'
+  if (threads?.pluginScenario) return `signed native ${threads.pluginScenario}`
+  if (threads?.outline === 'guard')
+    return 'signed Browser plugin refusal and revocation'
+  if (threads?.outline) return 'signed Browser plugin page_outline'
+  if (threads?.inspection) return `signed native ${threads.inspection}`
+  if (threads?.workflow) return 'signed native workflow'
+  if (product.environment?.HARNESS_NATIVE_JOBS_CONFIG)
+    return 'signed native jobs'
+  if (threads?.agentThreadId) return 'signed original ACP execution'
+  if (threads?.surface === 'presets') return 'signed native chat presets'
+  if (
+    product.environment?.HARNESS_NATIVE_MCP_CONFIG &&
+    product.environment.HARNESS_NATIVE_SKILL_CONFIG
+  )
+    return 'signed mixed service catalog'
+  if (product.environment?.HARNESS_NATIVE_MCP_CONFIG)
+    return 'signed outbound MCP inventory'
+  if (product.environment?.HARNESS_NATIVE_SKILL_CONFIG)
+    return 'signed skill directory'
+  if (product.environment?.HARNESS_NATIVE_CHAT_PRESET === '1')
+    return 'signed native chat'
+  if (product.expertTurn?.threadHistory) return 'signed expert thread history'
+  if (product.expertTurn) return 'signed expert text turn'
+  if (product.browserTurnCard)
+    return `signed Browser Turn ${product.sidebarAction ?? 'card'} (${product.browserTurnCard})`
+  if (
+    typeof product.submitBrowserTurn === 'string' &&
+    product.submitBrowserTurn.startsWith('turn-approval-')
+  )
+    return `signed root ${product.submitBrowserTurn}`
+  switch (product.submitBrowserTurn) {
+    case 'turn-state':
+      return 'signed root Turn status'
+    case 'turn-interrupt':
+      return 'signed root Turn stop'
+    case 'turn-interrupt-lost':
+      return 'signed root Turn stop recovery'
+    case true:
+      return 'signed Browser Turn product'
+    default:
+      return product.grantFromExtension
+        ? 'signed snapshot grant product'
+        : 'read-only product'
+  }
 }
 
 /** 真实 Chromium manager 持有的进程和管道必须先退出，SQLite 才能交接。 */
@@ -4624,32 +5884,50 @@ async function verifyChromium(
     workspaceMode?: WorkspaceFixture['mode'] | undefined
     environment?: Record<string, string | undefined>
     grantFromExtension?: boolean
+    expertTurn?: ExpertTurnProbe
     delayGrantReceipt?: boolean
-    submitBrowserTurn?: boolean
+    submitBrowserTurn?: boolean | ThreadTurnScenario
     browserTurnCard?: BrowserTurnCardMode
+    sidebarAction?: SidebarAction
+    discoveryProbe?: SignedDiscoveryProbe | undefined
+    releaseProposal?: (() => void) | undefined
   },
 ) {
   // 产品场景由签名扩展发起授予，旧 C6 探针保留原自动授予路径。
   const nativeProbe = product ? undefined : probe
+  // 无效 Agent Card 仅允许一条固定诊断。清单缺失另按具体场景核对。
+  const expectedStderr = product?.discoveryProbe?.catalog
+    ? Buffer.byteLength('Native Host 专家目录发现失败\n')
+    : product
+      ? 0
+      : 128 * 1024 + Buffer.byteLength('\nHarness Native Host ready\n')
+  const approvalRevokedDocument =
+    product?.submitBrowserTurn === 'turn-approval-lost' ||
+    product?.submitBrowserTurn === 'turn-approval-revoked'
   const verifyGrantNavigation =
     product?.grantFromExtension &&
     !product.delayGrantReceipt &&
-    // 已经在设置页内跨文档撤销过授权的场景不重复导航。
+    // 已经跨文档撤销过授权的场景不重复导航。
+    !approvalRevokedDocument &&
     product.browserTurnCard !== 'receipt' &&
     product.browserTurnCard !== 'drop-approval-receipt' &&
     product.browserTurnCard !== 'drop-rejection-receipt' &&
     product.browserTurnCard !== 'approval-without-decision'
       ? verifySignedGrantNavigation
       : undefined
-  const label = product?.browserTurnCard
-    ? `signed Browser Turn card (${product.browserTurnCard})`
-    : product?.submitBrowserTurn
-      ? 'signed Browser Turn product'
-      : product?.grantFromExtension
-        ? 'signed snapshot grant product'
-        : product
-          ? 'read-only product'
-          : (probe ?? 'v1 ping')
+  async function checkNavigation(
+    threads: ProductThreads | undefined,
+    path: string,
+    profile: string,
+    pageUrl: string,
+    log: () => Promise<string>,
+  ) {
+    if (approvalRevokedDocument)
+      assert.match(await log(), /Harness Native AX grant revoked/)
+    if (threads?.outline)
+      verifyOutlineLedger(path, await log(), threads.outline === 'guard')
+    else await verifyGrantNavigation?.(profile, pageUrl, log)
+  }
   await withSqliteFile(async (unusedFixturePath) => {
     const directory = dirname(unusedFixturePath)
     const isolatedHost = join(directory, 'Harness Host.exe')
@@ -4665,6 +5943,7 @@ async function verifyChromium(
         )
       : probeDb
     const logPath = join(directory, 'chrome.log')
+    const threads = await product?.seed(path)
     using server = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
@@ -4674,6 +5953,7 @@ async function verifyChromium(
         const html = probeDocument(
           page,
           product?.browserTurnCard === 'snapshot-limit' ? 'limit' : probe,
+          !!threads?.outline,
         )
         return new Response(html, {
           headers: { 'Content-Type': 'text/html; charset=utf-8' },
@@ -4682,10 +5962,11 @@ async function verifyChromium(
     })
     const pageUrl = new URL('/selected', server.url).href
     const extensionId = product?.extensionId ?? extensionIdFor(probe)
-    const threads = await product?.seed(path)
+    const label = scenarioLabel(product, probe, threads)
     const workspace = product?.workspaceMode
       ? await createWorkspaceFixture(directory, product.workspaceMode)
       : undefined
+    const interactivePicker = workspace?.mode.endsWith('picker')
     const credential =
       probe === 'client-snapshot' ? `Bearer ${crypto.randomUUID()}` : ''
     const child = Bun.spawn(
@@ -4697,7 +5978,7 @@ async function verifyChromium(
         '--remote-debugging-port=0',
         '--disable-background-networking',
         '--no-first-run',
-        ...(workspace?.mode === 'picker' ? [] : ['--headless']),
+        ...(interactivePicker ? [] : ['--headless']),
         ...probeArgs(probe, pageUrl, product?.grantFromExtension),
       ],
       {
@@ -4713,7 +5994,7 @@ async function verifyChromium(
             },
         stderr: Bun.file(logPath),
         stdout: 'ignore',
-        windowsHide: workspace?.mode !== 'picker',
+        windowsHide: !interactivePicker,
       },
     )
     // Windows 的官方构建使用 stderr 模式，将 Chromium 日志直接重定向到验收文件。
@@ -4745,13 +6026,21 @@ async function verifyChromium(
           ? {
               pageUrl,
               delayReceipt: product.delayGrantReceipt === true,
-              ...(product.submitBrowserTurn && { submitBrowserTurn: true }),
+              ...(product.submitBrowserTurn && {
+                submitBrowserTurn: product.submitBrowserTurn,
+              }),
               browserTurnCard: product.browserTurnCard,
+              sidebarAction: product.sidebarAction,
+              publishedExpert:
+                product.environment?.HARNESS_NATIVE_EXPERTS === '1',
+              discoveryProbe: product.discoveryProbe,
+              releaseProposal: product.releaseProposal,
             }
           : undefined,
+        product?.expertTurn,
       )
       wire = client.wire
-      await verifyGrantNavigation?.(profile, pageUrl, log)
+      await checkNavigation(threads, path, profile, pageUrl, log)
       const { port, endpoint } = await devToolsAddress(profile)
       shutdown = await sendCommand(
         `ws://127.0.0.1:${port}${endpoint}`,
@@ -4766,10 +6055,23 @@ async function verifyChromium(
         path,
         client,
         probe,
-        product
-          ? 0
-          : 128 * 1024 + Buffer.byteLength('\nHarness Native Host ready\n'),
+        threads?.pluginScenario === 'plugins-denied'
+          ? Buffer.byteLength('Native Host 插件配置不可用\n')
+          : expectedStderr,
         workspace,
+      )
+      // 同名场景可能使用不同的授予时机、目录种子或工作区。勿在报告中记录真实资源标识。
+      console.log(
+        'Chromium native release',
+        JSON.stringify({
+          pid,
+          hostEpoch,
+          scenario: label,
+          seed: scenarioSeed(product, threads),
+          deferredGrant: !!product?.delayGrantReceipt,
+          experts: !!product?.discoveryProbe,
+          portChecked: client.port !== undefined,
+        }),
       )
       console.log(
         `Chromium Native IPC PASS (${host}, ${label}): hostEpoch ${hostEpoch}, stderr drained, stdout clean, EOF exit 0, SQLite owner handed off`,

@@ -1,5 +1,19 @@
 # Harness Boot
 
+## 可信 Browser 只读提纲
+
+[只读选择](src/factories/browser-read.ts)在受信根提交和父审批后核对原 Tab、父派发及活实例。子任务只继承原 Tab，模型工具集合固定为原摘要 `snapshot` 或本次 `page_outline` 之一。[原委派证据](src/factories/browser-turn-evidence.ts)验证父审批、单一子调用、精确引用、输出与结算。仅原提纲完成且当前读权有效时由[结果读取器](src/factories/browser-turn-outline.ts)交付。只撤销插件执行不抹除持久证据，撤销读取权会结束展示观察。
+
+## Client 插件与原专家展示绑定
+
+[展示工厂](src/factories/expert-presentation.ts)声明报告、问答、技能的描述，不指定 UI 组件。控制命令在提交前校验注册身份、原版本、目录修订、原设置和 Client 实例代。设置读取只描述各页期望值。展示变化不重新注册 Host 工具。历史已占满观察时用原执行提示补读当前授权。
+
+[服务目录](src/factories/service-catalog.ts)区分缺少插件来源与来源被拒。前者保留既有可选能力行为，后者明确拒绝插件快照、设置、启停、变更核对、展示读取和绑定。两种装配共用这条边界，技能与 MCP 不继承插件权限。
+
+## 可信插件目录与 Host 启停
+
+[受信目录](src/factories/plugin-directory.ts)在启动恢复时核对配置，读取 SQLite 原记录，再向同一 ToolRegistry 发布就绪项。显式写入在[提交前](src/catalog/plugin-settings.ts)再次检查原实例与修订，提交后再通知。[禁用](src/catalog/plugin-lifecycle.ts)立即阻断新借用，先排空已进入的调用，再退休 Hook 与实例。发布失败回收本次注册，旧引用不会复活。静态路径不导入 Cordis。
+
 `@browseros/harness-boot` 提供 Harness Host 的静态与 Cordis 装配。`createCoreBootstrap()` 按依赖顺序装配 SQLite、Core 和可选的工具运行服务，`createPluginBootstrap()` 通过薄插件调用同一工厂。工具接线使用 `createResolveToolPolicy()` 读取产品 Host 提供的权威状态。
 
 | 文件 | 职责 |
@@ -68,9 +82,35 @@ Host 将已发布的 `PresetRegistry` 传给 `bootstrap.presets`，并提供同�
 
 可信 Native Browser Turn 的原 Tab 资源引用随根 Orchestrator 接纳计划传给 Browser 工厂。工厂通过当前 Profile 的 ScopeRegistry 解析给定引用。引用已失效时返回 `STALE_RESOURCE`，仅在调用未提供引用时使用既有 Tab 选择器。父子委派继续沿用已绑定资源、原审批和只读快照策略。 [Browser 工厂](src/factories/browser.ts)
 
-固定 Browser 待决审批查询在同一授权视图中核对原接纳、当前快照、原 `delegate_agent` 调用及待决审批投影。Host 交付前复用 BrowserService 再查该调用绑定的原 Tab 授予。授予失效时保留原 Turn 快照，审批为空。 [审批查询工厂](src/factories/browser-turn-approval.ts)
+[签名接纳核对](src/factories/browser-turn-admission.ts)仅在 Browser 启用时装配。静态与 Cordis 共用 `bindAuthorizedThreadRead`，读取前后复核同一授权。只允许当前 Profile 下未归档的 Orchestrator 原生循环根线程，查空同样检查。命中时把 Core 点查的原接纳与同一视图的 Turn 投影逐项比对，复用原审批与正文的归属条件。原 Tab 撤权后仍可核对接纳事实，不能借此恢复授权。
+
+[原根取消](src/factories/browser-turn-interrupt.ts)随 Browser 和前台委派一起装配。就绪的[生命周期入口](src/lifecycle/host-runtime.ts)先核对原根快照读权限，复用 [readOriginalBrowserTurn](src/factories/browser-turn-approval.ts) 校验未归档的 Orchestrator、原 Browser 指纹、Host 代、主体和接纳，再比较 `acceptedSeq`。非终态必须是原 Thread 当前执行。原 Tab 授予撤销后仍可停止已接纳任务。
+
+[授权读](src/factories/authorized-thread-read.ts)在同一读视图前后复核访问范围。只有 SQLite 读接收工厂指定的 `control` 优先级。通过核对后调用 [Core interruptTurn](../core/src/runtime/turn-controller.ts)，由 Core 单独验证写权限、记录取消并沿持久委派关系停止原执行。取消不代答审批，不改变已经持久化的决定。
+
+固定 Browser 待决审批查询在同一授权视图中核对原接纳、当前快照、原 `delegate_agent` 调用及待决审批投影。Host 交付前复用 BrowserService 再查该调用绑定的原 Tab 授予。授予失效时保留原 Turn 快照，审批为空。[Browser 策略](src/factories/browser-policy.ts)要求工具只引用与原上下文匹配的一份资源。资源不符、委派意图不符或无法确认原根接纳时，相应的查询函数返回 `undefined`。 [审批查询工厂](src/factories/browser-turn-approval.ts)
 
 签名 Browser 审批答复在原账本事务内复用同一接纳和调用核验，接受 `approve_once` 和 `reject`。首次决定提交前复核原 Tab 授予和审批期限。同决定按原归属返回持久回执，不同决定返回 `REQUEST_ID_CONFLICT`。等待器按原 invocation 读取提交事实，拒绝交由原工具结算路径处理。 [审批答复工厂](src/factories/browser-turn-approval-response.ts)
+
+[Browser 委派查询](src/factories/browser-turn-delegation.ts)随原 Browser 和委派工厂一起装配。静态与 Cordis 的 Host 只在就绪阶段提供 `readBrowserTurnDelegation`。复用授权读，前后各核验一次主体和授权范围。在同一 SQLite 读视图匹配根接纳及 `acceptedSeq`，再读取[共享执行证据](src/factories/browser-turn-evidence.ts)。
+
+- 先定位唯一父调用，核对模型来源、工具注册、原审批卡、决定和一次性消费。批准、派发、子接纳分别判断。没有对应接纳时不构造子任务。
+- 按原父执行、调用、派发核销版本及 Item 找到 Browser 子关系，核对子 Thread、接纳、Agent 实例、父子来源、原主体和 Host 代。只读实际子 Turn 和同一 Tab 资源的 AX 调用，沿用 Core 历史 Schema 检查和工具派发占用。多个候选、错误归属或互相矛盾的证据均拒绝交付。
+- 分别读取子任务的当前状态与父流的结算事实，用原工具的输出约束复算委派结果，核对子身份、终态、水位、摘要与模型反馈。用 [Browser 快照格式](../browser/src/tools/snapshot.ts)复核已封装 AX 输出。只有原委派和 AX 同时成功且子执行结算为完成时才给正文选择器提供父流水位。原网页、子回复、调用标识和私有错误不进入委派详情。
+
+[根会话执行状态](src/factories/thread-turn-read.ts)由静态与 Cordis 共用的 [Core 装配](src/core-bootstrap.ts)提供给就绪 Host。`bindThreadTurnRead` 仅接受连接调用方。通过 [bindAuthorizedThreadRead](src/factories/authorized-thread-read.ts) 在事务前后核对主体、Host 代、授权目标和策略版本，复用 Core 原执行与活动槽检查。拒绝未来水位和接纳前的引用，成功时仅构造八字段状态视图。无额外观察、执行或退出所有权。
+
+[根会话目录观察](src/factories/thread-list-watch.ts)由 [Core 装配](src/core-bootstrap.ts)提供给[就绪 Host](src/lifecycle/host-runtime.ts)，静态与 Cordis 共用。先取得 `thread/list/watch` 与 `thread/list` 许可，再按 Profile 监听提交。复用 [createCommitWake](src/factories/thread-commit-wake.ts)，事务外按 Thread 合并候选，保留最早的待核对序号。只用目录范围点查持久快照。只要有一个根会话达到该序号即可提示重读整份目录。单轮最多暂存 256 个不同 Thread，超过预算又无法证明有可见变化时断开补查。核对前后比较 Host 代、主体、Profile、范围与策略版本，失效即释放并交付一次 `unavailable`。关闭等待在途核对退出。
+
+[根会话历史观察](src/factories/thread-history-watch.ts)通过静态和 Cordis 共用的 [Core 装配](src/core-bootstrap.ts)绑定，仅在持久化提供 `watchThreadCommits` 且 Host 就绪时可用。[原线程核验](src/factories/authorized-thread-read.ts)在读前后检查观察权限，再核对独立的正文授权。挂接后立即补查，消除首读与注册之间的空隙。若原快照已落后，先排队一次变更提示。
+
+历史与委派共用[提交合并](src/factories/thread-commit-wake.ts)。并发唤醒合并成串行复查，监听器不读取正文或写入事件。只有持久水位增加时才发送变更，当前 Turn 结束后仍观察同一个 Thread。原身份、两项授权版本、会话归属或水位失效时撤下监听，关闭等待在途核验退出。
+
+[委派观察](src/factories/browser-turn-delegation-watch.ts)与详情查询共用原根和执行证据的核对逻辑，单独申请观察权限。提供 `watchThreadCommits` 时，静态与 Cordis 装配都可借出 `watchBrowserTurnDelegation`。
+
+1. 先核对原接纳。根任务已结束时直接结束观察，否则监听原根 Thread。核对原委派唯一对应的 Browser 子任务后，再监听它的 Thread。子线程标识留在 Host。
+2. 每次安装监听后补读，覆盖提交与安装之间的间隔。把读取期间的唤醒合并，在写事务回调之外重新核对。父子流各自比较 `throughSeq`，父流未推进时也能报告 AX 调用变化。
+3. 根任务进入终态才发结束提示。子任务完成、AX 失败或取消请求本身都不能判定根任务已经退出。授权范围改变、归属冲突或水位回退时解绑并结束这条连接。关闭观察会等待自己的在途读取退出，执行仍由 Host 监督。
 
 Browser 根摘要读取在同一授权 SQLite 视图中核对原接纳、批准消费、父调用和子 AX 的成功结算。正文取自原父 Turn 工具结算之后最后一条完成的助手 Item。原 Tab 授予结束后，仍可在同 Host 代按原主体和当前正文权限查已提交摘要。 [正文读取工厂](src/factories/browser-turn-result.ts)
 
@@ -88,9 +128,43 @@ Host 将 `binding.tool` 的 Schema、效果和执行函数交给正常静态注�
 
 Boot 将精确目录绑定交给原接纳事务，并将原注册引用用于统一 Executor 的作用域和动作解析。停止时先撤下目录并中止出站 HTTP，确认 Core 和出站 owner 排空后释放 SQLite。静态和 Cordis 共享此接线。 [双装配](../storage/tests/integration/mcp-client-sqlite.test.ts) · [出站 MCP](../mcp/README.md)
 
+## 原专家执行定位与观察
+
+[定位器](src/factories/expert-turn-evidence.ts) 由原根执行和接纳还原完整请求，复用首次回执的全部校验。[观察器](src/factories/expert-turn-watch.ts) 先授权原执行、原接纳和原专家版本，再安装根线程、目录发布及任务绑定监听。只有已获准读取管理结果时才观察对应持久管理线程。内部比较版本、阶段、审批与结算变化，向外只送重查或撤回提示。
+
+## 签名普通文本对话
+
+[bindChatTurnControls](src/factories/chat-turn.ts)仅在可信 Host 显式启用 `chatTurn` 时装配。静态与 Cordis 共用此工厂。三个操作都要求连接 Caller，创建只指定 `native-chat`，提交调用专用 Owner，原请求核对复用 `bindAuthorizedThreadRead` 的读前和读后检查。创建与提交的授权不能代替目录、正文、观察或原执行读取的授权。连接结束只释放等待，已接纳请求继续由 Host 管理。
+
+## 签名专家文本任务
+
+产品在同时具备任务授权和模型时装配 [bindExpertTasks](src/factories/expert-tasks.ts) 的 `singleSendOnly` 选项。静态与 Cordis 共用 [Core 装配](src/core-bootstrap.ts)。[专家捕获](src/factories/expert-catalog.ts)只保留用户选择的已授权版本。任务管理资源绑定原文摘要。模型只允许 `call_expert_agent`，不向 Browser、工作区或其他角色添加工具。原通用 A2A 装配仍支持独立的读、取消等操作。
+
+[签名控制器](src/factories/expert-turn.ts)核对原连接和逐方法授权。审批沿用 Browser 的事务入口，附加原接纳、调用、目标版本、原文和有效期核验。[首次回执](src/factories/expert-turn-evidence.ts)使用同一只读视图联查任务、审批决定及消费、[工具调用证据](src/factories/turn-tool-evidence.ts)与私有 A2A 绑定。未确认的外发只报告未知，已失效的引用不能交付审批原文或结果。停止只走原本地 Turn，任务退出仍由 Host 负责。
+
+[启动示例与授权边界](../../../apps/server/README.md#native-expert-text) · [签名与双装配验证](../storage/tests/integration/native-expert-turn-sqlite.test.ts)
+
+### 原专家任务的签名查询
+
+启用独立查询许可时，`signedRead` 为 Host 注册 `get_expert_task`。[控制器](src/factories/expert-task-control.ts)在同一读视图校验原接纳、审批消费、派发及首次 Task 句柄，核对发送和查询两种授权。仅启用查询时，首次显式刷新为原绑定关联独立的 `native-expert-task-read` 线程。用绑定版本和前次接纳序号构造幂等请求键，交给 Core 的 ToolTask 入口执行。并发、陈旧版本、未结算查询和远端终态拒绝新派发。
+
+[读取线程](src/factories/expert-task-reader.ts)只在受信接纳期间提供任务、专家、原线程和绑定版本四项引用。没有模型、工作区或委派权限。[任务工厂](src/factories/expert-tasks.ts)复用 ToolExecutor、活动派发占用及 A2A Client，取凭据后重查绑定和派发许可。[观察核验](src/factories/expert-task-evidence.ts)按查询线程、原接纳、工具占用、投影和实际输出读取最近一次成功结果。失败不覆盖上次观察，重连不重发，Host 拥有已接纳的执行。[双装配验证](../storage/tests/integration/native-expert-task-sqlite.test.ts)
+
+### 原专家任务的签名取消
+
+[签名控制器](src/factories/expert-task-control.ts)只在注入 `signedCancel` 后注册取消接纳与审批答复。原发送权限和独立取消权限缺一不可。按 Host 代、Profile、主体和本地任务句柄互斥，接纳后由同一 `native-expert-task-control` 线程的活跃槽和原请求键防重。查询和取消共用比较前驱，各取自己的授权、凭据和执行时限。专用取消键由动作、私有绑定版本和前驱生成。
+
+[审批核验](src/factories/expert-task-evidence.ts)在答复事务内复查原任务，审批只可作用于同一管理版本及实际调用。原审批关闭后可凭关闭身份核对。批准后的派发仍需当前目录、路由、网络与凭据许可，执行中断或响应不可信时不自动重发。只在确认未派发且任务尚未终结时允许用户重新确认并申请新审批。若查不到原主体的调用记录，还须核对原执行确实在创建调用前结算，防止索引损坏被误判为未派发。取消结果与查询结果分别取证，以最近成功观察确定远端状态。没有模型、委派或工作区权限，静态和 Cordis 共用同一工厂。 [启动许可](../../../apps/server/README.md#native-expert-task-cancel)
+
 ## A2A 专家目录与接纳
 
 Host 以 `createExpertCatalog()` 注入 Profile 发布许可、发现网络与认证、逐项读取授权。将与 Core 共用的 Registry、ScopeRegistry 和时钟传给 `bindExpertCatalog()`，把结果交给 `bootstrap.experts`，并用同一绑定包装 Native Loop 的 `resolveTurnSetup`。Tool Policy 按 `harness-a2a-expert` 原资源发放逐项授予。Host 启动后可显式刷新，关闭时由 Boot 中止并排空原发现操作。 [装配](src/factories/expert-catalog.ts) · [目录](../experts/README.md)
+
+[bindExpertCatalog](src/factories/expert-catalog.ts) 向 [Native Host](../../../apps/server/src/harness/native-agent-list.ts) 提供本代目录的 `readDirectory`。静态与 Cordis 共用该实现、原注册表与关闭流程。签名查询不创建第二份目录，没有装配专家时仍可列出已就绪的内置根入口。
+
+同一工厂的 `readSkills` 先核对原引用仍在可见目录中，再用 [ExpertCatalog.describe](../experts/src/registry/catalog.ts) 读取已校验的技能。只复制名称、说明和标签，附上原引用与目录修订号。排队交付时再次核对关闭状态、原引用可读性和目录快照。此路径不解析任务路由，不触发发现，也不修改模型的工具注册。
+
+[正式产品](../../../apps/server/src/harness/native-product-bootstrap.ts)按配置传入同一 `bootstrap.experts`。[Core 装配](src/core-bootstrap.ts)取得 SQLite 写入权后，将原持久化端口交给可选的 `restoreSettings`，在签名握手能启动发现前恢复本 Profile 的原配置行。目录读取、启停和重新发现分别核权。Browser Preset 的接纳范围不能捕获专家引用。仅独立授权的专家根任务可使用产品的 `expertTasks`。私有管道断开后撤销发现的存活信号，沿用 `stop` 和 `drain` 在释放 SQLite 前等待原发现请求实际退出。
 
 ## Core 启停装配
 
@@ -107,6 +181,8 @@ DeepSeek 冒烟通过现有 Driver 工厂注入显式配置的 `ModelService`。
 产品 Host 提供资源 owner 的规则与授予读面、可信接纳预算、经过鉴权的审批通知路由，以及可信恢复工作集。
 
 Host 可按本次 hostEpoch 创建 ScopeRegistry，将它传给 `core.scopeRegistry`。TurnController 负责登记和撤销，Host 的 `readCurrent` 可在准备与派发阶段共享该表核对 Turn 的资源作用域。 [Core 作用域生命周期](../core/README.md#运行时作用域注册表)
+
+[原执行定位工厂](src/factories/thread-turn-read.ts) 由两种装配共用，在同一授权读视图内检查根 Thread、主体和上界。仅在 Host 就绪时可借用。
 
 ## 产品 Host 启停与就绪
 
@@ -235,7 +311,86 @@ Codex `67f0994b53` 的进程入口与运行时分离，WebSocket 夹具直接启
 
 产品装配传入固定工具引用、专用 Thread 判定和当前授予校验。就绪的可信 Host 借用 Boot 的读取函数。结果查询及关闭共用本次 SQLite owner。 [查询工厂](src/factories/workspace-read-result.ts)
 
+## 普通原生对话的模型与预设
+
+[preset-directory](src/factories/preset-directory.ts) 先按零工具对话根定义限制可见性，再与 ModelCatalog 取交集。显式选择按当前版本解析，仍由原模型目录执行精确授权。两种装配共用接纳与重放。
+
+## 原生技能查看与原文件授权
+
+`createSkillDirectory` 创建仅供查看的目录，按真实文件身份核验。`bindServiceCatalog` 统一装配启停、读取与无数据观察。失效先提醒清除，重建完成后再核对。目录和正文分别核验只读范围、原主体、策略版本与 Host。交付前对名称、摘要和正文处理常见授权字段、绝对位置和私钥块，正文按转义后 JSON 字节计量。失败保留仍有效的原版，退出等待任务释放。
+
+## 出站 MCP 目录和显式发现
+
+`createMcpDirectory` 在独立的发现作用域注册受信 Server，调用 `createOutboundMcpTools().addServer`。通过返回句柄 `inspect` 核对当前连接、凭据、已发布注册及公开名称。接受的发现由 Host 结算，收起页面只撤下观察。撤权停止连接和候选，退出等待 HTTP 释放。
+
+## Jobs 任务中心
+
+[后台绑定](src/factories/background-control.ts) 对连接、主体、Host 代和异步交付分别核权。[Job 目录](src/factories/job-directory.ts) 关联真实接纳、Turn 及独立事件序号。先建立提交监听再检查基线。配置后台产品时不自动启用 Goal 和 Plan。
+
+## 工作流执行与节点详情
+
+[模板](src/factories/workflow-template.ts) 分开绑定授权模板摘要和含原输入的规范实例版本，拒绝同键异参及失效模板。[目录](src/factories/workflow-directory.ts) 与 [证据](src/factories/workflow-evidence.ts) 在一致读视图核对原运行、父任务、节点执行、检查点和工具派发。共用后台提交观察。
+
+## 执行诊断、上下文与签名下载
+
+[签名检查](src/factories/inspection.ts)在每条认证连接持有一组独立的[下载引用](src/factories/inspection-artifact.ts)。[原执行核验](src/factories/inspection-target.ts)限定根 Thread，后台执行经原 Job 或 Workflow 检查点复核。授权前后以及写出前都检查。原始执行的诊断窗口独立于固定历史快照。签名模式不暴露通用 Runtime 或 HTTP 产物读取。静态和 Cordis 复用同一工厂。
+
+## 原执行驱动、配置和子委派
+
+`bindAgentExecutionRead` 复用原根授权、原 Turn 与活动槽一致性检查，并核对 Agent、驱动和持久水位。ACP 能力必须匹配原单轮驱动，读取无需重新装配该进程。
+
 ## 变更记录
+
+- 2026-12-22 PR-16 阶段 E 联合 静态与 Cordis 共用清单失败时的拒绝路径。 [验收记录](../../../GensideAI_Native_Harness_PR16_Stage_E_Acceptance.md)
+
+- 2026-12-22 PR-16 第五十五片 复用委派归属核对，新增受控提纲结果和撤权通知。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-browser-page-outline)
+
+- 2026-12-22 PR-16 第五十四片 共用启停和原命令核对，接入专家撤权与发布。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-client-plugins)
+
+- 2026-12-22 PR-16 第五十三片 两种装配复用目录、事务、依赖检查和排空顺序。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-host-plugins)
+
+- 2026-12-21 PR-16 第五十二片 复用现有诊断窗口和两类导出存储，增加原连接的用途与偏移核验。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-diagnostics)
+
+- 2026-12-21 PR-16 第五十一片 接入受信定义、原请求定位和父子持久证据。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-workflow)
+
+- 2026-12-21 PR-16 第五十片 静态和 Cordis 共用授权、队列和提示恢复逻辑。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-jobs)
+
+- 2026-12-21 [阶段 C 联合验收](../../../GensideAI_Native_Harness_PR16_Stage_C_Acceptance.md) 验证目录、正文各自的撤权和交付门禁，以及两种服务共用观察时的独立生命周期。
+
+- 2026-12-21 PR-16 第四十九片 两种装配均只从原接纳交付配置。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-agent-execution)
+
+- 2026-12-21 PR-16 第四十八片 补齐出站目录发布、批次竞争和生命周期核对。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-mcp-inventory)
+
+- 2026-12-21 PR-16 第四十七片 静态和 Cordis 共用技能查看来源。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-skill-directory)
+
+- 2026-12-21 PR-16 第四十六片 分离配置可见与显式执行。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-chat-presets)
+
+- 2026-12-21 PR-16 第四十二片 接入普通文本专用工厂、生命周期与双装配验收。 [阶段 B 验收](../../../GensideAI_Native_Harness_PR16_Stage_B_Acceptance.md)
+
+- 2026-12-21 PR-16 第四十一片 按原接纳定位历史专家任务，分别核验首次回执、最近的有效查询和取消结算，复用受信任的本地结果视图。验证静态与 Cordis、签名双面板、两个 Renderer、撤权与断线重挂。历史操作没有新增外发。
+- 2026-12-20 PR-16 第三十九片 从原生会话显式定位已离槽执行并核对网页摘要，已加载的助手正文只展示一次。定位、执行状态和原摘要独立授权。验证了 SQLite 连续任务、固定窗口、两页签名读取和重挂。
+- 2026-12-20 PR-16 第三十四片接入原根执行的独立读取，复用[双装配签名入口](../storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)并验证[读取中撤权与断线](../storage/tests/integration/native-thread-turn-read-sqlite.test.ts)。
+- 2026-12-20 PR-16 第三十三片装配根会话目录观察。[并发与释放](../storage/tests/integration/native-thread-list-watch-sqlite.test.ts) · [两种装配的授权和撤权](../storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+- 2026-12-20 PR-16 第三十二片装配原根历史观察并与委派共用提交复查。[真实提交与轮转](../storage/tests/integration/native-thread-history-watch-sqlite.test.ts) · [双装配](../storage/tests/integration/native-workspace-tool-task-sqlite.test.ts) · [委派回归](tests/browser-turn-delegation-watch.test.ts)
+
+- 2026-12-20 PR-16 第二十八片让签名查询和原请求取消共享管理执行，独立核验审批、调用结算与远端观察。[双装配与断线测试](../storage/tests/integration/native-expert-cancel-sqlite.test.ts)
+- 2026-12-20 PR-16 第二十七片为静态和 Cordis 共用的任务工厂增加独立只读执行，隔离原调用与后续观察。[签名端到端](../storage/tests/acceptance/sidebar-expert-turn.ts)
+- 2026-12-20 PR-16 第二十六片为单次专家任务装配受限工具和原调用核对，复用网页审批与证据校验。通过[双装配与模型工具隔离测试](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)。
+
+- 2026-12-20 PR-16 第二十五片两种装配共用原版本技能投影与交付检查。通过[静态与 Cordis 双签名连接测试](../storage/tests/integration/native-expert-skills-sqlite.test.ts)。
+
+- 2026-12-19 明确 Browser 授予与原审批查询未命中的返回值。静态和 Cordis 装配沿用同一归属检查，见[签名控制与 SQLite 回读](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)。
+
+- 2026-12-19 PR-16 第二十一片为专家装配增加可选的启动恢复，沿用同一个 SQLite owner。通过[静态和 Cordis 重启、退出及重新发现测试](../storage/tests/integration/native-product-experts-sqlite.test.ts)。
+- 2026-12-19 PR-16 第十八片复用现有工厂装配正式产品的只读专家目录。静态与 Cordis 分别核对[获准发现、连接和退出](../storage/tests/integration/native-product-experts-sqlite.test.ts)及[原工具与接纳](../storage/tests/integration/native-workspace-browser-coexistence-sqlite.test.ts)。
+- 2026-12-19 PR-16 第十七片复用本代专家目录提供只读摘要。原工具、接纳和关闭顺序保持不变。通过[静态与 Cordis 签名连接验证](../storage/tests/integration/native-control-plane-sqlite.test.ts)。
+- 2026-12-18 PR-16 第十五片接入父子线程提交监听，验证[安装间隔、并发唤醒、换权及关闭](tests/browser-turn-delegation-watch.test.ts)和[双装配原生 AX 进度](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)。
+- 2026-12-18 PR-16 第十四片在双装配中接入委派详情与根正文的共用证据核对。未增加写入口、私有 IPC 或迁移。已验证[真实签名链路](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)和[证据冲突](../storage/tests/fixtures/browser-turn-evidence.ts)。
+
+- 2026-12-17 PR-16 第十三片为静态和 Cordis 装配接入网页摘要原根取消。 [授权与控制名额](tests/browser-turn-interrupt.test.ts) · [原审批、撤权和子 AX 退出](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-17 向可信 Browser 入口提供 `readBrowserTurnAdmission`。双装配验证原授予撤销后的回读、查空、冲突及子线程拒绝。 [SQLite 联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
 
 - 2026-12-08 装配原 Browser 根 Turn 的只读网页摘要。双装配核对原 AX 成功后的根助手 Item、撤权后重查及拒绝、失败后的空摘要。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
 - 2026-12-08 扩展签名 Browser 审批答复装配以接收显式拒绝。静态和 Cordis 验证同决定返回原回执、不同决定冲突和拒绝零派发。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)

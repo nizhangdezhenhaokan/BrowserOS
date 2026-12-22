@@ -30,6 +30,7 @@ import type {
   PersistenceTransaction,
   PersistenceWriteResult,
 } from '@browseros/harness-core-api/ports/persistence'
+import type { ContextEvidence } from '@browseros/harness-protocol/app/inspection'
 import { captureExecution, capturePrincipal } from '../access/execution-data'
 import type { CoreClock } from '../core-dependencies'
 import { createModelAttemptBudget } from '../loop/model-attempt-budget'
@@ -52,6 +53,7 @@ type HistoryTool = PersistedModelHistoryFacts['tools'][number]
 
 type LedgerRunOptions = Omit<ModelRunOptions, 'recordRequest'> & {
   /** 组装完成后提供这份完整输入的 token 上界。 */
+  readonly contextEvidence?: () => ContextEvidence
   readonly inputUpperBoundTokens?: (request: ModelRequestSnapshot) => number
   /** 可信预算检查与首次接纳共用写事务，拒绝时一起回滚。 */
   readonly authorizeAttempt?: (
@@ -314,7 +316,12 @@ export function createModelExecutionLedger(
       inputScope: WriteScope,
       service: ModelService,
       prepare: ModelPrepareRequest,
-      { authorizeAttempt, inputUpperBoundTokens, ...options }: LedgerRunOptions,
+      {
+        authorizeAttempt,
+        inputUpperBoundTokens,
+        contextEvidence,
+        ...options
+      }: LedgerRunOptions,
     ) {
       const { context } = prepare
       const execution = captureExecution(context.execution)
@@ -374,7 +381,12 @@ export function createModelExecutionLedger(
               )
                 return false
               if (signal.aborted) return false
-              return admit(tx, { execution, recordedAt, request }, upperBound)
+              return admit(
+                tx,
+                { execution, recordedAt, request },
+                upperBound,
+                contextEvidence?.(),
+              )
             },
             { signal },
           )

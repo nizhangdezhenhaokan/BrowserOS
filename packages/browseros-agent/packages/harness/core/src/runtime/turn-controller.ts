@@ -13,6 +13,7 @@ import type {
   PersistedTurnAdmission,
   PersistenceEventPosition,
   PersistenceOperationOptions,
+  PersistenceReadView,
   PersistenceScope,
   PersistenceTransaction,
   PersistenceWriteResult,
@@ -25,7 +26,18 @@ import type {
   RuntimeReadOptions,
   RuntimeResult,
 } from '@browseros/harness-core-api/runtime-facade'
-import { ThreadSnapshotSchema } from '@browseros/harness-protocol/app/thread'
+import {
+  type ChatTurnStartParams,
+  ChatTurnStartParamsSchema,
+} from '@browseros/harness-protocol/app/chat-turn'
+import type {
+  ExpertTurnSelection,
+  ExpertTurnStartParams,
+} from '@browseros/harness-protocol/app/expert-turn'
+import {
+  type ThreadSnapshot,
+  ThreadSnapshotSchema,
+} from '@browseros/harness-protocol/app/thread'
 import {
   isTerminalTurnStatus,
   type Turn,
@@ -62,6 +74,7 @@ import {
 import { canTransitionTurnStatus } from '../state/turn-state'
 import { requireSynchronousCompletion } from '../synchronous-completion'
 import { activeToolDispatch } from '../tools/tool-dispatch'
+import { type ChatTurnCommand, chatTurnRequest } from './chat-turn'
 import { type ControlMailbox, createControlMailbox } from './control-mailbox'
 import {
   type DriverProgressEvent,
@@ -69,6 +82,7 @@ import {
   type DriverRunSupervision,
   superviseDriverRun,
 } from './driver-run-supervisor'
+import { captureExpertTurn, type ExpertTurnCommand } from './expert-turn'
 import {
   captureLocalDelegationTask,
   type LocalDelegation,
@@ -164,7 +178,17 @@ export interface TurnControllerObservation {
 export interface TurnControllerOwner {
   readonly agentJobs: AgentJobExecution
   readonly toolTasks: ToolTaskExecution
-  /** 只供可信 Host 固定原 Tab，不进入公共运行门面。 */
+  /** 只供已核权的 Host 入口使用，不对公共运行门面开放。 */
+  readonly startChatTurn: (
+    principal: ExecutionPrincipal,
+    params: ChatTurnStartParams,
+    isCurrent: ChatTurnCommand['isCurrent'],
+  ) => ReturnType<RuntimeFacade['startTurn']>
+  readonly startExpertTurn: (
+    principal: ExecutionPrincipal,
+    params: ExpertTurnStartParams,
+    isCurrent: (selection: ExpertTurnSelection) => boolean,
+  ) => ReturnType<RuntimeFacade['startTurn']>
   readonly startBrowserTurn: (
     principal: ExecutionPrincipal,
     params: Parameters<RuntimeFacade['startTurn']>[1],
@@ -464,6 +488,35 @@ function assertAdmissionTransfer(
     !same(accepted.context.principal, target.principal)
   )
     throw new Error('Controller 接纳移交身份不一致')
+}
+
+/** 同一读取事务中的原执行、线程水位与活动槽一致性。已核对的线程可直接借用。 */
+export async function readBoundTurn(
+  view: PersistenceReadView,
+  scope: PersistenceScope,
+  params: { readonly threadId: string; readonly turnId: string },
+  knownThread?: ThreadSnapshot,
+) {
+  if (view.projectorVersion !== CORE_PROJECTOR_VERSION)
+    throw new Error('不支持 Controller 查询投影版本')
+  const value = await view.turns.read(params.threadId, params.turnId)
+  if (value === null) return unavailable('STALE_RESOURCE', '目标 Turn 不存在')
+  const snapshot = TurnSnapshotSchema.parse(value)
+  const thread =
+    knownThread ??
+    ThreadSnapshotSchema.parse(await view.threads.read(params.threadId))
+  if (
+    snapshot.turn.threadId !== params.threadId ||
+    snapshot.turn.turnId !== params.turnId ||
+    thread.thread.threadId !== params.threadId ||
+    thread.thread.profileId !== scope.principal.profileId ||
+    snapshot.throughSeq !== thread.throughSeq
+  )
+    throw new Error('Controller 查询范围或快照边界不一致')
+  const active = thread.activeTurnId === snapshot.turn.turnId
+  if (active === isTerminalTurnStatus(snapshot.turn.status))
+    throw new Error('Controller 查询活跃槽位与 Turn 状态不一致')
+  return freeze({ ok: true as const, value: snapshot })
 }
 
 /** 构造后只借用注入端口；停止 Controller 不关闭共享 Driver、观察后端或 Storage。 */
@@ -1305,29 +1358,7 @@ export function createTurnController(
     options?.signal?.throwIfAborted()
     const result = await persistence.read(
       scope,
-      async (view) => {
-        if (view.projectorVersion !== CORE_PROJECTOR_VERSION)
-          throw new Error('不支持 Controller 查询投影版本')
-        const value = await view.turns.read(params.threadId, params.turnId)
-        if (value === null)
-          return unavailable('STALE_RESOURCE', '目标 Turn 不存在')
-        const snapshot = TurnSnapshotSchema.parse(value)
-        const thread = ThreadSnapshotSchema.parse(
-          await view.threads.read(params.threadId),
-        )
-        if (
-          snapshot.turn.threadId !== params.threadId ||
-          snapshot.turn.turnId !== params.turnId ||
-          thread.thread.threadId !== params.threadId ||
-          thread.thread.profileId !== scope.principal.profileId ||
-          snapshot.throughSeq !== thread.throughSeq
-        )
-          throw new Error('Controller 查询范围或快照边界不一致')
-        const active = thread.activeTurnId === snapshot.turn.turnId
-        if (active === isTerminalTurnStatus(snapshot.turn.status))
-          throw new Error('Controller 查询活跃槽位与 Turn 状态不一致')
-        return freeze({ ok: true as const, value: snapshot })
-      },
+      (view) => readBoundTurn(view, scope, params),
       options,
     )
     options?.signal?.throwIfAborted()
@@ -1505,7 +1536,7 @@ export function createTurnController(
     job?: JobClaim,
     toolTask?: ReturnType<typeof captureToolTask>,
     workflow?: WorkflowRunTarget,
-    browser?: BrowserTurnSelection,
+    selection?: BrowserTurnSelection | ExpertTurnCommand | ChatTurnCommand,
   ): ReturnType<RuntimeFacade['startTurn']> {
     if (!accepting)
       return Promise.resolve(
@@ -1542,7 +1573,7 @@ export function createTurnController(
           toolTask?.fingerprint,
           workflow,
           toolTask?.workspace,
-          browser,
+          selection,
         )
       } catch (cause) {
         if (!job && !toolTask) throw cause
@@ -1722,14 +1753,44 @@ export function createTurnController(
 
   const owner = Object.freeze<TurnControllerOwner>({
     hostEpoch,
-    startBrowserTurn: (principal, params, { grantId, readTab }) =>
+    startChatTurn: (principal, input, isCurrent) => {
+      const params = ChatTurnStartParamsSchema.parse(input)
+      return startTurn(
+        { type: 'internal', hostEpoch, principal },
+        chatTurnRequest(params),
+        undefined,
+        undefined,
+        undefined,
+        Object.freeze({
+          expectedThroughSeq: params.expectedThroughSeq,
+          ...(params.selection && { selection: params.selection }),
+          isCurrent,
+        }),
+      )
+    },
+    startExpertTurn: (principal, input, isCurrent) => {
+      const { params, command } = captureExpertTurn(input, isCurrent)
+      return startTurn(
+        { type: 'internal', hostEpoch, principal },
+        params,
+        undefined,
+        undefined,
+        undefined,
+        command,
+      )
+    },
+    startBrowserTurn: (principal, params, { grantId, readTab, extraction }) =>
       startTurn(
         { type: 'internal', hostEpoch, principal },
         params,
         undefined,
         undefined,
         undefined,
-        Object.freeze({ grantId, readTab }),
+        Object.freeze({
+          grantId,
+          readTab,
+          ...(extraction && { extraction: Object.freeze({ ...extraction }) }),
+        }),
       ),
     toolTasks: Object.freeze<ToolTaskExecution>({
       start: async (request, source) => {

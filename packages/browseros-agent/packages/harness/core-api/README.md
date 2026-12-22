@@ -1,5 +1,13 @@
 # @browseros/harness-core-api
 
+## 可信 Browser 只读提纲
+
+[Turn 配置快照](src/configuration.ts)在 Native Loop 下可选固定 `TurnBrowserRead`。只保留已核验的选择、父调用和选中子工具引用、原 Tab 资源摘要。[持久解析](src/configuration-data.ts)拒绝坏版本、非预期键或无效摘要。原摘要与其他驱动不增加该字段。
+
+## 可信插件目录与 Host 启停
+
+[插件设置端口](src/ports/plugin-settings.ts)仅在独立存储范围提供已确认配置的最新有效行、按原请求键查回执和条件写入。服务按 Profile 与主体决定是否提供这些端口。执行驱动、历史查询和普通工具没有设置写入能力。
+
 GensideAI Native Harness 的进程内契约包，定义执行内核、App Server 和领域服务之间的调用接口。实施依据见 [Native Harness 实施方案](../../../GensideAI_Native_Harness_Implementation_V1.md)第 5.1、6、8、9、10、14.4–14.5、15 和 16.1 节。
 
 ## 当前状态
@@ -22,11 +30,15 @@ GensideAI Native Harness 的进程内契约包，定义执行内核、App Server
 - 2026-11-06 组合审查发现的三处类型契约问题已修复并补回归；四组实现前接线事项仍待实现，详见下文组合审查，不将首期声明齐全当作已通过运行时验收。
 - 本包尚未实现认证、授权、预算治理、取消传播、资源释放、持久化或任何具体 Driver。声明接口不代表这些行为已经运行或通过验收。
 
+## 普通对话的接纳证据
+
+[持久化端口](src/ports/persistence.ts)的 `admissions.ownsTranscript(threadId, agentDefinitionId)` 使用事务既有的 Profile 与主体，只返回布尔值。新建空根会话允许第一轮。已有 Turn 必须逐一具备同主体、同类根接纳证据。此可选读能力缺失时，普通文本的新接纳和原请求查询均拒绝，不影响已有适配器的其他业务。专用提交保留在 Host Owner 侧，`RuntimeFacade` 不增加通用写权限。
+
 ## 维护约定
 
 每次新增或修改本模块，都在同一次变更中更新对应正文、目录/导出与文末变更记录，记录日期、兼容性影响和实际验证。计划、已声明契约与仍待运行时验证的行为分别说明。代码中的接口、类型及必要约束使用简单清楚的中文注释；新增源码参考同步记录采纳内容和差异。
 
-修改 protocol 时还须同步其 README 正文和文末变更记录。本次只引用既有 protocol 类型，未修改 protocol。
+修改 protocol 时还须同步其 [README](../protocol/README.md) 正文和文末变更记录。
 
 ## 职责与依赖
 
@@ -125,6 +137,8 @@ ACP 选择独立的 Agent 配置，而不是本地 LLM Provider。`agentId` 定�
 `TurnMcpBinding` 保存出站 Server 配置版本、连接代次、目录版本和原工具注册引用。Native Loop 可选携带该绑定，Core、Context 与 SQLite 共用字段、名称唯一和容量校验。地址、凭据和会话句柄由可信 Host 持有。 [配置数据边界](src/configuration-data.ts)
 
 `TurnExpertBinding` 保存本轮已接纳的 A2A 目录和专家版本。Core、Context 和 SQLite 共用字段、身份唯一性与容量校验。未配置的 Native Loop 可省略该绑定。 [快照校验](src/configuration-data.ts)
+
+专家 ID、版本格式与 16 项容量由 [protocol 的目录契约](../protocol/src/app/agent.ts) 定义。[configuration-data.ts](src/configuration-data.ts) 沿用原有导出和快照校验。目录返回的是当前可见摘要，接纳事实仍固定原版本，侧栏选择不会更新已接纳的 Turn。
 
 `PresetReference` 只保存 `presetId` 与不可变 `revision`。它是 Native Loop 和 ACP 的 `TurnConfigurationSnapshot` 可选字段。Core、Storage 和 Context 由 `preset-data.ts` 共用严格字段及身份校验，同时读回省略此字段的历史记录。 [契约](src/configuration.ts) · [校验](src/preset-data.ts)
 
@@ -268,6 +282,22 @@ Core 须保证队列有界、等待期间可取消、当前权限变更会停止
 
 消费方在 finally 中 await dispose；未开始消费的句柄也可释放。dispose 须幂等，释放本句柄的读事务/租约、等待与缓冲，唤醒阻塞迭代；不取消 Turn、不关闭共享存储、不影响其他句柄。只读声明、AsyncIterable 和释放函数类型都不能证明原子交接、响应先行、实际清理或去重，这些仍须后续 Core/App Server/Storage 运行时联合验证。
 
+## ports/expert-registration.ts
+
+[注册端口](src/ports/expert-registration.ts)由 [HarnessPersistence](src/ports/persistence.ts) 按本代 Host 和签名主体提供。`expertRegistrations.read` 根据可信专家 ID 和配置版本恢复注册，`findRequest` 按原请求 ID 查回执。记录包含私有配置摘要和提交回执，摘要不进入应用协议。`writeExpertRegistrations.insert` 只新增，原配置、请求或发现前驱已占用时返回 `false`。网络校验在事务之前结束，事务提交前再检查发布资格。
+
+[移除端口](src/ports/expert-registration.ts)沿用同一持久化入口，另设 `expertUnregistrations.findRequest` 和 `writeExpertUnregistrations.remove`。写事务核对原注册、可信配置摘要和启停版本，再原子归档双回执、解除活动注册和清除该代设置。冲突返回 `false`。原注册的 `findRequest` 可查归档，配置恢复的 `read` 只查活动行。端口不执行发现或取消任务。
+
+[配置换版端口](src/ports/expert-config-change.ts)以 `expertConfigChanges.findRequest` 回读原请求，`writeExpertConfigChanges.change` 比较活动注册、有效版本、双端摘要及启停修订。写入回执和迁移启用行在一次事务内完成。[活动注册](src/ports/expert-registration.ts)可附带按提交顺序排列的后继版本及摘要，初始回执不变。端口只保存版本、摘要和请求绑定，可信端点和凭据解析归 Host。
+
+## ports/expert-settings.ts
+
+[专家启停端口](src/ports/expert-settings.ts)使用 `PersistenceScope` 绑定本代 Host、Profile 和主体。可信启动配置提供 `expertId` 与 `configRevision`。可选的 `expertSettings.read` 只读原键，未设置时返回启用且版本为 0。写事务通过 `writeExpertSettings.set(previous, enabled)` 比较原键、版本和原状态，成功时返回后继行，冲突返回 `null`。提交或回滚仍由 [HarnessPersistence](src/ports/persistence.ts) 决定。
+
+设置与 `TurnExpertBinding` 分开。端口没有修改服务地址、重写既有 Turn、执行发现或授予模型工具的能力。
+
+[持久化读视图](src/ports/persistence.ts) 可实现 `turns.locate`，仅在精确授权范围返回一条接纳引用。无此能力时不扫描事件或从正文推断原任务。
+
 ## ports/persistence.ts
 
 | 导出 | 用途 |
@@ -295,6 +325,8 @@ Core 须保证队列有界、等待期间可取消、当前权限变更会停止
 
 `toolInvocations.readTask` 是可选的私有读取端口。按原 Thread 与 Turn 返回最多两条调用快照及核销事实，供消费者判定所需调用是否唯一。结果消费方在同一视图中核对原 Turn 状态和工具注册引用。
 
+Browser 委派读取需要把 [`readTask`](src/ports/persistence.ts) 的 `claimedRevision` 与 `PersistedLocalDelegation.authorizationRevision` 对照。它记录原派发核销时的快照版本，后续派发与结算可能已推进当前调用版本。该字段为可选的私有存储信息，旧消费者可继续使用 `claimed`。缺少必要的版本证据时，Host 不交付依赖该次核销的 Browser 结果。
+
 PersistenceScope 绑定 hostEpoch、principal、持久化授权 scopeId/policyRevision 和 access。授权关联复用执行上下文的字段类型，但应解析为实际持久记录的访问范围；引用和普通字符串都不能充当凭据。Storage 必须在查询中限定 Profile，并落实获准的 Thread/资源范围，Core/策略服务仍须核对当前权限。hostEpoch 字符串不能代替实际单 Host 写入隔离、锁或租约，旧 owner 必须被拒绝。
 
 支持本地委派的适配器通过可选 `delegations` 读取关联，并在写视图通过 `insertLocalDelegation` 锁定原父调用、同事务检查并预留子额度。子接纳有效额度与关联同事务保存，查询与重放沿用原凭据。 [端口](src/ports/persistence.ts) · [SQLite 实现](../storage/README.md#本地委派事务与预算)
@@ -308,6 +340,8 @@ read 回调在一次一致数据库快照中读取，结束后释放视图；查
 写回调最多执行一次，只允许有限的数据库工作，不在其中调用模型、工具、网络、插件 Hook 或广播，也不嵌套事务。只在进入回调前、尚无事务工作开始的安全边界处理写入竞争，不能隐式重跑已经开始的回调。Storage 须跟踪所有已开始操作并完成收尾，任何仓储操作失败都会使事务不可提交，即使调用方捕获异常也不能留下部分成功。回调完成后的新操作须被拒绝。
 
 PersistenceOperationOptions.signal 只控制当前数据库操作；尚未开始时已取消不得调用回调，提交前取消须尝试完整回滚，已确认提交后取消不能改写结果。它不进入记录，也不直接取消已接纳 Turn。read 的失败可以 reject；write 的已观察结果必须按下述四种状态分类，意外 reject 也不能被解释为安全回滚。
+
+可选端口 [`watchThreadDirectoryCommits`](src/ports/persistence.ts) 按 Profile 订阅候选提交，覆盖尚未列出的新 Thread。回调只在 Host 内交接 `threadId` 和该 Thread 的批次末尾 `throughSeq`，不授予任何读取权限。回调可合并，提交确认丢失时仍需以原目录范围和持久快照核对。不同 Thread 的序号不能比较。返回的释放函数只解除当前监听，既有 `watchThreadCommits` 和未提供目录监听的适配器保持兼容。
 
 可信取消与审批可通过 `priority: 'control'` 使用后端的保留队列。支持 `watchThreadCommits` 的持久化适配器提供 Profile 和 Thread 范围内的提交提示。Core 按原订阅授权从持久游标读取事件，提示本身可以合并，也可能来自需要核对的提交。
 
@@ -400,6 +434,14 @@ cause 是进程内 unknown，必须隔离并脱敏，不能原样成为 RPC 数�
 | `ModelRun` | 本次流与本地活动/租约的退出屏障 |
 | `PreparedModelCall` | 固定注册的一次性执行入口及本次释放责任 |
 | `ModelService` | 准备单次模型调用的窄服务端口 |
+
+### 首次专家回执的私有查询
+
+[RemoteTaskReader.findByInvocation](src/ports/expert-task.ts) 在当前持久化视图内按 `threadId`、`turnId` 和 `invocationId` 查找原派发绑定。即时消息没有可供客户端反查的任务句柄，也可按同一调用查证。实现需沿用 Profile 与主体隔离，未命中返回 `null`。远端标识、路由和凭据不进入公开回执。已有 `find(threadId, taskId)` 仍按原任务查询。
+
+[RemoteTaskRepository.linkReader](src/ports/expert-task.ts) 在同一 Profile、主体和首次任务绑定下，用当前版本关联唯一的管理线程 `readerThreadId`。仅有发送授权或旧数据时该字段可缺省。关联后保持首次观察，后续结果各自随工具执行结算。`RemoteTaskReader.queryTurn` 可按 `read` 或 `cancel` 点查最近尝试或最近成功，省略动作时取整条线程。比较前驱 `expectedVersion` 始终沿整条线程计算。
+
+仅开查询的 Host 沿用 `native-expert-task-read`。启用取消时，Host 的 `native-expert-task-control` 线程串行管理原任务。[isExpertCancelAdmission](src/ports/expert-task.ts) 核对专用 Agent、`native-expert-task-cancel`、固定请求键格式和唯一输入。Core 和任务工厂继续核对原资源、绑定、工具引用与单次审批。三个动作的凭据用途互不代用。
 
 ### 准备、记录与派发
 
@@ -764,7 +806,75 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 
 观察适配器、工具注册、领域实现、内部任务/子委派与 Job/Workflow 来源按对应 owner 的真实消费点扩展。本包没有剩余空占位，也不按目录完整度推导运行时已完成；后续接口变更继续补正文、消费者、窄导出和记录。
 
+## 普通原生对话的模型与预设
+
+[preset-data.ts](src/preset-data.ts) 的 `SELECTED_CHAT_CONFIGURATION` 标识显式选择。原 `TurnConfigurationSnapshot` 的 `preset`、`agent` 和 `driver.model` 保存实际组合。省略选择与显式选择默认项有不同的请求语义。
+
+## 原生技能查看与原文件授权
+
+技能 ID 规则由协议层统一导出，保留原 `SKILL_ID_PATTERN` 导入方式。签名查看不产生 `TurnSkillBinding`，模型加载仍核对持久原授权。
+
+## 出站 MCP 目录和显式发现
+
+MCP 的原 ID、公开名称、版本及工具容量约束共用协议常量。保留接纳端重导出及 `TurnMcpBinding` 原结构。
+
+## Jobs 任务中心
+
+[JobReader](src/ports/job-execution.ts) 的 listRoots/readRoot 用同一授权过滤。持久化接口增加按 Profile 与主体监听后台提交的可选回调。目标只用于 Host 复核，连接只收失效提示。
+
+## 工作流执行与节点详情
+
+[WorkflowReader](src/ports/workflow.ts) 暴露按授权过滤的原运行目录、点查及原检查点核对。后台变化可定位 Job 或 Workflow，仍在原事务提交后触发。
+
+## 执行诊断、上下文与签名下载
+
+[持久化端口](src/ports/persistence.ts)增加可选 `inspection`。原接纳身份、原 Host、后台根关系与上下文读取共用同一快照。模型尝试的可选来源统计只包含来源类别计数、组装水位、投影版本和计量。无证据的历史记录允许空值。
+
+## 原执行驱动、配置和子委派
+
+`PersistenceReadView.admissions.execution` 是可选的原配置投影。它只在精确的执行详情读取范围中可用，缺失能力时读者拒绝交付。
+
 ## 变更记录
+
+- 2026-12-22 PR-16 第五十五片 原生接纳配置支持可选 Browser 只读用途。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-browser-page-outline)
+
+- 2026-12-22 PR-16 第五十三片 持久化事务增加插件设置读写端口。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-host-plugins)
+
+- 2026-12-21 PR-16 第五十二片 补原执行投影及接纳时的组装统计。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-diagnostics)
+
+- 2026-12-21 PR-16 第五十一片 增加持久工作流目录与检查点验证端口。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-workflow)
+
+- 2026-12-21 PR-16 第五十片 补充后台目录和内部提交监听端口。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-jobs)
+
+- 2026-12-21 PR-16 第四十九片 增加原接纳最小投影，沿用原配置快照。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-agent-execution)
+
+- 2026-12-21 PR-16 第四十八片 统一协议与持久化的 MCP 身份约束。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-mcp-inventory)
+
+- 2026-12-21 PR-16 第四十七片 共用技能 ID 约束。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-skill-directory)
+
+- 2026-12-21 PR-16 第四十六片 沿用原配置快照和版本字段。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-chat-presets)
+
+- 2026-12-21 PR-16 第四十二片 增加可选的历史归属核验端口，供原生普通对话使用。 [阶段 B 验收](../../../GensideAI_Native_Harness_PR16_Stage_B_Acceptance.md)
+
+- 2026-12-20 PR-16 第三十九片 从原生会话显式定位已离槽执行并核对网页摘要，已加载的助手正文只展示一次。定位、执行状态和原摘要独立授权。验证了 SQLite 连续任务、固定窗口、两页签名读取和重挂。
+- 2026-12-20 PR-16 第三十三片增加按 Profile 监听的可选持久化端口。已通过[真实提交、错主体、合并及释放](../storage/tests/integration/native-thread-list-watch-sqlite.test.ts)验证。
+
+- 2026-12-20 PR-16 第三十片保留管理 Agent 的既有导出，让查询、取消和根目录使用同一组常量。[分类测试](../protocol/tests/app/thread.test.ts)
+- 2026-12-20 PR-16 第二十八片限定专用 ToolTask 的取消请求与管理前驱。[接纳约束](../core/tests/access/admission-resolver.test.ts) · [持久核对](../storage/tests/integration/native-expert-cancel-sqlite.test.ts)
+- 2026-12-20 PR-16 第二十七片增加首次绑定关联读取线程及查询定位端口，复用[任务状态契约](../protocol/src/app/expert-task.ts)。[SQLite 实测](../storage/tests/integration/native-expert-task-sqlite.test.ts)
+- 2026-12-20 PR-16 第二十六片为任务读取端口增加按原调用反查的必需方法。通过[SQLite 双装配测试](../storage/tests/integration/native-expert-turn-sqlite.test.ts)，覆盖即时消息与远端任务首次回执。
+
+- 2026-12-20 PR-16 第二十四片增加换版端口和活动注册的版本链。通过[SQLite 版本迁移与历史核对](../storage/tests/expert-config-change-repository.test.ts)。
+
+- 2026-12-19 PR-16 第二十三片增加独立的移除读写端口。通过[真实 SQLite 原子归档与作用域测试](../storage/tests/expert-registration-repository.test.ts)。
+
+- 2026-12-19 PR-16 第二十二片增加专家注册独立读写端口。通过[SQLite 作用域与唯一键验证](../storage/tests/expert-registration-repository.test.ts)和[提交结果核对](../storage/tests/integration/expert-registration-commit-sqlite.test.ts)。
+
+- 2026-12-19 PR-16 第二十一片增加可选的专家启停读写端口。通过包类型检查和[SQLite 授权、比较写入及重启测试](../storage/tests/expert-settings-repository.test.ts)。
+
+- 2026-12-19 PR-16 第十七片让原 `TurnExpertBinding` 与 `agent/list` 共用身份和数量约束。旧字段、导入路径与 SQLite 格式不变。通过包类型检查、[协议用例](../protocol/tests/app/agent.test.ts)和[专家版本校验](../experts/tests/expert-catalog.test.ts)。
+
+- 2026-12-18 PR-16 第十四片复用 SQLite 现有的派发核销版本，保留 `readTask` 旧调用方兼容性。该版本不进入应用协议。已验证[双装配读取和错版本拒绝](../storage/tests/fixtures/browser-turn-evidence.ts)。
 
 - 2026-12-08 持久化事务决定支持可选的同步提交检查。返回回滚值会撤销暂存写入，SQLite 用例核对真实事务和回滚结果。 [持久化端口](src/ports/persistence.ts) · [事务测试](../storage/tests/unit-of-work.test.ts)
 
@@ -969,6 +1079,8 @@ bun install --offline --ignore-scripts --frozen-lockfile --filter @browseros/har
 Native Loop 接纳数据可保存可选的专家目录版本与精确引用。
 
 ### 远端专家任务持久化端口
+
+[专家端口](src/ports/expert-task.ts) 继续导出 `EXPERT_TASK_READ_AGENT` 和 `EXPERT_TASK_CONTROL_AGENT`，定义与 [Thread 元数据](../protocol/src/app/thread.ts) 共用。两者标识宿主的专用管理执行，前者负责查询，后者串行承载查询与单独审批的取消。用户原始专家会话仍可按目录权限读取。未修改 `RuntimeFacade` 或持久化参数。
 
 私有 `RemoteTaskBinding` 固定源 Tool 占用、执行归属、专家路由和版本。仓库通过原事务视图暴露有作用域的读取、首次提交占用和回执更新，CAS 保留原远端任务与 Context 身份。公开 Turn、事件与 Item 协议继续使用版本 1。 [绑定契约](src/ports/expert-task.ts) · [事务视图](src/ports/persistence.ts)
 

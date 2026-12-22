@@ -11,6 +11,7 @@ import {
   projectEvent,
 } from '../../core/src/events/project-event'
 import { createHistoryService } from '../../core/src/history/history-service'
+import { scope as fixtureScope } from './fixtures/core-sqlite-harness'
 import {
   addItems,
   historyReadScope as readScope,
@@ -18,6 +19,7 @@ import {
   historyWriteScope as writeScope,
 } from './fixtures/history-projection'
 import { openThreadEventStorage } from './fixtures/sqlite-thread-event-storage'
+import { stageThreadTranscript } from './fixtures/thread-transcript'
 
 const foreignRead = {
   ...readScope,
@@ -420,6 +422,223 @@ test('历史续页发现原 Item 位置缺失时明确失败', async () => {
         cursor: requireCursor(first.nextCursor),
       }),
     ).rejects.toThrow('游标位置已不可读')
+  } finally {
+    await storage.close()
+  }
+})
+
+test('根会话历史只在固定窗口内借用检查点和事件，不能读取其他仓储或写入', async () => {
+  const threadId = 'authorized'
+  const access = (id: string) => ({
+    ...readScope,
+    authorization: { ...readScope.authorization, scopeId: id },
+  })
+  const original = access(threadId)
+  const storage = await openHistory({
+    maxPageSize: 4,
+    resolveAccess: async ({ authorization }) => {
+      if (authorization.scopeId === readScope.authorization.scopeId)
+        return { type: 'profile' }
+      if (authorization.scopeId === 'metadata') return { type: 'root-metadata' }
+      if (authorization.scopeId === 'watch')
+        return { type: 'root-history-watch', threadId }
+      return { type: 'root-history', threadId: authorization.scopeId }
+    },
+  })
+  try {
+    const start = await seedThread(storage, threadId)
+    const checkpoint = await addItems(
+      storage,
+      start,
+      [
+        ['a', '第一条'],
+        ['b', '应保持原文'],
+      ],
+      { checkpoint: true },
+    )
+    const before = await addItems(storage, checkpoint, [['c', '第三条']])
+    const throughSeq = before.snapshot.throughSeq
+    const params = { threadId, throughSeq, limit: 1 }
+    const first = await queryHistory(storage, params, original)
+    expect(first.items).toEqual(before.items.slice(0, 1))
+    const cursor = requireCursor(first.nextCursor)
+    const after = await relabelItem(storage, before, 'b', '新版')
+    await addItems(storage, after, [['d', '新到消息']])
+    const page = await queryHistory(
+      storage,
+      { ...params, cursor, limit: 2 },
+      original,
+    )
+    expect(page).toMatchObject({
+      throughSeq,
+      items: before.items.slice(1),
+      nextCursor: null,
+    })
+    expect(JSON.stringify(page)).not.toContain('新版')
+    const newer = await queryHistory(
+      storage,
+      { threadId, throughSeq: throughSeq + 2, limit: 4 },
+      original,
+    )
+    expect(newer.items).toHaveLength(4)
+    expect(JSON.stringify(newer.items)).toContain('新版')
+    for (const scope of [
+      access('metadata'),
+      access('watch'),
+      access('different'),
+      { ...original, principal: foreignRead.principal },
+    ]) {
+      await expect(queryHistory(storage, params, scope)).rejects.toThrow()
+    }
+    await expect(
+      queryHistory(storage, { threadId }, original),
+    ).rejects.toThrow()
+    await expect(
+      queryHistory(storage, { ...params, cursor }, readScope),
+    ).rejects.toThrow()
+    await expect(
+      queryHistory(
+        storage,
+        { ...params, cursor, throughSeq: throughSeq + 1 },
+        original,
+      ),
+    ).rejects.toThrow()
+    await expect(
+      queryHistory(storage, { ...params, cursor: `${cursor}x` }, original),
+    ).rejects.toThrow()
+    await expect(
+      queryHistory(
+        storage,
+        { ...params, throughSeq: throughSeq + 10 },
+        original,
+      ),
+    ).rejects.toThrow()
+    await seedThread(storage, 'child', {
+      origin: {
+        type: 'delegation',
+        delegationId: 'link',
+        parentThreadId: threadId,
+      },
+    })
+    await seedThread(storage, 'other')
+    for (const id of ['child', 'other']) {
+      await expect(
+        queryHistory(storage, { threadId: id, throughSeq: 1 }, original),
+      ).rejects.toThrow()
+    }
+    await expect(
+      queryHistory(
+        storage,
+        { threadId: 'child', throughSeq: 1 },
+        access('child'),
+      ),
+    ).rejects.toThrow()
+    const watch = access('watch')
+    await storage.read(watch, async (view) => {
+      expect((await view.threads.read(threadId))?.throughSeq).toBe(
+        throughSeq + 2,
+      )
+      expect(await view.threads.read('child')).toBeNull()
+      expect(await view.threads.read('other')).toBeNull()
+      expect((await view.threads.list({})).items).toEqual([])
+    })
+    await expect(
+      storage.read(watch, (view) =>
+        view.events.read({ threadId, afterSeq: 0 }),
+      ),
+    ).rejects.toThrow('授权')
+    await expect(
+      storage.read(watch, (view) =>
+        view.checkpoints.latest(threadId, throughSeq, CORE_PROJECTOR_VERSION),
+      ),
+    ).rejects.toThrow('授权')
+    await expect(
+      storage.read(watch, (view) => view.items.read(threadId, 'a')),
+    ).rejects.toThrow('授权')
+    await storage.read(original, async (view) => {
+      expect((await view.threads.list({})).items).toEqual([])
+      expect(await view.threads.read('other')).toBeNull()
+      expect((await view.threads.read(threadId))?.throughSeq).toBe(
+        throughSeq + 2,
+      )
+    })
+    await expect(
+      storage.read(original, (view) => view.items.read(threadId, 'a')),
+    ).rejects.toThrow('授权')
+    await expect(
+      storage.read(original, (view) =>
+        view.events.read({ threadId, afterSeq: 0 }),
+      ),
+    ).rejects.toThrow('授权')
+    await expect(
+      storage.read(original, (view) =>
+        view.checkpoints.latest(threadId, throughSeq, CORE_PROJECTOR_VERSION),
+      ),
+    ).rejects.toThrow('授权')
+    const write = mock(async () => ({ action: 'commit', value: null }) as const)
+    expect(
+      await storage.write({ ...watch, access: 'write' }, write),
+    ).toMatchObject({ status: 'failed' })
+    expect(
+      await storage.write({ ...original, access: 'write' }, write),
+    ).toMatchObject({ status: 'failed' })
+    expect(write).not.toHaveBeenCalled()
+  } finally {
+    await storage.close()
+  }
+})
+
+test('七类公开历史按原根线程恢复，翻页不暴露私有工具或变更历史事实', async () => {
+  const threadId = 'transcript'
+  const readScope = fixtureScope('history-host', 'read')
+  const writeScope = fixtureScope('history-host', 'write')
+  const storage = await openHistory({
+    maxEventsPerWrite: 16,
+    maxPageSize: 8,
+    resolveAccess: async ({ access }) =>
+      access === 'write'
+        ? { type: 'profile' }
+        : { type: 'root-history', threadId },
+  })
+  try {
+    const initial = await seedThread(storage, threadId, { scope: writeScope })
+    const written = await storage.write(writeScope, async (tx) => {
+      const value = await stageThreadTranscript(
+        tx,
+        initial.snapshot,
+        writeScope.hostEpoch,
+      )
+      return { action: 'commit', value }
+    })
+    if (written.status !== 'committed') throw written
+    const throughSeq = written.value.snapshot.throughSeq
+    const page = await queryHistory(
+      storage,
+      { threadId, throughSeq },
+      readScope,
+    )
+    expect(page.items).toHaveLength(8)
+    expect(new Set(page.items.map((item) => item.payload.type)).size).toBe(7)
+    const tail = await queryHistory(
+      storage,
+      { threadId, throughSeq, cursor: requireCursor(page.nextCursor) },
+      readScope,
+    )
+    expect(tail.nextCursor).toBeNull()
+    expect([...page.items, ...tail.items]).toEqual([...written.value.items])
+    expect(
+      await storage.read(readScope, (view) => view.threads.read(threadId)),
+    ).toEqual(written.value.snapshot)
+    const foreignSubject = {
+      ...readScope,
+      principal: { ...readScope.principal, subjectId: 'other' },
+    }
+    expect(
+      await storage.read(foreignSubject, (view) => view.threads.read(threadId)),
+    ).toBeNull()
+    await expect(
+      queryHistory(storage, { threadId, throughSeq }, foreignSubject),
+    ).rejects.toThrow()
   } finally {
     await storage.close()
   }

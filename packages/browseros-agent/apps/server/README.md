@@ -1,5 +1,25 @@
 # BrowserOS Server
 
+## 签名入口的验收边界
+
+正式 Host 对原生会话、专家注册、结果读取、展示管理和工具执行分别核权。普通文本路径没有通用 `turn/start` 或专家工具授权。验证 Orchestrator 能发现新专家时，[双装配集成测试](../../packages/harness/storage/tests/integration/native-orchestrator-directory-sqlite.test.ts)在同一 Host 内向测试执行提供独立授权，核对模型工具清单、实际 `list_expert_agents` 派发和原版本账本。签名连接对同一请求仍须拒绝。
+
+[原生产品验证](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)分别记录直接启动成功、预期拒绝及 Chromium 托管进程的交接。标识来自验收进程，私有 stdio 仍只承载协议帧。正式 Host、专用夹具与旧端交叉的证据口径见[工程复验](../../GensideAI_Native_Harness_PR16_Stage_F_Acceptance.md#engineering)。
+
+## 可信 Browser 只读提纲
+
+可信配置中 `outline.enabled` 是初始期望值，`manage` 控制修改，`discover` 与 `execute` 共同限制新提取，`readResult` 独立限制原结果。默认均关。原 [Browser 模型装配](src/harness/native-product-browser.ts)仅在配置插件时增加允许选择的只读名称。[签名控制器](src/harness/native-browser-turn.ts)把精确选择与原文档、接纳及委派绑定。子执行每次只见一种工具，仍限两步、一次工具调用。停用会阻止新接纳和新派发，已经进入 Chromium 的操作按原物理退出结算。重启后的终态原提纲仅在现行原主体有读权时可回看。
+
+## Client 插件与原专家展示绑定
+
+[插件策略](src/harness/native-product-plugin-config.ts)可只设 `client` 或与 `outline` 共用。`client.enabled` 控制初始期望开关，`manage` 和 `bind` 分别授权修改 Client 开关和绑定，三者默认关闭。`observe: true` 允许持续核对。未设置 Client 策略的既有部署沿用原展示。受管握手只在原 `serverInfo.version` 版本串增加 `+ui.1` 提示，授权和具体版本以本连接 `ui/contributions/read` 为准。失效后不绕回未受管模式。只发原专家版本及不透明注册摘要，不公开路由。
+
+启动未指定 `HARNESS_NATIVE_PLUGINS_CONFIG` 或有效清单只声明 `outline` 时，已有专家展示仍按原逻辑工作。指定的文件缺失、内容无效、主体或 Profile 不匹配时，`resolveNativePluginPolicy` 将该策略标为不可核验。握手仍要求受管展示，插件读取及写入均拒绝，其他服务继续按各自授权处理。更正受信清单后须重启 Host。
+
+## 可信插件目录与 Host 启停
+
+正式入口从 `HARNESS_NATIVE_PLUGINS_CONFIG` 指向的绝对路径读取[受信清单](src/harness/native-product-plugin-config.ts)。文件包含 `profileId`、`subjectId`、`revision`、可选 `observe` 和 `outline`。后者限定布尔量 `enabled`、`manage`、`discover`、`execute`、`readResult`，省略权限默认关闭。仅提供该项即可列出插件。文件替换使本代授权单向失效，变更上限需由受信管理方重新启动。设置哈希变化后从新基线恢复，不能从客户端指定代码或模块路径。
+
 用于驱动 BrowserOS 浏览器自动化的 MCP 服务器和 AI 智能体循环。它是核心后端 —— 通过 CDP 连接 Chromium，提供 53+ 个 MCP 工具，并运行 AI 智能体，将自然语言解释为浏览器操作。
 
 > **运行时：** [Bun](https://bun.sh) · **框架：** [Hono](https://hono.dev) · **AI：** [Vercel AI SDK](https://sdk.vercel.ai) · **许可证：** [AGPL-3.0](../../../../LICENSE)
@@ -204,10 +224,14 @@ bun --env-file=../../.env.development src/index.ts --config ../../config.dev.jso
 ### 测试
 
 ```bash
+bun run typecheck           # 包括 Native Host 使用的 Harness 源码和导出声明检查
+
 bun run test:tools          # 工具级测试
 
 bun run test:integration    # 完整集成测试（需要正在运行的 BrowserOS）
 ```
+
+[Browser 工厂](src/harness/native-product-browser.ts)在返回类型中引用 Boot 的驱动接口，[专家工厂](src/harness/native-product-experts.ts)返回 Host 的 `NativeExpertDiscovery`。生成声明时只引用装配使用的契约，避免展开驱动和目录内部类型。
 
 ### 构建
 
@@ -260,11 +284,72 @@ Windows 专用 `runNativeHost` 支持 v1 健康探针。可信装配启用 `brow
 - 2026-12-04 接入 Windows 单 Tab 的主文档 AX 快照与原调用结算。
 - 2026-12-04 Windows Gateway 从可信启动描述捕获主体。握手声明、授予和 SQLite 访问都核对该主体，合法范围继续交给 Boot 的原授权。 [启动处理](src/harness/native-host.ts)
 
+### 普通原生对话的模型与预设
+
+沿用 `HARNESS_NATIVE_CHAT_PRESET=1` 与精确 Profile、主体校验。可为同一主体设置 `HARNESS_NATIVE_CHAT_ALTERNATE_PRESET=1`，并独立提供同前缀的 `BASE_URL`、`PROMPT_REVISION`、`API_KEY`。主路由关闭时无备用入口。两者均用已支持的模型模板，分别绑定 Provider、凭据引用和计量器。`native-chat-directory` 仅允许读，不授予创建或执行。端点、指令和密钥不出 Host。
+
+### 原生技能查看与原文件授权
+
+可选 `HARNESS_NATIVE_SKILL_CONFIG` 指向 Host 可信绝对路径 JSON，最多 32 KiB。字段为 `profileId`、`subjectId`、`roots` 和 `grants`。每个根给出绝对 `path` 及 `source`（`user` 或 `bundled`），每项授权给出 `skillId` 与 `read` 布尔值。最多 8 根、32 项。当前主体只能看清单内条目，`read` 为真方可请求正文。替换或撤销授权文件会关闭该来源，重启才可接受新清单。仅替换获准根下的技能文件可在本代刷新。
+
+### 出站 MCP 目录和显式发现
+
+可选 `HARNESS_NATIVE_MCP_CONFIG` 是启动时受信绝对路径 JSON，最多 32 KiB。`profileId` 与 `subjectId` 必须匹配，`servers` 最多 8 项。每项声明唯一 `serverId`、`serverRevision`、公开 `name`、唯一 HTTPS `url`、`credentialRef` 和 `readOnlyTools`。凭据只引用 `HARNESS_NATIVE_MCP_KEY_` 前缀的专用环境项。`canDiscover` 和 `allowPrivateEndpoint` 默认关闭，后者仅适用于该固定目标。清单变化使本代失效，重启后按新授权重新发现。端点、白名单或凭据变更时更新配置版本。不得把秘密作为公开名称或版本号。
+
+两种服务同时配置时，设置面板共享一条签名连接和一个目录订阅。各自的授权文件独立，撤销 MCP 不会授予或撤销技能权限。最后一个来源失效时发送无数据的失效提示并结束观察。验证方法见[联合验收](../../GensideAI_Native_Harness_PR16_Stage_C_Acceptance.md#stage-c-matrix)。
+
+### Jobs 任务中心
+
+[可信配置](src/harness/native-product-jobs-config.ts) 只接收 `HARNESS_NATIVE_JOBS_CONFIG` 指向的绝对路径。JSON 包含签名 `profileId`、`subjectId`、部署方的 `revision` 和逐项 RPC 名 `grants`。列表、观察、详情、进度、原接纳、提交和取消分别核权。观察依赖列表，取消和进度依赖详情。提交另需列表、详情、接纳核对和独立 `HARNESS_NATIVE_JOBS_PRESET=1`、`HARNESS_NATIVE_JOBS_API_KEY`、`HARNESS_NATIVE_JOBS_PROMPT_REVISION` 和受控 `HARNESS_NATIVE_JOBS_BASE_URL`。模板版本必须与 [DEEPSEEK_V41_FLASH_PROMPT_REVISION](../../packages/harness/models/src/adapters/deepseek/input-token-estimate.ts) 一致。模型配置缺失或无效时，保留已获授权的读取与无模型统计。凭据只交给对应模型用途。替换清单使旧授权失效，重新启动才发布新配置。签名会话不持有维护授权。
+
+### 工作流执行与节点详情
+
+`HARNESS_NATIVE_JOBS_CONFIG` 可选 `workflows` 只接受 `summary`、`review`、`measure`、`summary-measure`、`measure-report`、`conditional`、`queued-summary`、`queued-review` 的受信子集。空清单不发布可执行定义。单独启用 `workflow/list`、`workflow/read`、`workflow/admission/read`、`workflow/submit`、`workflow/cancel`，观察沿用 `jobs/watch`。排队定义还要求父任务读写及核对权，取消父任务同时核对两个取消授权。单项统计可无模型运行。其余定义使用后台专用零工具模型。`measure_text` 只接受 Host 生成的原参数，在专用 ToolTask 内统计 Unicode 字符，无网络、文件和凭据。
+
+### 执行诊断、上下文与签名下载
+
+通过 `HARNESS_NATIVE_DIAGNOSTICS_CONFIG` 指定 Host 可读的绝对 JSON 路径。[可信清单](src/harness/native-product-diagnostics.ts)含 `profileId`、`subjectId`、`revision` 和非空 `grants`。`diagnostics/read`、`context/read`、`diagnostics/export`、`rollout/export`、`artifact/read` 分别授予。保留时间 `retentionMs` 为 100～900000 毫秒，`artifactRetentionMs` 为 100～300000 毫秒，默认均为上限。不配置不开启。换版作废本代授权。签名下载在原 WebSocket 上完成，`artifact/release` 只回收原引用。正式 Host 的 HTTP 下载仍关闭。普通对话可按固定水位导出，后台任务与工作流节点还需其原读取授权。
+
+### 原执行驱动、配置和子委派
+
+正式 Host 只授予精确根执行的 `agent/execution/read`，不要求重新注册原 ACP 驱动。记录仍受当前签名身份和原接纳主体约束。命令、参数、环境、内部会话和 stderr 不出 Host，独立进程只能由原获准执行启动。
+
+### 普通原生文本对话的独立授权
+
+Windows Native Host 的[普通对话配置](src/harness/native-product-chat-config.ts)默认关闭。仅由可信启动进程提供下列环境变量。启用值无效、配置不全、启动身份不匹配或密钥不可用时，不装配普通文本能力。已有 Browser、工作区和专家配置不能替代它。不要将真实密钥放进扩展、日志、仓库或命令行。
+
+| 启动变量 | 用途 |
+| --- | --- |
+| `HARNESS_NATIVE_CHAT_PRESET` | 只在值为 `1` 时请求启用，缺省或 `0` 关闭 |
+| `HARNESS_NATIVE_CHAT_PROFILE_ID` | 精确匹配本次可信握手的 Profile |
+| `HARNESS_NATIVE_CHAT_SUBJECT_ID` | 精确匹配原启动主体 |
+| `HARNESS_NATIVE_CHAT_BASE_URL` | 供[固定模型路由](src/harness/native-product-browser-config.ts)校验的兼容部署地址 |
+| `HARNESS_NATIVE_CHAT_PROMPT_REVISION` | DeepSeek V4.1 Flash 模板 `08c8657f02291e11b6f6b63e0e16014f8e748518` |
+| `HARNESS_NATIVE_CHAT_API_KEY` | 单独提供的模型调用凭据，仅由 Host 凭据源读取 |
+
+[产品装配](src/harness/native-product-bootstrap.ts)将 `chat/turn/thread/create` 和 `chat/turn/start` 作为写操作，将 `chat/turn/admission` 作为只读核对。签名连接独立取得 `native-chat-text` 许可。普通根会话的当前文本和同主体历史进入 `native-chat-deepseek` 路由。与业务模型混合装配时拒绝共享同一个路由对象、Provider ID 或凭据引用。每轮只允许一次模型尝试，最多 1024 个输出 token。Agent 无工具和委派权限，模型提出工具调用时拒绝执行。发送不携带网页或工作区资源。
+
+[真实双装配](../../packages/harness/storage/tests/integration/native-chat-turn-sqlite.test.ts)与[签名双面板验收](../../packages/harness/storage/tests/acceptance/sidebar-chat-submit.ts)使用回环模型和合成凭据。可给 `verify:harness:native:windows` 的浏览器及签名扩展参数追加 `--thread-chat` 单独运行。
+
 ### Windows x64 单 Profile 产品入口
 
 在仓库根目录运行 `bun run build:harness:native:windows`，生成 `dist/harness-native/harness-native-host.exe` 和构建元数据。可信 Chromium 调用方使用 `StartNativeHostForProfile(exe, profile, principal, true)`。manager 从选中 Profile 派生 `.browseros/harness-native.sqlite`，并在私有启动描述中传入本构建指定的内置扩展 ID。Host 启动参数为 `--native-stdio <database> <browserEpoch> <launchId> <profileId> <subjectId> --client-extension-id <id>`。 [入口](src/harness/native-product-entry.ts) · [启动描述](src/harness/native-launch-config.ts)
 
-独立产物通过 `runNativeHost()` 启动静态 Boot。应用侧开放 `initialize`、`health/ping`、`thread/list` 和 `thread/read`。扩展经 Chromium 取得一次性票后，Core 及 SQLite 使用同一启动主体核对读取范围。启动前检查投影版本、旧 writer 和非终态 Turn。私有管道 EOF 后，Host 依次关闭 Client 入口并释放 SQLite writer。产品安装与默认切换沿用 PR-18 的交付边界。 [产品装配](src/harness/native-product-bootstrap.ts)
+独立产物通过 `runNativeHost()` 启动静态 Boot。应用侧开放 `initialize`、`health/ping`、`agent/list`、按专家装配提供的 `agent/expert/skills/read`、`agent/list/watch`、按配置提供的 `agent/discovery/watch`、`agent/discovery/refresh`、`agent/expert/settings/read` 与 `agent/expert/enabled/set`、根会话元数据 `thread/list`、`thread/read` 和独立授权的 `thread/list/watch`、`history/read`、`history/watch` 与 `thread/turn/read`。扩展经 Chromium 取得一次性票后，Core 及 SQLite 使用同一启动主体核对读取范围。启动前检查投影版本、旧 writer 和非终态 Turn。私有管道 EOF 后，Host 依次关闭 Client 入口并释放 SQLite writer。产品安装与默认切换沿用 PR-18 的交付边界。 [产品装配](src/harness/native-product-bootstrap.ts)
+
+签名扩展经 [调用方授权](../../packages/harness/core/src/access/caller-access.ts)取得 `native-root-metadata` 只读许可。存储每次核对 Host 代、Profile、主体和策略版本，只向 [Thread 仓储](../../packages/harness/storage/src/sqlite/repositories/thread-repository.ts)开放用户根会话元数据。列表允许最近或归档分页，拒绝搜索历史与内部线程。直接点查其他 Profile、委派或专家管理线程均返回 `STALE_RESOURCE`。目录许可不包括正文、原始事件、创建或恢复。工作区和审批等原有能力仍需各自授权。
+
+[签名连接](src/harness/websocket.ts)分别注入 `thread/turn/locate` 和 `thread/turn/read`。作用域 `native-root-turn:` 后使用 JSON 编码原 Thread、Turn 与引用水位，防止分隔符混淆。Host 按当前启动主体、Profile 与策略版本解析 `root-turn` 只读许可，在同一读事务核对原接纳、活动槽与持久水位，交付前再次核对授权。只返回执行定位、状态、序号和时间。目录、历史正文及工作区读取均不能代替此许可。现有 `turn/read` 继续使用工作区专用授权，不能据此查询 Browser 或专家执行。
+
+[正式 Host](src/harness/native-product-bootstrap.ts)只为兑换扩展票的连接注入 `thread/list/watch`。观察许可 `native-root-metadata-watch` 不能打开 SQLite 读写视图。挂接、提交核对分别检查观察许可和 `native-root-metadata` 目录许可。仅可见根会话变化会触发无身份、无序号的 `thread/list/changed` 重查提示。失效后归还订阅容量，正文授权和其他业务权限保持独立。可用 `--thread-list-watch` 运行[签名目录双面板验收](../../packages/harness/storage/tests/acceptance/sidebar-thread-list-watch.ts)。
+
+[签名控制入口](src/harness/native-host.ts)只向已兑换扩展票的连接借出 `history/watch`。就绪 Host 以 `native-root-history-watch:<threadId>` 观察原 Thread，同时复核正文许可。该范围只允许点查原快照。变更只发送 `history/changed` 状态，正文和最新水位仍经各自的只读请求核对。普通凭据即使主体相同也不能观察。每个面板复用一条连接，产品仍限 2 条连接，每连接 2 项订阅、4 个普通在途请求。
+
+正式 Native Host 的 `history/read` 另经 [WebSocket](src/harness/websocket.ts) 核对当前连接已兑换一次性票。同主体的普通凭据不具备该通道权限。[产品策略](src/harness/native-product-bootstrap.ts)要求启动主体、只读操作及显式正 `throughSeq`，签发只指向本次原 Thread 的 `native-root-history:<threadId>`。每页由 [HistoryService](../../packages/harness/core/src/history/history-service.ts) 核对快照上界，SQLite 在同一事务检查根来源、Profile、接纳主体及原游标，只返回公开 Item。原始事件、内部委派、专家查询和取消管理线程、正文检索、通用订阅及执行入口继续关闭。连接容量沿用原限制。
+
+[agent/list](src/harness/native-agent-list.ts) 只在扩展一次性票据兑换成功后提供。Host 启动就绪后，根据实际装配列出工作区读取和可选的 Orchestrator 网页摘要。已绑定的专家目录只投影当前 Profile 和主体有权查看的条目。默认关闭[专家发现](#native-product-experts)，不读取旧设置。查询不会分配任务、获取工作区或页面授权，也不增加连接或订阅上限。
+
+[agent/expert/skills/read](src/harness/native-expert-skills.ts) 仅在本代签名入口装配专家时可用。先核对目录权限，再按原专家 ID 和版本核权，要求两次授权的 `scopeId` 与 `policyRevision` 一致。通过 [Boot](../../packages/harness/boot/src/factories/expert-catalog.ts) 读取当前可见的已校验 Card。不可见与旧版统一按过期处理，写出前复核目录和原条目。只返回版本、目录修订号、技能名称、说明和标签，不发送新 HTTP 请求，不解析任务端点或凭据，不扩展模型工具授权。
 
 - 2026-12-05 新增独立产品入口和验收命令 `bun run verify:harness:native:windows <chrome.exe> <签名扩展ID>`。脚本核对编译依赖、真实扩展取票、Profile 读取范围、禁止写入和退出交接。 [验收脚本](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
 
@@ -296,6 +381,180 @@ Windows 专用 `runNativeHost` 支持 v1 健康探针。可信装配启用 `brow
 
 对确认使用指定词表和模板的 `DeepSeek-V4.1-Flash-1017` 文本部署，使用 `createDeepSeekV41FlashInputEstimator` 作为 `browserOptions.estimateTokens`，传入与该 Provider 配置一致的模型和适配器版本。 [Models 计量契约](../../packages/harness/models/README.md#固定-deepseek-文本输入计量)
 
+<a id="native-product-experts"></a>
+
+#### 在指定 Profile 的侧栏展示 A2A 专家
+
+受信启动方在 Chromium 启动前配置进程环境。正式 exe 关闭了本地 `.env` 和 `bunfig.toml` 自动加载。单次配置只对应一个普通 Profile。首次启动后，用原 Profile 的 `Preferences` 中 `browseros.harness_native_profile_id` 作为 `profileId`，本地 `subjectId` 为 `local:` 加同一 ID。下面的示例需要替换两处 ID、Card 和服务地址。不要修改浏览器的身份记录。
+
+| 环境变量 | 取值 |
+| --- | --- |
+| `HARNESS_NATIVE_EXPERTS` | `1` 显式启用。缺省或 `0` 关闭，跳过配置、凭据和发现。 |
+| `HARNESS_NATIVE_EXPERT_CONFIG` | 下方 JSON，以 UTF-8 计最多 32 KiB。`experts` 与 `candidates` 合计 1 至 16 名专家，跨两组 ID 唯一。可另列最多 16 项 `successors`，仅限候选的后继配置。每名专家允许 1 至 8 个精确 HTTPS 接口。修改配置时更新 `configRevision`。 |
+| `HARNESS_NATIVE_EXPERT_PRIVATE_HOSTS` | 可选 JSON 数组，最多 128 项精确主机、IP 或 CIDR。默认不授权私网。Card 和接口 URL 都不能扩大这一范围。 |
+| `HARNESS_NATIVE_EXPERT_TOKEN_<名称>` | 仅 Bearer 发现需要。用受信环境注入令牌，名称后缀为 1 至 64 位大写字母、数字或下划线。JSON 只填引用名。 |
+
+```json
+{
+  "profileBinding": {
+    "profileId": "00000000-0000-4000-8000-000000000001",
+    "subjectId": "local:00000000-0000-4000-8000-000000000001"
+  },
+  "experts": [
+    {
+      "expertId": "reports",
+      "configRevision": "v1",
+      "cardUrl": "https://reports.example/.well-known/agent-card.json",
+      "endpoints": ["https://reports.example/tasks"],
+      "authentication": "bearer",
+      "credentialRef": "HARNESS_NATIVE_EXPERT_TOKEN_REPORTS"
+    }
+  ],
+  "candidates": [
+    {
+      "expertId": "support",
+      "configRevision": "v2",
+      "cardUrl": "https://support.example/.well-known/agent-card.json",
+      "endpoints": ["https://support.example/tasks"],
+      "authentication": "none"
+    }
+  ],
+  "successors": [
+    {
+      "expertId": "support",
+      "fromConfigRevision": "v2",
+      "configRevision": "v3",
+      "cardUrl": "https://support-v3.example/.well-known/agent-card.json",
+      "endpoints": ["https://support-v3.example/tasks"],
+      "authentication": "bearer",
+      "credentialRef": "HARNESS_NATIVE_EXPERT_TOKEN_SUPPORT_V3"
+    }
+  ]
+}
+```
+
+无需认证时设置 `"authentication": "none"` 并删除 `credentialRef`。`expertId` 允许 1 至 64 位 ASCII 字母、数字、下划线或连字符。`configRevision` 最多 128 位，另允许点号。地址不得含用户信息、查询或片段。Card 必须声明至少一个与批准端点匹配的 A2A 1.0 接口，支持 `JSONRPC` 和 `HTTP+JSON`。每张 Card 最多 256 KiB，整批发现期限为 12 秒。
+
+私网目标单独批准，不导入旧设置、任意请求头或模型密钥。配置错误仅停用本次专家发现，身份不符时跳过发现。更改可信启动清单后重新启动对应的 Chromium 和 Host。
+
+[配置读取](src/harness/native-product-expert-config.ts)在 Boot 前捕获允许的环境值。[私有管道](src/harness/native-stdio.ts)核对身份、协商签名连接能力并写完握手回执后，[专家装配](src/harness/native-product-experts.ts)在后台自动发现一次。整批通过后才发布。发现期间或失败时仍可用内置入口。展开「智能体与专家」或点击「刷新」读取已发布快照，不会重试发现。选择专家可查看说明和技能。只有以下额外授权通过后才显示任务输入框。
+
+<a id="native-expert-text"></a>
+
+#### 允许某个版本接收单次文本任务
+
+默认不发送。先按上节配置 `HARNESS_NATIVE_EXPERTS=1` 和同一 Profile 的目录。要允许示例中的 `reports` 接收任务，向 `HARNESS_NATIVE_EXPERT_CONFIG` 的顶层添加下列字段，保留原有 `profileBinding` 和专家清单。
+
+```json
+{
+  "taskGrants": [
+    {
+      "expertId": "reports",
+      "configRevision": "v1",
+      "authentication": "bearer",
+      "credentialRef": "HARNESS_NATIVE_EXPERT_TASK_TOKEN_REPORTS"
+    }
+  ]
+}
+```
+
+- 受信启动方单独注入 `HARNESS_NATIVE_EXPERT_TASK_TOKEN_REPORTS`。发送凭据名只接受 `HARNESS_NATIVE_EXPERT_TASK_TOKEN_` 加 1 至 64 位大写字母、数字或下划线。免认证路由使用 `"authentication": "none"` 并省略 `credentialRef`。发现和发送的凭据按用途解析，不能互相替代。
+- [启动校验](src/harness/native-product-expert-config.ts)要求每项精确匹配预置、候选或可信后继的 ID、配置版本和认证方式。重复、未知或缺凭据使本次专家配置不可用。换版不继承旧授权。实际发送还必须已注册、启用且已发布可用的 A2A 1.0 JSONRPC 路由。私网、DNS、端点和凭据检查沿用原策略。
+- 已启用 Browser Preset 时共用受信模型部署。仅启用专家任务时设置 `HARNESS_NATIVE_EXPERT_MODEL_PRESET=1`，并注入 `HARNESS_NATIVE_EXPERT_MODEL_BASE_URL`、`HARNESS_NATIVE_EXPERT_MODEL_PROMPT_REVISION`、`HARNESS_NATIVE_EXPERT_MODEL_API_KEY`。地址、固定模板版本和密钥要求与下文 Browser Preset 相同。独立模型未配置或无效时仍可浏览目录，不会启用页面授权。
+
+[启动装配](src/harness/native-product-bootstrap.ts)只向兑换一次性票据的连接提供 `expert/turn/*`，按 `native-expert-send` 独立核权。`agent/list` 的 `expertTextTasks` 只提示入口可用。未启用任务时保持旧的目录响应。启用任务前应部署本片的签名扩展，旧客户端的严格目录校验会拒绝新增字段。[专用根任务](src/harness/native-product-expert-turn.ts)限一次模型尝试和一次 `call_expert_agent`，根任务期限 120 秒，工具期限 90 秒。模型先读取原文，审批一次通过后才能把同一原文交给所选专家。拒绝、参数改写、多条提议、失效版本均不能外发。Browser 和工作区工具权限不变。
+
+[首次回执](../../packages/harness/boot/src/factories/expert-turn-evidence.ts)只公开有界的外部文本或本地任务句柄和首次状态。断开后只核对原请求，外部是否收到仍不确定时不得自动补发。停止只针对本地 Turn。 [签名验收](../../packages/harness/storage/tests/acceptance/sidebar-expert-turn.ts)
+
+<a id="native-expert-task-read"></a>
+
+#### 允许按原任务显式查询进度
+
+查询默认关闭。需要让用户在侧栏刷新上例任务时，在同一个 `HARNESS_NATIVE_EXPERT_CONFIG` 顶层保留 `taskGrants` 并增加以下字段。
+
+```json
+{
+  "taskReadGrants": [
+    {
+      "expertId": "reports",
+      "configRevision": "v1",
+      "authentication": "bearer",
+      "credentialRef": "HARNESS_NATIVE_EXPERT_READ_TOKEN_REPORTS"
+    }
+  ]
+}
+```
+
+启动方另行注入 `HARNESS_NATIVE_EXPERT_READ_TOKEN_REPORTS`。Bearer 引用名以 `HARNESS_NATIVE_EXPERT_READ_TOKEN_` 开头，后缀限 1 至 64 位大写字母、数字或下划线。免认证专家使用 `"authentication": "none"` 并省略 `credentialRef`。每条查询授权都要唯一匹配发送授权的专家、配置版本和认证方式。缺少查询授权时仍可查看首次回执。重复、跨版本或缺凭据的配置无法启用。修改受信配置后重启对应的 Chromium 和 Host，旧代会话不复用。
+
+[查询策略](src/harness/native-product-expert-task.ts)只把 `native-expert-task-read` 授给原 Profile 的签名连接和已绑定的只读执行。`expert/task/read` 只取本地快照。`expert/task/refresh` 核对原版本、批准一次、首次 Task 和上次接纳序号，接纳一个限时 10 秒、无模型、至多调用一次 `get_expert_task` 的 ToolTask。沿用原 JSONRPC 路由、租户、网络策略及 `a2a-task-read` 专用凭据。该权限不提供远端取消。首次回执、最新观察、查询执行状态分别核实。可用 `bun run verify:harness:native:windows "<chrome.exe>" "<签名扩展 ID>" --expert-turn` 验证两页同步与重挂。
+
+<a id="native-expert-task-cancel"></a>
+
+#### 允许用户显式取消原远端任务
+
+取消默认关闭。先部署支持取消快照的签名扩展，再在同一个 `HARNESS_NATIVE_EXPERT_CONFIG` 顶层保留原 `taskGrants` 并按需加入以下字段。修改后重启对应 Chromium 和 Host，权限只对当前 Host 代有效。
+
+```json
+{
+  "taskCancelGrants": [
+    {
+      "expertId": "reports",
+      "configRevision": "v1",
+      "authentication": "bearer",
+      "credentialRef": "HARNESS_NATIVE_EXPERT_CANCEL_TOKEN_REPORTS"
+    }
+  ]
+}
+```
+
+启动方单独注入 `HARNESS_NATIVE_EXPERT_CANCEL_TOKEN_REPORTS`。Bearer 引用前缀为 `HARNESS_NATIVE_EXPERT_CANCEL_TOKEN_`，后缀为 1 至 64 位大写字母、数字或下划线。免认证专家使用 `"authentication": "none"`，省略凭据。每项必须唯一匹配原发送授权的专家、配置版本和认证方式。发现、发送和查询都不授予取消。可单独启用取消，若需 GetTask 核实远端终态还要配置 `taskReadGrants`。旧客户端严格校验开启后的新增快照字段会失败。
+
+[取消策略](src/harness/native-product-expert-task.ts)只允许签名控制器经 `native-expert-task-cancel` 申请一次管理执行，权限范围为原 Profile、主体和已批准原任务。风险确认后仍需原工具审批。只有 `cancel_expert_task` 可按 `a2a-task-cancel` 取凭据，沿用原专家版本、网络策略、JSONRPC 路由、租户及 Task 与 Context 绑定。管理执行最长 120 秒，取消工具最长 90 秒，无模型、工作区或委派，查询工具仍限 10 秒。原模型工具集仅含 `call_expert_agent`。接纳、决定、取消调用结算与远端终态各自核验。丢失回执或断线只读本地快照。 [双页验收](../../packages/harness/storage/tests/acceptance/sidebar-expert-turn.ts)
+
+[签名目录观察](src/harness/native-agent-list.ts)复用 `authorizeAgentList`，核对 Host 代次、启动 Profile 和主体。读取状态与登记回调在同一个同步步骤完成。启用发现时只有整批 `catalog.refresh` 返回才可报告成功，首批失败保留版本 0，后续失败保留上一次成功的版本。未启用的 Profile 收到 `inactive`。若可信装配已直接发布目录，则返回其实际版本。观察不触发发现，也不向客户端提供远端错误、凭据或 Card。关闭侧栏仅释放本次观察，私有管道 EOF 才中止本代发现。产品仍允许两条连接，每条最多两项订阅。
+
+[显式重新发现](src/harness/native-expert-refresh.ts)只接受签名连接提供的 `afterDiscoveryId`。目录读取、请求新批次、实际发布分别使用 `native-expert-directory`、`native-expert-refresh`、`native-expert-discovery`。Core 单独解析写授权。Host 在发起实际 I/O 前核对同一启动身份与策略版本，只使用启动时捕获的专家、网络策略和凭据来源。无法用此操作新增专家、修改配置、注册模型工具或发起任务。
+
+[批次管理](src/harness/native-product-experts.ts)在异步发现前同步占用当前前驱。并发请求和直接前驱的迟到重发返回同一回执，发现中不能再次请求刷新，更旧的前驱返回 `STALE_RESOURCE`。`agent/discovery/watch` 只读本代当前批次，发现中返回一次结束提示。每批独立授予、解析并撤销发现凭据。整批校验通过后原子发布，内容未变时版本不变。批次结束或失败后才能显式发起下一批。显式重新发现只在内存保留当前批次和直接前驱。注册回执单独持久化，目录内容在每代重新验证。
+
+#### 注册候选专家
+
+[启动清单](src/harness/native-product-expert-config.ts)中 `experts` 为预置专家，`candidates` 为受信启动方允许用户选择的专家。两组可单独提供。旧清单继续生效。首次启动会预检全部路由与所需的凭据引用，实际发现只对已启用的预置和已注册条目发包。只有候选时，首次启动可发布空目录。
+
+在「设置 → 工具与技能 → 专业智能体 → 注册」中选择候选，核对 ID 与版本，点击「验证并注册」。[签名入口](src/harness/native-expert-registration.ts)分别核验目录、候选和原回执读取权限，写入还要注册及发现授权。客户端没有传入 URL、密钥、Card、Profile 或模型工具权限的字段。[注册管理](src/harness/native-product-expert-registration.ts)在异步读取之前占用批次，合并同一原请求，拒绝同键不同目标和过期前驱。与启停、显式重新发现互斥。
+
+[目录装配](src/harness/native-product-experts.ts)将所选候选加入当前启用集合，通过既有网络策略、按用途授予的发现凭据和 A2A Card 校验，再提交[注册记录](../../packages/harness/storage/src/migrations/0025-expert-registrations.sql)并原子换版。验证失败保留旧版，不写入注册记录。客户端断线不取消已接纳的请求。提交状态不明时只查原键，仍无法确定时在本代隔离该候选。回执说明已提交，最新可用状态由 `agent/list` 确认。
+
+Host 重启先恢复注册再恢复启停。注册须同时匹配 Profile、主体、专家 ID、配置版本、可信路由与认证引用的摘要。密钥轮换可沿用原引用。需更换端点或引用时，在可信清单中声明新版本，并由用户确认切换。撤去启动授权的条目不参与发现，原记录不授予访问权。
+
+#### 移除运行时注册
+
+[签名移除入口](src/harness/native-expert-unregistration.ts)核验已授权目录、启停设置、运行时列表、原回执和移除写入范围。仅启动清单授权且已经注册的候选可移除，不允许用预置配置或其他 Profile 的回执替代。[Host 控制器](src/harness/native-product-expert-unregistration.ts)在首次异步操作前占用原批次，复核原注册 ID、配置版本及摘要、启停版本、请求和批次。同键同参共享结果，冲突拒绝。与注册、启停及重新发现共用互斥检查。
+
+[SQLite 迁移 26](../../packages/harness/storage/src/migrations/0026-expert-unregistrations.sql)归档原注册及移除证明，同事务清除活动行和相应设置。提交后调用 `ExpertCatalog.withdraw`，用回执的新批次撤下条目并阻止在途发现回填。移除没有远端调用。提交结果未知时只按原键回读，不能核实则隔离该代直至重启。重新注册按新请求校验 Card，启停从默认版本开始。原审批、任务、诊断和历史回执保持原归属。
+
+#### 切换已注册专家的配置
+
+[可信启动清单](src/harness/native-product-expert-config.ts)的可选 `successors` 数组声明后继配置。上例允许 `support` 注册 v2 后经确认切换到 v3。部署时先将新路由和凭据引用加入可信启动环境，再重启 Chromium 和 Host 加载清单。已加载的直接后继可在运行时切换，无需重启。未声明后继时保留原有操作。
+
+- 每项提供与候选一致的完整路由和认证声明，另给出 `fromConfigRevision`。最多 16 项后继，按专家 ID 从 `candidates` 的初始版本起连接。声明可乱序，拒绝预置项、重复版本、分支、环和不可达节点。原配置和中间版本须保留，以便重启时逐项核验。所有地址、私网许可、凭据引用及配置大小仍按原启动约束校验。
+- [签名服务](src/harness/native-expert-config-change.ts)分别授权后继查询、原请求回读和写入。写入还需重新发现权限。客户端只提交原注册 ID、专家 ID、原版本、目标版本、启停修订、前驱批次和请求键。只有已启用的原注册可换版。禁用项必须先显式启用，不会为换版自动联网。
+- [Host 控制器](src/harness/native-product-expert-config-change.ts)与注册、移除、启停及重新发现互斥。相同请求共享结果。以目标配置替换完整启用集合中的原行，经原网络策略、按用途取凭据和 Agent Card 验证后才提交[回执](../../packages/harness/storage/src/migrations/0027-expert-config-changes.sql)。注册身份和启停修订保留。失败不发布部分结果。提交不明时只查原请求，双端摘要或后继批次无法核实时隔离该项直至重启。
+- 重启时从原注册按顺序验证所有已提交版本，只对启用的有效末端发起发现。缺失或更改链上任一受信配置时隔离该项，禁止回退旧地址。移除后重新注册从可信初始版本开始。历史回执不能让旧请求改投新端点。
+
+#### 管理当前 Profile 的专家
+
+在「智能体与专家 → 管理专家」中可以禁用或重新启用预置和已注册的条目。只有当前签名主体才能[读取或更改启停设置](src/harness/native-expert-settings.ts)。目录读取之外，读写分别要求 `native-expert-settings-read` 和 `native-expert-settings-write`，重新启用另需重新发现许可。启停操作不能修改地址、认证方式、私网许可或注册候选。更换原始配置时应为该专家指定新的 `configRevision`。
+
+[Host 设置](src/harness/native-product-expert-settings.ts)从本代持有的 [SQLite](../../packages/harness/storage/src/migrations/0024-expert-settings.sql) 恢复精确匹配的 Profile、主体、专家 ID 和配置版本。未设置时默认启用。启动预检仍校验完整可信清单和所需凭据。实际发现跳过已禁用条目，不为其发放发现凭据或进行网络访问。换版采用新键，切回原键会恢复该键最后的设置。
+
+命令绑定原配置、行版本、前驱批次和目标状态。相同在途请求合并，仍在直接后继批次时相同重发可核对原回执。冲突返回 `STALE_RESOURCE`。事务只做比较写入，提交结果未知时只读原行。若无法核对，停用本代目录以阻断旧授权，下一代从数据库恢复。面板断开不撤销 Host 已接纳的设置。
+
+禁用可中断在途发现，提交后撤下原条目并保留其他已验证版本，原任务的审批、取消和结算仍按原执行处理。重新启用先持久化意图，再按当前全部启用项重新校验。整批通过后原子发布，重新加入的条目获得新版本。发现失败时显示已启用但暂不可用，可使用「重试发现」。
+
+按[正式产品验收](../../packages/harness/storage/README.md#native-product-experts)运行 `--expert-directory` 和 `--startup-profile`，分别检查正式产物、签名侧栏和 Chromium 实际生成的 Profile 身份。
+
 #### 显式启用固定模型 Browser Preset
 
 独立产品入口默认启用工作区模式。受信启动方可在 Chromium 进程环境中设置以下变量，由 Chromium 启动的单 Profile Host 读取。
@@ -313,9 +572,27 @@ Windows 专用 `runNativeHost` 支持 v1 健康探针。可信装配启用 `brow
 
 固定模型 Browser Preset 启用后，Native Host 可在就绪时向可信调用方交付 `NativeBrowserTurn`。调用方创建专用 Orchestrator 根 Thread，再提交 `threadId`、`clientRequestId`、文本和原 `grantId`。参数中的原授予绑定当前 Profile 的原 Tab 与主文档，模型、预算和审批使用启动时的可信装配。相同请求重试返回 SQLite 中原 `created` 凭据。入口由 Host 内部持有。 [可信入口](src/harness/native-browser-turn.ts) · [双装配联调](../../packages/harness/storage/tests/integration/native-browser-turn-admission-sqlite.test.ts)
 
-成功兑换一次性签名票的连接可调用 `browser/turn/thread/create` 和 `browser/turn/start`。Native Host 在 Boot 就绪后绑定该入口，使用启动绑定的 Profile 和主体转交原接纳事务。已接纳的请求可在原授予撤回后显式重送以取得原回执。 [签名连接接线](src/harness/native-control-plane.ts) · [WebSocket 升级](src/harness/websocket.ts)
+成功兑换一次性签名票的连接可调用 `browser/turn/thread/create` 和 `browser/turn/start`。Native Host 在 Boot 就绪后绑定该入口，使用启动绑定的 Profile 和主体转交原接纳事务。同键重送仍按原请求幂等处理。 [签名连接接线](src/harness/native-control-plane.ts) · [WebSocket 升级](src/harness/websocket.ts)
+
+网页摘要结果未确认时，扩展换票后只调用 `browser/turn/admission` 核对原接纳。当前 Host 按已认证的 Profile、主体与原请求查证。撤销原授予后可读原回执，查空不会创建新 Turn。未绑定 Browser 能力或未换票的连接没有此入口。 [签名控制](src/harness/native-browser-turn.ts) · [产品装配](src/harness/native-product-bootstrap.ts)
+
+同一签名入口支持 `browser/turn/interrupt`。连接只可提交原根 `threadId`、`turnId` 和 `acceptedSeq`。就绪的 Host 复查原网页任务归属，再由 Core 核验写权限并沿原委派关系停止子任务。导航撤销文档授予后仍可停止原任务。取消成功响应可能仅为 `cancelling`，最终状态通过原任务查询取得。 [签名入口](src/harness/native-browser-turn.ts) · [归属校验](../../packages/harness/boot/src/factories/browser-turn-interrupt.ts)
 
 签名 Browser 入口以 `approval/respond` 记录对原委派的批准或拒绝。首次决定沿用原 Tab 授予复核，同决定返回原 SQLite 回执。原页面可换票只读核对决定与记录序号。 [可信入口](src/harness/native-browser-turn.ts) · [审批答复工厂](../../packages/harness/boot/src/factories/browser-turn-approval-response.ts)
+
+[签名 Browser 控制器](src/harness/native-browser-turn.ts)提供 `browser/turn/delegation/read`。仅在[产品装配](src/harness/native-product-bootstrap.ts)启用 Browser 且原 Host 就绪时，以固定内部主体申请原根只读权限。普通连接没有这项权限。原文档撤权后仍可在同一 Host 代查已提交的历史状态。读取不调用 Chromium、不签发授予，也不批准、取消或重派子任务。
+
+[根执行详情](../../packages/harness/storage/tests/acceptance/sidebar-thread-delegation.ts)借用原面板连接上的 `browser/turn/delegation/read`。历史根状态和委派证据分别核验，只有专用读返回的白名单字段进入详情。无需授予子会话或 AX 正文读取权限。
+
+原生会话允许原根委派观察显式申请可释放实例。`browser/turn/delegation/unwatch` 只能在原签名连接精确归还该实例，不进入 Core 执行业务，也不开放子线程。仍限制两条连接、每连接两个订阅。
+
+签名页按 Thread 与水位申请 `thread/turn/locate`。`native-root-locator:` 只授权该根和该上界的一条原接纳引用。执行状态、Browser 归属及摘要仍各自授权。摘要来自原根已持久化的助手 Item，未重新读取网页。
+
+原生历史工作区读取继续使用正式 Host 的 `turn/read`、`workspace/read/result` 和 `turn/interrupt`。运行归属与结果授权分开核对。结果由原派发账本和同代 NTFS 授予校验，写出前仍检查授予。`workspace/read/grant/watch` 支持获取单次观察标识，`workspace/read/grant/unwatch` 在本连接按实例归还第二名额。没有增加连接、文件或停止权限。
+
+[正式产品入口](src/harness/native-product-bootstrap.ts) 对 `expert/turn/watch` 只授权签名连接的本地读取。Boot 同时检查 `thread/turn/read`、原专家接纳和 `expert/turn/read`。管理结果按原 `expert/task/read` 权限读取。`expert/turn/unwatch` 在连接内核对原目标和实例。历史面板不获得发送、查询、取消或审批的额外权限，模型工具表不变。
+
+同一签名控制器为 `browser/turn/delegation/watch` 单独申请原根读权限，复用[委派证据与提交监听](../../packages/harness/boot/src/factories/browser-turn-delegation.ts)。连接最多两条，每条两个订阅名额。原生会话面板使用一个名额观察目录或历史，另一个按展开的执行借给 Browser 委派、工作区授予或原专家任务。不同业务共用同一个容量计数。观察只发变化提示，不暴露子线程、审批和 AX 输出。重新连接须经 Chromium 再次取票。原生私有 IPC、任务执行及结算路径保持不变。[连接分派与释放](../../packages/harness/app-server/src/server.ts)
 
 签名 Browser 入口以 `browser/turn/result/read` 读取原根 Turn 已提交的网页摘要。产品装配的独立正文权限绑定原 Profile、主体和 Host 代，原 Tab 授予用于快照执行。该读入口由就绪 Host 借出。 [可信入口](src/harness/native-browser-turn.ts) · [产品授权](src/harness/native-product-bootstrap.ts)
 
@@ -348,3 +625,65 @@ Windows 专用 `runNativeHost` 支持 v1 健康探针。可信装配启用 `brow
 - 2026-12-08 Windows Native 模式按启动开关省略 `TargetInfo` 中 BrowserOS 增加的 `tabId` 和 `windowId`。目标查询与通知共用这一映射门禁，Host 启动失败时同样适用。标准 DevTools 目标字段及操作继续可用，传统模式保留原 Tab 和窗口 ID。 [DevTools 补丁](../../../browseros/chromium_patches/chrome/browser/devtools/chrome_devtools_manager_delegate.cc) · [产品验收](../../packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)
 - 2026-12-08 Windows Native 模式按启动开关跳过旧 `Python` 域注册。浏览器级 CDP 的执行、结果和终止方法返回 `MethodNotFound`，Host 启动失败时门禁同样适用。传统模式保留原受信浏览器级注册条件。使用含 Python 的 Windows x64 BrowserOS 构建运行 `bun run verify:harness:native:windows <chrome.exe> <签名扩展ID> --python-domain`，同一构建的传统模式作为阳性对照。 [DevTools 补丁](../../../browseros/chromium_patches/chrome/browser/devtools/chrome_devtools_session.cc) · [产品验收](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)
 - 2026-12-14 移除浏览器内置的取数服务、专用凭据和内置取数技能。传统模式的 `run_python` 继续使用 LPAC 执行用户安装的技能。旧取数技能文件保留在原处，其 ID 停止注册与执行。 [本机技能](../../docs/local-skills.md) · [Python 执行](../../../../docs/gensideai-run-python.md)
+- 2026-12-17 为已兑换签名票的 Browser 连接接入原接纳只读查询，沿用固定主体和原请求约束。 [签名联调](../../packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
+
+- 2026-12-17 PR-16 第十三片接入签名网页摘要取消。验证普通连接、错误接纳和子任务目标被拒绝，原审批回执独立保留。 [Windows 签名验收](../../packages/harness/storage/README.md#browser-sidebar-cancel)
+
+- 2026-12-19 PR-16 第十七片增加签名连接专用的 `agent/list`，沿用 Core 的只读范围和原目录授权。已验证[入口装配与身份校验](tests/harness/native-agent-list.test.ts)、[普通连接拒绝、撤权和换版](../../packages/harness/storage/tests/integration/native-control-plane-sqlite.test.ts)与[Windows 编译产物及原表单提交](../../packages/harness/storage/README.md#sidebar-agent-list)。
+
+- 2026-12-19 PR-16 第十八片为正式 Host 增加[单 Profile 可选专家发现](#native-product-experts)。通过[可信配置](tests/harness/native-product-expert-config.test.ts)、[发现与权限隔离](tests/harness/native-product-experts.test.ts)、[双装配与退出交接](../../packages/harness/storage/tests/integration/native-product-experts-sqlite.test.ts)和真实签名侧栏验证。
+- 2026-12-19 PR-16 第十九片增加 `agent/list/watch`。已验证[身份与未启用状态](tests/harness/native-agent-list.test.ts)、[整批发布、失败脱敏、回调隔离与 EOF 清除](tests/harness/native-product-experts.test.ts)和[签名扩展自动补读](../../packages/harness/storage/README.md#native-product-experts)。
+- 2026-12-19 修复 Harness 的 7 处隐式返回及两处工厂声明导出问题。服务端类型检查、独立声明生成及 [Harness 测试](tests/harness) 30 项通过。
+- 2026-12-21 PR-16 第四十六片 增加可选的第二条受信聊天路由，签名双面板运行参数为 `--chat-presets`。 [实施与验证](../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-chat-presets)
+
+- 2026-12-21 PR-16 第四十七片 接入可信授权文件、签名目录与失效提示。 [实施与验证](../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-skill-directory)
+
+- 2026-12-21 PR-16 第四十八片 复用固定 HTTPS 校验和 DNS 结果绑定，登记独立 MCP 发现授权。 [实施与验证](../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-mcp-inventory)
+
+- 2026-12-21 PR-16 阶段 C 以 `--service-catalog` 复核混合授权、分别撤销与单页容量。
+
+- 2026-12-21 PR-16 第五十片 接入编译 Host 的 `--jobs` 双页面和 SQLite 释放验收。 [实施与验证](../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-jobs)
+
+- 2026-12-21 PR-16 第五十一片 增加工作流白名单、本地只读统计和执行时复权。 [实施与验证](../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-workflow)
+
+- 2026-12-22 PR-16 阶段 F 补充同目录授权发现及宿主进程交接的复验说明。产品白名单和容量不变。
+
+- 2026-12-22 PR-16 阶段 E 联合 区分未配置与指定清单无效，阻止受管展示绕回静态模式。 [验收记录](../../GensideAI_Native_Harness_PR16_Stage_E_Acceptance.md)
+
+- 2026-12-22 PR-16 第五十五片 接入原生 `page_outline`，区分发现、执行与结果读取。 [实施与验证](../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-browser-page-outline)
+
+- 2026-12-22 PR-16 第五十四片 为原生专家目录接入受管 Client 展示，绑定与专家执行分权。 [实施与验证](../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-client-plugins)
+
+- 2026-12-22 PR-16 第五十三片 正式静态 Host 在原服务通道组装 Profile 插件清单。 [实施与验证](../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-host-plugins)
+
+- 2026-12-21 PR-16 第五十二片 配置独立投影与导出范围，阻断 HTTP 旁路，沿用两连接上限。 [实施与验证](../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-diagnostics)
+
+- 2026-12-21 PR-16 第四十九片 增加原执行配置查询并通过签名双面板与真实进程退出验收。 [实施与验证](../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-agent-execution)
+
+- 2026-12-21 PR-16 第四十二片 [阶段 B](../../GensideAI_Native_Harness_PR16_Stage_B_Acceptance.md) 增加默认关闭的普通对话配置和签名专用控制，隔离独立模型凭据和零工具预算。
+- 2026-12-21 PR-16 [阶段 A 联合验收](../../GensideAI_Native_Harness_PR16_Stage_A_Acceptance.md)分别标出正式编译 Host、受控工作区装配和解压 WXT 的验收范围。沿用签名票据、原策略、私有 IPC 版本及连接上限。
+- 2026-12-20 PR-16 第三十七片 在原执行行核验父子执行、AX 调用与委派结算。双装配 SQLite 和签名双面板专项通过。
+- 2026-12-20 PR-16 第三十八片 在目录或历史观察之外，按需使用本面板第二个名额观察原委派，收起后精确归还。应用协议 66 个请求、8 个通知。验证了旧 Host、两种装配、双面板反复换绑和断线补读。
+- 2026-12-20 PR-16 第三十九片 从原生会话显式定位已离槽执行并核对网页摘要，已加载的助手正文只展示一次。定位、执行状态和原摘要独立授权。验证了 SQLite 连续任务、固定窗口、两页签名读取和重挂。
+- 2026-12-21 PR-16 第四十片 在原生目录或历史执行行核对工作区原读取，受控预览和显式停止均借用本页连接。静态和 Cordis 验证历史与授予观察共存、原授予撤销和替换、跨连接退订隔离。Windows 双签名页验证原结算、空文件、取消防重和丢包恢复。
+- 2026-12-21 PR-16 第四十一片 按原接纳定位历史专家任务，分别核验首次回执、最近的有效查询和取消结算，复用受信任的本地结果视图。验证静态与 Cordis、签名双面板、两个 Renderer、撤权与断线重挂。历史操作没有新增外发。
+- 2026-12-20 PR-16 第三十四片向已兑换票据的连接提供原根执行状态。已验证[权限分离、目标和策略](tests/harness/native-thread-history.test.ts)及[双面板断线与结算恢复](../../packages/harness/storage/tests/acceptance/sidebar-thread-turn.ts)。
+- 2026-12-20 PR-16 第三十三片仅向签名入口装配根会话目录观察。[独立授权和存储许可](tests/harness/native-thread-history.test.ts) · [双装配撤权](../../packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)
+
+- 2026-12-20 PR-16 第三十二片接入独立签名历史观察。[只读范围](tests/harness/native-thread-history.test.ts) · [双装配与普通凭据隔离](../../packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)
+- 2026-12-20 PR-16 第三十一片单独授权签名历史读取。[目标和范围](tests/harness/native-thread-history.test.ts) · [双窗口签名验收](../../packages/harness/storage/tests/acceptance/sidebar-thread-transcript.ts)
+- 2026-12-20 PR-16 第三十片限定正式签名根会话目录。[双层核权](tests/harness/native-thread-list.test.ts) · [编译 Host 与双面板](../../packages/harness/storage/tests/acceptance/sidebar-thread-history.ts)
+- 2026-12-20 PR-16 第二十八片增加[独立取消许可](#native-expert-task-cancel)与单次工具审批。[配置验证](tests/harness/native-product-expert-config.test.ts) · [双装配与撤权](../../packages/harness/storage/tests/integration/native-expert-cancel-sqlite.test.ts)
+- 2026-12-20 PR-16 第二十七片增加[独立查询授权](#native-expert-task-read)，复用[已批准原任务与 SQLite 账本](../../packages/harness/storage/tests/integration/native-expert-task-sqlite.test.ts)。[启动校验](tests/harness/native-product-expert-config.test.ts)
+- 2026-12-20 PR-16 第二十六片接入[独立执行授权](#native-expert-text)。通过[可信清单](tests/harness/native-product-expert-config.test.ts)、[模型选择](tests/harness/native-product-browser-config.test.ts)和[编译 Host 签名联调](../../packages/harness/storage/tests/acceptance/verify-native-host-product.ts)。
+- 2026-12-20 PR-16 第二十五片增加签名技能明细。通过[双重授权、跨 Profile 与原主体检查](tests/harness/native-agent-list.test.ts)和[真实目录换版及撤下测试](../../packages/harness/storage/tests/integration/native-expert-skills-sqlite.test.ts)。
+- 2026-12-20 PR-16 第二十四片增加可信后继及签名换版与重启恢复。通过[受信清单](tests/harness/native-product-expert-config.test.ts)、[授权](tests/harness/native-agent-list.test.ts)和[真实双装配](../../packages/harness/storage/tests/integration/native-expert-config-change-sqlite.test.ts)检查。
+
+- 2026-12-19 PR-16 第二十三片增加[移除注册与归档](src/harness/native-product-expert-unregistration.ts)。通过[签名授权测试](tests/harness/native-agent-list.test.ts)、[回执故障注入](../../packages/harness/storage/tests/integration/expert-unregistration-commit-sqlite.test.ts)和真实 Chromium 重启验收。
+
+- 2026-12-19 PR-16 第二十二片增加受信候选配置、签名注册、持久化与重启恢复。通过[配置拒绝项](tests/harness/native-product-expert-config.test.ts)、[独立授权](tests/harness/native-agent-list.test.ts)、[双装配与断线](../../packages/harness/storage/tests/integration/native-expert-registration-sqlite.test.ts)和[Windows 产品验收](../../packages/harness/storage/README.md#native-product-experts)。
+
+- 2026-12-19 PR-16 第二十一片增加签名专家设置、按版本持久化与重启恢复。核对[独立授权](tests/harness/native-agent-list.test.ts)、[提交异常](../../packages/harness/storage/tests/integration/native-expert-settings-sqlite.test.ts)和[真实重启与双面板同步](../../packages/harness/storage/README.md#native-product-experts)。
+- 2026-12-19 PR-16 第二十片在正式 Native Host 接入已授权专家的重新发现和批次核对。[授权与原子换版测试](tests/harness/native-product-experts.test.ts)覆盖双范围校验、相同前驱、部分失败和关闭。[真实签名验收](../../packages/harness/storage/README.md#native-product-experts)覆盖重试与恢复。
+- 2026-12-18 PR-16 第十五片绑定原根委派签名只读观察。已核对[两条连接占满时的显式停止](../../packages/harness/storage/tests/acceptance/sidebar-browser-interrupt.ts)、审批和重连期间的原请求与资源释放。
+- 2026-12-18 PR-16 第十四片增加签名委派详情查询，沿用已认证主体与现有 SQLite 读面。Browser 配置测试、[双装配联调](../../packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts)和[签名侧栏验收](../../packages/harness/storage/README.md#browser-sidebar-delegation)覆盖原根归属、AX 状态及连接释放。

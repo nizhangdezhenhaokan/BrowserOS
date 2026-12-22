@@ -3,7 +3,10 @@ import {
   DEEPSEEK_V41_FLASH_MODEL_ID,
   DEEPSEEK_V41_FLASH_PROMPT_REVISION,
 } from '@browseros/harness-models/deepseek-input-estimate'
-import { readNativeProductBrowserOptions } from '../../src/harness/native-product-browser-config'
+import {
+  readNativeProductBrowserOptions,
+  readNativeProductExpertModelOptions,
+} from '../../src/harness/native-product-browser-config'
 
 const config = {
   HARNESS_NATIVE_BROWSER_PRESET: '1',
@@ -58,6 +61,40 @@ test('固定路由捕获同一份凭据，端点与凭据版本独立', async ()
   expect(changed?.provider.providerRevision).not.toBe(
     route.provider.providerRevision,
   )
+})
+
+test('仅启用专家模型时独立取凭据，未启用任务时保留 Browser 原容量', async () => {
+  const only = {
+    HARNESS_NATIVE_EXPERT_MODEL_PRESET: '1',
+    HARNESS_NATIVE_EXPERT_MODEL_PROMPT_REVISION:
+      DEEPSEEK_V41_FLASH_PROMPT_REVISION,
+    HARNESS_NATIVE_EXPERT_MODEL_BASE_URL:
+      config.HARNESS_NATIVE_BROWSER_BASE_URL,
+    HARNESS_NATIVE_EXPERT_MODEL_API_KEY: 'test-expert-model',
+  }
+  expect(await readNativeProductBrowserOptions(only)).toBeUndefined()
+  expect(await readNativeProductExpertModelOptions(config)).toBeUndefined()
+  expect(
+    (await readNativeProductBrowserOptions(config))?.model.maxOutputTokens,
+  ).toBe(256)
+  expect(
+    (await readNativeProductBrowserOptions(config, true))?.model
+      .maxOutputTokens,
+  ).toBe(8192)
+  const route = await readNativeProductExpertModelOptions({
+    ...config,
+    ...only,
+  })
+  expect(route?.model.maxOutputTokens).toBe(8192)
+  expect(route?.credentialRef).toBe('HARNESS_NATIVE_EXPERT_MODEL_API_KEY')
+  expect(JSON.stringify(route)).not.toContain('test-expert-model')
+  await expect(
+    readNativeProductExpertModelOptions({
+      ...config,
+      ...only,
+      HARNESS_NATIVE_EXPERT_MODEL_API_KEY: undefined,
+    }),
+  ).rejects.toThrow('Native Expert Preset 启动凭据缺失或无效')
 })
 
 test('托管别名不能代替模板版本，缺失与非法凭据在启动时拒绝', async () => {

@@ -3,6 +3,7 @@
  * 配置加载、默认值解析、版本核对和实际复制/冻结由运行时负责。
  */
 
+import type { BrowserReadSelection } from '@browseros/harness-protocol/app/browser-turn'
 import type {
   DriverCapabilities,
   DriverKind,
@@ -10,6 +11,14 @@ import type {
 import type { Thread } from '@browseros/harness-protocol/app/thread'
 import type { ExecutionPrincipal } from './execution-context'
 import type { ToolRegistrationReference } from './ports/tool-executor'
+
+/** 仅供宿主冻结原委派及只读工具的版本。身份引用不代表当前获权。 */
+export interface TurnBrowserRead {
+  readonly selection: Readonly<BrowserReadSelection>
+  readonly delegate: ToolRegistrationReference
+  readonly tool: ToolRegistrationReference
+  readonly resourceDigest: string
+}
 
 /** 已选 Agent 定义的版本引用，不在接口包中复制提示词、工具或权限定义。 */
 export interface AgentDefinitionReference {
@@ -101,6 +110,7 @@ export type DriverConfigurationSnapshot =
       readonly mcp?: readonly TurnMcpBinding[]
       /** 宿主选定的只读 A2A 专家目录。 */
       readonly experts?: TurnExpertBinding
+      readonly browserRead?: TurnBrowserRead
       /** 内置 Loop 不同时驱动外部 ACP Agent。 */
       readonly acp?: never
     })

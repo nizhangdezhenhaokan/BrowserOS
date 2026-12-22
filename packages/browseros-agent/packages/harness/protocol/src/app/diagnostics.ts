@@ -54,34 +54,67 @@ export const DiagnosticIdentitySchema = z
   .max(160)
   .regex(/^[A-Za-z0-9_.:@-]+$/)
 
-export const DiagnosticEntrySchema = z.strictObject({
-  observedAt: z.int().nonnegative(),
-  level: DiagnosticLevelSchema,
-  operation: DiagnosticOperationSchema,
-  state: DiagnosticStateSchema.nullable(),
-  failed: z.boolean(),
-  turnId: DiagnosticIdentitySchema.exactOptional(),
-  event: z
-    .strictObject({
-      eventId: DiagnosticIdentitySchema,
-      seq: z.int().positive(),
-    })
-    .exactOptional(),
-  model: z
-    .strictObject({
-      modelRequestId: DiagnosticIdentitySchema,
-      attempt: z.int().positive(),
-    })
-    .exactOptional(),
-  invocationId: DiagnosticIdentitySchema.exactOptional(),
-})
+export const FailureCategorySchema = z.enum([
+  'permission',
+  'capacity',
+  'deadline',
+  'uncertain',
+  'execution',
+])
+export type FailureCategory = z.infer<typeof FailureCategorySchema>
+
+/** 只允许封闭分类，不回送原错误代码、详情或任意上游内容。 */
+export function classifyFailure(code: unknown): FailureCategory {
+  switch (code) {
+    case 'PERMISSION_DENIED':
+      return 'permission'
+    case 'RESOURCE_EXHAUSTED':
+      return 'capacity'
+    case 'DEADLINE_EXCEEDED':
+      return 'deadline'
+    case 'RESULT_INDETERMINATE':
+      return 'uncertain'
+    default:
+      return 'execution'
+  }
+}
+export const DiagnosticEntrySchema = z
+  .strictObject({
+    observedAt: z.int().nonnegative(),
+    level: DiagnosticLevelSchema,
+    operation: DiagnosticOperationSchema,
+    state: DiagnosticStateSchema.nullable(),
+    failed: z.boolean(),
+    failure: FailureCategorySchema.exactOptional(),
+    turnId: DiagnosticIdentitySchema.exactOptional(),
+    event: z
+      .strictObject({
+        eventId: DiagnosticIdentitySchema,
+        seq: z.int().positive(),
+      })
+      .exactOptional(),
+    model: z
+      .strictObject({
+        modelRequestId: DiagnosticIdentitySchema,
+        attempt: z.int().positive(),
+      })
+      .exactOptional(),
+    invocationId: DiagnosticIdentitySchema.exactOptional(),
+  })
+  .refine((e) => e.failed || !e.failure)
 export type DiagnosticEntry = z.infer<typeof DiagnosticEntrySchema>
 
-/** 读目标只由 Thread 标识限定；主体取自认证 Caller。 */
+/** 只限原 Turn 与持久接纳，不能随当前活动槽换绑。 */
+export const InspectionExecutionSchema = z.strictObject({
+  turnId: DiagnosticIdentitySchema,
+  acceptedSeq: z.int().positive(),
+})
+/** 主体取自认证 Caller，按需收窄到原执行。 */
 export const DiagnosticsReadParamsSchema = JsonValueSchema.pipe(
   z.strictObject({
     threadId: z.string().min(1),
     limit: z.int().min(1).max(MAX_DIAGNOSTIC_ENTRIES).exactOptional(),
+    execution: InspectionExecutionSchema.exactOptional(),
   }),
 )
 export type DiagnosticsReadParams = z.infer<typeof DiagnosticsReadParamsSchema>
@@ -92,10 +125,14 @@ export const DiagnosticsReadResultSchema = JsonValueSchema.pipe(
     /** 返回当前保留窗口，丢失的历史不推导为零。 */
     coverage: z.literal('retained-window'),
     omittedInWindow: z.int().nonnegative(),
+    /** 只有持有确切淘汰证据或原 Host 身份时才说明空窗口原因。 */
+    unavailable: z
+      .enum(['expired', 'not-retained', 'previous-host'])
+      .exactOptional(),
     entries: z.array(DiagnosticEntrySchema).max(MAX_DIAGNOSTIC_ENTRIES),
   }),
-).refine(
-  ({ omittedInWindow, entries }) => omittedInWindow === 0 || entries.length > 0,
+).refine(({ omittedInWindow, entries, unavailable }) =>
+  entries.length > 0 ? !unavailable : omittedInWindow === 0,
 )
 export type DiagnosticsReadResult = z.infer<typeof DiagnosticsReadResultSchema>
 

@@ -48,6 +48,7 @@ import type {
   RuntimeFacade,
 } from '@browseros/harness-core-api/runtime-facade'
 import type { ExpertTaskClientOptions } from '@browseros/harness-experts/a2a-client/task'
+import type { ExpertAccess } from '@browseros/harness-experts/registry/catalog'
 import type { GoalService } from '@browseros/harness-goal/api'
 import type { InteractionService } from '@browseros/harness-interaction/api'
 import type { JobsOptions, JobsService } from '@browseros/harness-jobs/api'
@@ -81,11 +82,20 @@ import {
   type ArtifactDownload,
   combineArtifactDownloads,
 } from './factories/artifact-export'
+import type { BackgroundPolicy } from './factories/background-control'
 import { type BrowserOptions, bindBrowser } from './factories/browser'
+import { bindBrowserTurnAdmission } from './factories/browser-turn-admission'
 import { bindBrowserTurnApprovalRead } from './factories/browser-turn-approval'
 import { bindBrowserTurnApprovalReceiptRead } from './factories/browser-turn-approval-receipt'
 import { bindBrowserTurnApprovalResponse } from './factories/browser-turn-approval-response'
+import { bindBrowserTurnDelegation } from './factories/browser-turn-delegation'
+import { bindBrowserTurnInterrupt } from './factories/browser-turn-interrupt'
+import { bindBrowserOutlineRead } from './factories/browser-turn-outline'
 import { bindBrowserTurnResultRead } from './factories/browser-turn-result'
+import {
+  bindChatTurnControls,
+  type ChatTurnControls,
+} from './factories/chat-turn'
 import {
   bindDelegateAgent,
   isDelegateRegistry,
@@ -99,13 +109,20 @@ import type {
   bindExpertTasks,
 } from './factories/expert-tasks'
 import {
+  bindExpertTurnControls,
+  type ExpertTurnControls,
+} from './factories/expert-turn'
+import {
   createExternalMcpToolAccess,
   type ExternalMcpAuthority,
 } from './factories/external-mcp-tool-access'
+import { bindInspection } from './factories/inspection'
+import type { InspectionPolicy } from './factories/inspection-target'
 import {
   bindInteraction,
   type InteractionOptions,
 } from './factories/interaction'
+import { bindJobDirectory } from './factories/job-directory'
 import { bindJobs } from './factories/jobs'
 import type { createOutboundMcpTools } from './factories/mcp-tools'
 import {
@@ -114,6 +131,7 @@ import {
 } from './factories/model-catalog'
 import { bindPluginSnapshot } from './factories/plugin-snapshot'
 import { bindPresetRegistry } from './factories/preset'
+import { bindChatDirectory, chatDirectory } from './factories/preset-directory'
 import {
   createResolveToolPolicy,
   type ResolveToolPolicyDependencies,
@@ -122,7 +140,18 @@ import {
   bindRolloutExport,
   type RolloutExportOptions,
 } from './factories/rollout-export'
+import {
+  bindServiceCatalog,
+  type ServiceSources,
+} from './factories/service-catalog'
 import type { bindSkillCatalog } from './factories/skill-catalog'
+import { bindThreadHistoryWatch } from './factories/thread-history-watch'
+import { bindThreadListWatch } from './factories/thread-list-watch'
+import {
+  bindAgentExecutionRead,
+  bindThreadTurnLocator,
+  bindThreadTurnRead,
+} from './factories/thread-turn-read'
 import {
   createToolApprovalWaiter,
   type NotifyToolApproval,
@@ -145,8 +174,8 @@ export type CoreBootstrapApprovals = ToolApprovalLedger
 export type CoreBootstrapTools = {
   /** 显式开放可信 Host 的单工具任务，借用同一 Executor。 */
   readonly toolTaskLimits?: ToolExecutionLimits
-  /** 与 Preset 共用 Boot 时，保留这一个可信 Host 定义的根 ToolTask。 */
-  readonly fixedToolTaskAgentDefinitionId?: string
+  /** 与 Preset 共用 Boot 时，仅保留 Host 显式声明的根 ToolTask。 */
+  readonly fixedToolTaskAgentDefinitionId?: string | readonly string[]
   readonly externalMcp?: ExternalMcpAuthority
   /** 必须由当前 Host 提供权威查询，准备与最终派发共用这一个来源。 */
   readonly readCurrent: ResolveToolPolicyDependencies['readCurrent']
@@ -195,6 +224,8 @@ export type CoreBootstrapTools = {
 export type CoreBootstrapOptions = {
   /** 可信 Host 的内部 Agent Job 接纳与维护授权。 */
   readonly jobs?: JobsOptions
+  readonly inspection?: InspectionPolicy
+  readonly background?: BackgroundPolicy
   /** 显式装配可信 Host 的单选问答工具及访问授权。 */
   readonly interaction?: InteractionOptions
   /** 可选的 Host 租约 owner。静态和 Cordis 工具借用这一实例。 */
@@ -219,7 +250,14 @@ export type CoreBootstrapOptions = {
   readonly outboundMcp?: ReturnType<typeof createOutboundMcpTools>
   /** 可选的只读专家目录及原工具作用域。 */
   readonly experts?: ReturnType<typeof bindExpertCatalog>
-  readonly expertTasks?: ExpertTaskClientOptions
+  /** 仅由可信产品配置启用，实际请求仍需逐方法授权。 */
+  readonly chatTurn?: true
+  readonly serviceSources?: ServiceSources
+  readonly expertTasks?: ExpertTaskClientOptions & {
+    readonly signedRead?: boolean
+    readonly signedCancel?: ExpertAccess['authorization']
+    readonly singleSendOnly?: true
+  }
   /** 受信 Host 发布的独立只读目录。 */
   readonly pluginCatalog?: PluginCatalog
   /** Boot 为当前 Host 创建一个 controller，并负责其最终排空。 */
@@ -272,8 +310,18 @@ export type BootstrapShutdownResult =
     })
 
 export interface CoreBootstrap {
+  readonly readAgentExecution: ReturnType<typeof bindAgentExecutionRead> | null
+  readonly locateThreadTurn: ReturnType<typeof bindThreadTurnLocator> | null
+  readonly readThreadTurn: ReturnType<typeof bindThreadTurnRead> | null
+  readonly serviceCatalog: ReturnType<typeof bindServiceCatalog>['controls']
+  readonly watchThreadList: ReturnType<typeof bindThreadListWatch>
+  readonly watchHistory: ReturnType<typeof bindThreadHistoryWatch>
   readonly readWorkspaceResult: ReturnType<typeof bindWorkspaceReadResult>
   readonly readWorkspaceAdmission: ReturnType<typeof bindWorkspaceReadAdmission>
+  readonly readBrowserTurnAdmission: ReturnType<typeof bindBrowserTurnAdmission>
+  readonly interruptBrowserTurn: ReturnType<
+    typeof bindBrowserTurnInterrupt
+  > | null
   readonly readBrowserTurnApproval: ReturnType<
     typeof bindBrowserTurnApprovalRead
   >
@@ -283,9 +331,18 @@ export interface CoreBootstrap {
   readonly respondBrowserTurnApproval: ReturnType<
     typeof bindBrowserTurnApprovalResponse
   >
+  readonly readBrowserTurnDelegation: ReturnType<
+    typeof bindBrowserTurnDelegation
+  >['readBrowserTurnDelegation']
+  readonly watchBrowserTurnDelegation: ReturnType<
+    typeof bindBrowserTurnDelegation
+  >['watchBrowserTurnDelegation']
   readonly readBrowserTurnResult: ReturnType<typeof bindBrowserTurnResultRead>
+  readonly readBrowserTurnOutline: ReturnType<typeof bindBrowserOutlineRead>
   /** 仅可信 Host 借用。公开 App Server 不发布此入口。 */
   readonly jobs: JobsService | null
+  readonly inspection: ReturnType<typeof bindInspection> | null
+  readonly background: ReturnType<typeof bindJobDirectory>
   readonly workflows: WorkflowService | null
   /** 与 Jobs 一同装配的可信 Host Goal 入口。 */
   readonly goals: GoalService | null
@@ -293,6 +350,8 @@ export interface CoreBootstrap {
   readonly plans: PlanService | null
   readonly interaction: InteractionService | null
   readonly toolTasks: HarnessCore['owner']['toolTasks'] | null
+  readonly chatTurn: ChatTurnControls | null
+  readonly expertTurn: ExpertTurnControls | null
   readonly startBrowserTurn: HarnessCore['owner']['startBrowserTurn'] | null
   /** 仅由可信工具装配及 Host 查询借用。 */
   readonly admitLocalDelegation: HarnessCore['owner']['admitLocalDelegation']
@@ -399,13 +458,14 @@ function composeTools(
     resolveScope: (...args) => {
       if (interaction?.matches(args[2]))
         return interaction.resolveScope(args[0], args[1])
+      if (expertTasks?.matches(args[2]))
+        return expertTasks.resolveScope(...args)
       if (browser?.matches(args[2])) return browser.resolveScope(...args)
       if (delegateAgent?.matches(args[2]))
         return delegateAgent.resolveScope(...args)
       return (
         outboundMcp?.resolveScope(...args) ??
         experts?.resolveScope(...args) ??
-        expertTasks?.resolveScope(...args) ??
         executor.resolveScope(...args)
       )
     },
@@ -413,13 +473,14 @@ function composeTools(
       const { reference } = args[0]
       if (interaction?.matches(reference))
         return interaction.resolveAction(...args)
+      if (expertTasks?.matches(reference))
+        return expertTasks.resolveAction(...args)
       if (browser?.matches(reference)) return browser.resolveAction(...args)
       if (delegateAgent?.matches(reference))
         return delegateAgent.resolveAction(...args)
       return (
         outboundMcp?.resolveAction(...args) ??
         experts?.resolveAction(...args) ??
-        expertTasks?.resolveAction(...args) ??
         executor.resolveAction(...args)
       )
     },
@@ -472,6 +533,11 @@ function composeTools(
 function validateCapabilityOwners(options: CoreBootstrapOptions) {
   const { hostEpoch, experts, outboundMcp, skills, pluginCatalog } = options
   if (
+    options.serviceSources?.plugins &&
+    options.serviceSources.plugins.catalog !== pluginCatalog
+  )
+    throw new Error('插件目录必须与 Boot 共用同一实例')
+  if (
     pluginCatalog &&
     (pluginCatalog.hostEpoch !== hostEpoch ||
       pluginCatalog.registry !== options.tools?.executor.registry)
@@ -514,16 +580,20 @@ function configurePresets(
   )
     throw new Error('Preset 需要同一 Host 的模型目录与实际工具注册表')
   const fixedAgent = tools?.fixedToolTaskAgentDefinitionId
-  if (fixedAgent !== undefined && (!fixedAgent || !tools?.toolTaskLimits))
+  const fixedIds = typeof fixedAgent === 'string' ? [fixedAgent] : fixedAgent
+  if (
+    fixedIds &&
+    (!fixedIds.length || fixedIds.some((id) => !id) || !tools?.toolTaskLimits)
+  )
     throw new Error('固定 ToolTask 需要显式 Agent 和 ToolTask Driver')
   return bindPresetRegistry(
     presets,
     registry.describe.bind(registry),
     acp,
-    fixedAgent === undefined
+    fixedIds === undefined
       ? undefined
       : {
-          agentDefinitionId: fixedAgent,
+          agentDefinitionIds: fixedIds,
           resolveBinding: core.resolveBinding.bind(core),
         },
   )
@@ -533,18 +603,31 @@ function configurePresets(
 function configureModels(
   core: CoreBootstrapOptions['core'],
   bindPlan: Parameters<typeof bindModelCatalog>[3],
+  { chatTurn, presets }: CoreBootstrapOptions,
 ) {
-  return core.modelCatalog
+  if (chatTurn && (!presets || !core.modelCatalog))
+    throw new Error('普通对话需要本代受信配置目录')
+  const chatPresets = chatTurn && presets
+  const directory =
+    chatPresets && core.modelCatalog
+      ? bindChatDirectory(chatPresets, core.modelCatalog)
+      : undefined
+  const services = core.modelCatalog
     ? bindModelCatalog(
         core.modelCatalog,
         core.callerAccess,
         core.resolveAdmissionPlan.bind(core),
         bindPlan,
+        chatPresets
+          ? (principal, catalog) =>
+              chatDirectory(chatPresets, principal.profileId, catalog).models
+          : undefined,
       )
     : {
         listModels: null,
         resolveAdmissionPlan: core.resolveAdmissionPlan.bind(core),
       }
+  return { ...services, directory }
 }
 
 /** ACP 只在配置了当前 Host 的精确 Preset 与受控双向进程时注册。 */
@@ -585,7 +668,7 @@ function configureDelegateAgent(
 
 /** Browser 与前台委派借用同一 Host 的注册器与真实资源作用域。 */
 function configureBrowser(
-  { browser, core, hostEpoch, tools }: CoreBootstrapOptions,
+  { browser, core, hostEpoch, tools, serviceSources }: CoreBootstrapOptions,
   delegation: ReturnType<typeof configureDelegateAgent>,
 ) {
   if (!browser) return
@@ -608,6 +691,7 @@ function configureBrowser(
       delegation.registerTool,
       readCurrent,
       now,
+      serviceSources?.plugins?.browserRead,
     )
   }
 }
@@ -644,14 +728,157 @@ async function assertTurnsRecovered(
     throw new Error('启动检查后仍有非终态 Turn 待恢复')
 }
 
+/** 两类审批入口共用授权和持久回执，连接退出不能中止已经开始的决定事务。 */
+function bindApprovalResponse(
+  approvals: ReturnType<typeof composeTools>['approvals'] | null,
+  callerAccess: HarnessCoreDependencies['callerAccess'],
+) {
+  const approvalSignal = new AbortController().signal
+  return approvals
+    ? async (
+        caller: Parameters<RuntimeFacade['respondApproval']>[0],
+        input: ApprovalRespondParams,
+        guard?: ApprovalTargetGuard,
+      ): ReturnType<RuntimeFacade['respondApproval']> => {
+        const params = ApprovalRespondParamsSchema.parse(input)
+        const access = await callerAccess.resolve(caller, {
+          method: 'approval/respond',
+          params,
+        })
+        if (!access.ok) return access
+        let rejection: ApprovalRejection = HARNESS_ERROR_CODES.STALE_RESOURCE
+        const receipt = await approvals.respondApproval(
+          access.value.caller,
+          params,
+          approvalSignal,
+          (code) => {
+            rejection = code
+          },
+          guard,
+        )
+        if (receipt.value) return { ok: true, value: receipt.value }
+        if (receipt.status === 'failed') throw new Error('审批持久化失败')
+        return {
+          ok: false,
+          error: {
+            message: '审批决定未确认记录',
+            data: {
+              code:
+                receipt.status === 'indeterminate'
+                  ? HARNESS_ERROR_CODES.RESULT_INDETERMINATE
+                  : rejection,
+              retryable: false,
+              threadId: params.threadId,
+              turnId: params.turnId,
+              invocationId: params.invocationId,
+              approvalId: params.approvalId,
+            },
+          },
+        }
+      }
+    : null
+}
+
+/** 所有签名 Browser 根入口共用同一份运行时、委派和持久化边界。 */
+function bindBrowserTurnControls(
+  access: HarnessCoreDependencies['callerAccess'],
+  persistence: HarnessPersistence,
+  runtime: HarnessCore,
+  browser: ReturnType<typeof bindBrowser> | undefined,
+  delegateAgent: ReturnType<typeof bindDelegateAgent> | undefined,
+  respondApproval: Parameters<typeof bindBrowserTurnApprovalResponse>[0],
+  now: () => number,
+) {
+  return {
+    startBrowserTurn: browser
+      ? (((principal, params, target) => {
+          const { extraction } = target
+          if (!extraction)
+            return runtime.owner.startBrowserTurn(principal, params, target)
+          return runtime.owner.startBrowserTurn(principal, params, {
+            ...target,
+            readTab: (grant) =>
+              browser.accepts(extraction) ? target.readTab(grant) : null,
+          })
+        }) satisfies HarnessCore['owner']['startBrowserTurn'])
+      : null,
+    interruptBrowserTurn:
+      browser && delegateAgent
+        ? bindBrowserTurnInterrupt(
+            access,
+            persistence,
+            runtime.facade.interruptTurn,
+          )
+        : null,
+    readBrowserTurnAdmission: bindBrowserTurnAdmission(
+      access,
+      persistence,
+      browser,
+    ),
+    readBrowserTurnApproval: bindBrowserTurnApprovalRead(
+      access,
+      persistence,
+      browser,
+      delegateAgent,
+      now,
+    ),
+    readBrowserTurnApprovalReceipt: bindBrowserTurnApprovalReceiptRead(
+      access,
+      persistence,
+      browser ? delegateAgent : undefined,
+    ),
+    respondBrowserTurnApproval: bindBrowserTurnApprovalResponse(
+      respondApproval,
+      browser,
+      delegateAgent,
+    ),
+    ...bindBrowserTurnDelegation(access, persistence, browser, delegateAgent),
+    readBrowserTurnOutline: bindBrowserOutlineRead(
+      access,
+      persistence,
+      browser,
+      delegateAgent,
+    ),
+    readBrowserTurnResult: bindBrowserTurnResultRead(
+      access,
+      persistence,
+      browser,
+      delegateAgent,
+    ),
+  }
+}
+
+/** 启用签名检查时禁用原通用 Runtime 和 HTTP 下载旁路。 */
+function publicDiagnostics(
+  signed: boolean,
+  readDiagnostics: DiagnosticsReadQuery | null,
+  exportDiagnostics: DiagnosticsExportQuery | null,
+  exportRollout: RolloutExportQuery | null,
+  downloadArtifact: ArtifactDownload | null,
+) {
+  return signed
+    ? {
+        readDiagnostics: null,
+        exportDiagnostics: null,
+        exportRollout: null,
+        downloadArtifact: null,
+      }
+    : { readDiagnostics, exportDiagnostics, exportRollout, downloadArtifact }
+}
+
 /** 只在 Host 装配处持有 SQLite 的关闭权。运行依赖借用同一持久化实例。 */
 export async function createCoreBootstrap(
   options: CoreBootstrapOptions,
   /** 插件装配在 Core 排空后撤销注册，SQLite 随后释放。 */
   beforeStorageClose?: () => Promise<void>,
   registerDelegateAgent?: RegisterDelegateAgent,
+  mount?: import('./catalog/plugin-lifecycle').OptionalMount,
 ): Promise<CoreBootstrap> {
   const { hostEpoch, core, sandbox, subprocess, storage: settings } = options
+  const serviceDirectory = bindServiceCatalog(
+    options.core.callerAccess,
+    options.serviceSources,
+  )
   const { outboundMcp, experts, skills, pluginCatalog } = options
   const browserService = options.browser?.service
   validateCapabilityOwners(options)
@@ -730,15 +957,21 @@ export async function createCoreBootstrap(
         persistence,
         options.rolloutExport,
         clock.now,
+        !!options.inspection,
       )
     const downloadArtifact = combineArtifactDownloads(
       diagnosticExport?.download,
       rolloutExport?.download,
     )
+    // 沿用唯一 SQLite owner，恢复原配置后才能启动发现或接纳新请求。
+    await experts?.restoreSettings?.(persistence)
     if (options.expertTasks)
       expertTasks = experts?.bindTasks({
         persistence,
         client: options.expertTasks,
+        singleSendOnly: options.expertTasks.singleSendOnly === true,
+        signedRead: options.expertTasks.signedRead === true,
+        signedCancel: options.expertTasks.signedCancel,
         now: clock.now,
       })
     interaction = prepareInteraction?.(persistence)
@@ -776,52 +1009,9 @@ export async function createCoreBootstrap(
       [acp, toolTask].filter((driver) => driver !== undefined),
     )
     const checkStartup = core.checkStartup.bind(core)
-    const approvalSignal = new AbortController().signal
-    const respondApproval = approvals
-      ? async (
-          caller: Parameters<RuntimeFacade['respondApproval']>[0],
-          input: ApprovalRespondParams,
-          guard?: ApprovalTargetGuard,
-        ): ReturnType<RuntimeFacade['respondApproval']> => {
-          const params = ApprovalRespondParamsSchema.parse(input)
-          const access = await core.callerAccess.resolve(caller, {
-            method: 'approval/respond',
-            params,
-          })
-          if (!access.ok) return access
-          let rejection: ApprovalRejection = HARNESS_ERROR_CODES.STALE_RESOURCE
-          const receipt = await approvals.respondApproval(
-            access.value.caller,
-            params,
-            approvalSignal,
-            (code) => {
-              rejection = code
-            },
-            guard,
-          )
-          if (receipt.value) return { ok: true, value: receipt.value }
-          if (receipt.status === 'failed') throw new Error('审批持久化失败')
-          return {
-            ok: false,
-            error: {
-              message: '审批决定未确认记录',
-              data: {
-                code:
-                  receipt.status === 'indeterminate'
-                    ? HARNESS_ERROR_CODES.RESULT_INDETERMINATE
-                    : rejection,
-                retryable: false,
-                threadId: params.threadId,
-                turnId: params.turnId,
-                invocationId: params.invocationId,
-                approvalId: params.approvalId,
-              },
-            },
-          }
-        }
-      : null
+    const respondApproval = bindApprovalResponse(approvals, core.callerAccess)
     const { modelCatalog: _modelCatalog, ...runtimeCore } = core
-    const resolve = configureModels(core, preset.bindPlan)
+    const resolve = configureModels(core, preset.bindPlan, options)
     const baseAdmission = skills
       ? skills.bindAdmission(resolve.resolveAdmissionPlan)
       : resolve.resolveAdmissionPlan
@@ -853,6 +1043,12 @@ export async function createCoreBootstrap(
         await checkStartup(context, persistence, scanStartupTurns)
         await assertTurnsRecovered(scanStartupTurns, context.signal)
         await jobs?.reconcile(context.signal)
+        await options.serviceSources?.plugins?.initialize(
+          persistence,
+          browserService,
+          { ...(mount && { mount }), ...(core.hooks && { hooks: core.hooks }) },
+        )
+        await serviceDirectory.start()
       },
     })
     const orchestration = bindJobs(
@@ -862,10 +1058,12 @@ export async function createCoreBootstrap(
       storage,
       runtime,
       toolTask !== undefined,
+      !!options.background,
     )
     jobs = orchestration.owner
     delegateAgent?.attach(runtime.owner)
     const closePlugins = [
+      serviceDirectory.controls,
       beforeStorageClose,
       delegateAgent,
       browserService,
@@ -880,6 +1078,7 @@ export async function createCoreBootstrap(
       interaction,
     ].some(Boolean)
       ? createShutdownTask(async () => {
+          await serviceDirectory.drain()
           await jobs?.drain()
           await interaction?.drain()
           // 观察者独立于 Turn 结算，但必须在插件及 SQLite 释放前确认退出。
@@ -899,35 +1098,64 @@ export async function createCoreBootstrap(
       : null
     return Object.freeze<CoreBootstrap>({
       jobs: orchestration.jobs,
+      inspection: bindInspection(
+        core.callerAccess,
+        persistence,
+        options.inspection,
+        options.background,
+        {
+          read: readDiagnostics,
+          diagnostic: diagnosticExport,
+          rollout: rolloutExport,
+        },
+        clock.now,
+      ),
+      background: bindJobDirectory(
+        core.callerAccess,
+        persistence,
+        options.background,
+        orchestration.jobs,
+        orchestration.workflows,
+        clock.now,
+      ),
       workflows: orchestration.workflows,
       goals: orchestration.goals,
       plans: orchestration.plans,
       interaction: interaction?.service ?? null,
       toolTasks: toolTask ? runtime.owner.toolTasks : null,
-      startBrowserTurn: browser ? runtime.owner.startBrowserTurn : null,
-      readBrowserTurnApproval: bindBrowserTurnApprovalRead(
+      chatTurn: bindChatTurnControls(
         core.callerAccess,
         persistence,
+        runtime,
+        resolve.directory,
+      ),
+      expertTurn: bindExpertTurnControls(
+        core.callerAccess,
+        persistence,
+        runtime,
+        expertTasks,
+        respondApproval,
+        clock.now,
+        options.serviceSources?.plugins?.watchPresentation,
+      ),
+      ...bindBrowserTurnControls(
+        core.callerAccess,
+        persistence,
+        runtime,
         browser,
         delegateAgent,
+        respondApproval,
         clock.now,
       ),
-      readBrowserTurnApprovalReceipt: bindBrowserTurnApprovalReceiptRead(
+      readAgentExecution: bindAgentExecutionRead(
         core.callerAccess,
         persistence,
-        browser ? delegateAgent : undefined,
       ),
-      respondBrowserTurnApproval: bindBrowserTurnApprovalResponse(
-        respondApproval,
-        browser,
-        delegateAgent,
-      ),
-      readBrowserTurnResult: bindBrowserTurnResultRead(
-        core.callerAccess,
-        persistence,
-        browser,
-        delegateAgent,
-      ),
+      locateThreadTurn: bindThreadTurnLocator(core.callerAccess, persistence),
+      readThreadTurn: bindThreadTurnRead(core.callerAccess, persistence),
+      serviceCatalog: serviceDirectory.controls,
+      watchThreadList: bindThreadListWatch(core.callerAccess, persistence),
+      watchHistory: bindThreadHistoryWatch(core.callerAccess, persistence),
       readWorkspaceAdmission: bindWorkspaceReadAdmission(
         core.callerAccess,
         persistence,
@@ -942,10 +1170,13 @@ export async function createCoreBootstrap(
       reconcileLocalDelegation: runtime.owner.reconcileLocalDelegation,
       listModels: resolve.listModels,
       readPlugins,
-      readDiagnostics,
-      exportDiagnostics: diagnosticExport?.create ?? null,
-      exportRollout: rolloutExport?.create ?? null,
-      downloadArtifact,
+      ...publicDiagnostics(
+        !!options.inspection,
+        readDiagnostics,
+        diagnosticExport?.create ?? null,
+        rolloutExport?.create ?? null,
+        downloadArtifact,
+      ),
       externalMcp: mcp?.access ?? null,
       readStats: diagnostics.readStats,
       facade: runtime.facade,
@@ -969,6 +1200,7 @@ export async function createCoreBootstrap(
         interaction?.stop()
         rolloutExport?.stop()
         diagnosticExports?.stop()
+        serviceDirectory.stop()
         pluginCatalog?.stop()
         mcp?.stop()
         outboundMcp?.stop()
@@ -984,6 +1216,7 @@ export async function createCoreBootstrap(
         interaction?.stop()
         rolloutExport?.stop()
         diagnosticExports?.stop()
+        serviceDirectory.stop()
         pluginCatalog?.stop()
         mcp?.stop()
         outboundMcp?.stop()
@@ -1024,6 +1257,7 @@ export async function createCoreBootstrap(
     diagnosticExports?.stop()
     // 构造阶段还未启动 Core。已取得的 SQLite 资格在这里回收。
     try {
+      serviceDirectory.stop()
       pluginCatalog?.stop()
       outboundMcp?.stop()
       expertTasks?.stop()
@@ -1034,6 +1268,7 @@ export async function createCoreBootstrap(
         await storage.owner.close()
       } finally {
         await Promise.all([
+          serviceDirectory.drain(),
           outboundMcp?.drain(),
           experts?.drain(),
           expertTasks?.drain(),

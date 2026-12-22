@@ -6,6 +6,7 @@ import {
   NATIVE_CLIENT_WEBSOCKET_PROTOCOL,
   NativeClientConnectionSchema,
 } from '@browseros/harness-protocol/native/client-connection'
+import { foregroundConnection } from './harness-panel-activity'
 
 /** 仅在回调作用域读取 Chromium API 的 lastError。 */
 export async function requestBrowserOSHarnessConnection(signal?: AbortSignal) {
@@ -18,21 +19,25 @@ export async function requestBrowserOSHarnessConnection(signal?: AbortSignal) {
   const api = browser?.browserOS
   if (typeof api?.getHarnessConnection !== 'function')
     throw new Error('Harness connection is unavailable')
-  const connection = await new Promise((resolve, reject) => {
-    const abort = () => reject(signal?.reason)
-    signal?.addEventListener('abort', abort, { once: true })
-    try {
+  // Chromium 同时只能持有一个取票回调。排队者可撤回，已进入的回调须等
+  // 原生结算再交接。Client 的 awaitSocket 仍可立即退出，锁不覆盖握手和 RPC。
+  const issue = () =>
+    new Promise<unknown>((resolve, reject) => {
+      signal?.throwIfAborted()
       api.getHarnessConnection((result) => {
-        signal?.removeEventListener('abort', abort)
         if (browser?.runtime?.lastError || !result)
           reject(new Error('Harness connection is unavailable'))
         else resolve(result)
       })
-    } catch (error) {
-      signal?.removeEventListener('abort', abort)
-      reject(error)
-    }
-  })
+    })
+  const locks = globalThis.navigator?.locks
+  const connection = locks
+    ? await locks.request(
+        'browseros.harness.native-client-ticket',
+        signal ? { signal } : {},
+        issue,
+      )
+    : await issue()
   signal?.throwIfAborted()
   return NativeClientConnectionSchema.parse(connection)
 }
@@ -40,6 +45,7 @@ export async function requestBrowserOSHarnessConnection(signal?: AbortSignal) {
 /** 每个连接代次通过 Chromium 重新取票，票只保留到 socket 构造完成。 */
 export function createBrowserOSHarnessClient(
   onNotification?: (notification: HarnessServerNotification) => void,
+  purpose?: 'presentation',
 ) {
   let expectedHostEpoch: string | undefined
   return createHarnessClient({
@@ -48,6 +54,7 @@ export function createBrowserOSHarnessClient(
     clientInfo: { name: 'browseros-extension', version: '1' },
     ...(onNotification && { onNotification }),
     async createSocket(base, signal) {
+      if (signal && purpose !== 'presentation') foregroundConnection(signal)
       const { hostEpoch, port, ticket } =
         await requestBrowserOSHarnessConnection(signal)
       expectedHostEpoch = hostEpoch

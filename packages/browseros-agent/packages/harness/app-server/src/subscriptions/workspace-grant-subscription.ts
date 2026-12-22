@@ -4,8 +4,8 @@ import {
   WorkspaceReadGrantChangedNotificationSchema,
   type WorkspaceReadGrantWatchResult,
 } from '@browseros/harness-protocol/app/workspace-read'
-import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import { JSON_RPC_VERSION } from '@browseros/harness-protocol/rpc/version'
+import { createRootSubscription } from './root-subscription'
 
 const changed = WorkspaceReadGrantChangedNotificationSchema.parse({
   jsonrpc: JSON_RPC_VERSION,
@@ -17,83 +17,65 @@ const watching = { ok: true, value: { status: 'watching' } } as const
 export function createWorkspaceGrantSubscription({
   signal,
   send,
+  failConnection,
 }: {
   readonly signal: AbortSignal
   readonly send: (notification: typeof changed) => Promise<boolean>
+  readonly failConnection: () => void
 }) {
-  let unsubscribe: (() => void) | undefined
-  let armed = false
-  let dirty = false
-  let delivery: Promise<void> | undefined
-
-  function flush() {
-    if (!armed || delivery || signal.aborted) return
-    delivery = Promise.resolve()
-      .then(async () => {
-        while (armed && dirty && !signal.aborted) {
-          dirty = false
-          if (!(await send(changed))) return
-        }
-      })
-      .finally(() => {
-        delivery = undefined
-        if (dirty) flush()
-      })
-  }
-
-  function detach() {
-    armed = false
-    dirty = false
-    unsubscribe?.()
-    unsubscribe = undefined
-  }
-
+  const root = createRootSubscription<
+    undefined,
+    typeof changed,
+    WorkspaceReadGrantWatchResult
+  >(
+    signal,
+    failConnection,
+    // 此通知沿用无参数协议，实例编号仅用于精确退订，不能传给发送层的写出前核权回调。
+    (hint) => send(hint),
+    (_watching, watchId) => ({
+      status: 'watching',
+      ...(watchId && { watchId }),
+    }),
+    () => false,
+  )
+  let legacy = false
   return {
     get occupied() {
-      return unsubscribe !== undefined
+      return root.occupied
     },
+    close: root.close,
+    unwatch: (watchId: string) => root.unwatch(watchId, () => true),
     async subscribe(
       observe: (onChange: () => void) => () => void,
       hasCapacity: boolean,
       reply: (
         result: RuntimeResult<WorkspaceReadGrantWatchResult>,
       ) => Promise<boolean>,
+      releasable = false,
     ) {
       if (signal.aborted) return
-      if (unsubscribe) {
+      if (root.occupied && !releasable && legacy) {
         await reply(watching)
         return
       }
-      if (!hasCapacity) {
-        await reply({
-          ok: false,
-          error: {
-            message: 'Subscription capacity exhausted',
-            data: {
-              code: HARNESS_ERROR_CODES.HOST_UNAVAILABLE,
-              retryable: true,
+      if (!root.occupied) legacy = !releasable
+      return root.subscribe(
+        async (_params, notify) => {
+          const detach = observe(() => notify(changed))
+          return {
+            ok: true,
+            value: {
+              async close() {
+                detach()
+              },
             },
-          },
-        })
-        return
-      }
-
-      // 先监听，再发送启用回执。回执写出前只记待发提示。
-      unsubscribe = observe(() => {
-        dirty = true
-        flush()
-      })
-      try {
-        if (!(await reply(watching)) || signal.aborted) return
-        armed = true
-        if (dirty) flush()
-      } finally {
-        if (!armed) detach()
-      }
-    },
-    async close() {
-      detach()
-      await delivery
+          }
+        },
+        undefined,
+        hasCapacity,
+        reply,
+        releasable,
+      )
     },
   }
 }

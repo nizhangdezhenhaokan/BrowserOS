@@ -18,6 +18,7 @@ import {
   type ApprovalRespondParams,
   ApprovalRespondParamsSchema,
   type ApprovalRespondResult,
+  canRecordApproval,
   PendingApprovalSchema,
 } from '@browseros/harness-protocol/app/approval'
 import type { ItemPayload } from '@browseros/harness-protocol/app/item'
@@ -116,11 +117,7 @@ async function recordApprovalDecision(
   at: number,
 ) {
   const projection = await bindThread(tx, turnOrigin(snapshot))
-  if (
-    projection.turn.status !== 'running' &&
-    projection.turn.status !== 'waiting_approval'
-  )
-    return null
+  if (!canRecordApproval(projection.turn.status)) return null
   const fact = await projection.append((position) => ({
     ...position,
     type: 'approval/decided',
@@ -161,6 +158,7 @@ function approvalCommitCheck(
     if (timestamp(now()) >= expiresAt)
       return { value: HARNESS_ERROR_CODES.APPROVAL_EXPIRED }
     if (!canCommit()) return { value: HARNESS_ERROR_CODES.STALE_RESOURCE }
+    return undefined
   }
 }
 

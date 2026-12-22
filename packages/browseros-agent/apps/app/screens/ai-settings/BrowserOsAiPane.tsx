@@ -30,7 +30,9 @@ import { NewProviderDialog } from './NewProviderDialog'
  * 恢复 BrowserOS 原有的提供商、智能体和默认模型管理入口；智慧小财神
  * 侧边栏继续使用这里选择的默认模型。
  */
-export const BrowserOsAiPane: FC = () => {
+export const BrowserOsAiPane: FC<{ nativePanel?: React.ReactNode }> = ({
+  nativePanel,
+}) => {
   const {
     providers: runtimeProviders,
     defaultProviderId,
@@ -117,6 +119,7 @@ export const BrowserOsAiPane: FC = () => {
       </div>
 
       <CloudSyncRetiredNotice />
+      {nativePanel}
 
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">

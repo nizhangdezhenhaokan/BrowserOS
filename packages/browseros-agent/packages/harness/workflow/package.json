@@ -12,6 +12,7 @@
     "@browseros/harness-protocol": "workspace:*"
   },
   "exports": {
+    "./run-snapshot": "./src/run-snapshot.ts",
     "./api": "./src/api.ts",
     "./service": "./src/service.ts"
   }

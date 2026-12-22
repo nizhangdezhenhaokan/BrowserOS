@@ -163,3 +163,75 @@ test('按整条字节、条数和到期时间淘汰，省略数只统计剩余�
     entries: [{ observedAt: 14 }],
   })
 })
+
+test('损失标记区分已淘汰、已过期与确无记录，并隔离不同主体', () => {
+  let now = 2
+  const controller = createObservabilityController(
+    {
+      recentDiagnostics: {
+        maxRecords: 1,
+        maxBytes: 1000,
+        trackLoss: true,
+        retentionMs: 9,
+      },
+    },
+    () => now,
+  )
+  const read = controller.readRecentDiagnostics
+  if (!read) throw Error('缺失窗口')
+  const empty = {
+    ...query,
+    coverage: 'retained-window' as const,
+    omittedInWindow: 0,
+    entries: [],
+  }
+  expect(read(epoch, query)).toEqual(empty)
+  controller.observability.diagnostics.emit(record(now))
+  const second = { threadId: 'replacement' }
+  controller.observability.diagnostics.emit(
+    record(++now, { context: { ...context, ...second } }),
+  )
+  expect(read(epoch, query)).toEqual({ ...empty, unavailable: 'not-retained' })
+  expect(
+    read({ ...epoch, principal: { ...principal, subjectId: 'other' } }, query),
+  ).toEqual(empty)
+  now += 9
+  expect(read(epoch, second)).toEqual({
+    ...empty,
+    ...second,
+    unavailable: 'expired',
+  })
+  expect(read({ ...epoch, hostEpoch: 'other' }, second)).toEqual({
+    ...empty,
+    ...second,
+  })
+})
+
+test('签名诊断仅投影五类失败，不保留私有错误信息或透传错误码', () => {
+  const { observability, readRecentDiagnostics: read } =
+    createObservabilityController({
+      recentDiagnostics: { includeFailureCategory: true },
+    })
+  for (const code of [
+    'PERMISSION_DENIED',
+    'RESOURCE_EXHAUSTED',
+    'DEADLINE_EXCEEDED',
+    'RESULT_INDETERMINATE',
+    'secret-private-key',
+  ]) {
+    observability.diagnostics.emit(
+      record(5, { error: { code, message: 'private-message' } }),
+    )
+  }
+  const result = read?.(epoch, query)
+  expect(result?.entries.map((e) => e.failure)).toEqual([
+    'execution',
+    'uncertain',
+    'deadline',
+    'capacity',
+    'permission',
+  ])
+  expect(JSON.stringify(result)).not.toMatch(
+    /secret|private|DENIED|INDETERMINATE/,
+  )
+})

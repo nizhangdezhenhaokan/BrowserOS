@@ -10,12 +10,22 @@ Boot 将 `model-request` 用途固定于模型接线，复用与 TurnController 
 
 A2A Card 发现使用 `a2a-card-discovery` 用途和专家配置版本受众。原凭据授予可在异步 DNS 和解析后复核，实际网络凭据只在发包边界借用。 [接线](../boot/src/factories/resolve-expert-credential.ts)
 
+[Native Host 专家配置](../../../apps/server/README.md#native-product-experts)先比对启动 Profile 与主体，再捕获本次清单引用的 `HARNESS_NATIVE_EXPERT_TOKEN_` 环境值并预检格式。发现只向原专家和配置版本授予 Card 读取权限。网络校验后按用途解析，每批完成或失败时撤销本批授予。无认证项不能指定引用。此入口不授予专家任务或模型使用权。
+
 ## 来源与适配
 
 - DeepSeek Harness `47f943859b` 提取 `credentialRef()` 的符号校验与启动环境的 `lookupKey()`。本地使用自己的类型品牌和固定错误信息，由 Host 限定只读来源；上游 local Provider 依赖 Cordis、YAML 文件、watcher 和多层 `.env` 回退。MIT 许可保留在提取文件中。[引用校验](../../../../../../deepseek-harness/packages/credentials/credentials/src/index.ts#L23) · [环境名称](../../../../../../deepseek-harness/packages/util/launch-environment/src/index.ts#L60) · [来源记录](../../../vendor/deepseek-harness/UPSTREAM.json)
 - Codex `67f0994b53` 的 `prepare_provider_request()` 区分主体变更和凭据更新。其 Rust 版本依赖 `AuthManager`，可因更新重做准备；这里保留 Core 已提交的原 attempt，派发前发现授权版本变化即结束该 attempt。系统 keyring 与加密文件的 Rust 存储实现用于后续后端对照。[请求准备](../../../../../../codex/codex-rs/model-provider/src/request_preparation.rs#L14) · [系统存储](../../../../../../codex/codex-rs/secrets/src/local.rs#L267)
 
+## 普通原生对话的模型与预设
+
+普通对话主路由与备用路由沿用模型用途。每条授权各自核对主体、授权范围、Provider 和模型版本，另用独立的环境凭据引用。目录不解析或返回凭据材料。
+
 ## 验证与变更记录
+
+- 2026-12-21 PR-16 第四十六片 补充模型切换的原凭据用途核对。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-chat-presets)
+
+- 2026-12-19 PR-16 第十八片在 Native 产品中复用启动快照与发现受众。验证[引用约束和主体隔离](../../../apps/server/tests/harness/native-product-expert-config.test.ts)及[真实 HTTPS 认证和签名响应字段](../storage/tests/integration/native-product-experts-sqlite.test.ts)。
 
 - 2026-11-29 接入主体及用途解析、撤权和派发前同步复核。服务测试覆盖跨 Profile、主体、用途、授权范围及模型拒绝。Boot 验证同名作用域替换，适配器验证异步检查结束后、`fetch` 之前的撤权。双装配使用本地真实 HTTP/SSE 和合成凭据，验证撤权、同值重授和查询中取消均为零 HTTP 请求，并检查事件、SQLite 请求/结果和诊断的秘密隔离。[服务测试](tests/credential-resolver.test.ts) · [作用域测试](../boot/tests/resolve-model-credential.test.ts) · [双装配验收](../storage/tests/integration/deepseek-provider-sqlite.test.ts)
 

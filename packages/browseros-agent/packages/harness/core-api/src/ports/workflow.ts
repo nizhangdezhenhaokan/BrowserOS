@@ -77,7 +77,20 @@ export type WorkflowContinuation =
         | 'PERMISSION_DENIED'
     }
 
+export type WorkflowDirectoryEntry = {
+  record: PersistedWorkflow
+  parentJobId: string | null
+}
 export interface WorkflowReader {
+  /** 与普通 Thread 元数据授权分离。混合节点的两个根都必须在同一范围内。 */
+  readonly listRoots: (params: {
+    cursor?: string
+    limit?: number
+  }) => Promise<{ items: WorkflowDirectoryEntry[]; nextCursor: string | null }>
+  readonly readRoot: (
+    target: WorkflowRunTarget,
+  ) => Promise<WorkflowDirectoryEntry | null>
+  readonly verifyCheckpoints: (target: WorkflowRunTarget) => Promise<boolean>
   readonly read: (
     target: WorkflowRunTarget,
   ) => Promise<PersistedWorkflow | null>

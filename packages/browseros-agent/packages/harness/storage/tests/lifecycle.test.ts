@@ -111,6 +111,16 @@ test('公共工厂强制校验提交，关闭排空后由新 Host 重开并读�
     const finish = deferred()
     const committed = mock(() => {})
     const other = mock(() => {})
+    const directory = mock((_threadId: string, _seq: number) => {})
+    const removed = mock(() => {})
+    const unwatchDirectory = persistence.watchThreadDirectoryCommits?.(
+      thread.profileId,
+      directory,
+    )
+    const release = persistence.watchThreadDirectoryCommits?.(
+      thread.profileId,
+      removed,
+    )
     const unwatch = persistence.watchThreadCommits?.(
       thread.profileId,
       thread.threadId,
@@ -124,7 +134,9 @@ test('公共工厂强制校验提交，关闭排空后由新 Host 重开并读�
     try {
       expect(Object.keys(persistence).sort()).toEqual([
         'read',
+        'watchBackgroundCommits',
         'watchThreadCommits',
+        'watchThreadDirectoryCommits',
         'write',
       ])
       expect(Object.keys(owner).sort()).toEqual([
@@ -155,6 +167,9 @@ test('公共工厂强制校验提交，关闭排空后由新 Host 重开并读�
       })
       await started.promise
       expect(committed).not.toHaveBeenCalled()
+      expect(directory).not.toHaveBeenCalled()
+      release?.()
+      release?.()
       const neverRead = mock(async () => null)
       const queued = rejectionOf(persistence.read(factoryScope, neverRead))
       const closing = owner.close()
@@ -171,10 +186,14 @@ test('公共工厂强制校验提交，关闭排空后由新 Host 重开并读�
       })
       await closing
       expect(committed).toHaveBeenCalledTimes(1)
+      expect(directory.mock.calls).toEqual([[thread.threadId, 1]])
+      expect(removed).not.toHaveBeenCalled()
       expect(other).not.toHaveBeenCalled()
     } finally {
       unwatch?.()
       unwatchOther?.()
+      unwatchDirectory?.()
+      release?.()
       finish.resolve()
       await owner.close()
     }

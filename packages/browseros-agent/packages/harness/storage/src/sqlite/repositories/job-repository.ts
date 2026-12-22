@@ -29,6 +29,7 @@ import type { SqliteStorageOptions } from '../../api'
 import { type SqliteAccessScope, sqliteIdentity } from '../access-scope'
 import type { LeasedDatabase } from '../connection-lease'
 import type { createSqliteEventStore } from '../event-store'
+import type { BackgroundCursor } from '../pagination-cursor'
 import type { SqliteTransactionContext } from '../transaction-context'
 import { readSqliteAdmission } from './admission-repository'
 import { readSqliteThreadSnapshot } from './thread-repository'
@@ -36,6 +37,7 @@ import { readSqliteTurn } from './turn-repository'
 import { readSqliteWorkflow } from './workflow-repository'
 
 type JobRow = {
+  ordinal: bigint
   job_id: string
   job_request_id: string
   profile_id: string
@@ -171,8 +173,63 @@ export function createSqliteJobReader(
   scope: SqliteAccessScope,
   context: SqliteTransactionContext,
   maxPageSize: number,
+  cursor: BackgroundCursor,
 ): JobReader {
+  // 先限定 Profile、主体和原根角色，派生 Job 只能随原工作流或 Goal 读取。
+  function roots(agent: string, target?: JobTarget) {
+    const filter = target
+      ? scope.whereThread(target.threadId, 'j')
+      : scope.whereThreads('j')
+    return {
+      sql: `SELECT j.* FROM harness_jobs j JOIN harness_threads t USING(profile_id,thread_id)
+        WHERE ${filter.sql} AND j.subject_id=? AND t.origin_kind='root'
+        AND json_extract(t.thread_json,'$.agentDefinitionId')=?
+        AND json_extract(t.thread_json,'$.driver')='native-loop'
+        AND NOT EXISTS (SELECT 1 FROM harness_workflow_nodes n WHERE n.profile_id=j.profile_id AND n.job_id=j.job_id)
+        AND NOT EXISTS (SELECT 1 FROM harness_goals g WHERE g.profile_id=j.profile_id AND g.job_id=j.job_id)`,
+      bindings: [
+        ...filter.bindings,
+        scope.scope.principal.subjectId,
+        sqliteIdentity(agent),
+      ],
+    }
+  }
   return {
+    listRoots: (agent, params) =>
+      context.run(() => {
+        const { sql, bindings } = roots(agent)
+        const page = cursor(scope, 'jobs', agent, params.cursor)
+        const limit = Math.min(params.limit ?? 6, maxPageSize)
+        if (!Number.isSafeInteger(limit) || limit < 1)
+          throw new Error('目录页大小无效')
+        const rows = db
+          .query<
+            JobRow,
+            (string | number)[]
+          >(`${sql} ${page.before === null ? '' : 'AND j.ordinal < ?'}
+        ORDER BY j.ordinal DESC LIMIT ?`)
+          .all(
+            ...bindings,
+            ...(page.before === null ? [] : [page.before]),
+            limit + 1,
+          )
+        const selected = rows.slice(0, limit)
+        const last = selected.at(-1)
+        return {
+          items: selected.map(capture),
+          nextCursor:
+            rows.length > limit && last ? page.next(last.ordinal) : null,
+        }
+      }),
+    readRoot: (agent, input) =>
+      context.run(() => {
+        const target = JobTargetSchema.parse(input)
+        const { sql, bindings } = roots(agent, target)
+        const row = db
+          .query<JobRow, string[]>(`${sql} AND j.job_id=?`)
+          .get(...bindings, target.jobId)
+        return row && capture(row)
+      }),
     canDispatch: (claim, turnId) =>
       context.run(() => {
         const { threadId, jobId } = JobTargetSchema.parse({
@@ -243,6 +300,7 @@ export function createSqliteJobWriter(
     request: WorkflowRequest,
   ) => void,
   advanceGoal: (job: PersistedAgentJob) => void,
+  changed: (target: JobTarget) => void,
 ) {
   const { principal } = scope.scope
 
@@ -283,6 +341,7 @@ export function createSqliteJobWriter(
       event.eventId,
       JSON.stringify(event),
     )
+    changed({ threadId: snapshot.threadId, jobId: snapshot.jobId })
     return job
   }
 

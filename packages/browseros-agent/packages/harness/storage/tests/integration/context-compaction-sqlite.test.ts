@@ -755,6 +755,20 @@ test('Core 监督辅助摘要，将同一请求和用量落盘后提交并重新
         view.contextCompactions.read(checkpoint),
       ),
     ).toEqual(checkpoint)
+    const { threadId, throughSeq, projectorVersion } = checkpoint.source
+    const projection = await fixture.persistence.read(readScope, async (view) =>
+      view.inspection?.context({ threadId, throughSeq }, throughSeq, false),
+    )
+    expect(projection?.checkpoints).toContainEqual({
+      sourceThroughSeq: throughSeq,
+      projectorVersion,
+    })
+    expect(JSON.stringify(projection)).not.toContain(
+      JSON.stringify(checkpoint.summary),
+    )
+    expect(JSON.stringify(projection)).not.toMatch(
+      /checkpoint_json|coveredUnitIds|当前用户输入|"summary":/,
+    )
   })
 })
 

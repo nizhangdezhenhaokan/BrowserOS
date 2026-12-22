@@ -78,6 +78,8 @@ export const PresetPublicationSchema = JsonValueSchema.pipe(
     revision: z.int().positive(),
     defaultRootAgentId: id.nullable(),
     agents: z.array(preset).max(32),
+    /** 同根定义的显式模型组合，不参与隐式选取。 */
+    alternatives: z.array(preset).max(7).exactOptional(),
     retained: z.array(reference).max(128).exactOptional(),
   }),
 )

@@ -99,10 +99,17 @@ export interface JobsDependencies extends JobsOptions {
   ) => Promise<JobOwnerTarget | null>
 }
 
+/** 可信 Host 可在原接纳事务内建立专用根。控制命令在提交前同步复核授权。 */
+export interface JobSubmissionGuard {
+  readonly prepare: (tx: PersistenceTransaction) => Promise<void>
+  readonly check: () => void
+}
+
 export interface JobsService {
   readonly submit: (
     caller: JobCaller,
     request: JobSubmit,
+    guard?: JobSubmissionGuard,
   ) => Promise<RuntimeResult<JobReceipt>>
   readonly read: (
     caller: JobCaller,
@@ -117,5 +124,6 @@ export interface JobsService {
   readonly cancel: (
     caller: JobCaller,
     target: JobTarget,
+    check?: () => void,
   ) => Promise<RuntimeResult<JobSnapshot>>
 }

@@ -72,6 +72,15 @@ export function workflowJobRunRequest(
 }
 
 export interface JobReader {
+  /** 仅枚举当前主体、给定根角色下的直接任务，按 SQLite 持久入队次序倒序。 */
+  readonly listRoots: (
+    agentDefinitionId: string,
+    params: { cursor?: string; limit?: number },
+  ) => Promise<{ items: readonly PersistedJob[]; nextCursor: string | null }>
+  readonly readRoot: (
+    agentDefinitionId: string,
+    target: JobTarget,
+  ) => Promise<PersistedJob | null>
   /** 仅出示确切 Turn 与认领的当前派发资格，适用于 Core owner 的收尾范围。 */
   readonly canDispatch: (claim: JobClaim, turnId: string) => Promise<boolean>
   readonly read: (target: JobTarget) => Promise<PersistedJob | null>

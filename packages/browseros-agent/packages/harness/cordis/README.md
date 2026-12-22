@@ -1,5 +1,9 @@
 # Harness Cordis
 
+## 可信插件目录与 Host 启停
+
+[可选插件适配](../boot/src/plugins/optional-tool.ts)只为已声明插件建立单独 Fiber，复用 `startPluginRuntime`、`registerPluginTool`、同一工具注册表及 Hook 退出保护。停止由本次实例持有的释放句柄执行。重复启用使用新 owner 和作用域，必装插件保持运行。
+
 本包提供 Cordis 静态插件运行时。Boot 传入可信静态插件表、实例配置及可选的同一份 ToolRegistry，插件通过 Cordis 声明服务依赖、注册工具及监听器，并把异步清理交给所属 Fiber。PR-07 的模块级 POC 已接入 Boot 的 Core 插件与双装配验收。[Boot 接线](../boot/README.md#cordis-装配与实例所有权) · [实施方案](../../../GensideAI_Native_Harness_Implementation_V1.md)
 
 ## 源码与接口
@@ -112,6 +116,8 @@ Windows 命令先以 bun-windows-x64 编译，再运行 dist/harness-cordis/cord
 同日 Hook 桥接后，Cordis 模块为 13 项通过，根 Harness 为 3,391 项通过，10 个包类型检查通过。新增实际 Fiber 用例验证 Hook owner 和其依赖服务的卸载均等待原快照释放；Boot 双装配用例验证真实 Executor、授权、审批、SQLite 和原 Hook 任务排空。
 
 ## 变更记录
+
+- 2026-12-22 PR-16 第五十三片 验证可选 Fiber 激活、发布失败回收、在途退出和重新注册。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-host-plugins)
 
 - 2026-11-29 独立 Cordis Host 使用可信 Base，并通过现有 Tool/Hook 绑定注册验收贡献。进程关闭时核对工具从原 Registry 消失、同一 Hook 注册键可重新登记。 [编译产物行为](../storage/tests/acceptance/host-cordis.ts) · [Base 声明](../bundle/README.md)
 - 2026-11-28 新增 Hook 服务和注册桥接，沿用 Core Registry 的类型、顺序与错误语义。新增 3 项实际 Fiber 验证，覆盖原 Turn 持有时的单独卸载、服务依赖连带卸载及启动失败后同范围重新注册。

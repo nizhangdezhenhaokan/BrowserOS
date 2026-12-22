@@ -112,3 +112,17 @@ test('原子接纳容量不足或取消时保留旧包，关闭清空并拒绝�
   expect(count.find(later.artifactId, scope.principal)).toBeNull()
   expect(count.publish(scope, snapshot())).toEqual({ status: 'closed' })
 })
+
+test('签名连接只按原引用释放配额，迟到或复制的引用不能丢弃其他下载', () => {
+  const store = createDiagnosticExportStore({ maxArtifacts: 1 }, () => 100)
+  const first = published(store.publish(scope, snapshot()))
+  store.discard({ ...first })
+  expect(store.publish(scope, snapshot()).status).toBe('full')
+  store.discard(first)
+  expect(store.find(first.artifactId, scope.principal)).toBeNull()
+  const second = published(store.publish(scope, snapshot()))
+  store.discard(first)
+  expect(store.find(second.artifactId, scope.principal)).not.toBeNull()
+  store.stop()
+  expect(store.find(second.artifactId, scope.principal)).toBeNull()
+})

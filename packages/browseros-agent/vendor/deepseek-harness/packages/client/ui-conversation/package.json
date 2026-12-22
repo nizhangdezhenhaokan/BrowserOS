@@ -1,0 +1,13 @@
+{
+  "name": "@deepseek-ai/dsh-client-ui-conversation",
+  "version": "0.1.0-rc.5",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./message-chrome": "./src/client/chat/message-chrome.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-client-ui-slots": "workspace:*"
+  }
+}

@@ -1,4 +1,4 @@
-﻿import type { CallerContext } from '@browseros/harness-core-api/execution-context'
+import type { CallerContext } from '@browseros/harness-core-api/execution-context'
 import type {
   HarnessCapabilities,
   TransportCapabilities,
@@ -12,6 +12,8 @@ import {
   type InitializeSession,
   InitializeSessionSchema,
 } from '@browseros/harness-protocol/app/initialize'
+import { JOBS_CHANGED } from '@browseros/harness-protocol/app/jobs'
+import { SERVICE_CATALOG_CHANGED } from '@browseros/harness-protocol/app/service-catalog'
 import { HARNESS_EVENT_SCHEMA_VERSION } from '@browseros/harness-protocol/events/envelope'
 import {
   HARNESS_ERROR_CODES,
@@ -30,17 +32,51 @@ import {
   JSON_RPC_VERSION,
 } from '@browseros/harness-protocol/rpc/version'
 import {
+  type AgentListControl,
+  type AgentRefreshControl,
   type AppRuntime,
+  type BackgroundControl,
   type BrowserTurnControl,
+  type ChatTurnControl,
   dispatchRequest,
+  type ExpertRegistrationControl,
+  type ExpertTurnControl,
+  type InspectionControl,
   type ReplaceRevokedResponse,
+  type ServiceCatalogControl,
+  type ThreadTurnReadControl,
   type WorkspaceReadControl,
 } from './rpc/dispatch-request'
+import {
+  type AgentDiscoveryWatchControl,
+  type AgentListWatchControl,
+  createAgentListSubscription,
+  discoveryNotification,
+  listNotification,
+} from './subscriptions/agent-list-subscription'
+import { createBrowserDelegationSubscription } from './subscriptions/browser-turn-delegation-subscription'
+import { createExpertTurnSubscription } from './subscriptions/expert-turn-subscription'
+import {
+  createThreadHistorySubscription,
+  type HistoryWatchControl,
+} from './subscriptions/thread-history-subscription'
+import {
+  createThreadListSubscription,
+  type ThreadListWatchControl,
+} from './subscriptions/thread-list-subscription'
 import { createThreadSubscriptions } from './subscriptions/thread-subscriptions'
 import { createWorkspaceGrantSubscription } from './subscriptions/workspace-grant-subscription'
 
 /** 每连接分别给取消和审批留一个名额，传输写队列计入相同的占用。 */
 export const RESERVED_CONTROL_REQUESTS = 2
+
+const taskViewReads = new Set([
+  'jobs/list',
+  'workflow/list',
+  'jobs/read',
+  'workflow/read',
+  'jobs/events/read',
+])
 
 export interface HarnessAppServerOptions {
   readonly runtime: AppRuntime
@@ -60,8 +96,35 @@ export interface HarnessAppPeer {
     replaceRevoked?: ReplaceRevokedResponse,
   ) => boolean | Promise<boolean>
   readonly close: () => void
-  /** 仅本条已兑换签名扩展票的产品连接具有固定读取入口。 */
+  /** 仅本条已兑换签名扩展票的产品连接具有这些受控入口。 */
+  readonly listAgents?: AgentListControl
+  readonly readExpertSkills?: AgentListControl<'agent/expert/skills/read'>
+  readonly readAgentExecution?: ThreadTurnReadControl<'agent/execution/read'>
+  readonly locateThreadTurn?: ThreadTurnReadControl<'thread/turn/locate'>
+  readonly readThreadTurn?: ThreadTurnReadControl
+  readonly inspection?: (
+    lifetime: AbortSignal,
+    disconnect: () => void,
+    protectBackground: () => boolean,
+  ) => InspectionControl
+  readonly background?: BackgroundControl & {
+    watch: ThreadListWatchControl
+    onRevoke: (revoke: () => void) => () => void
+  }
+  readonly serviceCatalog?: ServiceCatalogControl & {
+    watch: ThreadListWatchControl
+  }
+  readonly watchThreadList?: ThreadListWatchControl
+  readonly watchHistory?: HistoryWatchControl
+  readonly watchAgents?: AgentListWatchControl
+  readonly watchDiscovery?: AgentDiscoveryWatchControl
+  readonly refreshAgents?: AgentRefreshControl
+  readonly expertRegistration?: ExpertRegistrationControl
+  readonly readExpertSettings?: AgentListControl<'agent/expert/settings/read'>
+  readonly setExpertEnabled?: AgentRefreshControl<'agent/expert/enabled/set'>
   readonly workspaceRead?: WorkspaceReadControl
+  readonly chatTurn?: ChatTurnControl
+  readonly expertTurn?: ExpertTurnControl
   readonly browserTurn?: BrowserTurnControl
 }
 
@@ -101,19 +164,110 @@ export function createHarnessAppServer(options: HarnessAppServerOptions) {
     const inFlight = new Map<JsonRpcId, Promise<void>>()
     const pending = { ordinary: 0, interrupt: 0, approval: 0 }
     const lifetime = new AbortController()
+    function failConnection() {
+      void terminate()
+    }
     const workspaceGrant = createWorkspaceGrantSubscription({
       signal: lifetime.signal,
       send,
+      failConnection,
     })
     const observeGrant = peer.workspaceRead?.watchGrantChanges
+    const observeDelegation = peer.browserTurn?.watchDelegation
+    const observeJobs = peer.background?.watch.bind(undefined, caller)
+    const tasks = createThreadListSubscription(
+      lifetime.signal,
+      send,
+      failConnection,
+      JOBS_CHANGED,
+    )
+    // 没有 jobs/watch 的手动视图也必须在撤权时丢弃数据。
+    // 已有订阅由其 unavailable 通知清空，不在通知前抢先断开。
+    let guarded = false
+    function protectBackground() {
+      if (!peer.background || lifetime.signal.aborted) return false
+      if (tasks.occupied || guarded) return true
+      try {
+        const release = peer.background.onRevoke(() => {
+          if (!tasks.occupied) failConnection()
+        })
+        if (lifetime.signal.aborted) {
+          release()
+          return false
+        }
+        lifetime.signal.addEventListener('abort', release, { once: true })
+        guarded = true
+        return true
+      } catch {
+        return false
+      }
+    }
+    const inspection = peer.inspection?.(
+      lifetime.signal,
+      failConnection,
+      protectBackground,
+    )
+    const observeServices = peer.serviceCatalog?.watch.bind(undefined, caller)
+    const services = createThreadListSubscription(
+      lifetime.signal,
+      send,
+      failConnection,
+      SERVICE_CATALOG_CHANGED,
+    )
+    const observeThreadList = peer.watchThreadList?.bind(undefined, caller)
+    const directory = createThreadListSubscription(
+      lifetime.signal,
+      send,
+      failConnection,
+    )
+    const observeHistory = peer.watchHistory?.bind(undefined, caller)
+    const history = createThreadHistorySubscription(
+      lifetime.signal,
+      send,
+      failConnection,
+    )
+    const observeExpert = peer.expertTurn?.watch
+    const expert = createExpertTurnSubscription(
+      lifetime.signal,
+      send,
+      failConnection,
+    )
+    const observeAgents = peer.watchAgents
+    const observeDiscovery = peer.watchDiscovery
+    const agents = createAgentListSubscription(
+      lifetime.signal,
+      send,
+      failConnection,
+    )
+    const delegation = createBrowserDelegationSubscription(
+      lifetime.signal,
+      send,
+      failConnection,
+    )
     const openWorkspaceThreadEvents = peer.workspaceRead?.openThreadEvents
     const subscriptionLimit =
       initialization.capabilities.transport.maxSubscriptionsPerConnection
+    function remainingSlots() {
+      return (
+        subscriptionLimit -
+        Number(expert.occupied) -
+        Number(workspaceGrant.occupied) -
+        Number(delegation.occupied) -
+        Number(tasks.occupied) -
+        Number(services.occupied) -
+        Number(directory.occupied) -
+        Number(history.occupied) -
+        Number(agents.occupied)
+      )
+    }
+    function hasCapacity() {
+      return subscriptions.occupiedCount() < remainingSlots()
+    }
     const subscriptions = createThreadSubscriptions({
       caller,
       signal: lifetime.signal,
       limit: () => {
-        const remaining = subscriptionLimit - Number(workspaceGrant.occupied)
+        const remaining = remainingSlots()
         // 签名工作区连接最多跟踪一条线程，先跟踪时仍为授予监听留位。
         return openWorkspaceThreadEvents ? Math.min(1, remaining) : remaining
       },
@@ -122,9 +276,7 @@ export function createHarnessAppServer(options: HarnessAppServerOptions) {
             openWorkspaceThreadEvents(params, readOptions)
         : options.runtime.openThreadEvents.bind(options.runtime),
       send,
-      failConnection() {
-        void terminate()
-      },
+      failConnection,
     })
     let disconnected: Promise<void> | undefined
 
@@ -134,7 +286,14 @@ export function createHarnessAppServer(options: HarnessAppServerOptions) {
       disconnected = Promise.resolve().then(async () => {
         await Promise.all([
           subscriptions.close(),
+          agents.close(),
+          delegation.close(),
+          tasks.close(),
+          services.close(),
+          directory.close(),
+          history.close(),
           workspaceGrant.close(),
+          expert.close(),
           ...inFlight.values(),
         ])
         connections.delete(connection)
@@ -230,7 +389,8 @@ export function createHarnessAppServer(options: HarnessAppServerOptions) {
     async function dispatch(request: JsonRpcRequest) {
       const { id } = request
       const lane =
-        request.method === 'turn/interrupt'
+        request.method === 'turn/interrupt' ||
+        request.method === 'browser/turn/interrupt'
           ? 'interrupt'
           : request.method === 'approval/respond'
             ? 'approval'
@@ -244,6 +404,21 @@ export function createHarnessAppServer(options: HarnessAppServerOptions) {
         })
         return
       }
+      if (
+        peer.background &&
+        taskViewReads.has(request.method) &&
+        !protectBackground()
+      ) {
+        await error(id, {
+          code: HARNESS_RPC_ERROR_CODE,
+          message: '任务中心授权不可用',
+          data: {
+            code: HARNESS_ERROR_CODES.PERMISSION_DENIED,
+            retryable: false,
+          },
+        })
+        return
+      }
       // 登记后再执行，防止同步断连漏掉正在进入 Core 的请求。
       const task = Promise.resolve()
         .then(async () => {
@@ -254,16 +429,141 @@ export function createHarnessAppServer(options: HarnessAppServerOptions) {
             signal: lifetime.signal,
             initialization,
             subscriptions,
-            ...(observeGrant &&
+            ...(observeAgents &&
               initialization.capabilities.transport.subscriptions && {
-                watchWorkspaceGrant: (reply) =>
-                  workspaceGrant.subscribe(
-                    observeGrant,
-                    subscriptions.occupiedCount() < subscriptionLimit,
+                watchAgents: (params, reply) =>
+                  agents.subscribe(
+                    observeAgents,
+                    listNotification,
+                    caller,
+                    params,
+                    hasCapacity(),
                     reply,
                   ),
               }),
+            ...(observeDiscovery &&
+              initialization.capabilities.transport.subscriptions && {
+                watchDiscovery: (params, reply) =>
+                  agents.subscribe(
+                    observeDiscovery,
+                    discoveryNotification,
+                    caller,
+                    params,
+                    hasCapacity(),
+                    reply,
+                  ),
+                ...(peer.refreshAgents && {
+                  refreshAgents: peer.refreshAgents,
+                }),
+                ...(peer.expertRegistration && {
+                  expertRegistration: peer.expertRegistration,
+                }),
+                ...(peer.readExpertSettings && {
+                  readExpertSettings: peer.readExpertSettings,
+                  ...(peer.setExpertEnabled && {
+                    setExpertEnabled: peer.setExpertEnabled,
+                  }),
+                }),
+              }),
+            ...(inspection && { inspection }),
+            ...(peer.background && { background: peer.background }),
+            ...(observeJobs &&
+              initialization.capabilities.transport.subscriptions && {
+                watchJobs: (params, reply) =>
+                  tasks.subscribe(observeJobs, params, hasCapacity(), reply),
+              }),
+            ...(peer.serviceCatalog && { serviceCatalog: peer.serviceCatalog }),
+            ...(observeServices &&
+              initialization.capabilities.transport.subscriptions && {
+                watchServices: (params, reply) =>
+                  services.subscribe(
+                    observeServices,
+                    params,
+                    hasCapacity(),
+                    reply,
+                  ),
+              }),
+            ...(observeThreadList &&
+              initialization.capabilities.transport.subscriptions && {
+                watchThreadList: (params, reply) =>
+                  directory.subscribe(
+                    observeThreadList,
+                    params,
+                    hasCapacity(),
+                    reply,
+                  ),
+              }),
+            ...(observeHistory &&
+              initialization.capabilities.transport.subscriptions && {
+                watchHistory: (params, reply) =>
+                  history.subscribe(
+                    observeHistory,
+                    params,
+                    hasCapacity(),
+                    reply,
+                  ),
+              }),
+            ...(observeExpert &&
+              initialization.capabilities.transport.subscriptions && {
+                watchExpertTurn: (params, reply) =>
+                  expert.subscribe(
+                    observeExpert,
+                    caller,
+                    params,
+                    hasCapacity(),
+                    reply,
+                  ),
+                unwatchExpertTurn: expert.unwatch,
+              }),
+            ...(observeDelegation &&
+              initialization.capabilities.transport.subscriptions && {
+                watchBrowserDelegation: ({ releasable, ...params }, reply) =>
+                  delegation.subscribe(
+                    observeDelegation,
+                    params,
+                    hasCapacity(),
+                    reply,
+                    releasable,
+                  ),
+                unwatchBrowserDelegation: ({
+                  watchId,
+                  threadId,
+                  turnId,
+                  acceptedSeq,
+                }) =>
+                  delegation.unwatch(
+                    watchId,
+                    (original) =>
+                      original.threadId === threadId &&
+                      original.turnId === turnId &&
+                      original.acceptedSeq === acceptedSeq,
+                  ),
+              }),
+            ...(observeGrant &&
+              initialization.capabilities.transport.subscriptions && {
+                watchWorkspaceGrant: (releasable, reply) =>
+                  workspaceGrant.subscribe(
+                    observeGrant,
+                    hasCapacity(),
+                    reply,
+                    releasable,
+                  ),
+                unwatchWorkspaceGrant: workspaceGrant.unwatch,
+              }),
+            ...(peer.listAgents && { listAgents: peer.listAgents }),
+            ...(peer.readExpertSkills && {
+              readExpertSkills: peer.readExpertSkills,
+            }),
+            ...(peer.readAgentExecution && {
+              readAgentExecution: peer.readAgentExecution,
+            }),
+            ...(peer.locateThreadTurn && {
+              locateThreadTurn: peer.locateThreadTurn,
+            }),
+            ...(peer.readThreadTurn && { readThreadTurn: peer.readThreadTurn }),
             ...(peer.workspaceRead && { workspaceRead: peer.workspaceRead }),
+            ...(peer.chatTurn && { chatTurn: peer.chatTurn }),
+            ...(peer.expertTurn && { expertTurn: peer.expertTurn }),
             ...(peer.browserTurn && { browserTurn: peer.browserTurn }),
             send,
           })

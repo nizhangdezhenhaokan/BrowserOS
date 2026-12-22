@@ -1,0 +1,40 @@
+{
+  "name": "@browseros/harness-client-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "exports": {
+    "./agent-list": "./src/agent-list.ts",
+    "./browser-progress": "./src/browser-progress.ts",
+    "./expert-turn": "./src/expert-turn.ts",
+    "./expert-registration": "./src/expert-registration.ts",
+    "./slots": "./src/slots/index.ts",
+    "./background": "./src/background.ts",
+    "./plugins": "./src/plugins/runtime.ts",
+    "./services": "./src/services.ts",
+    "./thread-history": "./src/thread-history.ts",
+    "./diagnostics": "./src/diagnostics.ts",
+    "./workspace-progress": "./src/workspace-progress.ts"
+  },
+  "dependencies": {
+    "@browseros/harness-protocol": "workspace:*",
+    "@deepseek-ai/dsh-client-runtime": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-conversation": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-slots": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.2.8"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.5",
+    "linkedom": "^0.18.13",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  }
+}

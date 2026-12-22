@@ -120,6 +120,7 @@ export function createWorkflowToolNodes(
       const { code, retryable } = result.error.data
       // 已获接纳的节点与 Turn 同时离开待接纳集合。
       if (!retryable && !resumableAdmission.has(code)) return code
+      return undefined
     } catch (cause) {
       if (
         cause instanceof JobCommandError &&

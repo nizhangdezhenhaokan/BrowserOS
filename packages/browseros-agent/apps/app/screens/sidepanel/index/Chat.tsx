@@ -1,5 +1,11 @@
+import {
+  SlotOutlet,
+  type SlotRegistry,
+} from '@browseros/harness-client-ui/slots'
+import { NativeChatEntry } from '@browseros/harness-client-ui/thread-history'
 import { Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useOutletContext } from 'react-router'
 import { createBrowserOSAction } from '@/lib/chat-actions/types'
 import {
   SIDEPANEL_AI_TRIGGERED_EVENT,
@@ -19,8 +25,9 @@ import { IncognitoNotice } from './IncognitoNotice'
 /**
  * @public
  */
-export const Chat = () => {
+export const Chat = ({ slots }: { slots: SlotRegistry }) => {
   const {
+    conversationId,
     mode,
     messages,
     sendMessage,
@@ -40,6 +47,7 @@ export const Chat = () => {
     retryLastTurn,
   } = useChatSessionContext()
 
+  const { openNativeChat } = useOutletContext<{ openNativeChat: () => void }>()
   const [input, setInput] = useState('')
   const [attachedTabs, setAttachedTabs] = useState<chrome.tabs.Tab[]>([])
 
@@ -146,6 +154,19 @@ export const Chat = () => {
 
       <ChatFooter
         className="finance-sidebar-footer"
+        accessory={
+          <div className="harness-footer-actions">
+            {/* 此入口只切换到原生目录。输入、标签页、附件和旧版会话 ID 不交接。 */}
+            {!isIncognito &&
+              typeof globalThis.chrome?.browserOS?.getHarnessConnection ===
+                'function' && <NativeChatEntry open={openNativeChat} />}
+            <SlotOutlet
+              key={conversationId}
+              registry={slots}
+              name="sidebar.footer"
+            />
+          </div>
+        }
         mode={mode}
         input={input}
         onInputChange={setInput}

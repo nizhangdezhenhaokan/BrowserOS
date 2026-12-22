@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
+    "./optional-plugins": "./src/optional-plugins.ts",
     "./base": "./src/base.ts"
   }
 }

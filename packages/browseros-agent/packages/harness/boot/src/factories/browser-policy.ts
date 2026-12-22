@@ -10,6 +10,7 @@ import type {
   ToolInvocationIntent,
   ToolRegistrationReference,
 } from '@browseros/harness-core-api/ports/tool-executor'
+import type { bindBrowserReads } from './browser-read'
 import {
   captureHostPolicyRequest,
   type HostToolPolicyScope,
@@ -29,6 +30,7 @@ export function bindBrowserPolicy(
   now: () => number,
   delegate: ToolRegistrationReference,
   snapshot: ToolRegistrationReference,
+  reads: ReturnType<typeof bindBrowserReads>,
 ) {
   const parents = new Map<
     string,
@@ -43,11 +45,14 @@ export function bindBrowserPolicy(
     if (
       intent.resources.length === 1 &&
       reference &&
+      reads.resolve(intent.context.resources.references, reference) !==
+        undefined &&
       intent.context.resources.references.some((candidate) =>
         isDeepStrictEqual(candidate, reference),
       )
     )
       return service.resolve(reference, intent.context.principal)
+    return undefined
   }
 
   async function readRoot(request: Request) {
@@ -104,7 +109,17 @@ export function bindBrowserPolicy(
         return
       expiresAt = Math.min(expiresAt, original.expiresAt ?? Infinity)
     }
-    return { root, basePolicy, grant, expiresAt }
+    const selection = reads.resolve(
+      intent.context.resources.references,
+      grant.reference,
+    )
+    if (
+      selection === undefined ||
+      (selection &&
+        (!root.approval || !reads.source?.owns(intent.context.principal)))
+    )
+      return
+    return { root, basePolicy, grant, expiresAt, selection }
   }
 
   async function readParent(
@@ -165,6 +180,10 @@ export function bindBrowserPolicy(
         scopes: [
           {
             ...root,
+            ...(state.selection &&
+              root.approval && {
+                approval: { ...root.approval, ...state.selection.approval },
+              }),
             resourceGrants: [
               ...root.resourceGrants.filter(
                 ({ resource }) => !isDeepStrictEqual(resource, grant.reference),
@@ -180,7 +199,11 @@ export function bindBrowserPolicy(
         ],
       }
     }
-    if (!isDeepStrictEqual(reference, snapshot)) return base(input)
+    if (
+      !isDeepStrictEqual(reference, snapshot) &&
+      reference.toolName !== reads.source?.name
+    )
+      return base(input)
     const request = captureHostPolicyRequest(input, service.hostEpoch)
     if (!request) return null
     const { binding, intent, signal } = request
@@ -198,6 +221,10 @@ export function bindBrowserPolicy(
     if (
       !lease ||
       !parent ||
+      !isDeepStrictEqual(reference, parent.selection?.reference ?? snapshot) ||
+      !isDeepStrictEqual(intent.context.resources.references, [
+        lease.grant.reference,
+      ]) ||
       service.lease(target) !== lease ||
       grantFor(intent) !== lease.grant ||
       parent.grant !== lease.grant
@@ -282,5 +309,15 @@ export function bindBrowserPolicy(
       }
     }
   }
-  return { track, readCurrent, readParent, grantFor }
+  function parentResources(invocationId: string) {
+    const proof = parents.get(invocationId)?.proof
+    if (
+      !proof ||
+      proof.signal.aborted ||
+      activeToolDispatch(proof.snapshot.intent) !== proof
+    )
+      return
+    return proof.snapshot.intent.context.resources.references
+  }
+  return { track, readCurrent, readParent, grantFor, parentResources }
 }

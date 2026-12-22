@@ -2,6 +2,7 @@
 import type { TurnExecutionContext } from '@browseros/harness-core-api/execution-context'
 import { modelCount } from '@browseros/harness-core-api/ports/model-data'
 import type { PersistenceTransaction } from '@browseros/harness-core-api/ports/persistence'
+import type { ContextEvidence } from '@browseros/harness-protocol/app/inspection'
 import { captureBudget } from '../access/execution-data'
 
 type AdmitModelAttempt = PersistenceTransaction['modelAttempts']['admit']
@@ -15,10 +16,12 @@ export function createModelAttemptBudget(context: TurnExecutionContext) {
     tx: PersistenceTransaction,
     attempt: Parameters<AdmitModelAttempt>[0],
     inputUpperBoundTokens: number | undefined,
+    contextEvidence?: ContextEvidence,
   ): Promise<boolean> => {
     if (signal.aborted) return false
     return tx.modelAttempts.admit(attempt, {
       expectedBudget,
+      ...(contextEvidence && { contextEvidence }),
       inputUpperBoundTokens:
         inputUpperBoundTokens === undefined
           ? null

@@ -1,3 +1,5 @@
+@import "../../styles/harness-expert-dialog.css";
+
 /* 智慧小财神侧边栏：按财务原型复刻视觉层，消息和发送逻辑继续复用现有会话能力。 */
 
 .finance-sidebar-root {
@@ -21,6 +23,864 @@
   border-bottom: 1px solid rgba(255, 255, 255, 0.6);
   background: rgba(255, 255, 255, 0.75);
   backdrop-filter: blur(16px);
+}
+
+/* 目录、任务、审批和停止共用可滚动区域，保留聊天输入区。 */
+.harness-sidebar-tasks {
+  display: contents;
+}
+
+.harness-sidebar-tasks:has(
+  .browser-turn-delegation,
+  .harness-agent-list,
+  .expert-turn-panel,
+  .expert-task-progress
+) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+:is(.workspace-task-progress, .browser-turn-progress) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding: 3px 12px;
+  background: #eefbf9;
+  border-block: 1px solid #ceeeea;
+  color: #164e4a;
+  font-size: 12px;
+  line-height: 20px;
+}
+
+:is(.workspace-task-progress, .browser-turn-progress) [role="status"] {
+  margin-right: auto;
+}
+
+.workspace-task-progress [role="status"]::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  vertical-align: 1px;
+  border-radius: 50%;
+  background: var(--finance-primary);
+}
+
+.workspace-task-progress:is(
+    [data-state="disconnected"],
+    [data-state="unavailable"],
+    [data-state="failed"],
+    [data-state="interrupted"]
+  )
+  [role="status"]::before {
+  background: #b45309;
+}
+
+:is(.workspace-task-progress, .browser-turn-progress) > button {
+  min-height: 28px;
+  padding-inline: 3px;
+  border-radius: 4px;
+  color: #006c63;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+:is(.workspace-task-progress, .browser-turn-progress) > button:only-child {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+}
+
+:is(.workspace-task-progress, .browser-turn-progress)
+  > button:only-child::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin: 0 3px 4px 0;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+
+:is(.workspace-task-progress, .browser-turn-progress) > button:hover {
+  text-decoration: underline;
+}
+
+:is(.workspace-task-progress, .browser-turn-progress) > button:focus-visible {
+  outline: 2px solid var(--finance-primary-dark);
+}
+
+:is(.browser-turn-progress, .expert-task-progress, .thread-directory) {
+  --dsw-static-deepseek-450: #087c91;
+  --dsw-alias-state-success-primary: var(--finance-primary-dark);
+  --dsw-alias-state-warn-primary: #a95d06;
+  --dsw-alias-state-error-primary: #b42318;
+}
+
+.browser-turn-progress[data-state="cancelled"],
+.expert-task-progress[data-state="canceled"] {
+  --dsw-alias-state-success-primary: #64748b;
+}
+
+.browser-turn-progress [role="status"],
+.expert-task-progress .expert-turn-heading [role="status"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+:is(
+  .harness-agent-list,
+  .expert-turn-panel,
+  .expert-task-progress,
+  .thread-directory
+) {
+  --dsw-alias-label-secondary: #164e4a;
+  --dsw-alias-label-tertiary: #476764;
+  --dsw-alias-bg-layer-2: #e9f5f3;
+  --dsw-alias-button-ghost-active-fill: #c6eee7;
+  --dsw-alias-button-ghost-active-border: #00877b;
+}
+
+.harness-agent-list {
+  flex: none;
+  padding: 3px 12px;
+  background: #f7fcfb;
+  border-bottom: 1px solid #ceeeea;
+  color: #164e4a;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.agent-list-body {
+  max-height: min(33vh, 264px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding-bottom: 4px;
+}
+
+.agent-list-toolbar,
+.agent-list-choices {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #476764;
+}
+
+.agent-list-toolbar {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.agent-list-toolbar [role="status"] {
+  margin-inline-end: auto;
+}
+
+.agent-list-toolbar button {
+  flex: none;
+}
+
+.agent-list-choices {
+  min-width: 0;
+  flex-wrap: wrap;
+  padding-block: 3px;
+}
+
+.agent-list-choices button {
+  max-width: 100%;
+}
+
+.agent-list-choices bdi {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-list-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 4px;
+  padding: 8px;
+  margin-top: 4px;
+  border: 1px solid #ceeeea;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.agent-list-detail > span,
+.expert-overview > span,
+.expert-skills-toolbar {
+  color: #476764;
+}
+
+.expert-tabs,
+.expert-overview,
+.expert-skills-panel {
+  width: 100%;
+  min-width: 0;
+}
+
+/* 提取自 DeepSeek PluginsSettingsSection 的活动指示和焦点样式。窄侧栏允许换行。 */
+.expert-tabs [role="tablist"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px 16px;
+  margin: 2px 0 6px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+
+.expert-tabs [role="tab"] {
+  position: relative;
+  border: 0;
+  padding: 4px 1px 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.expert-tabs [role="tab"]:is(:hover, [aria-selected="true"]) {
+  color: var(--dsw-alias-label-primary);
+}
+
+.expert-tabs [role="tab"][aria-selected="true"]::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--dsw-alias-button-primary-fill);
+  content: "";
+}
+
+.expert-tabs [role="tab"]:focus-visible {
+  outline: 2px solid var(--dsw-alias-button-primary-fill);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.expert-overview,
+.expert-skills,
+.expert-skills li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.expert-text-composer,
+.expert-turn-panel,
+.expert-receipt-details,
+.expert-task-cancellation,
+.expert-approval-text,
+.expert-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.agent-list-body:has(.expert-text-composer) {
+  max-height: clamp(128px, 45vh, 340px);
+}
+.expert-text-composer {
+  --dsw-alias-label-dimmed: #55716e;
+  --dsw-alias-bg-layer-1: #fff;
+  --dsw-alias-brand-primary: var(--finance-primary-dark);
+  border-bottom: 1px solid #ceeeea;
+  padding-bottom: 7px;
+  margin-bottom: 2px;
+}
+.expert-text-composer label {
+  font-weight: 600;
+}
+.expert-text-composer :where(p),
+.expert-turn-panel :where(p) {
+  margin: 0;
+}
+.expert-text-composer :where(p),
+.expert-turn-panel small {
+  font-size: 11px;
+  color: #476764;
+  line-height: 16px;
+}
+.expert-text-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.expert-text-fields input {
+  width: 100%;
+  min-width: 0;
+}
+.expert-task-progress,
+.expert-turn-panel {
+  padding: 8px 12px;
+  color: #164e4a;
+  background: #f5fbfa;
+  font-size: 12px;
+  line-height: 18px;
+  border-bottom: 1px solid #ceeeea;
+  flex: none;
+}
+.expert-task-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.expert-task-progress small {
+  color: #80511e;
+  font-size: 12px;
+}
+.expert-task-result {
+  display: grid;
+  user-select: text;
+  overscroll-behavior: contain;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 6px;
+  max-height: clamp(104px, 28vh, 200px);
+  overflow-y: auto;
+  padding: 6px 8px;
+  background: white;
+  border-radius: 6px;
+  border-inline-start: 3px solid var(--finance-primary);
+}
+.expert-task-progress button,
+.expert-turn-panel button,
+.expert-text-composer button {
+  white-space: nowrap;
+}
+.expert-turn-heading,
+.expert-turn-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.expert-approval-text {
+  border-block: 1px solid #efdfbd;
+  margin: 5px 0;
+  padding: 4px 0;
+}
+.expert-task-cancellation {
+  border-top: 1px solid #ceeeea;
+  padding-top: 6px;
+}
+.expert-task-cancellation > button {
+  justify-self: start;
+  color: #9c3126;
+  border-color: #ce8278;
+}
+.expert-result {
+  border-top: 1px solid #ceeeea;
+  padding-top: 4px;
+  min-width: 0;
+}
+.expert-result > [data-open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.expert-result [data-disclosure-row] {
+  justify-content: flex-start;
+  gap: 3px;
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 24px;
+}
+.expert-result-choices {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.expert-result-choices button {
+  font-size: 12px;
+  padding-inline: 8px;
+}
+.expert-result button[aria-pressed="true"] {
+  background: #e1f5ef;
+  color: #075c52;
+  border-color: #27887c;
+  font-weight: 600;
+}
+.expert-task-result:focus-visible {
+  outline: 2px solid var(--finance-primary-dark);
+  outline-offset: -2px;
+}
+.expert-task-result > * {
+  width: 100%;
+  min-width: 0;
+  color: #183b38;
+  font-size: 13px;
+  line-height: 1.55;
+  unicode-bidi: isolate;
+}
+.expert-report-text .expert-turn-heading {
+  border-bottom: 1px solid #e4eeec;
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+}
+.expert-report-text[data-spacious="true"] {
+  line-height: 2;
+}
+.expert-answer-text {
+  margin: 0;
+}
+.expert-answer-text figcaption {
+  color: #506864;
+  font-size: 12px;
+  margin-block-end: 6px;
+}
+.expert-answer-text blockquote {
+  padding: 7px 10px;
+  margin: 0;
+  background: #eaf7f4;
+  border-radius: 0 10px 10px 10px;
+}
+.expert-receipt-details {
+  padding-inline: 8px;
+  color: #476764;
+}
+.expert-skills {
+  padding: 0;
+  margin: 4px 0;
+  list-style: none;
+  user-select: text;
+}
+
+.expert-skills li + li {
+  padding-top: 6px;
+  border-top: 1px solid #ceeeea;
+}
+
+.expert-skills-toolbar,
+.expert-skill-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.expert-skills-toolbar {
+  justify-content: space-between;
+}
+
+.expert-skill-tags > span {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  box-sizing: border-box;
+}
+
+.agent-settings {
+  margin-block: 5px;
+  padding: 7px 9px;
+  background: white;
+  border: 1px solid #ceeeea;
+  border-radius: 8px;
+}
+
+:is(.agent-removal-notice, .agent-config-notice) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-block: 6px;
+  padding: 7px;
+  border-radius: 6px;
+  background: #f0f8f7;
+  overflow-wrap: anywhere;
+}
+
+:is(.agent-removal-notice, .agent-config-notice) > span {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+}
+
+:is(.agent-removal-notice, .agent-config-notice) > :where(p) {
+  flex-basis: 100%;
+}
+
+.agent-settings button[aria-haspopup="dialog"][aria-label^="移除专家注册"] {
+  color: #a5392b;
+}
+
+.agent-settings li:where(:has(.agent-config-version)) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+.agent-settings li:where(:has(.agent-config-version)) > div {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.agent-config-version {
+  margin-top: 3px;
+}
+.agent-config-version > span {
+  white-space: normal;
+  height: auto;
+  max-width: 100%;
+}
+
+.agent-settings-note,
+.agent-settings li span {
+  color: #476764;
+}
+
+.agent-settings ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.agent-settings li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 5px;
+}
+
+.agent-settings li + li {
+  border-top: 1px solid #e0f2ef;
+}
+
+.agent-settings li > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.agent-settings strong[title] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.agent-settings li > button {
+  flex: none;
+}
+
+@media (max-width: 360px) {
+  .agent-settings li:has([aria-haspopup="dialog"]) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  .agent-settings li:has([aria-haspopup="dialog"]) > div {
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 360px) {
+  .agent-list-body:has(.agent-settings) .agent-list-toolbar {
+    row-gap: 2px;
+  }
+
+  .agent-list-body:has(.agent-settings) .agent-list-toolbar [role="status"] {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-height: 340px) {
+  .agent-list-body:has(.expert-tabs) {
+    max-height: min(48vh, 132px);
+  }
+
+  .agent-settings {
+    margin-block: 3px;
+    padding-block: 3px;
+  }
+
+  .agent-settings li {
+    padding-block: 3px;
+  }
+
+  .agent-list-detail > button {
+    order: -1;
+  }
+}
+
+.browser-turn-delegation {
+  --dsw-alias-label-secondary: #164e4a;
+  --dsw-alias-label-tertiary: #476764;
+  flex: 0 0 100%;
+  padding-block: 2px;
+  border-top: 1px solid #ceeeea;
+}
+
+.browser-turn-chevron {
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.browser-turn-delegation > section {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-block: 3px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fff;
+  color: #153f3b;
+}
+
+.browser-turn-delegation > section > div {
+  flex: 1;
+  min-width: 0;
+  max-height: min(18vh, 125px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.browser-turn-delegation dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  margin-bottom: 3px;
+}
+
+.browser-turn-delegation dt {
+  color: #476764;
+}
+
+.browser-turn-delegation dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.finance-sidebar-root:has(
+  .browser-turn-delegation[data-open],
+  .harness-agent-list [data-open]
+) {
+  --sidebar-preview-height: min(13vh, 135px);
+}
+
+.browser-turn-summary,
+.workspace-read-preview {
+  box-sizing: border-box;
+  order: 1;
+  flex: 0 0 100%;
+  min-width: 0;
+  max-height: var(--sidebar-preview-height, min(30vh, 280px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  margin-block: 4px 7px;
+  padding: 9px 10px;
+  border-inline-start: 3px solid #8dd4c5;
+  border-radius: 0 6px 6px 0;
+  background: #fff;
+  color: #153f3b;
+  font-size: 13px;
+  line-height: 21px;
+  user-select: text;
+}
+
+.workspace-read-preview > :where(div) {
+  font-family: ui-monospace, Consolas, monospace;
+  tab-size: 4;
+}
+
+.workspace-read-preview > small {
+  display: block;
+  margin-bottom: 4px;
+  color: #476764;
+  font-size: 12px;
+}
+
+/* 两个结果同时展开时，为会话和输入区保留空间。 */
+.finance-sidebar-root:has(:where(.workspace-read-preview:not([hidden]))):has(
+  :where(.browser-turn-summary:not([hidden]))
+) {
+  --sidebar-preview-height: min(16vh, 180px);
+}
+
+.workspace-task-progress + .browser-turn-progress {
+  border-top: 0;
+}
+
+:is(
+  .harness-agent-list,
+  .thread-directory,
+  .expert-turn-panel,
+  .expert-task-progress,
+  .browser-turn-approval,
+  .browser-turn-delegation,
+  .turn-interrupt,
+  .browser-turn-submit,
+  .workspace-read-submit
+) {
+  --dsw-alias-label-primary: #164e4a;
+  --dsw-alias-label-primary-foreground: #fff;
+  --dsw-alias-button-primary-fill: #007a70;
+  --dsw-alias-button-primary-hover: #005f57;
+  --dsw-alias-border-l2: #85b5ad;
+  --dsw-alias-interactive-bg-hover: #dcf5f1;
+  --dsw-alias-interactive-bg-active: #c6eee7;
+}
+
+:is(.browser-turn-approval, .turn-interrupt) {
+  flex: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: min(34vh, 300px);
+  padding: 6px 12px;
+  background: #f3fbfa;
+  color: #153f3b;
+  font-size: 13px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.browser-approval-details {
+  box-sizing: border-box;
+  max-height: min(34vh - 56px, 212px);
+  overflow-y: auto;
+  padding: 6px 9px;
+  border-inline-start: 3px solid #e6a03e;
+  border-radius: 0 6px 6px 0;
+  background: #fffaf0;
+  white-space: pre-wrap;
+}
+
+.expert-turn-panel .browser-approval-details {
+  max-height: clamp(108px, 32vh, 230px);
+}
+
+:is(.browser-turn-approval, .turn-interrupt) small {
+  display: block;
+  color: #49605f;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.browser-approval-actions,
+.browser-approval-notice,
+.turn-interrupt-row,
+.browser-approval-checks > li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.browser-approval-actions {
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.browser-approval-checks {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.browser-approval-checks > li {
+  padding-block: 4px;
+}
+
+.turn-interrupt {
+  max-height: min(23vh, 180px);
+  border-inline-start: 3px solid var(--finance-primary-dark);
+}
+
+/* 两组任务同时出现时各保留一行控制和两行原任务 ID，其余记录在各自面板滚动。 */
+.finance-sidebar-root:has(.turn-interrupt ~ .turn-interrupt) .turn-interrupt {
+  flex-shrink: 1;
+  min-height: 55px;
+  padding-block: 2px;
+}
+
+.turn-interrupt-row + .turn-interrupt-row {
+  margin-top: 6px;
+}
+
+:is(.browser-turn-approval, .turn-interrupt) button {
+  flex: none;
+}
+
+:is(
+    .harness-agent-list,
+    .expert-turn-panel,
+    .expert-task-progress,
+    .browser-turn-approval,
+    .browser-turn-delegation,
+    .turn-interrupt,
+    .browser-turn-submit,
+    .workspace-read-submit
+  )
+  :focus-visible {
+  outline: 2px solid var(--finance-primary-dark);
+  outline-offset: -2px;
+}
+
+.finance-sidebar-root:has(
+  .browser-turn-approval,
+  .turn-interrupt,
+  .expert-turn-panel
+) {
+  --sidebar-preview-height: min(13vh, 135px);
+}
+
+@media (max-height: 560px) {
+  .finance-sidebar-root:has(.turn-interrupt) .browser-approval-details,
+  .finance-sidebar-root:has(.workspace-read-preview:not([hidden]))
+    .browser-approval-details {
+    max-height: 15vh;
+  }
+
+  .finance-sidebar-root:has(.turn-interrupt ~ .turn-interrupt)
+    .browser-approval-details {
+    max-height: clamp(48px, 100vh - 416px, 15vh);
+  }
+
+  /* 审批详情保持可滚动，给两行读取表单和多行聊天草稿留出空间。 */
+  .finance-sidebar-root:has(.workspace-read-submit [aria-expanded="true"]):has(
+    .turn-interrupt
+  ) .browser-approval-details {
+    max-height: clamp(48px, 100vh - 432px, 15vh);
+  }
+
+  .finance-sidebar-root:has(.workspace-read-submit [aria-expanded="true"])
+    .turn-interrupt {
+    padding-block: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-turn-progress svg rect {
+    animation: none;
+    opacity: 1;
+  }
 }
 
 .finance-sidebar-brand {
@@ -152,6 +1012,473 @@
   width: 36px;
   height: 36px;
   object-fit: contain;
+}
+
+.history-sources,
+.thread-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.history-sources {
+  padding: 0 12px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.history-sources button {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.history-sources button[aria-pressed="true"] {
+  background: #007a70;
+  color: white;
+}
+
+.thread-directory {
+  --dsw-alias-label-dimmed: #55716e;
+  --dsw-alias-bg-layer-1: #fff;
+  --dsw-alias-brand-primary: #00877b;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 12px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  background: #fff;
+  color: #164e4a;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.thread-directory-status {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+  gap: 4px;
+  background: #fff;
+  box-shadow: 0 -10px #fff;
+}
+
+.thread-toolbar > :last-child {
+  margin-inline-start: auto;
+}
+
+.thread-directory svg[data-state] {
+  display: inline-block;
+  vertical-align: baseline;
+}
+
+.thread-directory > [role="alert"] {
+  color: #9a321d;
+}
+
+.thread-details,
+.thread-directory li button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  width: 100%;
+  padding: 9px 10px;
+  text-align: start;
+}
+
+.thread-details {
+  border: 1px solid #a9ded7;
+  border-radius: 9px;
+  background: #f2faf9;
+  user-select: text;
+}
+
+.thread-directory ul {
+  padding: 0;
+  list-style: none;
+}
+
+.thread-directory li button {
+  cursor: pointer;
+  border-radius: 7px;
+  border-inline-start: 3px solid transparent;
+}
+
+.thread-directory li button > bdi,
+.thread-details strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.thread-directory small {
+  color: #476764;
+  font-size: 12px;
+}
+
+.thread-directory li button:hover {
+  background: #f2faf9;
+}
+
+.thread-details:focus-visible {
+  outline: 2px solid #00877b;
+  outline-offset: 1px;
+}
+
+.thread-directory li button[aria-pressed="true"] {
+  border-inline-start-color: #00877b;
+  background: #e2f6f3;
+}
+
+:is(.history-sources, .thread-directory) button:focus-visible {
+  outline: 2px solid #00877b;
+  outline-offset: 1px;
+}
+
+.thread-turns,
+.thread-turn {
+  min-width: 0;
+}
+
+.thread-turn {
+  margin-block-start: 4px;
+  padding: 3px 7px;
+  border: 1px solid #d7e8e5;
+  border-radius: 8px;
+  background: #f5faf9;
+  font-size: 12px;
+}
+
+.thread-turn-locate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding-block: 4px;
+}
+
+.thread-turn .thread-turn-title {
+  color: #295b56;
+  font-size: 12px;
+}
+
+.agent-execution {
+  flex: 0 0 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  --dsw-alias-label-secondary: #164e4a;
+  --dsw-alias-label-tertiary: #476764;
+}
+.agent-execution section {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 8px;
+  background: #f0fdfa;
+  border-radius: 8px;
+  color: #285752;
+  font-size: 12px;
+}
+.agent-execution dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 0;
+  width: 100%;
+}
+.agent-execution dd {
+  margin: 0;
+  color: #123c38;
+}
+.thread-turn-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin-block: 4px;
+  color: #456965;
+  overflow-wrap: anywhere;
+}
+
+/* 执行行使用文档顺序，正文紧跟展开按钮，刷新执行状态留在末尾。 */
+.thread-turn-info :is(.browser-turn-summary, .workspace-read-preview) {
+  order: 0;
+}
+
+.thread-turn-info .browser-turn-summary small {
+  display: block;
+  margin-bottom: 4px;
+  color: #486963;
+}
+
+.history-messages article[data-chat-anchor-key]:focus {
+  outline: 2px solid #278679;
+  outline-offset: -2px;
+}
+
+.thread-expert-task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-block: 6px;
+  border-top: 1px solid #d7e8e5;
+  overflow-wrap: anywhere;
+}
+
+.thread-expert-task .expert-turn-heading {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.thread-expert-task .expert-task-progress {
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+
+.thread-turn-info .browser-turn-delegation {
+  min-width: 0;
+  --dsw-alias-label-secondary: #295b56;
+}
+
+.thread-turn-info .browser-turn-delegation > section {
+  flex-wrap: wrap;
+}
+
+.thread-turn-info .browser-turn-delegation > section > div {
+  flex-basis: 148px;
+  max-height: none;
+}
+
+.thread-turn-info button {
+  justify-self: start;
+}
+
+/* 展开行已显示完整执行 ID。保留按钮的无障碍描述，避免长 ID 挤出第二层滚动区。 */
+.thread-turn-info .browser-turn-approval,
+.thread-turn-info .turn-interrupt {
+  max-height: none;
+  overflow: visible;
+  padding: 4px 6px;
+  border-inline-start-width: 2px;
+}
+
+.thread-turn-info .browser-turn-approval {
+  border-inline-start: 2px solid #e6a03e;
+}
+
+/* 历史面板有独立滚动区，短窗口内也给授权范围保留至少五行。 */
+.thread-directory
+  .thread-turn-info
+  .browser-turn-approval
+  .browser-approval-details {
+  max-height: clamp(108px, 25vh, 202px);
+  border-inline-start: 0;
+  border-radius: 6px;
+}
+
+.thread-turn-info .browser-approval-actions,
+.thread-turn-info .browser-approval-notice,
+.thread-turn-info .browser-approval-checks > li,
+.thread-turn-info .turn-interrupt-row {
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.thread-turn [data-disclosure-row]:focus-visible {
+  outline: 2px solid #007469;
+  outline-offset: 1px;
+}
+
+.thread-directory.thread-history {
+  grid-template-rows: auto auto minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.thread-directory.thread-history:has(.native-chat-composer) {
+  grid-template-rows: auto auto minmax(74px, 1fr) auto;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+.finance-sidebar-content [role="dialog"]:has(.native-chat-composer) {
+  height: 100%;
+}
+.thread-directory.thread-history:has(
+  .native-chat-composer .admission-dismiss-confirmation
+) {
+  grid-template-rows: auto auto minmax(32px, 1fr) auto;
+}
+/* 仅确认期间给风险说明和按钮让位。保留原草稿，取消确认后恢复输入框。 */
+.native-chat-composer:where(:has(.admission-dismiss-confirmation)) textarea {
+  display: none;
+}
+/* 展开配置时向输入框上方显示目录，保留原历史窗口尺寸和发送操作。 */
+.native-chat-composer:where(:has(.admission-dismiss-confirmation))
+.native-preset-panel {
+  display: none;
+}
+.native-chat-composer .native-preset-panel {
+  position: relative;
+}
+.native-chat-composer .native-preset-panel > section {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 0;
+  bottom: calc(100% + 6px);
+  max-height: clamp(90px, calc(100vh - 287px), 360px);
+  padding: 10px;
+  border: 1px solid #c4ddd9;
+  border-radius: 10px;
+  background: #fff;
+  color: #164e4a;
+  box-shadow: 0 4px 18px #164e4a20;
+}
+.native-chat-composer .native-model-choice {
+  margin-block: 0;
+  background: #f7fcfb;
+}
+.native-chat-composer .native-model-choice:has([aria-pressed="true"]) {
+  border-color: #00877b;
+}
+
+.native-chat-composer {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid #d7e8e5;
+}
+.native-chat-composer textarea {
+  width: 100%;
+  padding: 8px 10px;
+  resize: vertical;
+  min-height: 52px;
+  max-height: max(52px, 26vh);
+  color: #153f3b;
+  background: #f7fcfb;
+  border: 1px solid #a6ccc5;
+  border-radius: 9px;
+  font-size: 14px;
+  line-height: 20px;
+  user-select: text;
+}
+.native-chat-composer textarea:focus-visible {
+  outline: 2px solid #007469;
+  outline-offset: 1px;
+}
+.native-chat-composer textarea[aria-invalid="true"] {
+  border-color: #b42318;
+}
+.native-chat-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.native-chat-actions small {
+  flex: 1 1 130px;
+}
+:where(.native-chat-actions) .admission-dismiss-confirmation {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.harness-footer-actions .native-chat-entry {
+  background: #f0faf8;
+  color: #12675f;
+  border: 1px solid #a6ccc5;
+  white-space: nowrap;
+}
+
+.thread-history header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  border-bottom: 1px solid #d7e8e5;
+  padding-bottom: 8px;
+}
+
+.thread-history header strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.history-messages {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  min-height: 0;
+  user-select: text;
+  padding: 2px 4px 6px;
+}
+
+/* 另一页答复会改变上方执行行高度。阅读时让浏览器锚定正文，分页仍由快照锚点接管。 */
+.history-messages[aria-busy="false"]:has(.thread-turn-info) {
+  overflow-anchor: auto;
+}
+
+.history-messages .thread-turn {
+  overflow-anchor: none;
+}
+
+.history-messages > * + * {
+  margin-block-start: 10px;
+}
+
+.history-messages > [role="alert"] {
+  color: #9a321d;
+}
+
+.history-user {
+  width: fit-content;
+  max-width: 92%;
+  margin-inline-start: auto;
+  border-radius: 12px 12px 3px;
+  padding: 8px 11px;
+  background: #e2f6f3;
+}
+
+.history-assistant {
+  padding: 2px 0;
+}
+
+:is(.history-user, .history-assistant) strong {
+  display: inline-block;
+  font-size: 12px;
+  margin: 0 6px 4px 0;
+}
+
+.history-record {
+  padding: 5px 8px;
+  border-inline-start: 2px solid #a9ded7;
+  background: #f2faf9;
+  border-radius: 4px;
+}
+
+.history-record [data-disclosure-row] {
+  height: auto;
+  min-height: 24px;
+}
+
+.history-record .history-record-title {
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.history-record [data-disclosure-row]:focus-visible {
+  outline: 2px solid #00877b;
+  outline-offset: 1px;
 }
 
 .finance-sidebar-content {
@@ -467,6 +1794,281 @@
   padding: 6px 12px 10px;
 }
 
+/* 多个任务同时展开时，优先保留输入、发送和停止。极矮窗口仍能滚到所有控制。 */
+.finance-sidebar-root:has(.harness-footer-actions:not(:empty)) {
+  overflow-y: auto;
+}
+
+.finance-sidebar-content:has(.harness-footer-actions:not(:empty)) {
+  min-height: 136px;
+  container-type: size;
+}
+
+.finance-sidebar-content:has(.harness-footer-actions:not(:empty))
+  .finance-sidebar-messages {
+  padding-bottom: 8px;
+}
+
+.finance-sidebar-footer:has(.harness-footer-actions:not(:empty)) {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.finance-sidebar-footer > div:has(> .harness-footer-actions:not(:empty)) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.harness-footer-actions:empty {
+  display: none;
+}
+
+.harness-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 5px 8px;
+  min-height: 0;
+  max-height: min(36vh, 280px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 1px;
+}
+
+.browser-turn-submit:has([aria-expanded="true"]) {
+  flex-basis: 100%;
+}
+
+/* 矮面板尽量同时露出原记录序号和确认按钮，表单仍有独立空间。 */
+.harness-footer-actions:has(.admission-dismiss-confirmation) {
+  max-height: clamp(min(52vh, 176px), 36vh, 280px);
+}
+
+.browser-turn-submit,
+.workspace-read-submit {
+  max-width: 100%;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: #153f3b;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+:is(.browser-submit-bar, .workspace-submit-bar),
+.browser-submit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+:is(.browser-submit-bar, .workspace-submit-bar) button[aria-expanded] {
+  gap: 8px;
+  background: #f6fffe;
+}
+
+:is(.browser-submit-bar, .workspace-submit-bar) button[aria-expanded]::after {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  content: "";
+  transform: translateY(1px) rotate(225deg);
+}
+
+:is(.browser-submit-bar, .workspace-submit-bar)
+  button[aria-expanded="true"]::after {
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.browser-submit-body,
+.workspace-submit-body {
+  margin-top: 5px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #f6fffe;
+  overflow-wrap: anywhere;
+}
+
+.workspace-read-submit {
+  --dsw-alias-bg-layer-1: #fff;
+  --dsw-alias-brand-primary: #007a70;
+  --dsw-alias-label-dimmed: #5a706e;
+}
+
+/* 入口并排，展开的读取表单独占下一行。 */
+.workspace-read-submit:has([aria-expanded="true"]) {
+  display: contents;
+}
+
+.workspace-submit-body:not([hidden]) {
+  display: grid;
+  order: 1;
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-top: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.workspace-read-submit .workspace-submit-body p {
+  margin: 0;
+  color: #395e5b;
+  user-select: text;
+}
+
+.workspace-read-grant,
+.workspace-read-input,
+.workspace-read-checks {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.workspace-read-grant,
+.workspace-read-checks {
+  flex-wrap: wrap;
+}
+
+.workspace-read-checks > button {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.workspace-read-grant > span {
+  flex: 1;
+  min-width: 72px;
+  color: #395e5b;
+}
+
+.workspace-read-input > span {
+  min-width: 0;
+  flex: 1;
+}
+
+.workspace-read-input input {
+  width: 100%;
+  font-size: 13px;
+}
+
+.workspace-read-input button {
+  flex: none;
+}
+
+.browser-submit-body select {
+  min-width: 0;
+  width: 100%;
+  height: 30px;
+  border: 1px solid #85b5ad;
+  border-radius: 6px;
+  padding: 0 6px;
+  background: white;
+  color: #153f3b;
+}
+
+.browser-submit-body [role="status"] {
+  user-select: text;
+  margin-bottom: 6px;
+}
+
+.browser-admission-actions:has(+ select) {
+  margin-bottom: 6px;
+}
+
+.admission-dismiss-confirmation {
+  --dsw-alias-button-primary-fill: #a62c20;
+  --dsw-alias-button-primary-hover: #832318;
+  justify-content: flex-end;
+  accent-color: #007a70;
+}
+
+.browser-submit-hint {
+  flex: 1;
+  min-width: 64px;
+  font-size: 11px;
+  line-height: 15px;
+  color: #49605f;
+}
+
+.browser-submit-actions {
+  margin-top: 6px;
+  justify-content: flex-end;
+}
+
+/* 高度不足时用两行展示选页和授权，给 Shell 审批与取消留出空间。 */
+@container (height < 220px) {
+  .finance-sidebar-content:has(.harness-footer-actions:not(:empty))
+    .finance-sidebar-messages {
+    padding-block: 0;
+  }
+
+  .finance-sidebar-footer
+    > div:has(.harness-footer-actions [aria-expanded="true"]) {
+    padding-block: 4px;
+  }
+
+  .finance-sidebar-footer:has(.harness-footer-actions [aria-expanded="true"])
+    textarea {
+    max-height: 48px;
+    line-height: 22px;
+    overflow-y: auto;
+  }
+
+  .harness-footer-actions {
+    gap: 2px 6px;
+  }
+
+  .workspace-submit-body:not([hidden]) {
+    padding: 0 2px;
+    gap: 1px;
+  }
+
+  .workspace-read-input > span {
+    height: 30px;
+  }
+
+  .browser-turn-submit:has(select) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 6px;
+  }
+
+  .browser-submit-body:has(select) {
+    display: contents;
+  }
+
+  .browser-turn-submit:has(select) .browser-submit-bar span {
+    display: none;
+  }
+
+  .browser-submit-body select {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .browser-submit-actions {
+    margin-top: 2px;
+  }
+
+  .admission-dismiss-confirmation {
+    row-gap: 2px;
+    line-height: 16px;
+  }
+
+  .browser-submit-body [role="status"],
+  .browser-admission-actions,
+  .browser-submit-actions {
+    grid-column: 1 / -1;
+  }
+}
+
 .finance-sidebar-footer form[data-chat-input] {
   min-height: 38px;
   margin-top: 0;
@@ -509,6 +2111,21 @@
 .finance-sidebar-footer textarea::placeholder {
   color: #94a3b8;
   font-size: 12.5px;
+}
+
+/* 输入区域与历史标题跟随主题，避免浅色输入底在聚焦时覆盖深色主题。 */
+.dark .finance-sidebar-footer form[data-chat-input],
+.dark .finance-sidebar-footer form[data-chat-input]:focus-within {
+  background: var(--card);
+}
+
+.dark .finance-sidebar-footer textarea {
+  color: var(--card-foreground);
+  caret-color: currentColor;
+}
+
+.dark .finance-sidebar-footer textarea::placeholder {
+  color: var(--muted-foreground);
 }
 
 .finance-sidebar-footer form[data-chat-input] > div.absolute {

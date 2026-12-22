@@ -1,8 +1,14 @@
+import type {
+  ContextEvidence,
+  ContextReadResult,
+  InspectionTarget,
+} from '@browseros/harness-protocol/app/inspection'
 /**
  * Core 的统一持久化端口，只声明事务、仓储与一致读取契约。
  * Core 决定领域规则和投影，Storage 实现原子性、隔离、约束与耐久性，不在此引入 SQL。
  */
 
+import type { AgentExecutionResult } from '@browseros/harness-protocol/app/agent-execution'
 import type {
   ApprovalRespondResult,
   PendingApproval,
@@ -277,6 +283,28 @@ export interface ThreadProjectionCheckpoint {
  * 句柄仅在回调期间有效；可返回已物化数据，不能让游标、事务或仓储逃逸后继续使用。
  */
 export interface PersistenceReadView {
+  /** 签名检查只读取原主体的接纳边界、脱敏计量和公开压缩信息。 */
+  readonly inspection?: {
+    readonly currentHost: (
+      target: InspectionTarget & { throughSeq: number },
+    ) => Promise<boolean>
+    readonly background: (
+      threadId: string,
+      turnId: string,
+    ) => Promise<
+      | { threadId: string; workflowRunId: string }
+      | { threadId: string; jobId: string }
+      | null
+    >
+    readonly owns: (
+      target: InspectionTarget & { throughSeq: number },
+    ) => Promise<boolean>
+    readonly context: (
+      target: InspectionTarget & { throughSeq: number },
+      latestThroughSeq: number,
+      publicSummary: boolean,
+    ) => Promise<ContextReadResult>
+  }
   readonly jobs?: import('./job-execution').JobReader
   /** 可信 Host 范围下的独立 Goal 投影。 */
   readonly goals?: import('./goal').GoalReader
@@ -285,6 +313,12 @@ export interface PersistenceReadView {
   readonly plans?: import('./plan').PlanReader
   readonly workflows?: import('./workflow').WorkflowReader
   readonly expertTasks?: RemoteTaskReader
+  /** 仅限专用配置范围，目录读取和任务授权不隐含此能力。 */
+  readonly expertRegistrations?: import('./expert-registration').ExpertRegistrationReader
+  readonly expertConfigChanges?: import('./expert-config-change').ExpertConfigChangeReader
+  readonly expertUnregistrations?: import('./expert-registration').ExpertUnregistrationReader
+  readonly pluginSettings?: import('./plugin-settings').PluginSettingsReader
+  readonly expertSettings?: import('./expert-settings').ExpertSettingsReader
   /** 只按当前授权读取，涉及父子两条 Thread。 */
   readonly delegations?: LocalDelegationReader
   /** 当前公共投影版本；不支持的检查点不能按当前结构直接加载。 */
@@ -309,6 +343,15 @@ export interface PersistenceReadView {
   }
   /** Turn 定位必须同时提供 Thread 和 Turn，不能依赖调用者自报 Profile。 */
   readonly turns: {
+    /** 仅供精确根会话定位范围使用，按接纳序号向前读取一个引用。 */
+    readonly locate?: (
+      threadId: string,
+      throughSeq: number,
+    ) => Promise<Readonly<{
+      threadId: string
+      turnId: string
+      acceptedSeq: number
+    }> | null>
     /** 返回同一快照边界上的状态，不以原接纳凭据替代当前状态。 */
     readonly read: (
       threadId: Thread['threadId'],
@@ -338,6 +381,13 @@ export interface PersistenceReadView {
   }
   /** 接纳记录的唯一键为 scope Profile + Thread + clientRequestId，不能随内存清理丢失。 */
   readonly admissions: {
+    /** 仅签名原执行授权可查固定目标。返回公开驱动投影，不借出原始接纳。 */
+    readonly execution?: () => Promise<AgentExecutionResult | null>
+    /** 续写前确认整条既有对话每一轮均有本主体的同类根接纳。没有证据时不得将历史交给模型。 */
+    readonly ownsTranscript?: (
+      threadId: string,
+      agentDefinitionId: string,
+    ) => Promise<boolean>
     /** 查找原始请求和凭据；Core 比较输入并判定重试或冲突。 */
     readonly find: (
       threadId: Thread['threadId'],
@@ -389,6 +439,8 @@ export interface PersistenceReadView {
       readonly {
         readonly snapshot: ToolInvocationSnapshot
         readonly claimed: boolean
+        /** 核销时的授权快照版本。派发和结算会继续推进 snapshot.revision。 */
+        readonly claimedRevision?: string | null
       }[]
     >
     /** 私有审计能力由支持独立调用的后端提供。客户端来自已认证连接，Storage 另核对当前授权。 */
@@ -450,6 +502,11 @@ export interface PersistenceTransaction extends PersistenceReadView {
   readonly writePlans?: import('./plan').PlanWriter
   readonly writeWorkflows?: import('./workflow').WorkflowWriter
   readonly writeExpertTasks?: RemoteTaskRepository
+  readonly writeExpertRegistrations?: import('./expert-registration').ExpertRegistrationWriter
+  readonly writeExpertConfigChanges?: import('./expert-config-change').ExpertConfigChangeWriter
+  readonly writeExpertUnregistrations?: import('./expert-registration').ExpertUnregistrationWriter
+  readonly writePluginSettings?: import('./plugin-settings').PluginSettingsWriter
+  readonly writeExpertSettings?: import('./expert-settings').ExpertSettingsWriter
   /** 检查原授权占用、父子生存性与账户余额，再在同一事务预留并保存边。 */
   readonly insertLocalDelegation?: (
     record: PersistedLocalDelegation,
@@ -524,6 +581,7 @@ export interface PersistenceTransaction extends PersistenceReadView {
         readonly expectedBudget: TurnExecutionContext['budget']
         /** 同一完整请求的输入上界。有限输入额度要求此值已知。 */
         readonly inputUpperBoundTokens: PersistedModelAttempt['inputUpperBoundTokens']
+        readonly contextEvidence?: ContextEvidence
       },
     ) => Promise<boolean>
     /** 只结算原未结算尝试。返回 false 时按原身份只读核对，不能重发模型请求。 */
@@ -628,6 +686,22 @@ export type PersistenceWriteResult<TValue> =
  * 不公开手动 commit/rollback/close，也不自动重试已经开始的回调、模型或工具副作用。
  */
 export interface HarnessPersistence {
+  /** 队列和工作流的无正文提交后提示，涵盖不追加 Thread 事件的事务。 */
+  readonly watchBackgroundCommits?: (
+    principal: { profileId: string; subjectId: string },
+    notify: (
+      target:
+        | { threadId: string; jobId: string }
+        | { threadId: string; workflowRunId: string },
+    ) => void,
+  ) => () => void
+  /** 仅供已授权的 Host 目录观察者使用。内部候选没有可见性含义，可能来自未确认提交。
+   * 逐个按已授权根目录和持久水位核对后才可通知，不能把标识或水位交给 UI。 */
+  readonly watchThreadDirectoryCommits?: (
+    profileId: Thread['profileId'],
+    wake: (threadId: Thread['threadId'], throughSeq: number) => void,
+  ) => () => void
+
   /** 观察指定 Thread 的提交提示，由 Core 在授权后使用。提示可能合并、重复或来自未确认提交，
    * 消费者须重新授权并从持久游标回读。同步返回释放函数。 */
   readonly watchThreadCommits?: (

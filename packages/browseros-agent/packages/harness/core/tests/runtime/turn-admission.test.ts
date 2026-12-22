@@ -31,6 +31,7 @@ import {
 } from '../../src/runtime/tool-task'
 import {
   createTurnAdmission,
+  findRootBrowserTurnAdmission,
   findRootToolTaskAdmission,
   type TurnAdmissionDependencies,
 } from '../../src/runtime/turn-admission'
@@ -1213,6 +1214,48 @@ describe('异常确认与只读重放回归', () => {
     expect(h.calls.write).toBe(calls)
     expect(h.nextTurnId).toHaveBeenCalledTimes(1)
   })
+})
+
+test('网页摘要只核对原 Host 和主体的完整请求，不为旧代比较指纹或重启接纳', async () => {
+  const h = harness()
+  const first = await h.admit()
+  if (first.status !== 'accepted') throw new Error('缺少接纳测试前态')
+  const browserGrantFingerprint = 'a'.repeat(64)
+  const query = { ...params(), browserGrantFingerprint }
+  const stored = { ...first.admission, browserGrantFingerprint }
+  const find = mock(async () => stored)
+  const view = { admissions: { find } }
+  const { principal, hostEpoch } = first.context
+  expect(
+    await findRootBrowserTurnAdmission(view, first.context, query),
+  ).toEqual({
+    ok: true,
+    value: stored,
+  })
+  expect(find).toHaveBeenCalledWith(query.threadId, query.clientRequestId)
+  const altered = { ...query, browserGrantFingerprint: 'b'.repeat(64) }
+  expect(
+    await findRootBrowserTurnAdmission(
+      view,
+      { principal, hostEpoch: 'other' },
+      altered,
+    ),
+  ).toMatchObject({ ok: false, error: { data: { code: 'STALE_RESOURCE' } } })
+  expect(
+    await findRootBrowserTurnAdmission(
+      view,
+      { hostEpoch, principal: { ...principal, subjectId: 'other' } },
+      altered,
+    ),
+  ).toMatchObject({ ok: false, error: { data: { code: 'PERMISSION_DENIED' } } })
+  expect(
+    await findRootBrowserTurnAdmission(view, first.context, altered),
+  ).toMatchObject({
+    ok: false,
+    error: { data: { code: 'REQUEST_ID_CONFLICT' } },
+  })
+  expect(h.calls.write).toBe(1)
+  expect(h.nextTurnId).toHaveBeenCalledTimes(1)
 })
 
 test('根 ToolTask 凭据点查保留原完整输入、主体和注册版本边界', async () => {

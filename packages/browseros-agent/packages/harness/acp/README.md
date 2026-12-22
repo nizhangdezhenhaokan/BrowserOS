@@ -8,7 +8,13 @@
 
 能力公开为 `interrupt: true`、`contextInspection: opaque`、`resume: false`、`steer: false`、`approvalBridge: false`。权限请求返回 `cancelled`，客户端不提供文件、终端或 MCP 能力。持久会话池、审批桥、ACP 工具观察和系统资源隔离分别留给后续交付。
 
+## 原执行驱动、配置和子委派
+
+原根已接纳的 ACP 驱动能力允许在原执行配置中只读核对。支持中断，不支持恢复、运行中修改输入或审批桥，内部上下文不可见。正式签名入口没有进程启动或中断授权。断线只查原记录。
+
 ## 变更记录
+
+- 2026-12-21 PR-16 第四十九片 真实进程正常退出、断管与取消后交接给只读产品 Host，原调用数保持不变。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-agent-execution)
 
 - 2026-12-05 静态和 Cordis 的单轮 ACP 接入 Windows Job stdio。真实进程验证撤权、限时 shutdown、原会话取消通知、根与 Job 成员退出、崩溃零重派和后继 SQLite writer 接管。 [SQLite 联调](../storage/tests/integration/acp-driver-sqlite.test.ts) · [Windows C6](../storage/tests/acceptance/verify-host.ts) · [来源台账](../../../vendor/deepseek-harness/UPSTREAM.json)
 

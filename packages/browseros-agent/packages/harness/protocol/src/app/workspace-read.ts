@@ -33,16 +33,20 @@ export const WorkspaceReadCurrentGrantSuccessResponseSchema =
     }),
   )
 
-/** 已兑换签名票的连接显式启用授予变更提示，省略 params。 */
+/** 旧观察省略参数。仅共享连接可申请本次实例标识，以便预览收起时归还。 */
+const grantWatchOptions = z.strictObject({ releasable: z.literal(true) })
+export type WorkspaceReadGrantWatchOptions = z.infer<typeof grantWatchOptions>
 export const WorkspaceReadGrantWatchRequestSchema = JsonValueSchema.pipe(
   z.strictObject({
     ...requestEnvelope,
     method: z.literal('workspace/read/grant/watch'),
+    params: grantWatchOptions.exactOptional(),
   }),
 )
 
 const WorkspaceReadGrantWatchResultSchema = z.strictObject({
   status: z.literal('watching'),
+  watchId: z.uuidv4().exactOptional(),
 })
 
 export type WorkspaceReadGrantWatchResult = z.infer<
@@ -54,6 +58,27 @@ export const WorkspaceReadGrantWatchSuccessResponseSchema =
     z.strictObject({
       ...requestEnvelope,
       result: WorkspaceReadGrantWatchResultSchema,
+    }),
+  )
+
+const grantRelease = z.strictObject({ watchId: z.uuidv4() })
+export type WorkspaceReadGrantUnwatchParams = z.infer<typeof grantRelease>
+export const WorkspaceReadGrantUnwatchRequestSchema = JsonValueSchema.pipe(
+  z.strictObject({
+    ...requestEnvelope,
+    method: z.literal('workspace/read/grant/unwatch'),
+    params: grantRelease,
+  }),
+)
+const released = z.strictObject({
+  status: z.enum(['unsubscribed', 'not_found']),
+})
+export type WorkspaceReadGrantUnwatchResult = z.infer<typeof released>
+export const WorkspaceReadGrantUnwatchSuccessResponseSchema =
+  JsonValueSchema.pipe(
+    z.strictObject({
+      ...requestEnvelope,
+      result: released,
     }),
   )
 

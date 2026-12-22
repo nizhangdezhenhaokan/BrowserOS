@@ -8,7 +8,14 @@ import type {
   ApprovalRespondParams,
   ApprovalTarget,
 } from '@browseros/harness-protocol/app/approval'
-import type { BrowserTurnStartParams } from '@browseros/harness-protocol/app/browser-turn'
+import type {
+  BrowserTurnAdmissionParams,
+  BrowserTurnDelegationReadParams,
+  BrowserTurnDelegationWatchParams,
+  BrowserTurnDelegationWatchResult,
+  BrowserTurnInterruptParams,
+  BrowserTurnStartParams,
+} from '@browseros/harness-protocol/app/browser-turn'
 import type { TurnReadParams } from '@browseros/harness-protocol/app/turn'
 import { NativeBrowserGrantSchema } from '@browseros/harness-protocol/native/browser-gateway'
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
@@ -18,10 +25,15 @@ type ReadTab = Parameters<Start>[2]['readTab']
 type BrowserTurnHost = Pick<
   HostLifecycle,
   | 'startBrowserTurn'
+  | 'readBrowserTurnAdmission'
+  | 'interruptBrowserTurn'
   | 'readBrowserTurnApproval'
   | 'respondBrowserTurnApproval'
   | 'readBrowserTurnApprovalReceipt'
+  | 'readBrowserTurnDelegation'
+  | 'watchBrowserTurnDelegation'
   | 'readBrowserTurnResult'
+  | 'readBrowserTurnOutline'
 >
 
 /** 原主体和浏览器路由由本代 Host 固定，入口只接受文本及原授予回执。 */
@@ -50,6 +62,7 @@ export function createNativeBrowserTurn(
       clientRequestId,
       input,
       grantId,
+      extraction,
     }: BrowserTurnStartParams) {
       const start = host.startBrowserTurn
       if (!start || !getFacade()) return unavailable()
@@ -68,8 +81,21 @@ export function createNativeBrowserTurn(
       return start(
         caller.principal,
         { threadId, clientRequestId, input },
-        { grantId, readTab },
+        { grantId, readTab, ...(extraction && { extraction }) },
       )
+    },
+    async readAdmission(
+      params: BrowserTurnAdmissionParams,
+      options?: RuntimeReadOptions,
+    ) {
+      const read = host.readBrowserTurnAdmission
+      return read && getFacade() ? read(caller, params, options) : unavailable()
+    },
+    async interrupt(params: BrowserTurnInterruptParams) {
+      const interrupt = host.interruptBrowserTurn
+      return interrupt && getFacade()
+        ? interrupt(caller, params)
+        : unavailable()
     },
     async readApproval(params: TurnReadParams, options?: RuntimeReadOptions) {
       const read = host.readBrowserTurnApproval
@@ -84,6 +110,41 @@ export function createNativeBrowserTurn(
       options?: RuntimeReadOptions,
     ) {
       const read = host.readBrowserTurnApprovalReceipt
+      return read && getFacade() ? read(caller, params, options) : unavailable()
+    },
+    async readDelegation(
+      params: BrowserTurnDelegationReadParams,
+      options?: RuntimeReadOptions,
+    ) {
+      const read = host.readBrowserTurnDelegation
+      return read && getFacade() ? read(caller, params, options) : unavailable()
+    },
+    async watchDelegation(
+      params: BrowserTurnDelegationWatchParams,
+      changed: (hint: BrowserTurnDelegationWatchResult) => void,
+      fail: () => void,
+      options: RuntimeReadOptions,
+    ) {
+      const watch = host.watchBrowserTurnDelegation
+      if (!getFacade()) return unavailable()
+      if (!watch)
+        return {
+          ok: false as const,
+          error: {
+            message: 'Browser 委派观察不可用',
+            data: {
+              code: HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED,
+              retryable: false,
+            },
+          },
+        }
+      return watch(caller, params, changed, fail, options)
+    },
+    async readOutline(
+      params: BrowserTurnInterruptParams,
+      options?: RuntimeReadOptions,
+    ) {
+      const read = host.readBrowserTurnOutline
       return read && getFacade() ? read(caller, params, options) : unavailable()
     },
     async readResult(params: TurnReadParams, options?: RuntimeReadOptions) {

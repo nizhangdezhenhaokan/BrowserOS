@@ -9,6 +9,7 @@ import type {
   ObservabilityStats,
   ObservationDelivery,
 } from '@browseros/harness-core-api/ports/observability'
+import { classifyFailure } from '@browseros/harness-protocol/app/diagnostics'
 import { diagnosticRecord, metricSample } from './diagnostic-record'
 import {
   createRecentDiagnosticRecords,
@@ -129,7 +130,13 @@ export function createObservabilityController(
     }
     // 只有通过原脱敏的记录进入窗口，并且窗口故障不能中止原投递。
     try {
-      if (!closed) recent.retain(record)
+      if (!closed) {
+        const category =
+          recentDiagnostics?.includeFailureCategory && record.error
+            ? classifyFailure(input.error?.code)
+            : undefined
+        recent.retain(record, category)
+      }
     } catch {
       // 本地保留是尽力观察。
     }

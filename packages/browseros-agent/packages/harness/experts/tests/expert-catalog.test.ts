@@ -18,7 +18,7 @@ const expert = (expertId: string): ExpertConfig => ({
   authentication: 'none',
 })
 const signal = () => AbortSignal.timeout(2000)
-function setup() {
+function setup(visible: (expertId: string) => boolean = () => true) {
   let invalid = ''
   let name = 'First'
   let paused: (() => Promise<void>) | undefined
@@ -34,7 +34,8 @@ function setup() {
     catalog: createExpertCatalog({
       hostEpoch: 'fixture',
       canPublish: (target) => publishing && exact(target),
-      isAllowed: (target) => reading && exact(target),
+      isAllowed: (target, { expertId }) =>
+        reading && exact(target) && visible(expertId),
       discovery: {
         isAllowed: exact,
         network: new A2ANetworkPolicy({
@@ -82,6 +83,80 @@ function setup() {
     requests: () => requests,
   }
 }
+
+test('签名目录投影只读当前可见摘要，撤权、换版、撤空和关闭使排队的原响应失效', async () => {
+  const { catalog, requests, name, denyRead } = setup()
+  const empty = catalog.readDirectory(access)
+  expect(empty.catalogRevision).toBe(0)
+  expect(empty.experts).toEqual([])
+  await catalog.refresh(access, [expert('a')], signal())
+  expect(empty.canDeliver()).toBe(false)
+  const view = catalog.readDirectory(access)
+  expect(view.canDeliver()).toBe(true)
+  expect(view.catalogRevision).toBe(1)
+  const entry = catalog.capture(access)?.entries[0]
+  if (!entry) throw new Error('Missing expert reference')
+  expect(view.experts).toEqual([
+    {
+      ...entry,
+      name: 'First',
+      description: '',
+      skillNames: [],
+      streaming: false,
+      protocolBinding: 'JSONRPC',
+    },
+  ])
+  expect(
+    catalog.readDirectory({
+      ...access,
+      principal: { ...access.principal, subjectId: 'guest' },
+    }).experts,
+  ).toEqual([])
+  expect(
+    catalog.readDirectory({
+      ...access,
+      principal: { ...access.principal, profileId: 'other' },
+    }).catalogRevision,
+  ).toBe(0)
+  expect(requests()).toBe(1)
+  name('Second')
+  await catalog.refresh(access, [expert('a')], signal())
+  expect(view.canDeliver()).toBe(false)
+  const next = catalog.readDirectory(access)
+  expect(next.experts[0]?.expertRevision).not.toBe(
+    view.experts[0]?.expertRevision,
+  )
+  denyRead()
+  expect(next.canDeliver()).toBe(false)
+  expect(catalog.readDirectory(access).experts).toEqual([])
+  catalog.withdraw(access, 'a')
+  const cleared = catalog.readDirectory(access)
+  expect(cleared.catalogRevision).toBe(3)
+  expect(cleared.experts).toEqual([])
+  expect(requests()).toBe(2)
+  catalog.stop()
+  expect(cleared.canDeliver()).toBe(false)
+  await catalog.drain()
+})
+
+test('满目录单项撤权使旧响应失效，重读保留其余专家的顺序和版本', async () => {
+  const hidden = new Set<string>()
+  const { catalog, requests } = setup((id) => !hidden.has(id))
+  const cards = Array.from({ length: 16 }, (_, i) => expert(`expert-${i}`))
+  await catalog.refresh(access, cards, signal())
+  const original = catalog.readDirectory(access)
+  expect(original.experts).toHaveLength(16)
+  expect(original.canDeliver()).toBe(true)
+  hidden.add('expert-8')
+  expect(original.canDeliver()).toBe(false)
+  const next = catalog.readDirectory(access)
+  expect(next.canDeliver()).toBe(true)
+  expect(next.catalogRevision).toBe(original.catalogRevision)
+  expect(next.experts).toEqual(original.experts.filter((_, i) => i !== 8))
+  expect(requests()).toBe(16)
+  catalog.stop()
+  await catalog.drain()
+})
 
 test('整批发布，重复输入、损坏 Card 及同版本换址均保留上一版', async () => {
   const { catalog, invalid, name, requests } = setup()
@@ -187,4 +262,63 @@ test('发现已发包，发布权限在等待期间撤回时保留原目录', as
   release.resolve()
   await expect(refreshing).rejects.toThrow('刷新失败')
   expect(f.catalog.capture(access)).toEqual(original)
+})
+
+test('整批校验后才进入注册提交，交接期间不能并发发布，提交前后均重核授权', async () => {
+  const f = setup()
+  const a = expert('a')
+  const b = expert('b')
+  await f.catalog.refresh(access, [a], signal())
+  const original = f.catalog.capture(access)
+  let commits = 0
+  const commit = async (check: () => void) => {
+    check()
+    commits++
+    expect(f.catalog.capture(access)).toEqual(original)
+    await expect(f.catalog.refresh(access, [a], signal())).rejects.toThrow(
+      '无法刷新',
+    )
+    f.denyPublish()
+    expect(check).toThrow()
+  }
+  f.invalid('/b')
+  await expect(
+    f.catalog.refresh(access, [a, b], signal(), commit),
+  ).rejects.toThrow('刷新失败')
+  expect(commits).toBe(0)
+  f.invalid('')
+  await expect(
+    f.catalog.refresh(access, [a, b], signal(), commit),
+  ).rejects.toThrow('刷新失败')
+  expect(commits).toBe(1)
+  expect(f.catalog.capture(access)).toEqual(original)
+  expect(f.requests()).toBe(5)
+})
+
+test('持久化交接中撤下原条目，迟到回调不能恢复原项或发布未授权候选', async () => {
+  const f = setup()
+  const a = expert('a')
+  await f.catalog.refresh(access, [a], signal())
+  const reached = Promise.withResolvers<() => void>()
+  const release = Promise.withResolvers<void>()
+  const adding = f.catalog.refresh(
+    access,
+    [a, expert('b')],
+    signal(),
+    async (check) => {
+      reached.resolve(check)
+      await release.promise
+    },
+  )
+  const current = await reached.promise
+  try {
+    current()
+    f.catalog.withdraw(access, a.expertId)
+    expect(current).toThrow()
+  } finally {
+    release.resolve()
+  }
+  await expect(adding).rejects.toThrow('刷新失败')
+  await f.catalog.drain()
+  expect(f.catalog.capture(access)).toBeUndefined()
 })

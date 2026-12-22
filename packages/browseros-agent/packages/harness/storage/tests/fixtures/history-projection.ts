@@ -3,6 +3,12 @@ import type {
   ThreadProjectionCheckpoint,
 } from '@browseros/harness-core-api/ports/persistence'
 import type { Thread } from '@browseros/harness-protocol/app/thread'
+import type { Turn } from '@browseros/harness-protocol/app/turn'
+import type {
+  TurnSettledEvent,
+  TurnStartedEvent,
+  TurnStatusChangedEvent,
+} from '@browseros/harness-protocol/events/lifecycle'
 import { projectEvent } from '../../../core/src/events/project-event'
 
 type WriteScope = Parameters<HarnessPersistence['write']>[0]
@@ -24,16 +30,18 @@ export async function seedThread(
     scope = historyWriteScope,
     checkpoint = true,
     origin = { type: 'root' },
+    agentDefinitionId = 'agent-1',
   }: {
     scope?: WriteScope
     checkpoint?: boolean
     origin?: Thread['origin']
+    agentDefinitionId?: string
   } = {},
 ) {
   const thread: Thread = {
     threadId,
     profileId: scope.principal.profileId,
-    agentDefinitionId: 'agent-1',
+    agentDefinitionId,
     driver: 'native-loop',
     title: '',
     archived: false,
@@ -108,4 +116,36 @@ export async function addItems(
   if (result.status !== 'committed')
     throw new Error('测试 Item 创建失败', { cause: result })
   return result.value
+}
+
+/** 状态与 Thread 水位由 Core 投影，再由两个仓储一起保存。 */
+export async function advanceProjectedTurn(
+  writeScope: WriteScope,
+  storage: Pick<HarnessPersistence, 'write'>,
+  before: ThreadProjectionCheckpoint,
+  turn: Turn,
+  type: (TurnStartedEvent | TurnStatusChangedEvent | TurnSettledEvent)['type'],
+) {
+  const previous = before.turns.find((entry) => entry.turnId === turn.turnId)
+  if (previous === undefined) throw new Error('缺少测试 Turn 前态')
+  const result = await storage.write(writeScope, async (tx) => {
+    const fact = await tx.events.append(
+      turn.threadId,
+      before.snapshot.throughSeq,
+      (position) => ({
+        ...position,
+        type,
+        turnId: turn.turnId,
+        payload: { turn },
+      }),
+    )
+    const state = projectEvent(before, fact)
+    await tx.turns.save(turn, previous.status)
+    await tx.threads.save(state.snapshot, before.snapshot.throughSeq)
+    await tx.checkpoints.insert(state)
+    return { action: 'commit', value: state }
+  })
+  if (result.status === 'committed') return result.value
+  if ('cause' in result) throw result.cause
+  throw new Error('测试 Turn 状态推进失败', { cause: result })
 }

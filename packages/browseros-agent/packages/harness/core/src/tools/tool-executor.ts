@@ -108,6 +108,8 @@ type Pending = {
 
 /** 供受信工具报告与原 intent 绑定的已确认失败或取消。 */
 export { activeToolDispatch, toolBoundaryRejection } from './tool-dispatch'
+/** 供同一只读事务内的任务投影复核账本与历史输出 Schema。 */
+export { captureToolInvocationSnapshot }
 
 /** Core/Storage 组合提供的私有事务口。各次写入按原版本比较，连同相关事实与投影提交。 */
 export interface ToolExecutionLedger {

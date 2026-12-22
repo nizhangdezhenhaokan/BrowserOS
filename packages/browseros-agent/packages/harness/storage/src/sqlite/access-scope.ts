@@ -2,6 +2,11 @@ import type {
   PersistenceOperationOptions,
   PersistenceScope,
 } from '@browseros/harness-core-api/ports/persistence'
+import { AgentExecutionParamsSchema } from '@browseros/harness-protocol/app/agent-execution'
+import {
+  ThreadTurnLocateParamsSchema,
+  ThreadTurnReadParamsSchema,
+} from '@browseros/harness-protocol/app/turn'
 import { JsonValueSchema } from '@browseros/harness-protocol/rpc/schema'
 import type { JsonValue } from '@browseros/harness-protocol/rpc/types'
 import type { StorageAccessResolver, StorageThreadAccess } from '../api'
@@ -83,12 +88,55 @@ export function captureSqliteScope(input: PersistenceScope): PersistenceScope {
 
 function captureThreadAccess(input: unknown): StorageThreadAccess {
   const value = record(JsonValueSchema.parse(input))
+  if (value.type === 'root-locator') {
+    const { type, ...params } = value
+    const { threadId, throughSeq } = ThreadTurnLocateParamsSchema.parse(params)
+    return Object.freeze({
+      type,
+      threadId: sqliteIdentity(threadId),
+      throughSeq,
+    })
+  }
+  if (value.type === 'root-turn') {
+    const { type, ...params } = value
+    const execution =
+      'acceptedSeq' in params
+        ? AgentExecutionParamsSchema.parse(params)
+        : undefined
+    const target = execution ?? ThreadTurnReadParamsSchema.parse(params)
+    const { threadId, turnId, throughSeq } = target
+    return Object.freeze({
+      type,
+      threadId: sqliteIdentity(threadId),
+      turnId: sqliteIdentity(turnId),
+      ...(execution && { acceptedSeq: execution.acceptedSeq }),
+      throughSeq,
+    })
+  }
+  if (value.type === 'root-history' || value.type === 'root-history-watch') {
+    assertFields(value, ['type', 'threadId'])
+    return Object.freeze({
+      type: value.type,
+      threadId: sqliteIdentity(value.threadId),
+    })
+  }
   if (value.type === 'mcp-audit') {
     assertFields(value, ['type', 'clientId'])
     return Object.freeze({
       type: 'mcp-audit',
       clientId: sqliteIdentity(value.clientId),
     })
+  }
+  if (
+    value.type === 'root-metadata' ||
+    value.type === 'plugin-settings' ||
+    value.type === 'expert-settings' ||
+    value.type === 'expert-unregistration' ||
+    value.type === 'expert-config-change' ||
+    value.type === 'expert-registration'
+  ) {
+    assertFields(value, ['type'])
+    return Object.freeze({ type: value.type })
   }
   if (value.type === 'profile') {
     assertFields(value, ['type'])
@@ -127,7 +175,41 @@ export async function resolveSqliteAccessScope(
   )
   signal?.throwIfAborted()
 
-  const threadAccess = captureThreadAccess(decision)
+  return createScope(scope, captureThreadAccess(decision))
+}
+
+/** 仅在原事务完成根会话核验后借给历史回放，不安装到对外的仓储视图。 */
+export function historyReplayScope(scope: SqliteAccessScope, threadId: string) {
+  const access = scope.threadAccess
+  if (access.type !== 'root-history') return scope
+  if (threadId !== access.threadId || scope.scope.access !== 'read')
+    throw new Error('历史回放超出授权范围')
+  return createScope(scope.scope, { type: 'threads', threadIds: [threadId] })
+}
+
+export function isRootHistoryAccess(access: StorageThreadAccess) {
+  return access.type === 'root-history' || access.type === 'root-history-watch'
+}
+
+function createScope(
+  scope: PersistenceScope,
+  threadAccess: StorageThreadAccess,
+): SqliteAccessScope {
+  const rootRead =
+    threadAccess.type === 'root-metadata' ||
+    threadAccess.type === 'root-turn' ||
+    threadAccess.type === 'root-locator' ||
+    isRootHistoryAccess(threadAccess)
+  if (rootRead && scope.access !== 'read')
+    throw new Error('根会话目录、历史和执行状态只允许读取')
+  const noThreads =
+    rootRead ||
+    threadAccess.type === 'plugin-settings' ||
+    threadAccess.type === 'expert-settings' ||
+    threadAccess.type === 'expert-unregistration' ||
+    threadAccess.type === 'expert-config-change' ||
+    threadAccess.type === 'expert-registration' ||
+    threadAccess.type === 'mcp-audit'
   const profileId = scope.principal.profileId
   const allowedIds =
     threadAccess.type === 'threads'
@@ -142,10 +224,7 @@ export async function resolveSqliteAccessScope(
 
   function requireThread(threadId: string): string {
     const id = sqliteIdentity(threadId)
-    if (
-      threadAccess.type === 'mcp-audit' ||
-      (allowedIds !== undefined && !allowedIds.has(id))
-    )
+    if (noThreads || (allowedIds !== undefined && !allowedIds.has(id)))
       throw new Error('SQLite Thread 超出授权范围')
     return id
   }
@@ -155,7 +234,7 @@ export async function resolveSqliteAccessScope(
     threadAccess,
     whereThreads(alias?: string): ScopePredicate {
       const prefix = columnPrefix(alias)
-      if (threadAccess.type === 'mcp-audit') return { sql: '0', bindings: [] }
+      if (noThreads) return { sql: '0', bindings: [] }
       const profile = `${prefix}profile_id COLLATE BINARY = ?`
       return Object.freeze({
         sql:

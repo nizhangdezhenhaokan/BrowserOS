@@ -1,4 +1,11 @@
 import { describe, expect, mock, test } from 'bun:test'
+import {
+  EXPERT_RESOURCE_NAMESPACE,
+  EXPERT_TASK_CANCEL_SCOPE,
+  EXPERT_TASK_CONTROL_AGENT,
+  EXPERT_TASK_NAMESPACE,
+  EXPERT_TASK_TOOL_NAME,
+} from '@browseros/harness-core-api/ports/expert-task'
 import type { RuntimeResult } from '@browseros/harness-core-api/runtime-facade'
 import {
   type AdmissionPlan,
@@ -136,6 +143,93 @@ async function prepared(
   if (!result.ok) throw new Error(result.error.message)
   return result.value
 }
+
+test('只有内部管理入口的固定取消请求和完整原资源可保留非只读 ToolTask', async () => {
+  const input = request()
+  const selected = plan()
+  const { thread } = input.thread
+  input.source = 'tool-task'
+  input.caller = {
+    type: 'internal',
+    hostEpoch: 'host-1',
+    principal: { profileId: thread.profileId, subjectId: 'subject-1' },
+  }
+  thread.driver = 'tool-task'
+  thread.agentDefinitionId = EXPERT_TASK_CONTROL_AGENT
+  input.params.clientRequestId = `cancel:${'b'.repeat(64)}`
+  input.params.input = [
+    { type: 'text', text: `工具任务：${EXPERT_TASK_TOOL_NAME.cancel}` },
+  ]
+  selected.configuration.agent.agentDefinitionId = EXPERT_TASK_CONTROL_AGENT
+  selected.configuration.driver = {
+    kind: 'tool-task',
+    capabilities: selected.configuration.driver.capabilities,
+  }
+  selected.authorization.scopeId = EXPERT_TASK_CANCEL_SCOPE
+  selected.authorization.readOnly = false
+  selected.resources.workspace = null
+  selected.resources.references = [
+    { namespace: EXPERT_TASK_NAMESPACE, resourceId: crypto.randomUUID() },
+    {
+      namespace: EXPERT_RESOURCE_NAMESPACE,
+      resourceId: `expert:${crypto.randomUUID()}`,
+    },
+    { namespace: 'harness-a2a-source-thread', resourceId: 'source' },
+    { namespace: 'harness-a2a-binding', resourceId: 'a'.repeat(64) },
+  ]
+  expect((await prepared(input, selected)).context.authorization.readOnly).toBe(
+    false,
+  )
+  for (const mutate of [
+    (p: Mutable<AdmissionPlan>) => {
+      p.authorization.scopeId = 'native-expert-task-read'
+    },
+    (p: Mutable<AdmissionPlan>) => {
+      p.authorization.readOnly = true
+    },
+    (p: Mutable<AdmissionPlan>) => {
+      p.resources.workspace = plan().resources.workspace
+    },
+    (p: Mutable<AdmissionPlan>) => {
+      p.resources.references.pop()
+    },
+    (p: Mutable<AdmissionPlan>) => {
+      p.resources.references.reverse()
+    },
+    (p: Mutable<AdmissionPlan>) => {
+      p.resources.references[3] = {
+        namespace: 'harness-a2a-binding',
+        resourceId: 'wrong',
+      }
+    },
+  ]) {
+    const other = structuredClone(selected)
+    mutate(other)
+    expect((await prepared(input, other)).context.authorization.readOnly).toBe(
+      true,
+    )
+  }
+  for (const change of [
+    { clientRequestId: 'unknown' },
+    { input: [{ type: 'text' as const, text: '工具任务：get_expert_task' }] },
+    { input: [...input.params.input, ...input.params.input] },
+  ])
+    expect(
+      (
+        await prepared(
+          { ...input, params: { ...input.params, ...change } },
+          selected,
+        )
+      ).context.authorization.readOnly,
+    ).toBe(true)
+  const client = { ...input, caller: request().caller }
+  await expect(prepared(client, selected)).rejects.toThrow()
+  selected.configuration.agent.agentDefinitionId = thread.agentDefinitionId =
+    'other'
+  expect((await prepared(input, selected)).context.authorization.readOnly).toBe(
+    true,
+  )
+})
 
 /** 用明确握手制造异步窗口，避免依赖计时器或调度速度。 */
 function deferred<T>() {

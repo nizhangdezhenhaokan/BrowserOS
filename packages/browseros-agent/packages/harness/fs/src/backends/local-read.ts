@@ -21,13 +21,14 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-import { type BigIntStats, constants } from 'node:fs'
+import { type BigIntStats, constants, realpathSync, statSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { WorkspaceReadError } from '../api'
 import {
   resolveWorkspaceFile,
   sameIdentity,
   type WorkspaceRoot,
+  workspaceCandidatePath,
 } from '../scope/workspace-root'
 
 interface ReadHandle {
@@ -96,6 +97,40 @@ export function decodeWorkspaceText(content: Buffer) {
   }
 }
 
+function versionOf(
+  canonical: string,
+  { dev, ino, size, mtimeNs, ctimeNs }: BigIntStats,
+) {
+  return JSON.stringify([
+    canonical,
+    String(dev),
+    String(ino),
+    String(size),
+    String(mtimeNs),
+    String(ctimeNs),
+  ])
+}
+
+/** 仅供已验证的根与相对路径在同步写出边界复核。只查身份和版本，不重读正文。 */
+export function matchesLocalFileVersion(
+  root: WorkspaceRoot,
+  path: string,
+  version: string,
+) {
+  try {
+    const target = realpathSync(workspaceCandidatePath(root.path, path))
+    const original = JSON.parse(version)
+    if (
+      target !== original[0] ||
+      !sameIdentity(root.identity, statSync(root.path, { bigint: true }))
+    )
+      return false
+    return versionOf(target, statSync(target, { bigint: true })) === version
+  } catch {
+    return false
+  }
+}
+
 /** 提取 DeepSeek 的有界描述符读取。读前核对实际打开对象，读后复核路径与版本。 */
 export async function readLocalWorkspaceText(
   root: WorkspaceRoot,
@@ -108,15 +143,7 @@ export async function readLocalWorkspaceText(
   const target = await resolveWorkspaceFile(root, path)
   assertCurrent()
   // 技能加载可在实际打开文件前限定接纳时的原路径和版本。
-  const { dev, ino, size, mtimeNs, ctimeNs } = target.info
-  const version = JSON.stringify([
-    target.canonical,
-    String(dev),
-    String(ino),
-    String(size),
-    String(mtimeNs),
-    String(ctimeNs),
-  ])
+  const version = versionOf(target.canonical, target.info)
   if (expectedVersion !== undefined && version !== expectedVersion)
     throw new WorkspaceReadError('changed')
   const handle = await openFile(target.canonical, READ_FLAGS)

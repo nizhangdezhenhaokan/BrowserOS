@@ -347,7 +347,13 @@ export function readSqliteTaskInvocations(
 ) {
   const filter = scope.whereThread(threadId, 'i')
   const rows = db
-    .query<InvocationRow & { invocation_id: string }, string[]>(`
+    .query<
+      InvocationRow & {
+        invocation_id: string
+        claimed_revision: string | null
+      },
+      string[]
+    >(`
       SELECT i.* FROM harness_tool_invocations AS i
        WHERE ${filter.sql} AND i.subject_id = ? AND i.turn_id = ?
        LIMIT 2
@@ -360,6 +366,7 @@ export function readSqliteTaskInvocations(
   return rows.map((row) => ({
     snapshot: decodeRow(row, row.invocation_id),
     claimed: row.dispatch_claimed === 1n,
+    claimedRevision: row.claimed_revision,
   }))
 }
 
@@ -558,6 +565,7 @@ export function createSqliteToolInvocationRepository(
   db: LeasedDatabase,
   scope: SqliteAccessScope,
   context: SqliteWriteTransactionContext,
+  onToolClaim?: (threadId: string) => void,
 ): PersistenceTransaction['toolInvocations'] {
   const { principal, hostEpoch } = scope.scope
   function match(expected: ToolInvocationSnapshot) {
@@ -673,6 +681,12 @@ export function createSqliteToolInvocationRepository(
             hostEpoch,
             current.row.snapshot_json,
           )
+        if (
+          changes === 1 &&
+          current.row.thread_id &&
+          current.snapshot.origin.source === 'tool-task'
+        )
+          onToolClaim?.(current.row.thread_id)
         return changes === 1
       }),
     withinDispatchBudget: (input) =>

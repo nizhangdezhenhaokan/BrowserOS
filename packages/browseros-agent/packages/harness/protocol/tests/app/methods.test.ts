@@ -1,13 +1,65 @@
 import { describe, expect, expectTypeOf, test } from 'bun:test'
 import {
+  AgentDiscoveryChangedNotificationSchema,
+  AgentDiscoveryRefreshRequestSchema,
+  AgentDiscoveryRefreshSuccessResponseSchema,
+  AgentDiscoveryWatchRequestSchema,
+  AgentDiscoveryWatchSuccessResponseSchema,
+  AgentExpertCandidatesReadRequestSchema,
+  AgentExpertCandidatesReadSuccessResponseSchema,
+  AgentExpertConfigCandidatesReadRequestSchema,
+  AgentExpertConfigCandidatesReadSuccessResponseSchema,
+  AgentExpertConfigChangeReadRequestSchema,
+  AgentExpertConfigChangeReadSuccessResponseSchema,
+  AgentExpertConfigChangeRequestSchema,
+  AgentExpertConfigChangeSuccessResponseSchema,
+  AgentExpertEnabledSetRequestSchema,
+  AgentExpertEnabledSetSuccessResponseSchema,
+  AgentExpertRegisterRequestSchema,
+  AgentExpertRegisterSuccessResponseSchema,
+  AgentExpertRegistrationListRequestSchema,
+  AgentExpertRegistrationListSuccessResponseSchema,
+  AgentExpertRegistrationReadRequestSchema,
+  AgentExpertRegistrationReadSuccessResponseSchema,
+  AgentExpertSettingsReadRequestSchema,
+  AgentExpertSettingsReadSuccessResponseSchema,
+  AgentExpertSkillsReadRequestSchema,
+  AgentExpertSkillsReadSuccessResponseSchema,
+  AgentExpertUnregisterRequestSchema,
+  AgentExpertUnregisterSuccessResponseSchema,
+  AgentExpertUnregistrationReadRequestSchema,
+  AgentExpertUnregistrationReadSuccessResponseSchema,
+  AgentListChangedNotificationSchema,
+  AgentListRequestSchema,
+  AgentListSuccessResponseSchema,
+  AgentListWatchRequestSchema,
+  AgentListWatchSuccessResponseSchema,
+} from '../../src/app/agent'
+import {
+  AgentExecutionRequestSchema,
+  AgentExecutionSuccessResponseSchema,
+} from '../../src/app/agent-execution'
+import {
   ApprovalRespondRequestSchema,
   ApprovalRespondSuccessResponseSchema,
 } from '../../src/app/approval'
 import {
+  BrowserTurnAdmissionRequestSchema,
+  BrowserTurnAdmissionSuccessResponseSchema,
   BrowserTurnApprovalReadRequestSchema,
   BrowserTurnApprovalReadSuccessResponseSchema,
   BrowserTurnApprovalReceiptReadRequestSchema,
   BrowserTurnApprovalReceiptReadSuccessResponseSchema,
+  BrowserTurnDelegationChangedNotificationSchema,
+  BrowserTurnDelegationReadRequestSchema,
+  BrowserTurnDelegationReadSuccessResponseSchema,
+  BrowserTurnDelegationUnwatchRequestSchema,
+  BrowserTurnDelegationUnwatchSuccessResponseSchema,
+  BrowserTurnDelegationWatchRequestSchema,
+  BrowserTurnDelegationWatchSuccessResponseSchema,
+  BrowserTurnInterruptRequestSchema,
+  BrowserTurnOutlineReadRequestSchema,
+  BrowserTurnOutlineReadSuccessResponseSchema,
   BrowserTurnResultReadRequestSchema,
   BrowserTurnResultReadSuccessResponseSchema,
   BrowserTurnStartRequestSchema,
@@ -17,6 +69,13 @@ import {
   CapabilitiesReadRequestSchema,
   CapabilitiesReadSuccessResponseSchema,
 } from '../../src/app/capabilities'
+import {
+  ChatTurnAdmissionRequestSchema,
+  ChatTurnAdmissionSuccessResponseSchema,
+  ChatTurnCreateRequestSchema,
+  ChatTurnCreateSuccessResponseSchema,
+  ChatTurnStartRequestSchema,
+} from '../../src/app/chat-turn'
 import {
   DiagnosticsExportRequestSchema,
   DiagnosticsExportSuccessResponseSchema,
@@ -33,18 +92,62 @@ import {
   ThreadUnsubscribeSuccessResponseSchema,
 } from '../../src/app/event-stream'
 import {
+  ExpertTaskCancelApprovalRequestSchema,
+  ExpertTaskCancelRequestSchema,
+  ExpertTaskCancelSuccessResponseSchema,
+  ExpertTaskReadRequestSchema,
+  ExpertTaskReadSuccessResponseSchema,
+  ExpertTaskRefreshRequestSchema,
+  ExpertTaskRefreshSuccessResponseSchema,
+} from '../../src/app/expert-task'
+import {
+  ExpertTurnAdmissionRequestSchema,
+  ExpertTurnAdmissionSuccessResponseSchema,
+  ExpertTurnApprovalRequestSchema,
+  ExpertTurnCapabilityRequestSchema,
+  ExpertTurnCapabilitySuccessResponseSchema,
+  ExpertTurnChangedNotificationSchema,
+  ExpertTurnInterruptRequestSchema,
+  ExpertTurnReadRequestSchema,
+  ExpertTurnReadSuccessResponseSchema,
+  ExpertTurnStartRequestSchema,
+  ExpertTurnThreadCreateRequestSchema,
+  ExpertTurnUnwatchRequestSchema,
+  ExpertTurnUnwatchSuccessResponseSchema,
+  ExpertTurnWatchRequestSchema,
+  ExpertTurnWatchSuccessResponseSchema,
+} from '../../src/app/expert-turn'
+import {
   HealthPingRequestSchema,
   HealthPingSuccessResponseSchema,
 } from '../../src/app/health'
 import {
+  HistoryChangedNotificationSchema,
   HistoryReadRequestSchema,
   HistoryReadSuccessResponseSchema,
+  HistoryWatchRequestSchema,
+  HistoryWatchSuccessResponseSchema,
 } from '../../src/app/history'
 import {
   InitializedNotificationSchema,
   InitializeRequestSchema,
   InitializeSuccessResponseSchema,
 } from '../../src/app/initialize'
+import {
+  inspectionRequests,
+  inspectionResponses,
+} from '../../src/app/inspection'
+import {
+  JobsChangedNotificationSchema,
+  jobsRequests,
+  jobsResponses,
+} from '../../src/app/jobs'
+import {
+  McpDiscoverRequestSchema,
+  McpDiscoverSuccessResponseSchema,
+  McpListRequestSchema,
+  McpListSuccessResponseSchema,
+} from '../../src/app/mcp'
 import type {
   HarnessClientNotification,
   HarnessClientNotificationMethod,
@@ -69,22 +172,46 @@ import {
 import {
   PluginsSnapshotRequestSchema,
   PluginsSnapshotSuccessResponseSchema,
+  pluginRequests,
+  pluginResponses,
 } from '../../src/app/plugins'
+import {
+  PresetListRequestSchema,
+  PresetListSuccessResponseSchema,
+} from '../../src/app/preset'
 import {
   RolloutExportRequestSchema,
   RolloutExportSuccessResponseSchema,
 } from '../../src/app/rollout'
 import {
+  ServiceCatalogChangedNotificationSchema,
+  ServiceWatchRequestSchema,
+  ServiceWatchSuccessResponseSchema,
+} from '../../src/app/service-catalog'
+import {
+  SkillListRequestSchema,
+  SkillListSuccessResponseSchema,
+  SkillReadRequestSchema,
+  SkillReadSuccessResponseSchema,
+} from '../../src/app/skill'
+import {
   ThreadCreateRequestSchema,
   ThreadCreateSuccessResponseSchema,
+  ThreadListChangedNotificationSchema,
   ThreadListRequestSchema,
   ThreadListSuccessResponseSchema,
+  ThreadListWatchRequestSchema,
+  ThreadListWatchSuccessResponseSchema,
   ThreadReadRequestSchema,
   ThreadReadSuccessResponseSchema,
   ThreadResumeRequestSchema,
   ThreadResumeSuccessResponseSchema,
 } from '../../src/app/thread'
 import {
+  ThreadTurnLocateRequestSchema,
+  ThreadTurnLocateSuccessResponseSchema,
+  ThreadTurnReadRequestSchema,
+  ThreadTurnReadSuccessResponseSchema,
   TurnInterruptRequestSchema,
   TurnInterruptSuccessResponseSchema,
   TurnReadRequestSchema,
@@ -92,12 +219,16 @@ import {
   TurnStartRequestSchema,
   TurnStartSuccessResponseSchema,
 } from '../../src/app/turn'
+import { uiRequests, uiResponses } from '../../src/app/ui-contributions'
+import { workflowRequests, workflowResponses } from '../../src/app/workflow'
 import {
   WorkspaceReadAdmissionRequestSchema,
   WorkspaceReadAdmissionSuccessResponseSchema,
   WorkspaceReadCurrentGrantRequestSchema,
   WorkspaceReadCurrentGrantSuccessResponseSchema,
   WorkspaceReadGrantChangedNotificationSchema,
+  WorkspaceReadGrantUnwatchRequestSchema,
+  WorkspaceReadGrantUnwatchSuccessResponseSchema,
   WorkspaceReadGrantWatchRequestSchema,
   WorkspaceReadGrantWatchSuccessResponseSchema,
   WorkspaceReadResultRequestSchema,
@@ -109,20 +240,32 @@ import {
   JsonRpcErrorResponseSchema,
   parseJsonRpcMessage,
 } from '../../src/rpc/schema'
+import agentFixture from './fixtures/agent.json'
+import { agentExecution } from './fixtures/agent-execution'
 import approvalFixture from './fixtures/approval.json'
 import { browserTurnFixture } from './fixtures/browser-turn'
 import capabilitiesFixture from './fixtures/capabilities.json'
+import { chat } from './fixtures/chat-turn'
 import diagnosticsFixture from './fixtures/diagnostics.json'
 import diagnosticsExportFixture from './fixtures/diagnostics-export.json'
 import eventFixture from './fixtures/event-stream.json'
+import { expertTaskFixture as task } from './fixtures/expert-task'
+import { expertTurnFixture as expert } from './fixtures/expert-turn'
 import healthFixture from './fixtures/health.json'
 import historyFixture from './fixtures/history.json'
 import initializeFixture from './fixtures/initialize.json'
+import { inspectionFixtures } from './fixtures/inspection'
+import { jobFixtures as jobsFixtures } from './fixtures/jobs'
+import { mcp } from './fixtures/mcp'
 import modelFixture from './fixtures/model.json'
+import { pluginFixtures } from './fixtures/plugin-settings'
 import pluginsFixture from './fixtures/plugins.json'
+import { presetFixture } from './fixtures/preset'
 import rolloutFixture from './fixtures/rollout.json'
+import { skill } from './fixtures/skill'
 import threadFixture from './fixtures/thread.json'
 import turnFixture from './fixtures/turn.json'
+import { workflowFixtures } from './fixtures/workflow'
 import { workspaceReadFixture } from './fixtures/workspace-read'
 
 /** 每个已知方法都必须有独立 Schema 产生的请求与结果，不能遗漏映射项。 */
@@ -159,11 +302,327 @@ const samples = {
       diagnosticsFixture.response,
     ),
   },
+  'ui/contributions/read': {
+    request: uiRequests['ui/contributions/read'].parse(
+      pluginFixtures['ui/contributions/read'].request,
+    ),
+    response: uiResponses['ui/contributions/read'].parse(
+      pluginFixtures['ui/contributions/read'].response,
+    ),
+  },
+  'ui/presentation/set': {
+    request: uiRequests['ui/presentation/set'].parse(
+      pluginFixtures['ui/presentation/set'].request,
+    ),
+    response: uiResponses['ui/presentation/set'].parse(
+      pluginFixtures['ui/presentation/set'].response,
+    ),
+  },
+  'plugins/settings/read': {
+    request: pluginRequests['plugins/settings/read'].parse(
+      pluginFixtures['plugins/settings/read'].request,
+    ),
+    response: pluginResponses['plugins/settings/read'].parse(
+      pluginFixtures['plugins/settings/read'].response,
+    ),
+  },
+  'plugins/enabled/set': {
+    request: pluginRequests['plugins/enabled/set'].parse(
+      pluginFixtures['plugins/enabled/set'].request,
+    ),
+    response: pluginResponses['plugins/enabled/set'].parse(
+      pluginFixtures['plugins/enabled/set'].response,
+    ),
+  },
+  'plugins/mutation/read': {
+    request: pluginRequests['plugins/mutation/read'].parse(
+      pluginFixtures['plugins/mutation/read'].request,
+    ),
+    response: pluginResponses['plugins/mutation/read'].parse(
+      pluginFixtures['plugins/mutation/read'].response,
+    ),
+  },
   'plugins/snapshot': {
     request: PluginsSnapshotRequestSchema.parse(pluginsFixture.request),
     response: PluginsSnapshotSuccessResponseSchema.parse(
       pluginsFixture.response,
     ),
+  },
+  'agent/discovery/refresh': {
+    request: AgentDiscoveryRefreshRequestSchema.parse(
+      agentFixture.refresh.request,
+    ),
+    response: AgentDiscoveryRefreshSuccessResponseSchema.parse(
+      agentFixture.refresh.response,
+    ),
+  },
+  'agent/discovery/watch': {
+    request: AgentDiscoveryWatchRequestSchema.parse(
+      agentFixture.discovery.request,
+    ),
+    response: AgentDiscoveryWatchSuccessResponseSchema.parse(
+      agentFixture.discovery.response,
+    ),
+  },
+  'agent/expert/candidates/read': {
+    request: AgentExpertCandidatesReadRequestSchema.parse(
+      agentFixture.candidates.request,
+    ),
+    response: AgentExpertCandidatesReadSuccessResponseSchema.parse(
+      agentFixture.candidates.response,
+    ),
+  },
+  'agent/expert/register': {
+    request: AgentExpertRegisterRequestSchema.parse(
+      agentFixture.register.request,
+    ),
+    response: AgentExpertRegisterSuccessResponseSchema.parse(
+      agentFixture.register.response,
+    ),
+  },
+  'agent/expert/registration/read': {
+    request: AgentExpertRegistrationReadRequestSchema.parse(
+      agentFixture.registration.request,
+    ),
+    response: AgentExpertRegistrationReadSuccessResponseSchema.parse(
+      agentFixture.registration.response,
+    ),
+  },
+  'agent/expert/registration/list': {
+    request: AgentExpertRegistrationListRequestSchema.parse(
+      agentFixture.registrations.request,
+    ),
+    response: AgentExpertRegistrationListSuccessResponseSchema.parse(
+      agentFixture.registrations.response,
+    ),
+  },
+  'agent/expert/config/candidates/read': {
+    request: AgentExpertConfigCandidatesReadRequestSchema.parse(
+      agentFixture.configCandidates.request,
+    ),
+    response: AgentExpertConfigCandidatesReadSuccessResponseSchema.parse(
+      agentFixture.configCandidates.response,
+    ),
+  },
+  'agent/expert/config/change': {
+    request: AgentExpertConfigChangeRequestSchema.parse(
+      agentFixture.configChange.request,
+    ),
+    response: AgentExpertConfigChangeSuccessResponseSchema.parse(
+      agentFixture.configChange.response,
+    ),
+  },
+  'agent/expert/config/change/read': {
+    request: AgentExpertConfigChangeReadRequestSchema.parse(
+      agentFixture.configChangeRead.request,
+    ),
+    response: AgentExpertConfigChangeReadSuccessResponseSchema.parse(
+      agentFixture.configChangeRead.response,
+    ),
+  },
+  'agent/expert/unregister': {
+    request: AgentExpertUnregisterRequestSchema.parse(
+      agentFixture.unregister.request,
+    ),
+    response: AgentExpertUnregisterSuccessResponseSchema.parse(
+      agentFixture.unregister.response,
+    ),
+  },
+  'agent/expert/unregistration/read': {
+    request: AgentExpertUnregistrationReadRequestSchema.parse(
+      agentFixture.unregistration.request,
+    ),
+    response: AgentExpertUnregistrationReadSuccessResponseSchema.parse(
+      agentFixture.unregistration.response,
+    ),
+  },
+  'agent/expert/settings/read': {
+    request: AgentExpertSettingsReadRequestSchema.parse(
+      agentFixture.settings.request,
+    ),
+    response: AgentExpertSettingsReadSuccessResponseSchema.parse(
+      agentFixture.settings.response,
+    ),
+  },
+  'agent/expert/enabled/set': {
+    request: AgentExpertEnabledSetRequestSchema.parse(
+      agentFixture.enablement.request,
+    ),
+    response: AgentExpertEnabledSetSuccessResponseSchema.parse(
+      agentFixture.enablement.response,
+    ),
+  },
+  'agent/list': {
+    request: AgentListRequestSchema.parse(agentFixture.request),
+    response: AgentListSuccessResponseSchema.parse(agentFixture.response),
+  },
+  'agent/expert/skills/read': {
+    request: AgentExpertSkillsReadRequestSchema.parse(
+      agentFixture.skills.request,
+    ),
+    response: AgentExpertSkillsReadSuccessResponseSchema.parse(
+      agentFixture.skills.response,
+    ),
+  },
+  'agent/list/watch': {
+    request: AgentListWatchRequestSchema.parse(agentFixture.watch.request),
+    response: AgentListWatchSuccessResponseSchema.parse(
+      agentFixture.watch.response,
+    ),
+  },
+  'agent/execution/read': {
+    request: AgentExecutionRequestSchema.parse(agentExecution.request),
+    response: AgentExecutionSuccessResponseSchema.parse(
+      agentExecution.response,
+    ),
+  },
+  'diagnostics/access': {
+    request: inspectionRequests['diagnostics/access'].parse(
+      inspectionFixtures['diagnostics/access'].request,
+    ),
+    response: inspectionResponses['diagnostics/access'].parse(
+      inspectionFixtures['diagnostics/access'].response,
+    ),
+  },
+  'context/read': {
+    request: inspectionRequests['context/read'].parse(
+      inspectionFixtures['context/read'].request,
+    ),
+    response: inspectionResponses['context/read'].parse(
+      inspectionFixtures['context/read'].response,
+    ),
+  },
+  'artifact/release': {
+    request: inspectionRequests['artifact/release'].parse(
+      inspectionFixtures['artifact/release'].request,
+    ),
+    response: inspectionResponses['artifact/release'].parse(
+      inspectionFixtures['artifact/release'].response,
+    ),
+  },
+  'artifact/read': {
+    request: inspectionRequests['artifact/read'].parse(
+      inspectionFixtures['artifact/read'].request,
+    ),
+    response: inspectionResponses['artifact/read'].parse(
+      inspectionFixtures['artifact/read'].response,
+    ),
+  },
+  'workflow/list': {
+    request: workflowRequests['workflow/list'].parse(
+      workflowFixtures['workflow/list'].request,
+    ),
+    response: workflowResponses['workflow/list'].parse(
+      workflowFixtures['workflow/list'].response,
+    ),
+  },
+  'workflow/read': {
+    request: workflowRequests['workflow/read'].parse(
+      workflowFixtures['workflow/read'].request,
+    ),
+    response: workflowResponses['workflow/read'].parse(
+      workflowFixtures['workflow/read'].response,
+    ),
+  },
+  'workflow/submit': {
+    request: workflowRequests['workflow/submit'].parse(
+      workflowFixtures['workflow/submit'].request,
+    ),
+    response: workflowResponses['workflow/submit'].parse(
+      workflowFixtures['workflow/submit'].response,
+    ),
+  },
+  'workflow/admission/read': {
+    request: workflowRequests['workflow/admission/read'].parse(
+      workflowFixtures['workflow/admission/read'].request,
+    ),
+    response: workflowResponses['workflow/admission/read'].parse(
+      workflowFixtures['workflow/admission/read'].response,
+    ),
+  },
+  'workflow/cancel': {
+    request: workflowRequests['workflow/cancel'].parse(
+      workflowFixtures['workflow/cancel'].request,
+    ),
+    response: workflowResponses['workflow/cancel'].parse(
+      workflowFixtures['workflow/cancel'].response,
+    ),
+  },
+  'jobs/list': {
+    request: jobsRequests['jobs/list'].parse(jobsFixtures['jobs/list'].request),
+    response: jobsResponses['jobs/list'].parse(
+      jobsFixtures['jobs/list'].response,
+    ),
+  },
+  'jobs/read': {
+    request: jobsRequests['jobs/read'].parse(jobsFixtures['jobs/read'].request),
+    response: jobsResponses['jobs/read'].parse(
+      jobsFixtures['jobs/read'].response,
+    ),
+  },
+  'jobs/events/read': {
+    request: jobsRequests['jobs/events/read'].parse(
+      jobsFixtures['jobs/events/read'].request,
+    ),
+    response: jobsResponses['jobs/events/read'].parse(
+      jobsFixtures['jobs/events/read'].response,
+    ),
+  },
+  'jobs/submit': {
+    request: jobsRequests['jobs/submit'].parse(
+      jobsFixtures['jobs/submit'].request,
+    ),
+    response: jobsResponses['jobs/submit'].parse(
+      jobsFixtures['jobs/submit'].response,
+    ),
+  },
+  'jobs/admission/read': {
+    request: jobsRequests['jobs/admission/read'].parse(
+      jobsFixtures['jobs/admission/read'].request,
+    ),
+    response: jobsResponses['jobs/admission/read'].parse(
+      jobsFixtures['jobs/admission/read'].response,
+    ),
+  },
+  'jobs/cancel': {
+    request: jobsRequests['jobs/cancel'].parse(
+      jobsFixtures['jobs/cancel'].request,
+    ),
+    response: jobsResponses['jobs/cancel'].parse(
+      jobsFixtures['jobs/cancel'].response,
+    ),
+  },
+  'jobs/watch': {
+    request: jobsRequests['jobs/watch'].parse(
+      jobsFixtures['jobs/watch'].request,
+    ),
+    response: jobsResponses['jobs/watch'].parse(
+      jobsFixtures['jobs/watch'].response,
+    ),
+  },
+  'mcp/list': {
+    request: McpListRequestSchema.parse(mcp.list.request),
+    response: McpListSuccessResponseSchema.parse(mcp.list.response),
+  },
+  'mcp/discover': {
+    request: McpDiscoverRequestSchema.parse(mcp.discover.request),
+    response: McpDiscoverSuccessResponseSchema.parse(mcp.discover.response),
+  },
+  'skill/list': {
+    request: SkillListRequestSchema.parse(skill.list.request),
+    response: SkillListSuccessResponseSchema.parse(skill.list.response),
+  },
+  'skill/read': {
+    request: SkillReadRequestSchema.parse(skill.read.request),
+    response: SkillReadSuccessResponseSchema.parse(skill.read.response),
+  },
+  'service/catalog/watch': {
+    request: ServiceWatchRequestSchema.parse(skill.watch.request),
+    response: ServiceWatchSuccessResponseSchema.parse(skill.watch.response),
+  },
+  'preset/list': {
+    request: PresetListRequestSchema.parse(presetFixture.request),
+    response: PresetListSuccessResponseSchema.parse(presetFixture.response),
   },
   'model/list': {
     request: ModelListRequestSchema.parse(modelFixture.request),
@@ -179,6 +638,12 @@ const samples = {
     request: ThreadReadRequestSchema.parse(threadFixture.read.request),
     response: ThreadReadSuccessResponseSchema.parse(
       threadFixture.read.response,
+    ),
+  },
+  'thread/list/watch': {
+    request: ThreadListWatchRequestSchema.parse(threadFixture.watch.request),
+    response: ThreadListWatchSuccessResponseSchema.parse(
+      threadFixture.watch.response,
     ),
   },
   'thread/list': {
@@ -197,6 +662,92 @@ const samples = {
     request: TurnStartRequestSchema.parse(turnFixture.start.request),
     response: TurnStartSuccessResponseSchema.parse(turnFixture.start.response),
   },
+  'expert/task/cancel': {
+    request: ExpertTaskCancelRequestSchema.parse(task.cancel.request),
+    response: ExpertTaskCancelSuccessResponseSchema.parse(task.cancel.response),
+  },
+  'expert/task/cancel/approval/respond': {
+    request: ExpertTaskCancelApprovalRequestSchema.parse(
+      task.cancelApproval.request,
+    ),
+    response: ApprovalRespondSuccessResponseSchema.parse(
+      task.cancelApproval.response,
+    ),
+  },
+  'expert/task/read': {
+    request: ExpertTaskReadRequestSchema.parse(task.read.request),
+    response: ExpertTaskReadSuccessResponseSchema.parse(task.read.response),
+  },
+  'expert/task/refresh': {
+    request: ExpertTaskRefreshRequestSchema.parse(task.refresh.request),
+    response: ExpertTaskRefreshSuccessResponseSchema.parse(
+      task.refresh.response,
+    ),
+  },
+  'expert/turn/capability': {
+    request: ExpertTurnCapabilityRequestSchema.parse(expert.Capability.request),
+    response: ExpertTurnCapabilitySuccessResponseSchema.parse(
+      expert.Capability.response,
+    ),
+  },
+  'chat/turn/thread/create': {
+    request: ChatTurnCreateRequestSchema.parse(chat.create.request),
+    response: ChatTurnCreateSuccessResponseSchema.parse(chat.create.response),
+  },
+  'chat/turn/start': {
+    request: ChatTurnStartRequestSchema.parse(chat.start.request),
+    response: TurnStartSuccessResponseSchema.parse(chat.start.response),
+  },
+  'chat/turn/admission': {
+    request: ChatTurnAdmissionRequestSchema.parse(chat.admission.request),
+    response: ChatTurnAdmissionSuccessResponseSchema.parse(
+      chat.admission.response,
+    ),
+  },
+  'expert/turn/thread/create': {
+    request: ExpertTurnThreadCreateRequestSchema.parse(
+      expert.ThreadCreate.request,
+    ),
+    response: ThreadCreateSuccessResponseSchema.parse(
+      expert.ThreadCreate.response,
+    ),
+  },
+  'expert/turn/start': {
+    request: ExpertTurnStartRequestSchema.parse(expert.Start.request),
+    response: TurnStartSuccessResponseSchema.parse(expert.Start.response),
+  },
+  'expert/turn/admission': {
+    request: ExpertTurnAdmissionRequestSchema.parse(expert.Admission.request),
+    response: ExpertTurnAdmissionSuccessResponseSchema.parse(
+      expert.Admission.response,
+    ),
+  },
+  'expert/turn/watch': {
+    request: ExpertTurnWatchRequestSchema.parse(expert.Watch.request),
+    response: ExpertTurnWatchSuccessResponseSchema.parse(expert.Watch.response),
+  },
+  'expert/turn/unwatch': {
+    request: ExpertTurnUnwatchRequestSchema.parse(expert.Unwatch.request),
+    response: ExpertTurnUnwatchSuccessResponseSchema.parse(
+      expert.Unwatch.response,
+    ),
+  },
+  'expert/turn/read': {
+    request: ExpertTurnReadRequestSchema.parse(expert.Read.request),
+    response: ExpertTurnReadSuccessResponseSchema.parse(expert.Read.response),
+  },
+  'expert/turn/approval/respond': {
+    request: ExpertTurnApprovalRequestSchema.parse(expert.Approval.request),
+    response: ApprovalRespondSuccessResponseSchema.parse(
+      expert.Approval.response,
+    ),
+  },
+  'expert/turn/interrupt': {
+    request: ExpertTurnInterruptRequestSchema.parse(expert.Interrupt.request),
+    response: TurnInterruptSuccessResponseSchema.parse(
+      expert.Interrupt.response,
+    ),
+  },
   'browser/turn/thread/create': {
     request: BrowserTurnThreadCreateRequestSchema.parse(
       browserTurnFixture.create.request,
@@ -211,6 +762,22 @@ const samples = {
     ),
     response: TurnStartSuccessResponseSchema.parse(
       browserTurnFixture.start.response,
+    ),
+  },
+  'browser/turn/admission': {
+    request: BrowserTurnAdmissionRequestSchema.parse(
+      browserTurnFixture.admission.request,
+    ),
+    response: BrowserTurnAdmissionSuccessResponseSchema.parse(
+      browserTurnFixture.admission.response,
+    ),
+  },
+  'browser/turn/interrupt': {
+    request: BrowserTurnInterruptRequestSchema.parse(
+      browserTurnFixture.interrupt.request,
+    ),
+    response: TurnInterruptSuccessResponseSchema.parse(
+      browserTurnFixture.interrupt.response,
     ),
   },
   'browser/turn/approval/read': {
@@ -229,6 +796,38 @@ const samples = {
       browserTurnFixture.approvalReceipt.response,
     ),
   },
+  'browser/turn/delegation/read': {
+    request: BrowserTurnDelegationReadRequestSchema.parse(
+      browserTurnFixture.delegation.request,
+    ),
+    response: BrowserTurnDelegationReadSuccessResponseSchema.parse(
+      browserTurnFixture.delegation.response,
+    ),
+  },
+  'browser/turn/delegation/unwatch': {
+    request: BrowserTurnDelegationUnwatchRequestSchema.parse(
+      browserTurnFixture.delegationUnwatch.request,
+    ),
+    response: BrowserTurnDelegationUnwatchSuccessResponseSchema.parse(
+      browserTurnFixture.delegationUnwatch.response,
+    ),
+  },
+  'browser/turn/delegation/watch': {
+    request: BrowserTurnDelegationWatchRequestSchema.parse(
+      browserTurnFixture.delegationWatch.request,
+    ),
+    response: BrowserTurnDelegationWatchSuccessResponseSchema.parse(
+      browserTurnFixture.delegationWatch.response,
+    ),
+  },
+  'browser/turn/outline/read': {
+    request: BrowserTurnOutlineReadRequestSchema.parse(
+      browserTurnFixture.outline.request,
+    ),
+    response: BrowserTurnOutlineReadSuccessResponseSchema.parse(
+      browserTurnFixture.outline.response,
+    ),
+  },
   'browser/turn/result/read': {
     request: BrowserTurnResultReadRequestSchema.parse(
       browserTurnFixture.result.request,
@@ -243,6 +842,14 @@ const samples = {
     ),
     response: WorkspaceReadCurrentGrantSuccessResponseSchema.parse(
       workspaceReadFixture.grant.response,
+    ),
+  },
+  'workspace/read/grant/unwatch': {
+    request: WorkspaceReadGrantUnwatchRequestSchema.parse(
+      workspaceReadFixture.unwatch.request,
+    ),
+    response: WorkspaceReadGrantUnwatchSuccessResponseSchema.parse(
+      workspaceReadFixture.unwatch.response,
     ),
   },
   'workspace/read/grant/watch': {
@@ -285,6 +892,20 @@ const samples = {
       workspaceReadFixture.result.response,
     ),
   },
+  'thread/turn/locate': {
+    request: ThreadTurnLocateRequestSchema.parse(
+      turnFixture.locateTurn.request,
+    ),
+    response: ThreadTurnLocateSuccessResponseSchema.parse(
+      turnFixture.locateTurn.response,
+    ),
+  },
+  'thread/turn/read': {
+    request: ThreadTurnReadRequestSchema.parse(turnFixture.threadTurn.request),
+    response: ThreadTurnReadSuccessResponseSchema.parse(
+      turnFixture.threadTurn.response,
+    ),
+  },
   'turn/read': {
     request: TurnReadRequestSchema.parse(turnFixture.read.request),
     response: TurnReadSuccessResponseSchema.parse(turnFixture.read.response),
@@ -319,6 +940,12 @@ const samples = {
       eventFixture.unsubscribe.response,
     ),
   },
+  'history/watch': {
+    request: HistoryWatchRequestSchema.parse(historyFixture.watch.request),
+    response: HistoryWatchSuccessResponseSchema.parse(
+      historyFixture.watch.response,
+    ),
+  },
   'history/read': {
     request: HistoryReadRequestSchema.parse(historyFixture.request),
     response: HistoryReadSuccessResponseSchema.parse(historyFixture.response),
@@ -335,9 +962,35 @@ const notifications = {
   initialized: InitializedNotificationSchema.parse(
     initializeFixture.initialized,
   ),
+  'jobs/changed': JobsChangedNotificationSchema.parse({
+    ...skill.changed,
+    method: 'jobs/changed',
+  }),
+  'service/catalog/changed': ServiceCatalogChangedNotificationSchema.parse(
+    skill.changed,
+  ),
+  'thread/list/changed': ThreadListChangedNotificationSchema.parse(
+    threadFixture.watch.changed,
+  ),
+  'history/changed': HistoryChangedNotificationSchema.parse(
+    historyFixture.watch.changed,
+  ),
   'thread/event': ThreadEventNotificationSchema.parse(
     eventFixture.notifications[0],
   ),
+  'agent/discovery/changed': AgentDiscoveryChangedNotificationSchema.parse(
+    agentFixture.discovery.changed,
+  ),
+  'agent/list/changed': AgentListChangedNotificationSchema.parse(
+    agentFixture.watch.changed,
+  ),
+  'expert/turn/changed': ExpertTurnChangedNotificationSchema.parse(
+    expert.Changed,
+  ),
+  'browser/turn/delegation/changed':
+    BrowserTurnDelegationChangedNotificationSchema.parse(
+      browserTurnFixture.delegationWatch.changed,
+    ),
   'workspace/read/grant/changed':
     WorkspaceReadGrantChangedNotificationSchema.parse(
       workspaceReadFixture.watch.changed,
@@ -466,7 +1119,7 @@ describe('方法映射与已有消息组合', () => {
     expectTypeOf<HarnessRequest>().toExtend<KnownRequests>()
     expectTypeOf<KnownRequests>().toExtend<HarnessRequest>()
     expectTypeOf<HarnessRequestMethod>().toEqualTypeOf<keyof typeof samples>()
-    expect(Object.keys(samples)).toHaveLength(31)
+    expect(Object.keys(samples)).toHaveLength(102)
   })
 
   test('按方法名取得参数与结果，无参标记不构成 JSON 载荷', () => {
@@ -516,10 +1169,19 @@ describe('方法映射与已有消息组合', () => {
 })
 
 describe('通知映射与方向', () => {
-  test('客户端确认握手，服务端通知 Thread 事件和授予变更', () => {
+  test('客户端确认握手，服务端通知 Thread 事件、目录、委派及授予变更', () => {
     expectTypeOf<HarnessClientNotificationMethod>().toEqualTypeOf<'initialized'>()
     expectTypeOf<HarnessServerNotificationMethod>().toEqualTypeOf<
-      'thread/event' | 'workspace/read/grant/changed'
+      | 'thread/event'
+      | 'history/changed'
+      | 'jobs/changed'
+      | 'service/catalog/changed'
+      | 'thread/list/changed'
+      | 'agent/list/changed'
+      | 'agent/discovery/changed'
+      | 'workspace/read/grant/changed'
+      | 'browser/turn/delegation/changed'
+      | 'expert/turn/changed'
     >()
     expectTypeOf<HarnessNotificationMethod>().toEqualTypeOf<
       keyof typeof notifications
@@ -530,7 +1192,7 @@ describe('通知映射与方向', () => {
     expectTypeOf<HarnessNotificationParams<'thread/event'>>().toEqualTypeOf<
       (typeof notifications)['thread/event']['params']
     >()
-    expect(Object.keys(notifications)).toHaveLength(3)
+    expect(Object.keys(notifications)).toHaveLength(11)
   })
 
   test.each(Object.values(notifications))(

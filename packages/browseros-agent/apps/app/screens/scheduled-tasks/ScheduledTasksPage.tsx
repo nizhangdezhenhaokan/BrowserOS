@@ -1,5 +1,5 @@
 import { type FC, useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { RunResultDialog } from '@/components/ai-elements/run-result-dialog'
 import {
@@ -209,6 +209,12 @@ export const ScheduledTasksPage: FC = () => {
   return (
     <div className="fade-in slide-in-from-bottom-5 animate-in space-y-6 duration-500">
       <ScheduledTasksHeader onAddClick={handleAdd} />
+      <Link
+        to="/scheduled/native"
+        className="inline-block text-primary text-sm hover:underline"
+      >
+        查看原生任务
+      </Link>
 
       <Tabs value={activeTab} onValueChange={setSelectedTab}>
         <TabsList>

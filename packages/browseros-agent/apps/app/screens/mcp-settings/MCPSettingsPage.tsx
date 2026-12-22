@@ -5,6 +5,7 @@ import { HarnessWorkspaceReadCard } from './HarnessWorkspaceReadCard'
 import { IntegrationsSection } from './IntegrationsSection'
 import { MCPServerHeader } from './MCPServerHeader'
 import { MCPToolsSection } from './MCPToolsSection'
+import { NativeServices } from './NativeServices'
 import { SkillsSection } from './SkillsSection'
 
 /** @public */
@@ -40,10 +41,14 @@ export const MCPSettingsPage: FC = () => {
         onServerRestart={loadServerUrl}
       />
 
-      <IntegrationsSection />
+      <IntegrationsSection
+        resolvingEndpoint={urlLoading}
+        legacyReady={!!serverUrl && !urlLoading && !urlError}
+      />
 
       <HarnessWorkspaceReadCard />
       <HarnessBrowserTurnCard />
+      <NativeServices />
       <MCPToolsSection />
       <SkillsSection />
     </div>

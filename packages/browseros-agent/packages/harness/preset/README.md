@@ -20,7 +20,13 @@ Host 也可发布 ACP 根定义及该 Preset 的精确 `acp` 引用。外部 Age
 - DeepSeek Harness `47f943859b`。直接提取无依赖的 `PRESET_ID`，由 core-api 与纯数据发布共用。适配 `resolve()` 的显式及默认查找。参考 `ensureStanding()` 的换代回归，改由按 Profile 原子发布和固定 Turn 引用控制版本。上游 `discovery.ts`、`metadata.ts` 与 `mount.ts` 的文件发现、YAML、Cordis 子树与本片的随包静态定义和 Boot 所有权不同。 [来源与 SHA-256](../../../vendor/deepseek-harness/UPSTREAM.json)
 - Codex `67f0994b53` 的 `apply_role_to_config()` 和 `apply_role_cannot_expand_parent_authority()` 用于核对字段白名单和收紧权限的行为。Rust TOML 和 `ConfigLayerStack` 依赖其配置所有权。本地复用 Profile 策略、模型目录、Context、工具注册及共享预算。 [来源与测试映射](../../../vendor/deepseek-harness/UPSTREAM.json)
 
+## 普通原生对话的模型与预设
+
+`alternatives` 允许最多七项同一根 Agent 的显式模型变体，不得更换指令、工具或预算。`current` 仅返回新接纳可选项，`select` 保持默认语义，`exact` 可解析尚未撤销的保留版本。
+
 ## 变更记录
+
+- 2026-12-21 PR-16 第四十六片 区分当前显式候选、隐式默认与保留版本。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-chat-presets)
 
 - 2026-12-02 接入 PR-11 首片。双装配覆盖正式 Client 根执行、可信 Browser 子接纳、换版、撤销前零物理请求及工具派发、SQLite 原绑定与实际 SSE 请求。产品 `delegate_agent`、Browser 实例与资源租约、ACP 驱动属于后续切片。 [目录测试](tests/registry.test.ts) · [联调](../storage/tests/integration/preset-sqlite.test.ts) · [Windows 验收](../storage/tests/acceptance/verify-host.ts)
 - 2026-12-03 接入精确 ACP Preset 选择。旧版本撤回后原已接纳 Turn 零启动。 [ACP 双装配](../storage/tests/integration/acp-driver-sqlite.test.ts)

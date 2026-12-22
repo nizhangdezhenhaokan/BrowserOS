@@ -2,12 +2,18 @@ import { z } from 'zod'
 import type { JsonRpcRequest, JsonRpcSuccessResponse } from '../rpc/messages'
 import { JsonRpcIdSchema, JsonValueSchema } from '../rpc/schema'
 import { JSON_RPC_VERSION } from '../rpc/version'
+import type { TurnStatus } from './turn'
 
 /** 客户端提交持久审批决定的方法名。 */
 export const APPROVAL_RESPOND_METHOD = 'approval/respond' as const
 
 /** 仅批准当前调用一次或拒绝，不提供会话级和永久放行选项。 */
 export const ApprovalDecisionSchema = z.enum(['approve_once', 'reject'])
+
+/** 原任务视图与审批事务共用状态检查，停止收尾期间不再展示待答复的提示。 */
+export function canRecordApproval(status: TurnStatus) {
+  return status === 'running' || status === 'waiting_approval'
+}
 
 /** 审批决定类型，由 Schema 单向推导。 */
 export type ApprovalDecision = z.infer<typeof ApprovalDecisionSchema>
@@ -87,6 +93,26 @@ export function matchesApprovalTarget(
     left.threadId === right.threadId &&
     left.turnId === right.turnId &&
     left.invocationId === right.invocationId
+  )
+}
+
+/** 确认用户看到的是同一份待审内容，不能只比较按钮对应的 ID。 */
+export function samePendingApproval(
+  current: PendingApproval,
+  shown: PendingApproval,
+) {
+  return (
+    matchesApprovalTarget(current, shown) &&
+    current.profileId === shown.profileId &&
+    current.toolName === shown.toolName &&
+    current.argumentsDigest === shown.argumentsDigest &&
+    current.argumentsSummary === shown.argumentsSummary &&
+    current.resourceScopeSummary === shown.resourceScopeSummary &&
+    current.reason === shown.reason &&
+    current.policyRevision === shown.policyRevision &&
+    current.requestedAt === shown.requestedAt &&
+    current.expiresAt === shown.expiresAt &&
+    current.delegationId === shown.delegationId
   )
 }
 

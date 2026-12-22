@@ -57,8 +57,16 @@ beforeEach(() => {
     configurable: true,
     value: {
       locks: {
-        request(key: string, update: () => Promise<void>) {
-          const job = (locks.get(key) ?? Promise.resolve()).then(update)
+        request(
+          key: string,
+          first: LockOptions | (() => Promise<unknown>),
+          run?: () => Promise<unknown>,
+        ) {
+          const job = (locks.get(key) ?? Promise.resolve()).then(() => {
+            if (typeof first === 'function') return first()
+            first.signal?.throwIfAborted()
+            return run?.()
+          })
           locks.set(
             key,
             job.catch(() => undefined),
@@ -247,4 +255,53 @@ test('旧单条记录支持移除，写入失败时仍保留原入口', async ()
   expect(await read()).toEqual([
     { ...binding, request: original, admissionOrder: 1 },
   ])
+})
+
+test('同一把锁内接纳结清先完成，迟到移除不能改写最近回执', async () => {
+  await remember(binding, original)
+  const [entry] = await read()
+  if (!entry) throw new Error('缺少原登记')
+  const results = await Promise.all([
+    confirm(binding, original, receipt, 1),
+    dismiss(entry, new AbortController().signal),
+  ])
+  expect(results).toEqual(['confirmed', false])
+  expect(await read()).toEqual([])
+  expect((await recent())?.receipt).toEqual(receipt)
+})
+
+test('同一把锁内移除先完成，迟到核对和重复移除不能发布回执或复用序号', async () => {
+  await remember(binding, original)
+  const [entry] = await read()
+  if (!entry) throw new Error('缺少原登记')
+  const results = await Promise.all([
+    dismiss(entry, new AbortController().signal),
+    confirm(binding, original, receipt, 1),
+    dismiss(entry, new AbortController().signal),
+    remember(binding, original),
+  ])
+  expect(results).toEqual([true, 'changed', false, 2])
+  expect(await read()).toEqual([{ ...entry, admissionOrder: 2 }])
+  expect(await recent()).toBeNull()
+})
+
+test('已持锁但仍在读原登记时页面退出，不提交移除写入', async () => {
+  await remember(binding, original)
+  const [entry] = await read()
+  if (!entry) throw new Error('缺少原登记')
+  const lifetime = new AbortController()
+  const started = Promise.withResolvers<void>()
+  const snapshot = Promise.withResolvers<unknown>()
+  getItem.mockImplementationOnce(() => {
+    started.resolve()
+    return snapshot.promise
+  })
+  const result = dismiss(entry, lifetime.signal)
+  await started.promise
+  lifetime.abort()
+  snapshot.resolve(session.get(pendingKey))
+  expect(await result).toBeUndefined()
+  expect(await read()).toEqual([entry])
+  expect(setItem).toHaveBeenCalledTimes(1)
+  expect(removeItem).not.toHaveBeenCalled()
 })

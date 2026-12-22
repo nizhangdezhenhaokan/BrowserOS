@@ -40,6 +40,8 @@ import { JsonRpcSuccessResponseSchema } from '@browseros/harness-protocol/rpc/sc
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import { createCallerAccess } from '../../../core/src/access/caller-access'
 import { createHarnessCore } from '../../../core/src/create-harness-core'
+import { stageThreadCreation } from '../../../core/src/persistence/admission-facts'
+import { seedAgentExecutions } from '../fixtures/agent-execution'
 import {
   caller,
   checkSqliteStartup,
@@ -52,16 +54,72 @@ import {
   withSqliteFile,
 } from '../fixtures/core-sqlite-harness'
 import { startBrowserPresetProvider } from '../fixtures/deepseek-sse'
+import { expertId, readExpertBinding } from '../fixtures/expert-catalog'
+import { expertSendFixture } from '../fixtures/expert-turn'
+import { startChatProvider } from '../fixtures/native-chat-provider'
+import { seedDiagnostics } from '../fixtures/native-diagnostics'
+import { seedNativeJobs } from '../fixtures/native-jobs'
+import { type NativeMcpFixture, seedNativeMcp } from '../fixtures/native-mcp'
+import { seedNativePlugins } from '../fixtures/native-plugins'
+import { startNativeExpertFixture as openNativeExpert } from '../fixtures/native-product-experts'
+import { seedNativeSkills } from '../fixtures/native-skills'
+import { seedNativeWorkflow } from '../fixtures/native-workflow'
 import { directoryIdentity } from '../fixtures/native-workspace-identity'
 import { killSqliteHostAt } from '../fixtures/sqlite-crash-process'
+import { stageThreadTranscript } from '../fixtures/thread-transcript'
 import { waitForValue } from '../fixtures/tool-task'
 import { connectWire } from '../fixtures/wire-client'
+import { verifySignedAgentExecution } from './sidebar-agent-execution'
+import {
+  signedClientPlugins,
+  signedExpertPresentation,
+} from './sidebar-client-plugins'
+import { signedDiagnostics } from './sidebar-diagnostics'
+import { signedJobs } from './sidebar-jobs'
+import { verifySignedMcp, verifySignedServices } from './sidebar-mcp'
+import {
+  signedPluginDenied,
+  signedPluginLifecycle,
+  signedPlugins,
+} from './sidebar-plugins'
+import {
+  threadApprovalScenario,
+  threadApprovalScenarios,
+} from './sidebar-thread-approval'
+import type { ThreadTurnScenario } from './sidebar-thread-turn'
+import { signedWorkflow } from './sidebar-workflow'
 import {
   verifyProductChromium,
   verifyStartupProfileChromium,
   verifyWorkspaceLedger,
 } from './verify-chromium-native-ipc'
 import { verifyNativeProductGraph } from './verify-host-graph'
+import { verifyLoopbackRelease } from './verify-loopback-release'
+
+/** 专项和默认场景共用清理证据。只在真实释放并重新独占原监听端口后记录。 */
+async function startNativeExpertFixture(
+  ...args: Parameters<typeof openNativeExpert>
+) {
+  const fixture = await openNativeExpert(...args)
+  return {
+    ...fixture,
+    async [Symbol.asyncDispose]() {
+      await fixture[Symbol.asyncDispose]()
+      await verifyLoopbackRelease(fixture.cardUrl)
+      console.log('Released controlled A2A listener')
+    },
+  }
+}
+
+async function releasePreset(
+  provider?: Awaited<ReturnType<typeof startBrowserPresetProvider>>,
+) {
+  if (!provider) return
+  const url = provider.server.url.href
+  await provider.server.stop(true)
+  await verifyLoopbackRelease(url)
+  console.log('Released controlled Browser preset listener')
+}
 
 const [artifact, chromiumArg, suppliedExtensionId, probe] =
   process.argv.slice(2)
@@ -78,6 +136,33 @@ const seededProbeModes = {
   '--workspace-seeded': ['seeded'],
   '--workspace-subscription-budget': ['seeded-subscription-budget'],
   '--workspace-turn-events': ['seeded-turn-events'],
+  '--workspace-sidebar-submit': [
+    'seeded-sidebar-submit',
+    'seeded-sidebar-submit-receipt',
+    'seeded-sidebar-submit-request',
+    'seeded-sidebar-submit-late',
+    'seeded-sidebar-submit-dismiss',
+  ],
+  '--thread-workspace': [
+    'seeded-thread-preview',
+    'seeded-thread-replace',
+    'seeded-thread-empty',
+    'seeded-thread-cancel',
+    'seeded-thread-cancel-lost',
+    'seeded-thread-cancel-request',
+  ],
+  '--workspace-sidebar-progress': [
+    'seeded-sidebar-progress',
+    'seeded-sidebar-preview-pending',
+    'seeded-sidebar-preview-empty',
+  ],
+  '--workspace-sidebar-cancel': [
+    'seeded-sidebar-cancel',
+    'seeded-sidebar-cancel-request',
+    'seeded-sidebar-cancel-receipt',
+    'seeded-sidebar-cancel-revoked',
+    'seeded-sidebar-cancel-completed',
+  ],
   '--workspace-restored-turn-events': ['seeded-restored-turn-events'],
   '--workspace-admission-turn-events': ['seeded-admission-turn-events'],
   '--workspace-check-admission-turn-events': [
@@ -115,11 +200,68 @@ const modes =
   probe && Object.hasOwn(seededProbeModes, probe)
     ? seededProbeModes[probe as keyof typeof seededProbeModes]
     : undefined
+const agentExecutionProbe = probe === '--agent-execution'
+const pluginProbe =
+  probe === '--plugins' ||
+  probe === '--plugin-lifecycle' ||
+  probe === '--browser-plugin' ||
+  probe === '--client-plugins' ||
+  probe === '--expert-presentation'
+const mcpProbe = probe === '--mcp'
+const serviceProbe = probe === '--service-catalog'
+const inspectionProbe =
+  probe === '--diagnostics' || probe === '--artifact-download'
+const workflowProbe = probe === '--workflow'
+const jobsProbe = probe === '--jobs'
+const skillsProbe = probe === '--skills'
+const presetProbe = probe === '--chat-presets'
+const threadChatProbe = probe === '--thread-chat'
+const threadHistoryProbe = probe === '--thread-history'
+const directoryWatchProbe = probe === '--thread-list-watch'
+const threadListProbe =
+  probe === '--thread-list' || threadHistoryProbe || directoryWatchProbe
+const expertDirectoryProbe = probe === '--expert-directory'
+const threadExpertProbe = probe === '--thread-expert'
+const expertTurnProbe = probe === '--expert-turn' || threadExpertProbe
+const historyWatchProbe =
+  probe === '--thread-history-watch' ||
+  probe === '--thread-turn' ||
+  probe === '--thread-interrupt' ||
+  probe === '--thread-approval'
+function matchesThreadProbe(kind: true | ThreadTurnScenario) {
+  if (kind === true) return probe === '--thread-history-watch'
+  if (threadApprovalScenario(kind)) return probe === '--thread-approval'
+  return kind === 'turn-state'
+    ? probe === '--thread-turn'
+    : probe === '--thread-interrupt'
+}
+const browserSubmitProbe = probe === '--browser-sidebar-submit'
+const browserCancelProbe = probe === '--browser-sidebar-cancel'
+const browserSidebarProbe =
+  historyWatchProbe ||
+  expertDirectoryProbe ||
+  probe === '--browser-sidebar-progress' ||
+  browserSubmitProbe ||
+  browserCancelProbe
 const pythonDomainProbe = probe === '--python-domain'
 const startupProfileProbe = probe === '--startup-profile' || pythonDomainProbe
 assert(
   probe === undefined ||
+    threadListProbe ||
+    threadChatProbe ||
+    agentExecutionProbe ||
+    pluginProbe ||
+    mcpProbe ||
+    serviceProbe ||
+    jobsProbe ||
+    inspectionProbe ||
+    workflowProbe ||
+    skillsProbe ||
+    presetProbe ||
     startupProfileProbe ||
+    expertTurnProbe ||
+    browserSidebarProbe ||
+    probe === '--workspace-sidebar-picker' ||
     probe === '--workspace' ||
     modes,
 )
@@ -128,7 +270,10 @@ const host = resolve(artifact)
 // 验收用隔离环境，调用方的真实配置不进入测试子进程。
 const defaultHostEnvironment = Object.fromEntries(
   Object.entries(process.env).filter(
-    ([name]) => !name.toUpperCase().startsWith('HARNESS_NATIVE_BROWSER_'),
+    ([name]) =>
+      !/^HARNESS_NATIVE_(?:BROWSER_|CHAT_|SKILL_|MCP_|PLUGINS_|EXPERT)/i.test(
+        name,
+      ),
   ),
 )
 const selected = caller('native-product-seed')
@@ -138,11 +283,16 @@ const foreign = {
 }
 
 /** 由真实 Core 先写入两个 Profile，用同一个 SQLite 库验证读取范围。 */
-async function seedThreads(path: string) {
+async function seedThreads(
+  path: string,
+  directory = false,
+  transcript = false,
+) {
   await mkdir(dirname(path), { recursive: true })
   const { hostEpoch } = selected
   const { owner, persistence } = await createSqliteStorage({
     ...sqliteOptions(path, hostEpoch),
+    ...(transcript && { now: () => new Date(1700000000000).toISOString() }),
     resolveAccess: async () => ({ type: 'profile' }),
   })
   const core = createHarnessCore({
@@ -178,7 +328,60 @@ async function seedThreads(path: string) {
     const second = requireSuccess(
       await core.facade.createThread(foreign, { title: '其他 Profile' }),
     )
+    if (directory) {
+      // 同毫秒的 17 条可见会话跨越一页。内部线程在排序前过滤，不能挤占第一页。
+      const now = first.thread.updatedAt + 1
+      const rows = [
+        ...Array.from({ length: 17 }, (_, index) => {
+          const n = String(index + 1).padStart(2, '0')
+          return { threadId: `root-${n}`, title: `原生会话 ${n}` }
+        }),
+        { threadId: 'archive', title: '归档样本', archived: true },
+        {
+          threadId: 'internal-browser',
+          title: '内部委派',
+          origin: {
+            type: 'delegation' as const,
+            delegationId: 'delegation',
+            parentThreadId: first.thread.threadId,
+          },
+        },
+        {
+          threadId: 'internal-query',
+          title: '内部查询',
+          agentDefinitionId: 'native-expert-task-read',
+        },
+        {
+          threadId: 'internal-control',
+          title: '内部管理',
+          agentDefinitionId: 'native-expert-task-control',
+        },
+      ]
+      for (const row of rows) {
+        const result = await persistence.write(
+          scope(hostEpoch, 'write'),
+          async (tx) => {
+            const snapshot = await stageThreadCreation(tx, {
+              ...first.thread,
+              createdAt: now,
+              updatedAt: now,
+              ...row,
+            })
+            if (
+              transcript &&
+              (row.threadId === 'root-01' || row.threadId === 'root-02')
+            )
+              await stageThreadTranscript(tx, snapshot, hostEpoch)
+            return { action: 'commit', value: null }
+          },
+        )
+        if (result.status !== 'committed')
+          throw new Error('无法写入根会话夹具', { cause: result })
+      }
+    }
     return {
+      directory,
+      transcript,
       selectedId: first.thread.threadId,
       foreignId: second.thread.threadId,
       title,
@@ -210,14 +413,98 @@ async function runProduct(
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
     ])
-    return { exit, stdout, stderr }
+    if (exit !== 0)
+      console.log(
+        'Native stdio refused',
+        JSON.stringify({ pid: child.pid, exit }),
+      )
+    return { exit, stdout, stderr, pid: child.pid }
   } finally {
     clearTimeout(timer)
   }
 }
 
+// 独立核算直接启动的 exe 与 Chromium 托管的进程。仅在资源交接成功后记录握手代。
+function recordStdioRelease(pid: number, hostEpoch: string, scenario: string) {
+  console.log(
+    'Native stdio release',
+    JSON.stringify({ pid, hostEpoch, scenario }),
+  )
+}
+
 /** 编译 exe 通过私有启动、授予及取票，正式应用 Client 验证读取和原凭据。 */
-async function verifyCompiledWorkspace(path: string) {
+type DirectoryMode =
+  | 'published'
+  | 'foreign'
+  | 'private'
+  | 'invalid-card'
+  | 'invalid-config'
+
+async function verifyCompiledDirectory(
+  initial: ReturnType<typeof connectWire>,
+  mode: DirectoryMode | undefined,
+  releaseDiscovery: (() => void) | undefined,
+) {
+  const state =
+    mode === 'published'
+      ? { status: 'ready', catalogRevision: 1 }
+      : mode === 'invalid-card' || mode === 'private'
+        ? { status: 'failed', catalogRevision: 0 }
+        : { status: 'inactive', catalogRevision: 0 }
+  const startup = await initial.result('agent/list/watch', {})
+  if (releaseDiscovery || startup.status === 'discovering') {
+    assert.deepEqual(startup, { status: 'discovering', catalogRevision: 0 })
+    assert.deepEqual(await initial.result('agent/list', {}), {
+      builtins: ['native-workspace-read'],
+      catalogRevision: 0,
+      experts: [],
+    })
+    releaseDiscovery?.()
+    const notice = await initial.waitFor(() =>
+      initial.frames.find((frame) => frame.method === 'agent/list/changed'),
+    )
+    assert.deepEqual(notice, {
+      jsonrpc: '2.0',
+      method: 'agent/list/changed',
+      params: state,
+    })
+    assert.deepEqual(await initial.result('agent/list/watch', {}), state)
+  } else assert.deepEqual(startup, state)
+  if (mode === 'published') {
+    const snapshot = await initial.result('agent/list', {})
+    assert.equal(snapshot.catalogRevision, 1)
+    assert.deepEqual(snapshot.builtins, ['native-workspace-read'])
+    assert.deepEqual(
+      snapshot.experts.map((entry) => entry.expertId),
+      [expertId],
+    )
+    const [entry] = snapshot.experts
+    assert(entry)
+    const target = { expertId, expertRevision: entry.expertRevision }
+    assert.deepEqual(await initial.result('agent/expert/skills/read', target), {
+      ...target,
+      catalogRevision: 1,
+      skills: [{ name: 'Read', description: 'Summarize', tags: ['read'] }],
+    })
+    const stale = await initial.call('agent/expert/skills/read', {
+      ...target,
+      expertRevision: crypto.randomUUID(),
+    })
+    assert.deepEqual(stale.error.data, {
+      code: HARNESS_ERROR_CODES.STALE_RESOURCE,
+      retryable: false,
+    })
+    assert.deepEqual(await initial.result('agent/list', {}), snapshot)
+  } else {
+    assert.deepEqual(await initial.result('agent/list', {}), {
+      builtins: ['native-workspace-read'],
+      catalogRevision: 0,
+      experts: [],
+    })
+  }
+}
+
+async function verifyCompiledWorkspace(path: string, mode?: DirectoryMode) {
   const threads = await seedThreads(path)
   const root = join(dirname(path), 'workspace')
   const filename = 'stage12.txt'
@@ -225,6 +512,20 @@ async function verifyCompiledWorkspace(path: string) {
   await mkdir(root)
   await writeFile(join(root, filename), contents)
   const profileBinding = selected.principal
+  await using expert = mode
+    ? await startNativeExpertFixture(
+        mode === 'foreign' ? foreign.principal : profileBinding,
+      )
+    : undefined
+  const env = { ...defaultHostEnvironment, ...expert?.environment }
+  if (mode === 'private') delete env.HARNESS_NATIVE_EXPERT_PRIVATE_HOSTS
+  if (mode === 'invalid-card') expert?.invalid(true)
+  const releaseDiscovery =
+    mode === 'published' || mode === 'invalid-card'
+      ? expert?.holdDiscovery()
+      : undefined
+  if (mode === 'invalid-config')
+    env.HARNESS_NATIVE_EXPERT_CONFIG = 'invalid-config-token'
   const browserEpoch = randomUUID()
   const launchId = randomUUID()
   const child = Bun.spawn(
@@ -244,7 +545,7 @@ async function verifyCompiledWorkspace(path: string) {
       stdout: 'pipe',
       stderr: 'pipe',
       windowsHide: true,
-      env: defaultHostEnvironment,
+      env,
     },
   )
   const timer = setTimeout(() => child.kill(), 20_000)
@@ -316,6 +617,7 @@ async function verifyCompiledWorkspace(path: string) {
       }),
     )
     const { wire: initial } = await connect()
+    await verifyCompiledDirectory(initial, mode, releaseDiscovery)
     assert.deepEqual(
       (await initial.call('browser/turn/thread/create', undefined)).error.data,
       { code: HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED, retryable: false },
@@ -486,6 +788,30 @@ async function verifyCompiledWorkspace(path: string) {
     await wire.closed
     await otherWire.closed
     verifyWorkspaceLedger(path, [receipt.turnId], contents)
+    assert.equal(readExpertBinding(path, receipt.turnId), undefined)
+    if (expert) {
+      if (mode === 'published' || mode === 'invalid-card')
+        expert.assertDiscoveredOnce()
+      else assert.equal(expert.calls() + expert.nonDiscovery(), 0)
+      const diagnostic = (await stderr).trim()
+      assert.equal(
+        diagnostic,
+        mode === 'invalid-config'
+          ? 'Native Host 专家启动配置无效，已禁用本次专家发现'
+          : mode === 'private' || mode === 'invalid-card'
+            ? 'Native Host 专家目录发现失败'
+            : '',
+      )
+      const evidence =
+        JSON.stringify(wires.map(({ frames }) => frames)) + diagnostic
+      for (const hidden of [
+        expert.key,
+        expert.cardUrl,
+        'private-card-metadata',
+        'invalid-config-token',
+      ])
+        assert(!evidence.includes(hidden))
+    }
     using listener = Bun.serve({
       hostname: '127.0.0.1',
       port,
@@ -496,9 +822,12 @@ async function verifyCompiledWorkspace(path: string) {
       sqliteOptions(path, 'compiled-workspace-successor'),
     )
     await successor.owner.close()
+    if (!expert) assert.equal(await stderr, '')
+    recordStdioRelease(child.pid, hostEpoch, mode ?? 'workspace')
   } finally {
     // 先关闭原管道，再释放本验收持有的连接和进程。
     child.stdin.end()
+    releaseDiscovery?.()
     await Promise.all(wires.map((wire) => wire.close()))
     await child.exited
     await replies.return(undefined)
@@ -598,6 +927,11 @@ await withSqliteFile(async (path) => {
     status: 'ok',
     hostEpoch: handshake.hostEpoch,
   })
+  const next = await createSqliteStorage(
+    sqliteOptions(path, 'identity-successor'),
+  )
+  await next.owner.close()
+  recordStdioRelease(result.pid, handshake.hostEpoch, 'identity')
 })
 
 await withSqliteFile(async (path) => {
@@ -647,6 +981,20 @@ console.log(
   `Native Host graph and startup PASS (${graph.modules} modules, ${graph.cordisModules} Cordis)`,
 )
 await withSqliteFile(verifyCompiledWorkspace)
+if (!probe || expertDirectoryProbe) {
+  for (const mode of [
+    'published',
+    'foreign',
+    'private',
+    'invalid-card',
+    'invalid-config',
+  ] as const) {
+    await withSqliteFile((path) => verifyCompiledWorkspace(path, mode))
+    console.log(
+      `Native Host A2A PASS (${mode}): signed directory, isolated workspace and release`,
+    )
+  }
+}
 console.log(
   'Native Host signed workspace hints before native reply consumption, receipt replay, preview, SQLite ledger and EOF PASS',
 )
@@ -788,6 +1136,11 @@ async function verifyFixedBrowserProduct() {
       } finally {
         await next.owner.close()
       }
+      recordStdioRelease(
+        result.pid,
+        reply.hostEpoch,
+        browserGateway ? 'gateway' : 'without-gateway',
+      )
     }
   })
   if (chromium !== '--stdio-only' && !probe) {
@@ -859,23 +1212,308 @@ if (chromium !== '--stdio-only' && (!probe || startupProfileProbe)) {
       assert.equal(provider.received.length, 4)
       assert(provider.received.every(({ committed }) => committed))
     } finally {
-      provider?.server.stop(true)
+      await releasePreset(provider)
     }
   })
 }
-if (chromium !== '--stdio-only' && !probe) {
+if (chromium !== '--stdio-only' && (!probe || expertTurnProbe)) {
+  const expertTurn = {
+    ...expertSendFixture(true, true),
+    support: expertSendFixture(),
+  }
+  await using expert = await startNativeExpertFixture(
+    selected.principal,
+    'preset',
+    undefined,
+    expertTurn,
+    'reports',
+  )
+  await using support = await startNativeExpertFixture(
+    selected.principal,
+    'preset',
+    undefined,
+    expertTurn.support,
+    'support',
+  )
+  support.update('support')
+  // 两个独立的受控 HTTPS 端点，第二个专家只有发送授权。
+  const config = JSON.parse(expert.environment.HARNESS_NATIVE_EXPERT_CONFIG)
+  const other = JSON.parse(support.environment.HARNESS_NATIVE_EXPERT_CONFIG)
+  config.experts.push({
+    ...other.experts[0],
+    credentialRef: 'HARNESS_NATIVE_EXPERT_TOKEN_SUPPORT',
+  })
+  config.taskGrants.push({
+    ...other.taskGrants[0],
+    credentialRef: 'HARNESS_NATIVE_EXPERT_TASK_TOKEN_SUPPORT',
+  })
+  const environment = {
+    ...defaultHostEnvironment,
+    ...expert.environment,
+    HARNESS_NATIVE_EXPERT_CONFIG: JSON.stringify(config),
+    HARNESS_NATIVE_EXPERT_TOKEN_SUPPORT: support.key,
+    HARNESS_NATIVE_EXPERT_TASK_TOKEN_SUPPORT: expertTurn.support.key,
+  }
+  let provider:
+    | Awaited<ReturnType<typeof startBrowserPresetProvider>>
+    | undefined
+  try {
+    await verifyProductChromium(
+      chromium,
+      host,
+      extensionId,
+      async (path) => {
+        provider = await startBrowserPresetProvider(path)
+        // 使用专用模型配置，不需要 Browser Preset 或 Tab 授予。
+        for (const [name, value] of Object.entries(provider.environment)) {
+          Object.assign(environment, {
+            [name.replace(
+              'HARNESS_NATIVE_BROWSER_',
+              'HARNESS_NATIVE_EXPERT_MODEL_',
+            )]: value,
+          })
+        }
+        return seedThreads(path)
+      },
+      undefined,
+      {
+        environment,
+        expertTurn: {
+          ...expertTurn,
+          threadHistory: threadExpertProbe,
+          holdUpgrade() {
+            expert.update('updated')
+            return expert.holdDiscovery()
+          },
+        },
+      },
+    )
+    assert(provider)
+    assert.deepEqual(
+      provider.received.map(({ tools }) => tools),
+      Array.from({ length: threadExpertProbe ? 2 : 5 }, () => [
+        'call_expert_agent',
+      ]),
+    )
+    assert(provider.received.every(({ committed }) => committed))
+    assert(expertTurn.readKey && expertTurn.cancelKey)
+    for (const value of [
+      expertTurn.cancelKey,
+      expertTurn.readKey,
+      expertTurn.key,
+      expertTurn.support.key,
+      support.cardUrl,
+      support.key,
+      expert.key,
+      expert.cardUrl,
+      'remote-task',
+      'private-card-metadata',
+    ])
+      assert(!JSON.stringify(provider.received).includes(value))
+    assert.equal(expert.calls(), threadExpertProbe ? 1 : 2)
+    assert.equal(expert.authenticated(), threadExpertProbe ? 1 : 2)
+    assert.equal(expert.nonDiscovery(), threadExpertProbe ? 3 : 6)
+    assert.equal(support.calls(), threadExpertProbe ? 1 : 2)
+    assert.equal(support.authenticated(), threadExpertProbe ? 1 : 2)
+    assert.equal(support.nonDiscovery(), 1)
+    assert.equal(expertTurn.support.requests.length, 1)
+    assert.equal(
+      expertTurn.support.reads.length + expertTurn.support.cancels.length,
+      0,
+    )
+    assert.equal(expertTurn.cancels.length, 1)
+    assert.equal(expertTurn.reads.length, threadExpertProbe ? 1 : 3)
+    assert.equal(expertTurn.requests.length, threadExpertProbe ? 1 : 2)
+  } finally {
+    await releasePreset(provider)
+  }
+}
+for (const scenario of [
+  'client-plugins',
+  'expert-presentation',
+  'registered-presentation',
+] as const) {
+  const dynamic = scenario === 'client-plugins'
+  const registerFirst = scenario === 'registered-presentation'
+  if (
+    chromium === '--stdio-only' ||
+    (probe &&
+      probe !== (dynamic ? '--client-plugins' : '--expert-presentation'))
+  )
+    continue
+  const send = expertSendFixture()
+  const answer = expertSendFixture()
+  await using expert = await startNativeExpertFixture(
+    selected.principal,
+    dynamic || registerFirst ? 'candidate' : 'preset',
+    undefined,
+    dynamic ? undefined : send,
+    'reports',
+  )
+  await using support = await startNativeExpertFixture(
+    selected.principal,
+    'preset',
+    undefined,
+    dynamic ? undefined : answer,
+    'support',
+  )
+  support.update('support')
+  const config = JSON.parse(expert.environment.HARNESS_NATIVE_EXPERT_CONFIG)
+  const other = JSON.parse(support.environment.HARNESS_NATIVE_EXPERT_CONFIG)
+  config.experts = [
+    ...(config.experts ?? []),
+    {
+      ...other.experts[0],
+      credentialRef: 'HARNESS_NATIVE_EXPERT_TOKEN_SUPPORT',
+    },
+  ]
+  if (!dynamic)
+    config.taskGrants.push({
+      ...other.taskGrants[0],
+      credentialRef: 'HARNESS_NATIVE_EXPERT_TASK_TOKEN_SUPPORT',
+    })
+  const environment = {
+    ...defaultHostEnvironment,
+    ...expert.environment,
+    HARNESS_NATIVE_EXPERT_CONFIG: JSON.stringify(config),
+    HARNESS_NATIVE_EXPERT_TOKEN_SUPPORT: support.key,
+    ...(!dynamic && { HARNESS_NATIVE_EXPERT_TASK_TOKEN_SUPPORT: answer.key }),
+  }
+  let provider:
+    | Awaited<ReturnType<typeof startBrowserPresetProvider>>
+    | undefined
+  try {
+    await verifyProductChromium(
+      chromium,
+      host,
+      extensionId,
+      async (path) => {
+        const base = await seedThreads(path)
+        const plugins = await seedNativePlugins(path, selected.principal, {
+          client: { enabled: true, manage: true, bind: true },
+        })
+        Object.assign(environment, plugins.environment)
+        if (!dynamic) {
+          provider = await startBrowserPresetProvider(path)
+          for (const [name, value] of Object.entries(provider.environment))
+            Object.assign(environment, {
+              [name.replace(
+                'HARNESS_NATIVE_BROWSER_',
+                'HARNESS_NATIVE_EXPERT_MODEL_',
+              )]: value,
+            })
+        }
+        return {
+          ...base,
+          pluginScenario: scenario,
+          surface: dynamic
+            ? signedClientPlugins(plugins.revoke)
+            : (left, right, path) =>
+                signedExpertPresentation(left, right, path, registerFirst),
+        }
+      },
+      undefined,
+      { environment },
+    )
+    for (const peer of [expert, support]) {
+      assert(peer.calls() > 0)
+      assert.equal(peer.calls(), peer.authenticated())
+      assert.equal(peer.nonDiscovery(), dynamic ? 0 : 1)
+    }
+    for (const task of [send, answer]) {
+      assert.equal(task.requests.length, dynamic ? 0 : 1)
+      assert.equal(task.reads.length + task.cancels.length, 0)
+    }
+    if (!dynamic) {
+      assert(provider)
+      assert.deepEqual(
+        provider.received.map(({ tools }) => tools),
+        [['call_expert_agent'], ['call_expert_agent']],
+      )
+      assert(provider.received.every(({ committed }) => committed))
+    }
+  } finally {
+    if (provider) {
+      await releasePreset(provider)
+    }
+  }
+}
+if (chromium !== '--stdio-only' && (!probe || browserSidebarProbe)) {
   for (const browserProbe of [
     { submitBrowserTurn: true },
+    { submitBrowserTurn: 'turn-state' },
+    { submitBrowserTurn: 'turn-interrupt' },
+    { submitBrowserTurn: 'turn-interrupt-lost' },
+    ...threadApprovalScenarios.map(({ submitBrowserTurn }) => ({
+      submitBrowserTurn,
+    })),
     { browserTurnCard: 'receipt' },
     { browserTurnCard: 'drop-receipt' },
+    { browserTurnCard: 'dismiss-receipt' },
     { browserTurnCard: 'approve' },
     { browserTurnCard: 'drop-approval-receipt' },
     { browserTurnCard: 'reject' },
     { browserTurnCard: 'drop-rejection-receipt' },
     { browserTurnCard: 'snapshot-limit' },
     { browserTurnCard: 'approval-without-decision' },
+    { browserTurnCard: 'approve', sidebarAction: 'approval' },
+    { browserTurnCard: 'reject', sidebarAction: 'approval' },
+    { browserTurnCard: 'drop-approval-receipt', sidebarAction: 'approval' },
+    { browserTurnCard: 'drop-rejection-receipt', sidebarAction: 'approval' },
+    { browserTurnCard: 'approval-without-decision', sidebarAction: 'approval' },
+    { browserTurnCard: 'receipt', sidebarAction: 'submit' },
+    { browserTurnCard: 'drop-request', sidebarAction: 'submit' },
+    { browserTurnCard: 'drop-receipt', sidebarAction: 'submit' },
+    { browserTurnCard: 'dismiss-receipt', sidebarAction: 'submit' },
+    { browserTurnCard: 'approve', sidebarAction: 'submit' },
+    { browserTurnCard: 'reject', sidebarAction: 'submit' },
+    { browserTurnCard: 'receipt', sidebarAction: 'cancel' },
+    { browserTurnCard: 'drop-request', sidebarAction: 'cancel' },
+    { browserTurnCard: 'drop-receipt', sidebarAction: 'cancel' },
   ] as const) {
-    const environment = { ...defaultHostEnvironment }
+    if (
+      historyWatchProbe
+        ? !('submitBrowserTurn' in browserProbe) ||
+          !matchesThreadProbe(browserProbe.submitBrowserTurn)
+        : browserSidebarProbe && !('browserTurnCard' in browserProbe)
+    )
+      continue
+    const action = 'sidebarAction' in browserProbe && browserProbe.sidebarAction
+    const mode =
+      'browserTurnCard' in browserProbe && browserProbe.browserTurnCard
+    const verifyExpert =
+      (action === 'submit' && (mode === 'approve' || mode === 'reject')) ||
+      (action === 'cancel' && mode === 'receipt')
+    if (expertDirectoryProbe) {
+      if (!verifyExpert) continue
+    } else if (
+      browserSidebarProbe &&
+      (browserSubmitProbe !== (action === 'submit') ||
+        browserCancelProbe !== (action === 'cancel'))
+    )
+      continue
+    // 专项与默认全量覆盖目录共存，原提交与取消探针保留未配置专家的路径。
+    await using successor =
+      verifyExpert && (!probe || expertDirectoryProbe) && mode === 'approve'
+        ? await startNativeExpertFixture(selected.principal)
+        : undefined
+    successor?.update('successor')
+    await using expert =
+      verifyExpert && (!probe || expertDirectoryProbe)
+        ? await startNativeExpertFixture(
+            selected.principal,
+            mode === 'approve' ? 'both' : 'preset',
+            successor,
+          )
+        : undefined
+    const environment = { ...defaultHostEnvironment, ...expert?.environment }
+    const releaseDiscovery = expert?.holdDiscovery()
+    const exerciseRefresh = !!expert && mode === 'approve'
+    const proposal =
+      'submitBrowserTurn' in browserProbe ||
+      (action === 'submit' && browserProbe.browserTurnCard === 'reject')
+        ? Promise.withResolvers<void>()
+        : undefined
     let provider:
       | Awaited<ReturnType<typeof startBrowserPresetProvider>>
       | undefined
@@ -886,29 +1524,458 @@ if (chromium !== '--stdio-only' && !probe) {
         extensionId,
         async (path) => {
           // 每个入口使用独立 Profile、Provider 和 SQLite。
-          provider = await startBrowserPresetProvider(path)
+          provider = await startBrowserPresetProvider(path, proposal?.promise)
           Object.assign(environment, provider.environment)
           return seedThreads(path)
         },
         undefined,
-        { environment, grantFromExtension: true, ...browserProbe },
+        {
+          environment,
+          grantFromExtension: true,
+          ...browserProbe,
+          discoveryProbe: releaseDiscovery && {
+            releaseStartup: releaseDiscovery,
+            ...(exerciseRefresh && expert && { catalog: expert }),
+          },
+          releaseProposal: proposal?.resolve,
+        },
       )
       assert(provider)
-      const mode =
-        'browserTurnCard' in browserProbe && browserProbe.browserTurnCard
-      const expectedRequests =
-        mode === 'approve' ||
-        mode === 'drop-approval-receipt' ||
-        mode === 'snapshot-limit'
-          ? 4
-          : mode === 'reject' || mode === 'drop-rejection-receipt'
-            ? 2
-            : 1
+      const approvalScenario = threadApprovalScenario(
+        'submitBrowserTurn' in browserProbe
+          ? browserProbe.submitBrowserTurn
+          : undefined,
+      )
+      const expectedRequests = approvalScenario
+        ? approvalScenario.requests
+        : action === 'cancel'
+          ? 1
+          : mode === 'drop-request'
+            ? 0
+            : (mode === 'drop-receipt' &&
+                  'sidebarAction' in browserProbe &&
+                  browserProbe.sidebarAction === 'submit') ||
+                mode === 'approve' ||
+                mode === 'drop-approval-receipt' ||
+                mode === 'snapshot-limit'
+              ? 4
+              : mode === 'reject' || mode === 'drop-rejection-receipt'
+                ? 2
+                : 1
       assert.equal(provider.received.length, expectedRequests)
       assert(provider.received.every(({ committed }) => committed))
+      if (expert) {
+        const expectedCards = exerciseRefresh ? 13 : 1
+        successor?.assertDiscoveredOnce()
+        assert.equal(expert.calls(), expectedCards)
+        assert.equal(expert.authenticated(), expectedCards)
+        assert.equal(expert.nonDiscovery(), 0)
+        assert.deepEqual(
+          provider.received.map(({ tools }) => tools),
+          mode === 'approve'
+            ? [
+                ['delegate_agent'],
+                ['snapshot'],
+                ['snapshot'],
+                ['delegate_agent'],
+              ]
+            : Array.from({ length: expectedRequests }, () => [
+                'delegate_agent',
+              ]),
+        )
+        for (const hidden of [
+          expert.key,
+          expert.cardUrl,
+          expertId,
+          'Expert first',
+          'Expert second',
+          'registered-expert',
+          'Read reports',
+          'private-card-metadata',
+        ])
+          assert(!JSON.stringify(provider.received).includes(hidden))
+        console.log(
+          `Signed expert isolation PASS (${action} ${mode}): original model tools and zero expert dispatch`,
+        )
+      }
     } finally {
-      provider?.server.stop(true)
+      releaseDiscovery?.()
+      proposal?.resolve()
+      await releasePreset(provider)
     }
+  }
+}
+if (chromium !== '--stdio-only' && (!probe || agentExecutionProbe)) {
+  await verifyProductChromium(
+    chromium,
+    host,
+    extensionId,
+    async (path) => {
+      const threads = await seedThreads(path)
+      const history = await seedAgentExecutions(path, 'cordis')
+      history.check()
+      return {
+        ...threads,
+        agentThreadId: history.threadId,
+        surface: verifySignedAgentExecution(history),
+      }
+    },
+    undefined,
+    { environment: defaultHostEnvironment },
+  )
+}
+for (const guard of [false, true]) {
+  if (chromium === '--stdio-only' || (probe && probe !== '--browser-plugin'))
+    continue
+  const environment = { ...defaultHostEnvironment }
+  let provider:
+    | Awaited<ReturnType<typeof startBrowserPresetProvider>>
+    | undefined
+  try {
+    await verifyProductChromium(
+      chromium,
+      host,
+      extensionId,
+      async (path) => {
+        const threads = await seedThreads(path)
+        const policy = await seedNativePlugins(path, selected.principal, {
+          outline: {
+            enabled: true,
+            discover: true,
+            execute: true,
+            readResult: true,
+            manage: true,
+          },
+        })
+        provider = await startBrowserPresetProvider(path)
+        Object.assign(environment, provider.environment, policy.environment)
+        return {
+          ...threads,
+          outline: guard ? ('guard' as const) : policy.revoke,
+        }
+      },
+      undefined,
+      { environment, grantFromExtension: true },
+    )
+    assert(provider)
+    assert.deepEqual(
+      provider.received.map((v) => v.tools),
+      guard
+        ? Array.from({ length: 4 }, () => ['delegate_agent'])
+        : [
+            ['delegate_agent'],
+            ['page_outline'],
+            ['page_outline'],
+            ['delegate_agent'],
+          ],
+    )
+    assert(provider.received.every((v) => v.committed))
+  } finally {
+    if (provider) {
+      await releasePreset(provider)
+    }
+  }
+}
+if (chromium !== '--stdio-only' && (!probe || probe === '--plugins')) {
+  const environment = { ...defaultHostEnvironment }
+  await verifyProductChromium(
+    chromium,
+    host,
+    extensionId,
+    async (path) => {
+      const threads = await seedThreads(path)
+      const skills = await seedNativeSkills(path, selected.principal)
+      Object.assign(environment, skills.environment, {
+        HARNESS_NATIVE_PLUGINS_CONFIG: `${path}.absent-plugin-manifest.json`,
+      })
+      return {
+        ...threads,
+        pluginScenario: 'plugins-denied' as const,
+        surface: signedPluginDenied,
+      }
+    },
+    undefined,
+    { environment },
+  )
+}
+for (const lifecycle of [false, true]) {
+  if (
+    chromium === '--stdio-only' ||
+    (probe && probe !== (lifecycle ? '--plugin-lifecycle' : '--plugins'))
+  )
+    continue
+  const environment = { ...defaultHostEnvironment }
+  let provider:
+    | Awaited<ReturnType<typeof startBrowserPresetProvider>>
+    | undefined
+  try {
+    await verifyProductChromium(
+      chromium,
+      host,
+      extensionId,
+      async (path) => {
+        const threads = await seedThreads(path)
+        const plugins = await seedNativePlugins(path, selected.principal, {
+          outline: lifecycle
+            ? { manage: true, discover: true }
+            : { enabled: true },
+        })
+        Object.assign(environment, plugins.environment)
+        if (lifecycle) {
+          provider = await startBrowserPresetProvider(path)
+          Object.assign(environment, provider.environment)
+        }
+        return {
+          ...threads,
+          pluginScenario: lifecycle
+            ? ('plugin-lifecycle' as const)
+            : ('plugins' as const),
+          surface: (lifecycle ? signedPluginLifecycle : signedPlugins)(
+            plugins.revoke,
+          ),
+        }
+      },
+      undefined,
+      { environment },
+    )
+  } finally {
+    if (provider) {
+      await releasePreset(provider)
+      assert.equal(provider.received.length, 0)
+    }
+  }
+}
+for (const combined of [false, true]) {
+  if (
+    chromium === '--stdio-only' ||
+    (probe && !(combined ? serviceProbe : mcpProbe))
+  )
+    continue
+  const environment = { ...defaultHostEnvironment }
+  let fixture: NativeMcpFixture | undefined
+  try {
+    await verifyProductChromium(
+      chromium,
+      host,
+      extensionId,
+      async (path) => {
+        const threads = await seedThreads(path)
+        const mcp = await seedNativeMcp(path, selected.principal)
+        fixture = mcp
+        Object.assign(environment, mcp.environment)
+        if (!combined) return { ...threads, surface: verifySignedMcp(mcp) }
+        const skills = await seedNativeSkills(path, selected.principal)
+        Object.assign(environment, skills.environment)
+        return { ...threads, surface: verifySignedServices(mcp, skills.revoke) }
+      },
+      undefined,
+      { environment },
+    )
+  } finally {
+    if (fixture) {
+      await fixture.remote.stop()
+      await verifyLoopbackRelease(fixture.remote.endpoint)
+      console.log('Released signed MCP test listener')
+    }
+  }
+}
+for (const kind of ['diagnostics', 'artifact-download'] as const) {
+  if (chromium === '--stdio-only' || (probe && probe !== `--${kind}`)) continue
+  const environment = { ...defaultHostEnvironment }
+  let provider: Awaited<ReturnType<typeof startChatProvider>> | undefined
+  try {
+    await verifyProductChromium(
+      chromium,
+      host,
+      extensionId,
+      async (path) => {
+        const threads = await seedThreads(path)
+        provider = await startChatProvider(path, selected.principal)
+        const auth = await seedDiagnostics(path, selected.principal)
+        Object.assign(environment, provider.environment, auth.environment)
+        return {
+          ...threads,
+          inspection: kind,
+          surface: signedDiagnostics(kind, auth.revoke),
+        }
+      },
+      undefined,
+      { environment },
+    )
+    assert(provider)
+    assert.equal(provider.rejected, 0)
+    assert.equal(provider.received.length, 1)
+    assert(provider.received.every((call) => !call.tools?.length))
+  } finally {
+    if (provider) {
+      await provider.stop()
+      await verifyLoopbackRelease(provider.config.model.provider.baseURL)
+      console.log('Released signed inspection test listener', kind)
+    }
+  }
+}
+
+if (chromium !== '--stdio-only' && (!probe || jobsProbe)) {
+  const environment = { ...defaultHostEnvironment }
+  let fixture: Awaited<ReturnType<typeof seedNativeJobs>> | undefined
+  try {
+    await verifyProductChromium(
+      chromium,
+      host,
+      extensionId,
+      async (path) => {
+        const threads = await seedThreads(path)
+        fixture = await seedNativeJobs(path, selected.principal)
+        const inspection = await seedDiagnostics(path, selected.principal)
+        Object.assign(environment, fixture.environment, inspection.environment)
+        return { ...threads, surface: signedJobs(fixture) }
+      },
+      undefined,
+      { environment },
+    )
+  } finally {
+    if (fixture) {
+      await fixture.model.stop()
+      await verifyLoopbackRelease(fixture.model.config.model.provider.baseURL)
+      console.log('Released signed Jobs test listener')
+    }
+  }
+}
+if (chromium !== '--stdio-only' && (!probe || workflowProbe)) {
+  const environment = { ...defaultHostEnvironment }
+  let fixture: Awaited<ReturnType<typeof seedNativeWorkflow>> | undefined
+  try {
+    await verifyProductChromium(
+      chromium,
+      host,
+      extensionId,
+      async (path) => {
+        const threads = await seedThreads(path)
+        fixture = await seedNativeWorkflow(path, selected.principal)
+        const inspection = await seedDiagnostics(path, selected.principal)
+        Object.assign(environment, fixture.environment, inspection.environment)
+        return { ...threads, workflow: true, surface: signedWorkflow(fixture) }
+      },
+      undefined,
+      { environment },
+    )
+  } finally {
+    if (fixture) {
+      await fixture.model.stop()
+      await verifyLoopbackRelease(fixture.model.config.model.provider.baseURL)
+      console.log('Released signed Workflow test listener')
+    }
+  }
+}
+if (chromium !== '--stdio-only' && (!probe || skillsProbe)) {
+  const environment = { ...defaultHostEnvironment }
+  await verifyProductChromium(
+    chromium,
+    host,
+    extensionId,
+    async (path) => {
+      const threads = await seedThreads(path)
+      const fixture = await seedNativeSkills(path, selected.principal)
+      Object.assign(environment, fixture.environment)
+      return { ...threads, surface: 'skills' as const }
+    },
+    undefined,
+    { environment },
+  )
+}
+if (chromium !== '--stdio-only' && (!probe || presetProbe)) {
+  const environment = { ...defaultHostEnvironment }
+  const providers: Awaited<ReturnType<typeof startChatProvider>>[] = []
+  try {
+    await verifyProductChromium(
+      chromium,
+      host,
+      extensionId,
+      async (path) => {
+        const threads = await seedThreads(path)
+        for (const alternate of [false, true]) {
+          const service = await startChatProvider(
+            path,
+            selected.principal,
+            alternate,
+          )
+          providers.push(service)
+          Object.assign(environment, service.environment)
+        }
+        return { ...threads, surface: 'presets' as const }
+      },
+      undefined,
+      { environment },
+    )
+    assert.equal(providers.length, 2)
+    for (const item of providers) {
+      assert.equal(item.rejected, 0)
+      assert.equal(item.received.length, 1)
+      assert(!item.received[0]?.tools?.length)
+    }
+    assert.deepEqual(
+      providers[1]?.received[0]?.messages
+        .filter((m) => m.role === 'user')
+        .map((m) => m.content),
+      ['使用主路由', '只在本轮切换路由'],
+    )
+  } finally {
+    await Promise.all(providers.map((service) => service.stop()))
+    for (const service of providers)
+      await verifyLoopbackRelease(service.config.model.provider.baseURL)
+    console.log('Released signed preset test listeners', providers.length)
+  }
+}
+if (chromium !== '--stdio-only' && (!probe || threadChatProbe)) {
+  const environment = { ...defaultHostEnvironment }
+  let provider: Awaited<ReturnType<typeof startChatProvider>> | undefined
+  try {
+    await verifyProductChromium(
+      chromium,
+      host,
+      extensionId,
+      async (path) => {
+        const threads = await seedThreads(path)
+        provider = await startChatProvider(path, selected.principal)
+        Object.assign(environment, provider.environment)
+        return { ...threads, surface: 'chat' as const }
+      },
+      undefined,
+      { environment },
+    )
+    assert(provider)
+    assert.equal(provider.rejected, 0)
+    assert.equal(provider.received.length, 3)
+    assert(provider.received.every((call) => !call.tools?.length))
+    assert.deepEqual(
+      provider.received[2]?.messages
+        .filter((m) => m.role === 'user')
+        .map((m) => m.content),
+      ['  !echo @active\n原生第一条 🔔  ', '第二页继续', '明确重新输入后发送'],
+    )
+  } finally {
+    if (provider) {
+      await provider.stop()
+      await verifyLoopbackRelease(provider.config.model.provider.baseURL)
+      console.log('Released signed native chat test listener')
+    }
+  }
+}
+if (chromium !== '--stdio-only' && (!probe || threadListProbe)) {
+  for (const mode of probe
+    ? [directoryWatchProbe ? 'watch' : threadHistoryProbe ? 'history' : 'list']
+    : ['list', 'history', 'watch']) {
+    await verifyProductChromium(
+      chromium,
+      host,
+      extensionId,
+      async (path) => ({
+        ...(await seedThreads(path, true, mode === 'history')),
+        directoryWatch: mode === 'watch',
+      }),
+      undefined,
+      { environment: defaultHostEnvironment },
+    )
   }
 }
 // 无界面模式只在临时目录编译使用真实装配的测试入口。
@@ -935,13 +2002,33 @@ if (modes) {
         mode,
       )
   })
-} else if (chromium !== '--stdio-only' && !startupProfileProbe) {
+} else if (
+  chromium !== '--stdio-only' &&
+  !startupProfileProbe &&
+  !threadListProbe &&
+  !threadChatProbe &&
+  !agentExecutionProbe &&
+  !pluginProbe &&
+  !mcpProbe &&
+  !serviceProbe &&
+  !jobsProbe &&
+  !inspectionProbe &&
+  !workflowProbe &&
+  !skillsProbe &&
+  !presetProbe &&
+  !expertTurnProbe &&
+  !browserSidebarProbe
+) {
   await verifyProductChromium(
     chromium,
     host,
     extensionId,
     seedThreads,
-    probe === '--workspace' ? 'picker' : undefined,
+    probe === '--workspace-sidebar-picker'
+      ? 'sidebar-picker'
+      : probe === '--workspace'
+        ? 'picker'
+        : undefined,
     { environment: defaultHostEnvironment },
   )
 }

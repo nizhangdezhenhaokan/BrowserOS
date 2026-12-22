@@ -17,6 +17,12 @@ Turn 接纳在 SQLite JSON 中保存 Server/连接/目录版本和注册引用�
 - DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a`。保留 `publicToolName()` 的实现、`StreamableHTTPClientTransport` 构造和以原始工具名提交无缓存请求的形状。候选目录借鉴 `syncTools()` 的先收集阶段，替换其中先撤旧注册再发布的步骤。连接代次与失效通知参考 `connection.ts`，由本仓库的注册表、派发证明、凭据及 I/O owner 承担执行和收尾。文件哈希及用例映射登记在上游清单，保留 MIT 许可证。 [上游清单](../../../vendor/deepseek-harness/UPSTREAM.json) · [许可证](LICENSE.deepseek)
 - Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6`。按 `pagination.rs` 的页数、条目数、游标和总时限边界约束分页。参考 `tool_list_changes.rs` 的同步失效与 `tool_catalog.rs` 的调用前过滤。其调用准备可从当前目录重取 Schema，本模块只使用已接纳的原引用。Rust/Tokio 仅作行为参考。 [分页](../../../../../../codex/codex-rs/codex-mcp/src/pagination.rs#L27) · [变更通知](../../../../../../codex/codex-rs/rmcp-client/src/tool_list_changes.rs#L57) · [调用准备](../../../../../../codex/codex-rs/codex-mcp/src/connection_manager/tool_catalog.rs#L567)
 
+## 出站 MCP 目录和显式发现
+
+原生设置目录只读 Boot 出站 owner 的公开投影。发现按原服务及批次显式建立候选，调用 `initialize` 和分页 `tools/list`。成功后才原子替换，失败时保留仍有效的旧注册。`notifications/tools/list_changed`、会话失效或观察流关闭会撤下相应连接代。签名目录没有 `tools/call` 入口。
+
 ## 验证与变更
+
+- 2026-12-21 PR-16 第四十八片 新增目录消费路径和 HTTPS 失效覆盖。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-mcp-inventory)
 
 - 2026-11-30 接入出站 Streamable HTTP、版本绑定和统一派发。测试覆盖无效分页、非法 Schema、旧连接失效、撤权及断流、请求与账本一致、真实响应读取器收尾。独立 Windows Host 在关闭时核对通知流退出、会话终止和 SQLite owner 交接。 [连接用例](tests/connector.test.ts) · [SQLite 双装配](../storage/tests/integration/mcp-client-sqlite.test.ts) · [独立 Host](../storage/tests/acceptance/verify-host.ts)

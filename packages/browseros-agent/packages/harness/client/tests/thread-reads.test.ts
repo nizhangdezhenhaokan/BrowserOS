@@ -319,3 +319,56 @@ test.each(['调用方', '连接'] as const)(
     expect(replacement.seen).toEqual([])
   },
 )
+
+test('历史单页只请求指定页，保持原游标和固定快照；完整窗口仍从首页开始', async () => {
+  const first = {
+    ...scope,
+    throughSeq: 4,
+    items: [item(2)],
+    nextCursor: 'next',
+  }
+  const last = { ...scope, throughSeq: 4, items: [item(4)], nextCursor: null }
+  const { attachment, seen } = fixture((request) => {
+    if (request.method !== 'history/read') throw new Error('只允许历史读取')
+    return { result: request.params.cursor ? last : first }
+  })
+  const reads = createThreadReads(() => attachment)
+  const params = { threadId, limit: 1, throughSeq: 4 }
+  expect(await reads.readHistoryPage(params)).toEqual(first)
+  expect(seen).toHaveLength(1)
+  const next = { ...params, cursor: 'next' }
+  expect(await reads.readHistoryPage(next)).toEqual(last)
+  expect(seen.map((request) => request.params)).toEqual([params, next])
+  expect(await reads.readHistory(params)).toEqual({
+    ...last,
+    items: [...first.items, ...last.items],
+  })
+  expect(seen).toHaveLength(4)
+})
+
+test('单页拒绝换目标、水位漂移、超页和游标停滞，卸载仅结束读取', async () => {
+  const page = { ...scope, throughSeq: 4, items: [item(2)], nextCursor: 'next' }
+  const params = { threadId, limit: 1, throughSeq: 4, cursor: 'here' }
+  for (const result of [
+    { ...page, profileId: 'foreign', items: [], nextCursor: null },
+    { ...page, threadId: 'other', items: [], nextCursor: null },
+    { ...page, throughSeq: 5 },
+    { ...page, nextCursor: 'here' },
+    { ...page, items: [item(2), item(3)] },
+  ]) {
+    const { attachment, seen } = fixture(() => ({ result }))
+    await expect(
+      createThreadReads(() => attachment).readHistoryPage(params),
+    ).rejects.toThrow()
+    expect(seen).toHaveLength(1)
+  }
+  const { attachment, connection, seen } = fixture(() => undefined)
+  const stop = new AbortController()
+  const pending = createThreadReads(() => attachment).readHistoryPage(params, {
+    signal: stop.signal,
+  })
+  stop.abort()
+  await expect(pending).rejects.toThrow()
+  expect(connection.signal.aborted).toBe(false)
+  expect(seen).toHaveLength(1)
+})

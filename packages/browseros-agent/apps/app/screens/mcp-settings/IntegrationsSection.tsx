@@ -1,6 +1,6 @@
 import type { A2AExpert } from '@browseros/shared/schemas/a2a-agent'
 import { Bot } from 'lucide-react'
-import { useReducer, useRef, useState } from 'react'
+import { type ReactNode, useReducer, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -14,8 +14,60 @@ import { useA2AExperts } from '@/modules/agents/a2a-agents.hooks'
 import { A2AExpertDialog } from './A2AExpertDialog'
 import { ExpertAgentRow } from './ExpertAgentRow'
 import { type ExpertAction, expertAgentReducer } from './expert-agent-state'
+import { HarnessExpertRegistrationDialog } from './HarnessExpertRegistrationDialog'
 
-export function IntegrationsSection() {
+function ExpertHeading({
+  description,
+  children,
+}: {
+  description: string
+  children: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="space-y-1">
+        <h2
+          id="expert-agents-heading"
+          className="font-semibold text-lg leading-tight"
+        >
+          专业智能体
+        </h2>
+        <p className="text-muted-foreground text-sm">{description}</p>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        {children}
+        <Button disabled title="智能体中心暂未开放">
+          智能体中心
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+export function IntegrationsSection({
+  legacyReady = false,
+  resolvingEndpoint = false,
+}: {
+  legacyReady?: boolean
+  resolvingEndpoint?: boolean
+}) {
+  // 同一版 Chromium 在旧服务模式也暴露取票 API。Native 启动与失败时均不发布旧端口。
+  // 只在入口处按已确认的端口分流，签名失败绝不切回 HTTP。
+  if (
+    legacyReady ||
+    typeof globalThis.chrome?.browserOS?.getHarnessConnection !== 'function'
+  )
+    return <LegacyIntegrationsSection />
+  return (
+    <section className="space-y-4" aria-labelledby="expert-agents-heading">
+      <ExpertHeading description="注册当前配置已授权的 A2A 专家。注册后，可在侧栏的专家目录查看和管理。">
+        <HarnessExpertRegistrationDialog disabled={resolvingEndpoint} />
+      </ExpertHeading>
+    </section>
+  )
+}
+
+function LegacyIntegrationsSection() {
   const registry = useA2AExperts()
   const [editor, setEditor] = useState<{ expert: A2AExpert | null } | null>(
     null,
@@ -61,30 +113,14 @@ export function IntegrationsSection() {
 
   return (
     <section className="space-y-4" aria-labelledby="expert-agents-heading">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
-          <h2
-            id="expert-agents-heading"
-            className="font-semibold text-lg leading-tight"
-          >
-            专业智能体
-          </h2>
-          <p className="text-muted-foreground text-sm">
-            通过 A2A 协议接入专业智能体，协同完成专业任务
-          </p>
-        </div>
-        <div className="flex shrink-0 gap-2">
-          <Button
-            disabled={!registry.ready}
-            onClick={() => setEditor({ expert: null })}
-          >
-            注册
-          </Button>
-          <Button disabled title="智能体中心暂未开放">
-            智能体中心
-          </Button>
-        </div>
-      </div>
+      <ExpertHeading description="通过 A2A 协议接入专业智能体，协同完成专业任务">
+        <Button
+          disabled={!registry.ready}
+          onClick={() => setEditor({ expert: null })}
+        >
+          注册
+        </Button>
+      </ExpertHeading>
       {(registry.agents.length > 0 ||
         (registry.ready && !registry.loading && !registry.error)) && (
         <section

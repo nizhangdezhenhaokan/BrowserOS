@@ -77,7 +77,7 @@ function modelFeedback(
 }
 
 /** 以真实工具封装计量，裁剪时保留子身份、终态与明确的省略标记。 */
-function boundedOutput(
+export function boundedDelegateAgentOutput(
   result: ChildResult,
   limits: ToolInvocationIntent['limits'],
 ): ToolOutput | null {
@@ -245,7 +245,7 @@ export function createDelegateAgentTool(
           },
         })
       const { status, error } = result
-      const output = boundedOutput(result, intent.limits)
+      const output = boundedDelegateAgentOutput(result, intent.limits)
       if (!output && status === 'completed')
         throw toolBoundaryRejection(intent, {
           status: 'failed',

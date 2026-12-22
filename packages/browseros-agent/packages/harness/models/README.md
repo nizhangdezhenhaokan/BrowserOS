@@ -44,7 +44,13 @@ bun --no-env-file ./packages/harness/storage/tests/acceptance/deepseek-provider-
 
 2026-11-29 在 Windows x64 / Bun 1.4.2 用官方端点的 `deepseek-flash` 通过上述两种源码装配。每种装配各收到两个模型响应，执行一次只读计数工具并回传反馈，SQLite 保存文本增量与完成终态。两次运行均退出 0。
 
+## 普通原生对话的模型与预设
+
+`ModelCatalog.list` 的结果在产品 Boot 层按当前对话用途进一步过滤，`select` 最后精确授权。两种可选部署分别绑定实际凭据和计量模板，不能用 Browser 或专家路由替代。
+
 ## 变更记录
+
+- 2026-12-21 PR-16 第四十六片 补充混合用途筛选及路由验收。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-chat-presets)
 
 - 2026-12-07 启动配置与 DeepSeek 模型服务共用端点和凭据格式校验，独立 Windows Host 可启用已有的固定文本计量。 [来源台账](../../../vendor/deepseek-harness/UPSTREAM.json)
 

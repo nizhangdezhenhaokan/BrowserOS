@@ -9,6 +9,24 @@ import {
   PaginationLimitSchema,
 } from './common'
 
+/** 专家管理使用根线程以独立结算工具任务，不属于用户的顶层会话。 */
+export const EXPERT_TASK_READ_AGENT = 'native-expert-task-read'
+export const EXPERT_TASK_CONTROL_AGENT = 'native-expert-task-control'
+
+/** 后台专用根由 Jobs 与 Workflow 分别授权。通用历史不能绕过任务授权。 */
+export const BACKGROUND_AGENT = 'native-background-text'
+export const WORKFLOW_TOOL_AGENT = 'native-workflow-text-statistics'
+
+export function isDirectoryThread(thread: Thread) {
+  return (
+    thread.origin.type === 'root' &&
+    thread.agentDefinitionId !== EXPERT_TASK_READ_AGENT &&
+    thread.agentDefinitionId !== EXPERT_TASK_CONTROL_AGENT &&
+    thread.agentDefinitionId !== BACKGROUND_AGENT &&
+    thread.agentDefinitionId !== WORKFLOW_TOOL_AGENT
+  )
+}
+
 /** 创建持久线程的方法名。 */
 export const THREAD_CREATE_METHOD = 'thread/create' as const
 
@@ -217,6 +235,45 @@ export const ThreadListParamsSchema = JsonValueSchema.pipe(
     archived: z.boolean().exactOptional(),
     /** 省略或 false 时排除内部委派线程；true 仍需服务端授权。 */
     includeInternal: z.boolean().exactOptional(),
+  }),
+)
+
+/** 目录范围由签名连接和 Host 决定，不允许传入身份、检索词、游标或内部线程开关。 */
+export const THREAD_LIST_WATCH_METHOD = 'thread/list/watch' as const
+export const THREAD_LIST_CHANGED = 'thread/list/changed' as const
+
+export const ThreadListWatchParamsSchema = JsonValueSchema.pipe(
+  z.strictObject({}),
+)
+export type ThreadListWatchParams = z.infer<typeof ThreadListWatchParamsSchema>
+export const ThreadListWatchRequestSchema = JsonValueSchema.pipe(
+  z.strictObject({
+    jsonrpc: z.literal(JSON_RPC_VERSION),
+    id: JsonRpcIdSchema,
+    method: z.literal(THREAD_LIST_WATCH_METHOD),
+    params: ThreadListWatchParamsSchema,
+  }),
+)
+const watching = z.strictObject({ status: z.literal('watching') })
+export type ThreadListWatchResult = z.infer<typeof watching>
+export const ThreadListWatchSuccessResponseSchema = JsonValueSchema.pipe(
+  z.strictObject({
+    jsonrpc: z.literal(JSON_RPC_VERSION),
+    id: JsonRpcIdSchema,
+    result: watching,
+  }),
+)
+
+/** 只提示重新核对目录或撤下视图，行、顺序及活动状态由 list 和 read 返回。 */
+const directoryChange = z.strictObject({
+  status: z.enum(['changed', 'unavailable']),
+})
+export type ThreadListChanged = z.infer<typeof directoryChange>
+export const ThreadListChangedNotificationSchema = JsonValueSchema.pipe(
+  z.strictObject({
+    jsonrpc: z.literal(JSON_RPC_VERSION),
+    method: z.literal(THREAD_LIST_CHANGED),
+    params: directoryChange,
   }),
 )
 

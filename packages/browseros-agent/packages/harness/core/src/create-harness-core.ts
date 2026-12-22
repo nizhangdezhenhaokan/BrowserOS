@@ -95,6 +95,8 @@ export type HarnessCoreFacade = CoreRuntimeFacade
 export interface HarnessCoreOwner extends CoreOwner {
   readonly agentJobs: TurnControllerOwner['agentJobs']
   readonly toolTasks: TurnControllerOwner['toolTasks']
+  readonly startChatTurn: TurnControllerOwner['startChatTurn']
+  readonly startExpertTurn: TurnControllerOwner['startExpertTurn']
   readonly startBrowserTurn: TurnControllerOwner['startBrowserTurn']
   /** 工具和 Host 的内部委派命令，普通 RuntimeFacade 不暴露。 */
   readonly admitLocalDelegation: TurnControllerOwner['admitLocalDelegation']
@@ -446,6 +448,26 @@ export function createHarnessCore(input: HarnessCoreDependencies): HarnessCore {
     }
     const lifecycle = Object.freeze<HarnessCoreOwner>({
       ...owner,
+      startChatTurn: (principal, params, isCurrent) =>
+        gate === 'running'
+          ? turns.owner.startChatTurn(principal, params, isCurrent)
+          : Promise.resolve({
+              ok: false,
+              error: {
+                message: 'Core 文本对话入口尚未开放',
+                data: { code: 'HOST_UNAVAILABLE', retryable: true },
+              },
+            }),
+      startExpertTurn: (principal, params, isCurrent) =>
+        gate === 'running'
+          ? turns.owner.startExpertTurn(principal, params, isCurrent)
+          : Promise.resolve({
+              ok: false,
+              error: {
+                message: 'Core 专家任务入口尚未开放',
+                data: { code: 'HOST_UNAVAILABLE', retryable: true },
+              },
+            }),
       startBrowserTurn: (principal, params, selection) =>
         gate === 'running'
           ? turns.owner.startBrowserTurn(principal, params, selection)

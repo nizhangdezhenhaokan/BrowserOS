@@ -11,7 +11,7 @@
 | 1 | `src/transports/websocket.ts` | 管理单条 socket 的打开、消息、异常与关闭。上行发送一条 JSON 文本，下行设置 `binaryType = 'arraybuffer'`，每条连接独立限制重组字节数、解码完整消息。断开即丢弃残片。 | 直接调用本项目 `createWebSocketMessageDecoder`。DeepSeek 的浏览器传输将请求发往 HTTP，两个只读 WS 流只接受文本。Codex 的远端传输使用 Rust/Tungstenite。两者均需替换传输主体。 |
 | 2 | `src/rpc/requests.ts` | 为当前连接分配 RPC ID，登记原方法和等待者，再发送。按 ID 路由乱序响应，用原方法校验结果，保留错误的 `code/message/data`。发送失败、取消本地等待或连接关闭时清理等待表和监听器。 | 提取 DeepSeek `JsonRpcLineTransport.request`、`handleIncomingResponse`、`failPending` 的等待表与清理片段。写入、ID 来源、无参字段省略、严格解析和按方法验型接本项目协议。 |
 | 3 | `src/client.ts` | 公开连接、类型化业务请求、重连和关闭入口。每代连接完成 `initialize`，校验协议和事件版本、保存 Host 返回的身份与能力，发出无参数的 `initialized` 后才开放业务调用。第三批在此协调重订阅。 | 直接调用本项目 WebSocket 传输、RPC 请求分派和初始化 Schema。Codex 的双阶段握手与 DeepSeek 的连接代际检查作为行为对照。 |
-| 4 | `src/services/thread-reads.ts` | 读取 Thread、Turn 快照，核对响应目标。提供两个固定窗口读取入口，分别消费公共 Item 历史和持久事件。列表、创建、启动、中断、审批等单次调用沿用类型化请求。 | 直接使用本项目 Thread、Turn、history、event-stream 的参数、结果和 Schema。跨页范围与完成条件按本项目协议新增。Codex Item 列表及 DeepSeek Session 历史的分页语义见下文。 |
+| 4 | `src/services/thread-reads.ts` | 读取 Thread、Turn 快照，核对响应目标。支持按需读取一页公共 Item，也可完整读取历史窗口或事件窗口。列表、创建、启动、中断、审批等单次调用沿用类型化请求。 | 直接使用本项目 Thread、Turn、history、event-stream 的参数、结果和 Schema。跨页范围与完成条件按本项目协议新增。Codex Item 列表及 DeepSeek Session 历史的分页语义见下文。 |
 | 5 | `src/subscriptions/event-cursor.ts` | 为事件分页回放和实时通知共用一个事实应用入口。在已认证的 Profile/Thread 内串行应用，识别相同事实、身份冲突和断点。等待消费者成功应用后记录游标，失败保留上一个成功位置。 | 本项目提供 `HarnessLifecycleEvent`。DeepSeek 的 Session 用 seq 去除重叠，投影按 key 保留较大 seq 的值。两者都缺少这里要求的事实身份、内容核对和应用确认。此段新增。 |
 | 6 | `src/subscriptions/thread-subscriptions.ts` | 区分要继续观察的 Thread 和当前连接绑定。处理订阅成功、替换、精确退订、有界队列和恢复。新连接握手后，从该身份最后已应用的位置取得新绑定。 | 直接使用本项目 subscribe、unsubscribe、thread/event 的 Schema。订阅 ID 由服务端签发，回补边界由持久日志给出。两套上游的订阅和恢复状态机均不能整文件接入。 |
 
@@ -47,6 +47,14 @@
 
 就绪 Client 提供 `readThread({ threadId })` 和 `readTurn({ threadId, turnId })`。前者核对已认证 Profile 和 Thread。后者按协议回显核对 Thread 和 Turn。
 
+[根会话状态读取](../../../apps/app/lib/browseros/harness-thread-turn.ts)借用目录或历史观察的已认证 Client，调用 `request('thread/turn/read', { threadId, turnId, throughSeq }, { signal })`。请求携带定位时的水位，响应携带当前持久水位。用 `matchesThreadTurn` 复核原引用。这个读操作不修改历史页、事件应用位置或订阅名额，连接失效后由原观察者负责换票。
+
+[签名目录](../../../apps/app/lib/browseros/harness-thread-list-watch.ts)用 `request('thread/list/watch', {})` 挂接提示，回执后在同一连接调用 `request('thread/list', …)` 和 `readThread` 确认可见目录与原选择。`thread/list/changed` 只失效本代的分页窗口，不推进任何事件游标。[共享连接](../../../apps/app/lib/browseros/harness-thread-watch-connection.ts)按 `connectionSignal` 和面板生命周期隔离新旧回复、通知与换票，目录重连从首页开始。仅原身份和快照一致的历史正文可续原水位游标。
+
+[签名历史面板](../../../apps/app/lib/browseros/harness-thread-history-watch.ts)复用本 Client 的 `request('history/watch', {threadId, throughSeq})`、`onNotification`、`connectionSignal`、`readThread` 和 `readHistoryPage`。`history/changed` 不提供事件或重放游标，不调用 `subscribeThread`。各次握手独立，先核对原身份，再在同一连接上观察、确认和分页。保持 `readHistory` 的完整窗口语义。
+
+`readHistoryPage({ threadId, limit?, throughSeq?, cursor? }, { signal })` 通过[共享历史校验](src/services/thread-reads.ts)只发一次 `history/read`。签名扩展先核对原 `ThreadSnapshot`，每页显式给出同一个 `throughSeq`。协议检查 Item 归属、次序和边界，Client 核对当前连接的 Profile、原 Thread、指定水位、页大小和游标进展。跨页顺序、重复 Item、旧请求隔离及翻页由[读取方](../client-ui/src/store/thread-history.ts)负责。单页不会安装完整视图或推进订阅。
+
 `readHistory({ threadId, limit?, throughSeq? })` 从窗口第一页开始，沿不透明 `nextCursor` 读取全部公共 Item。`readEvents({ threadId, afterSeq, limit?, throughSeq? })` 沿数字 `nextAfterSeq` 读取持久事实，并在最终结果保留原始 `afterSeq`。未指定 `throughSeq` 时取首个响应的边界。后续请求显式传回该边界，检查响应的 Profile、Thread、上界、页大小及跨页身份。历史额外核对创建顺序和游标循环。事件额外核对回显的分页起点，窗口内允许协议定义的稀疏序号。
 
 两种窗口读完末页后一次性返回可安装的数据和 `throughSeq`。每次读取绑定开始时的已认证连接，可通过第二个参数 `{ signal }` 取消。连接关闭、取消或任一页失败时直接拒绝，服务端的 `CURSOR_EXPIRED` 等结构化错误原样传递。调用方完成视图安装后才可把该边界作为已应用游标。 [读取实现](src/services/thread-reads.ts) · [历史协议](../protocol/src/app/history.ts) · [事件协议](../protocol/src/app/event-stream.ts)
@@ -58,6 +66,10 @@
 `appliedSeq` 在消费者应用成功后推进。回放失败时保留最后成功的位置，完整回放后才确认窗口的 `throughSeq`。回放重叠的完整窗口时，仍按事实身份和内容核对已覆盖区间里的事件，之后从当前游标接续新事实，允许跨过已确认的空区间。实时新事件要求投递的 `afterSeq` 等于当前游标，允许协议定义的稀疏序号。消费回调负责其视图更新的原子性。游标只保留成功事实的身份和 Web Crypto SHA-256 内容摘要。对象键顺序不影响摘要，数组元素顺序仍参与比较。每个游标同时处理一次应用，订阅层负责限制排队并核对当前连接和订阅 ID。 [游标测试](tests/event-cursor.test.ts)
 
 ## Thread 订阅
+
+原生会话 Shell 在已有 Client 上以 `{ releasable: true }` 借用授予观察。收起时等待精确的 `workspace/read/grant/unwatch`，不关闭所借连接。旧 Host 无法提供可释放的授予监听时不交付原生历史预览。
+
+历史中的专家任务在当前连接上请求 `expert/turn/watch`。仅在原三元组与返回目标一致时，用 `expert/turn/read` 和已授权的 `expert/task/read` 核对本地快照。`expert/turn/changed` 必须匹配当前 `watchId`，失效立即清空，收起按原实例 `expert/turn/unwatch`。未支持时不回放远端命令。
 
 签名扩展启用授予监听后可通过 `onNotification` 接收 `workspace/read/grant/changed`。公共 Client 按方法将 `thread/event` 交给 Thread 游标，将授予提示交给通知观察者。 [通知分派](src/client.ts)
 
@@ -111,6 +123,14 @@
 
 ## 变更记录
 
+- 2026-12-21 PR-16 第四十一片 按原接纳定位历史专家任务，分别核验首次回执、最近的有效查询和取消结算，复用受信任的本地结果视图。验证静态与 Cordis、签名双面板、两个 Renderer、撤权与断线重挂。历史操作没有新增外发。
+- 2026-12-21 PR-16 第四十片 在原生目录或历史执行行核对工作区原读取，受控预览和显式停止均借用本页连接。静态和 Cordis 验证历史与授予观察共存、原授予撤销和替换、跨连接退订隔离。Windows 双签名页验证原结算、空文件、取消防重和丢包恢复。
+- 2026-12-20 PR-16 第三十四片沿用 Client 请求和中止机制，无新增连接 API。[原引用、拒绝和连接回收](../../../apps/app/lib/browseros/harness-thread-list.test.ts)已覆盖。
+- 2026-12-20 PR-16 第三十三片记录目录和正文复用 Client 的请求与通知能力，无新增 Client API。[代次、只读和容量检查](../../../apps/app/lib/browseros/harness-thread-list.test.ts)
+
+- 2026-12-20 PR-16 第三十二片记录通用 Client 接入签名历史观察的调用边界，无新增 Client API。[换票和恢复](../../../apps/app/lib/browseros/harness-thread-list.test.ts)
+
+- 2026-12-20 PR-16 第三十一片增加按需单页读取，与完整窗口共用同一连接及范围校验。[单页、完整窗口与取消](tests/thread-reads.test.ts)
 - 2026-12-06 新增授予通知分流测试，核对同一连接收到空提示后可继续查询授权。 [Client 测试](tests/client.test.ts)
 
 - 2026-12-05 接入异步 WebSocket 工厂和 Host 身份校验。扩展在每次显式连接与重连前取新票。

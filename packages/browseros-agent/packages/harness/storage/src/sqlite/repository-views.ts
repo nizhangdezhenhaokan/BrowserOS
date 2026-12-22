@@ -4,6 +4,7 @@ import type { WorkflowRequest } from '@browseros/harness-protocol/domain/workflo
 import type { SqliteStorageOptions } from '../api'
 import { createSqliteEventReader, createSqliteEventStore } from './event-store'
 import {
+  createBackgroundCursor,
   createSqliteHistoryCursor,
   createSqliteThreadListCursor,
 } from './pagination-cursor'
@@ -24,10 +25,25 @@ import {
   createSqliteContextCompactionReader,
   createSqliteContextCompactionRepository,
 } from './repositories/context-compaction-repository'
+import { createContextProjection } from './repositories/context-evidence'
 import {
   createSqliteDelegationReader,
   createSqliteDelegationRepository,
 } from './repositories/delegation-repository'
+import {
+  createSqliteExpertConfigChangeReader,
+  createSqliteExpertConfigChangeWriter,
+} from './repositories/expert-config-change-repository'
+import {
+  createSqliteExpertRegistrationReader,
+  createSqliteExpertRegistrationWriter,
+  createSqliteExpertUnregistrationReader,
+  createSqliteExpertUnregistrationWriter,
+} from './repositories/expert-registration-repository'
+import {
+  createSqliteExpertSettingsReader,
+  createSqliteExpertSettingsWriter,
+} from './repositories/expert-settings-repository'
 import {
   createSqliteExpertTaskReader,
   createSqliteExpertTaskRepository,
@@ -53,6 +69,10 @@ import {
   createSqlitePlanReader,
   createSqlitePlanWriter,
 } from './repositories/plan-repository'
+import {
+  pluginSettingsReader,
+  pluginSettingsWriter,
+} from './repositories/plugin-settings-repository'
 import {
   createSqliteQuestionReader,
   createSqliteQuestionWriter,
@@ -96,6 +116,7 @@ export function createSqliteRepositoryViews(
 ): Views {
   const { maxPageSize } = limits
   const eventOptions = { now, nextEventId, limits }
+  const backgroundCursor = createBackgroundCursor(cursorClock)
   const threadOptions = {
     maxPageSize,
     listCursor: createSqliteThreadListCursor(cursorClock),
@@ -110,8 +131,20 @@ export function createSqliteRepositoryViews(
       questions: createSqliteQuestionReader(db, scope, context),
       plans: createSqlitePlanReader(db, scope, context),
       goals: createSqliteGoalReader(db, scope, context),
-      jobs: createSqliteJobReader(db, scope, context, maxPageSize),
-      workflows: createSqliteWorkflowReader(db, scope, context),
+      jobs: createSqliteJobReader(
+        db,
+        scope,
+        context,
+        maxPageSize,
+        backgroundCursor,
+      ),
+      workflows: createSqliteWorkflowReader(
+        db,
+        scope,
+        context,
+        backgroundCursor,
+        maxPageSize,
+      ),
       projectorVersion: projector.version,
       events: createSqliteEventReader(db, scope, context, maxPageSize),
       threads: createSqliteThreadReader(db, scope, context, threadOptions),
@@ -123,6 +156,37 @@ export function createSqliteRepositoryViews(
       admissions: createSqliteAdmissionReader(db, scope, context),
       delegations: createSqliteDelegationReader(db, scope, context),
       expertTasks: createSqliteExpertTaskReader(db, scope, context),
+      ...(scope.threadAccess.type === 'expert-registration' && {
+        expertRegistrations: createSqliteExpertRegistrationReader(
+          db,
+          scope,
+          context,
+        ),
+      }),
+      ...(scope.threadAccess.type === 'expert-config-change' && {
+        expertConfigChanges: createSqliteExpertConfigChangeReader(
+          db,
+          scope,
+          context,
+        ),
+      }),
+      ...(scope.threadAccess.type === 'expert-unregistration' && {
+        expertUnregistrations: createSqliteExpertUnregistrationReader(
+          db,
+          scope,
+          context,
+        ),
+      }),
+      ...(scope.threadAccess.type === 'plugin-settings' && {
+        pluginSettings: pluginSettingsReader(db, scope, context),
+      }),
+      ...(scope.threadAccess.type === 'expert-settings' && {
+        expertSettings: createSqliteExpertSettingsReader(db, scope, context),
+      }),
+      ...((scope.threadAccess.type === 'profile' ||
+        scope.threadAccess.type === 'threads') && {
+        inspection: createContextProjection(db, scope, context),
+      }),
       modelAttempts: createSqliteModelAttemptReader(db, scope, context),
       contextCompactions: createSqliteContextCompactionReader(
         db,
@@ -135,6 +199,11 @@ export function createSqliteRepositoryViews(
       checkpoints: createSqliteCheckpointReader(db, scope, context),
     }),
     createWriteView: (db, scope, context) => {
+      const backgroundChanges: (
+        | { threadId: string; jobId: string }
+        | { threadId: string; workflowRunId: string }
+      )[] = []
+      const claimedTools = new Set<string>()
       const newJobs = new Map<string, AgentJobRequest>()
       const newWorkflows = new Map<string, WorkflowRequest>()
       const workflowBindings = new Map<string, WorkflowRequest>()
@@ -152,7 +221,13 @@ export function createSqliteRepositoryViews(
         writeContext,
         eventOptions,
       )
-      const jobs = createSqliteJobReader(db, scope, writeContext, maxPageSize)
+      const jobs = createSqliteJobReader(
+        db,
+        scope,
+        writeContext,
+        maxPageSize,
+        backgroundCursor,
+      )
       const goals = createSqliteGoalWriter(
         db,
         scope,
@@ -174,8 +249,10 @@ export function createSqliteRepositoryViews(
         (runId, request) =>
           workflowBindings.set(runId, structuredClone(request)),
         goals.advanceFromJob,
+        (target) => backgroundChanges.push(target),
       )
       return {
+        backgroundChanges,
         transaction: {
           readTurnProjection: (threadId, turnId) =>
             context.run(() => {
@@ -211,7 +288,13 @@ export function createSqliteRepositoryViews(
             eventOptions,
             (runId) => newWorkflows.has(runId),
           ),
-          workflows: createSqliteWorkflowReader(db, scope, writeContext),
+          workflows: createSqliteWorkflowReader(
+            db,
+            scope,
+            writeContext,
+            backgroundCursor,
+            maxPageSize,
+          ),
           writeWorkflows: createSqliteWorkflowWriter(
             db,
             scope,
@@ -222,6 +305,7 @@ export function createSqliteRepositoryViews(
             (runId, request) =>
               newWorkflows.set(runId, structuredClone(request)),
             syncWorkflowJob,
+            (target) => backgroundChanges.push(target),
           ),
           writeJobs,
           events,
@@ -252,6 +336,58 @@ export function createSqliteRepositoryViews(
           ),
           delegations: createSqliteDelegationReader(db, scope, writeContext),
           expertTasks: createSqliteExpertTaskReader(db, scope, writeContext),
+          ...(scope.threadAccess.type === 'expert-registration' && {
+            expertRegistrations: createSqliteExpertRegistrationReader(
+              db,
+              scope,
+              writeContext,
+            ),
+            writeExpertRegistrations: createSqliteExpertRegistrationWriter(
+              db,
+              scope,
+              writeContext,
+            ),
+          }),
+          ...(scope.threadAccess.type === 'expert-config-change' && {
+            expertConfigChanges: createSqliteExpertConfigChangeReader(
+              db,
+              scope,
+              writeContext,
+            ),
+            writeExpertConfigChanges: createSqliteExpertConfigChangeWriter(
+              db,
+              scope,
+              writeContext,
+            ),
+          }),
+          ...(scope.threadAccess.type === 'expert-unregistration' && {
+            expertUnregistrations: createSqliteExpertUnregistrationReader(
+              db,
+              scope,
+              writeContext,
+            ),
+            writeExpertUnregistrations: createSqliteExpertUnregistrationWriter(
+              db,
+              scope,
+              writeContext,
+            ),
+          }),
+          ...(scope.threadAccess.type === 'plugin-settings' && {
+            pluginSettings: pluginSettingsReader(db, scope, writeContext),
+            writePluginSettings: pluginSettingsWriter(db, scope, writeContext),
+          }),
+          ...(scope.threadAccess.type === 'expert-settings' && {
+            expertSettings: createSqliteExpertSettingsReader(
+              db,
+              scope,
+              writeContext,
+            ),
+            writeExpertSettings: createSqliteExpertSettingsWriter(
+              db,
+              scope,
+              writeContext,
+            ),
+          }),
           writeExpertTasks: createSqliteExpertTaskRepository(
             db,
             scope,
@@ -278,6 +414,7 @@ export function createSqliteRepositoryViews(
             db,
             scope,
             writeContext,
+            (threadId) => claimedTools.add(threadId),
           ),
           toolApprovals: createSqliteApprovalRepository(
             db,
@@ -292,11 +429,30 @@ export function createSqliteRepositoryViews(
             projector.version,
           ),
         },
-        validateCommit: () => {
+        validateCommit: (observing) => {
           for (const [runId, request] of workflowBindings)
             if (!isDeepStrictEqual(newWorkflows.get(runId), request))
               throw new Error('父 Job 必须绑定同事务接纳的原 Agent Workflow')
-          return validator.validateCommit(appendedEvents())
+          const committed = validator.validateCommit(appendedEvents())
+          if (observing) {
+            // 无父 Job 的工具派发、认领和结算也属于原运行。只在有观察者时反查持久边。
+            const ids = new Set([
+              ...committed.map((e) => e.threadId),
+              ...claimedTools,
+              ...backgroundChanges.map((v) => v.threadId),
+            ])
+            if (ids.size) {
+              const { profileId, subjectId } = scope.scope.principal
+              const linked = db
+                .query<{ threadId: string; workflowRunId: string }, string[]>(`
+              SELECT DISTINCT thread_id AS threadId,run_id AS workflowRunId FROM harness_workflow_nodes
+              WHERE profile_id=? AND subject_id=? AND coalesce(job_thread_id,tool_thread_id) IN (SELECT value FROM json_each(?))
+             `)
+                .all(profileId, subjectId, JSON.stringify([...ids]))
+              backgroundChanges.push(...linked)
+            }
+          }
+          return committed
         },
       }
     },

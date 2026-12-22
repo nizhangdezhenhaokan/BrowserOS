@@ -2,6 +2,10 @@ import { isDeepStrictEqual } from 'node:util'
 import { contextDigest } from '@browseros/harness-context/data'
 import type { AdmissionPlanResolver } from '@browseros/harness-core/access/admission-resolver'
 import type { NativeLoopDriverDependencies } from '@browseros/harness-core/drivers/native-loop-driver'
+import {
+  EXPERT_TURN_AGENT,
+  expertTextDigest,
+} from '@browseros/harness-core/runtime/expert-turn'
 import type { ScopeRegistry } from '@browseros/harness-core/scopes/scope-registry'
 import {
   activeToolDispatch,
@@ -29,6 +33,7 @@ import {
 } from '@browseros/harness-experts/a2a-client/task'
 import {
   EXPERT_RESOURCE_NAMESPACE,
+  type ExpertAccess,
   type ExpertCatalog,
   expertReference,
 } from '@browseros/harness-experts/registry/catalog'
@@ -38,6 +43,8 @@ import {
   EXPERT_TASK_TOOLS,
   taskArguments,
 } from '@browseros/harness-experts/tools/expert-tasks'
+import type { ExpertTurnSelection } from '@browseros/harness-protocol/app/expert-turn'
+import { createExpertTaskReader, readerRevision } from './expert-task-reader'
 
 export type BindExpertTaskSetup = (
   base: NativeLoopDriverDependencies['resolveTurnSetup'],
@@ -129,7 +136,13 @@ export function bindExpertTasks(
     persistence,
     client,
     now,
+    singleSendOnly = false,
+    signedRead = false,
+    signedCancel,
   }: {
+    readonly singleSendOnly?: boolean
+    readonly signedRead?: boolean
+    readonly signedCancel?: ExpertAccess['authorization'] | undefined
     readonly persistence: HarnessPersistence
     readonly client: ExpertTaskClientOptions
     readonly now: () => number
@@ -138,8 +151,46 @@ export function bindExpertTasks(
   const lifetime = new AbortController()
   const pending = new Set<Promise<ToolOutput>>()
   const managing = new Set<string>()
+  const links = new Set<(binding: RemoteTaskBinding) => void>()
   const ownerId = crypto.randomUUID()
-  const actions = ['send', 'read', 'cancel'] as const
+  function canManage(
+    access: ExpertAccess,
+    binding: RemoteTaskBinding,
+    action: 'read' | 'cancel',
+  ) {
+    return (
+      (action === 'read' ? signedRead : !!signedCancel) &&
+      !lifetime.signal.aborted &&
+      access.principal.profileId === binding.profileId &&
+      access.principal.subjectId === binding.subjectId &&
+      binding.observation?.type === 'task' &&
+      binding.revision === readerRevision(binding) &&
+      isDeepStrictEqual(
+        catalog.resolveTask(access, binding.route),
+        binding.route,
+      ) &&
+      client.isAllowed(access, binding.route, action) === true
+    )
+  }
+  const reader =
+    singleSendOnly && (signedRead || signedCancel)
+      ? createExpertTaskReader(persistence, canManage, signedCancel)
+      : undefined
+  const actions: ExpertTaskAction[] = ['send']
+  if (!singleSendOnly || signedRead) actions.push('read')
+  if (!singleSendOnly || signedCancel) actions.push('cancel')
+
+  function canSend(
+    access: Parameters<ExpertCatalog['resolveTask']>[0],
+    reference: ExpertTurnSelection,
+  ) {
+    const route = catalog.resolveTask(access, reference)
+    return (
+      !lifetime.signal.aborted &&
+      !!route &&
+      client.isAllowed(access, route, 'send') === true
+    )
+  }
 
   function resolveAction(
     action: ExpertTaskAction,
@@ -153,14 +204,35 @@ export function bindExpertTasks(
       context.hostEpoch !== catalog.hostEpoch
     )
       return
+    if (reader && target.action !== 'send') {
+      const task = context.resources.references.find(
+        (ref) =>
+          ref.namespace === EXPERT_TASK_NAMESPACE &&
+          ref.resourceId === target.taskId,
+      )
+      return task && context.authorization.readOnly === (action === 'read')
+        ? { effects: EXPERT_TASK_TOOLS[action].effects, resources: [task] }
+        : undefined
+    }
+    // 登记和执行边界都比较原文，模型提议不得替换内容或目标。
+    if (
+      singleSendOnly &&
+      (target.action !== 'send' ||
+        context.authorization.readOnly ||
+        !context.resources.references.some(
+          (ref) =>
+            ref.namespace === EXPERT_TASK_NAMESPACE &&
+            ref.resourceId === expertTextDigest(target.text),
+        ))
+    )
+      return
     const resource = context.resources.references.find(
       ({ namespace, resourceId }) => {
         if (target.action !== 'send') return namespace === EXPERT_TASK_NAMESPACE
         if (namespace !== EXPERT_RESOURCE_NAMESPACE) return false
         const reference = expertReference(resourceId)
         if (!reference || reference.expertId !== target.expertId) return false
-        const route = catalog.resolveTask(context, reference)
-        return !!route && client.isAllowed(context, route, 'send') === true
+        return canSend(context, reference)
       },
     )
     return resource
@@ -185,7 +257,7 @@ export function bindExpertTasks(
       !args ||
       !reference ||
       !manager ||
-      origin.source !== 'model' ||
+      origin.source !== (reader && action !== 'send' ? 'tool-task' : 'model') ||
       intent.resources.length !== 1 ||
       !isDeepStrictEqual(
         resolveAction(action, intent.arguments, context)?.resources,
@@ -267,6 +339,18 @@ export function bindExpertTasks(
     signal: AbortSignal,
   ) {
     const { origin, context, manager } = captured
+    if (reader) {
+      const binding = await reader.resolve(
+        context,
+        origin.turn.threadId,
+        taskId,
+        action,
+        signal,
+      )
+      if (binding?.observation?.type !== 'task')
+        throw new Error('原任务管理授权已失效')
+      return { binding, request: { action, task: binding.observation } }
+    }
     const binding = await persistence.read(
       persistenceScope(context, 'read'),
       async ({ expertTasks }) =>
@@ -284,6 +368,62 @@ export function bindExpertTasks(
     return { binding, request: { action, task } }
   }
 
+  async function revalidateDispatch(
+    captured: ReturnType<typeof captureIntent>,
+    binding: RemoteTaskBinding,
+    signal: AbortSignal,
+  ) {
+    const { args, context, origin, proof } = captured
+    // 网络授权、取凭据可能跨越撤权或换版。进入 fetch 前重读私有绑定和派发许可。
+    if (reader && args.action !== 'send') {
+      const current = await reader.resolve(
+        context,
+        origin.turn.threadId,
+        binding.taskId,
+        args.action,
+        signal,
+      )
+      if (!isDeepStrictEqual(binding, current)) return false
+    }
+    return proof.revalidate()
+  }
+
+  async function finishExchange(
+    { args: { action }, context, scope }: ReturnType<typeof captureIntent>,
+    binding: RemoteTaskBinding,
+    result: Awaited<ReturnType<typeof exchangeExpertTask>>,
+    limits: ToolInvocationIntent['limits'],
+  ) {
+    // 签名管理操作只写各自的工具结算，不能覆盖首次发送证据。
+    if (reader && action !== 'send') {
+      if (
+        !result.canDeliver() ||
+        result.observation.type !== 'task' ||
+        !canManage(context, binding, action)
+      )
+        throw new Error('远端管理结果授权已失效')
+      return taskOutput(action, binding.taskId, result, limits)
+    }
+    const observed = { ...binding, observation: result.observation }
+    const revision = reader ? readerRevision(observed) : crypto.randomUUID()
+    const updated = { ...observed, revision }
+    // 已收到的 Task 标识需要留下，即使并行发生本地 interrupt。
+    if (
+      !(await commitTask(
+        persistence,
+        scope,
+        updated,
+        (repository) =>
+          repository.observe(binding, result.observation, revision),
+        AbortSignal.timeout(3000),
+      ))
+    )
+      throw new Error('远端任务回执提交未确认')
+
+    if (!result.canDeliver()) throw new Error('远端任务结果授权已失效')
+    return taskOutput(action, binding.taskId, result, limits)
+  }
+
   async function execute(
     action: ExpertTaskAction,
     intent: ToolInvocationIntent,
@@ -294,7 +434,7 @@ export function bindExpertTasks(
     let managementKey: string | undefined
     try {
       const captured = captureIntent(action, intent, signal)
-      const { args, context, proof, current, scope } = captured
+      const { args, context, proof, current } = captured
       if (args.action !== 'send') {
         const key = JSON.stringify([
           context.principal.profileId,
@@ -316,7 +456,7 @@ export function bindExpertTasks(
         route,
         request,
         signal,
-        revalidate: proof.revalidate,
+        revalidate: () => revalidateDispatch(captured, binding, signal),
         isCurrent: () =>
           current() &&
           (args.action !== 'send' ||
@@ -326,23 +466,7 @@ export function bindExpertTasks(
           proof.markEntered()
         },
       })
-      const revision = crypto.randomUUID()
-      const updated = { ...binding, revision, observation: result.observation }
-      // 已收到的 Task 标识需要留下，即使并行发生本地 interrupt。
-      if (
-        !(await commitTask(
-          persistence,
-          scope,
-          updated,
-          (repository) =>
-            repository.observe(binding, result.observation, revision),
-          AbortSignal.timeout(3000),
-        ))
-      )
-        throw new Error('远端任务回执提交未确认')
-
-      if (!result.canDeliver()) throw new Error('远端任务结果授权已失效')
-      return taskOutput(action, binding.taskId, result, intent.limits)
+      return await finishExchange(captured, binding, result, intent.limits)
     } catch {
       if (dispatched) {
         if (action === 'read' && !signal.aborted)
@@ -402,7 +526,7 @@ export function bindExpertTasks(
         schemaVersion: 1,
         effects: spec.effects,
         requiredCapabilities: [],
-        timeoutMs: 10_000,
+        timeoutMs: singleSendOnly && action !== 'read' ? 90_000 : 10_000,
         concurrencyKey: null,
         idempotency: 'none',
       },
@@ -442,13 +566,94 @@ export function bindExpertTasks(
       isDeepStrictEqual(registration.descriptor.reference, reference),
     )
 
+  const readTool = entries.find((entry) => entry.action === 'read')
+    ?.registration.descriptor.reference
+  const cancelTool = entries.find((entry) => entry.action === 'cancel')
+    ?.registration.descriptor.reference
   return {
-    bindAdmission(resolve: AdmissionPlanResolver): AdmissionPlanResolver {
+    singleSendOnly,
+    canSend,
+    /** 在原执行和管理线程首次建立持久关联时补查。标识不越过 Boot。 */
+    watchBinding(
+      profileId: string,
+      target: { threadId: string; turnId: string },
+      wake: () => void,
+    ) {
+      const release = catalog.watchPublication(profileId, wake)
+      const notify = (binding: RemoteTaskBinding) => {
+        if (
+          binding.profileId === profileId &&
+          binding.threadId === target.threadId &&
+          binding.turnId === target.turnId
+        )
+          wake()
+      }
+      links.add(notify)
+      return () => {
+        links.delete(notify)
+        release()
+      }
+    },
+    reader: reader && {
+      canManage,
+      admit: reader.admit,
+      agent: reader.agent,
+      readTool,
+      cancelTool,
+      signedCancel,
+      async link(
+        scope: Extract<PersistenceScope, { access: 'write' }>,
+        binding: RemoteTaskBinding,
+        readerThreadId: string,
+        signal: AbortSignal,
+        action: 'read' | 'cancel',
+      ) {
+        const linked = { ...binding, readerThreadId }
+        const revision = readerRevision(linked)
+        const updated = { ...linked, revision }
+        if (
+          canManage(scope, binding, action) &&
+          (await commitTask(
+            persistence,
+            scope,
+            updated,
+            (repository) =>
+              repository.linkReader(
+                binding,
+                readerThreadId,
+                revision,
+                reader.agent,
+              ),
+            signal,
+          ))
+        ) {
+          for (const notify of [...links]) notify(updated)
+          return updated
+        }
+        return undefined
+      },
+    },
+    matchesBinding: (
+      access: Parameters<ExpertCatalog['resolveTask']>[0],
+      route: RemoteTaskBinding['route'],
+    ) =>
+      isDeepStrictEqual(catalog.resolveTask(access, route), route) &&
+      canSend(access, route),
+    matches: (reference: ToolInvocationIntent['descriptor']['reference']) =>
+      !!matches(reference),
+    matchesSend: (reference: ToolInvocationIntent['descriptor']['reference']) =>
+      matches(reference)?.action === 'send',
+    bindAdmission(base: AdmissionPlanResolver): AdmissionPlanResolver {
+      const resolve = reader?.bind(base) ?? base
       return async (request, signal) => {
         const result = await resolve(request, signal)
         if (
           !result.ok ||
-          result.value.configuration.driver.kind !== 'native-loop'
+          result.value.configuration.driver.kind !== 'native-loop' ||
+          (singleSendOnly &&
+            (!request.expert ||
+              result.value.configuration.agent.agentDefinitionId !==
+                EXPERT_TURN_AGENT))
         )
           return result
         signal.throwIfAborted()
@@ -465,10 +670,13 @@ export function bindExpertTasks(
                 ),
                 {
                   namespace: EXPERT_TASK_NAMESPACE,
-                  resourceId: contextDigest([
-                    request.execution.threadId,
-                    result.value.configuration.agent.agentDefinitionId,
-                  ]),
+                  resourceId:
+                    singleSendOnly && request.expert
+                      ? request.expert.textDigest
+                      : contextDigest([
+                          request.execution.threadId,
+                          result.value.configuration.agent.agentDefinitionId,
+                        ]),
                 },
               ],
             },
@@ -487,15 +695,13 @@ export function bindExpertTasks(
       )
         return setup
       const selected = entries.filter(({ action }) => {
+        // 管理工具只能经签名 ToolTask 入口抵达，始终从模型定义和 references 中排除。
+        if (singleSendOnly && action !== 'send') return false
         if (request.context.authorization.readOnly && action !== 'read')
           return false
         return action === 'send'
           ? request.configuration.driver.experts?.entries.some((reference) => {
-              const route = catalog.resolveTask(request.context, reference)
-              return (
-                !!route &&
-                client.isAllowed(request.context, route, 'send') === true
-              )
+              return canSend(request.context, reference)
             })
           : request.context.resources.references.some(
               ({ namespace }) => namespace === EXPERT_TASK_NAMESPACE,
@@ -532,7 +738,10 @@ export function bindExpertTasks(
     }) satisfies BindExpertTaskSetup,
     resolveScope: ((context, origin, reference) =>
       !lifetime.signal.aborted &&
-      origin.source === 'model' &&
+      origin.source ===
+        (reader && matches(reference)?.action !== 'send'
+          ? 'tool-task'
+          : 'model') &&
       context.hostEpoch === catalog.hostEpoch &&
       context.resources.references.some(
         ({ namespace }) => namespace === EXPERT_TASK_NAMESPACE,

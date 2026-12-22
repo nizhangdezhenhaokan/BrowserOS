@@ -2,7 +2,10 @@ import type {
   ApprovalRespondParams,
   ApprovalTarget,
 } from '@browseros/harness-protocol/app/approval'
-import type { BrowserTurnStartParams } from '@browseros/harness-protocol/app/browser-turn'
+import type {
+  BrowserTurnAdmissionParams,
+  BrowserTurnStartParams,
+} from '@browseros/harness-protocol/app/browser-turn'
 import type { TurnReadParams } from '@browseros/harness-protocol/app/turn'
 import { parseJsonRpcMessage } from '@browseros/harness-protocol/rpc/schema'
 import { createWebSocketMessageDecoder } from '@browseros/harness-protocol/rpc/websocket-framing'
@@ -11,6 +14,7 @@ import { HarnessBrowserTurnCard } from './HarnessBrowserTurnCard'
 
 const grants: { tabId: number; grantId?: string }[] = []
 const starts: BrowserTurnStartParams[] = []
+const admissionReads: BrowserTurnAdmissionParams[] = []
 const receipts: unknown[] = []
 const approvalReads: TurnReadParams[] = []
 const approvalReadResults: unknown[] = []
@@ -24,6 +28,7 @@ const summaryResults: unknown[] = []
 let holdNextGrant = false
 let heldGrant: (() => void) | undefined
 let dropNextReceipt = false
+let dropNextApprovalReceipt = false
 let dropNextApprovalSend = false
 
 // 验收包装仍同步进入原生授予 API，记录 Chromium 实际收到的所选 Tab。
@@ -84,6 +89,10 @@ globalThis.WebSocket = class extends WebSocket {
       ) {
         this.approvalId = undefined
         approvalReceipts.push(parsed.data.result)
+        if (dropNextApprovalReceipt) {
+          dropNextApprovalReceipt = false
+          dropNextReceipt = true
+        }
       } else if (
         this.approvalReceiptReadId !== undefined &&
         parsed.data.id === this.approvalReceiptReadId
@@ -112,6 +121,8 @@ globalThis.WebSocket = class extends WebSocket {
     if (typeof data === 'string' && this.url.endsWith('/harness/ws')) {
       const frame = JSON.parse(data)
       if (frame.method === 'browser/turn/thread/create') createdThreads++
+      if (frame.method === 'browser/turn/admission')
+        admissionReads.push(frame.params)
       if (frame.method === 'browser/turn/approval/read') {
         this.approvalReadId = frame.id
         approvalReads.push(frame.params)
@@ -174,6 +185,9 @@ Object.assign(globalThis, {
     dropNextReceipt() {
       dropNextReceipt = true
     },
+    dropNextApprovalReceipt() {
+      dropNextApprovalReceipt = true
+    },
     dropNextApprovalSend() {
       dropNextApprovalSend = true
     },
@@ -181,6 +195,7 @@ Object.assign(globalThis, {
       return {
         grants,
         starts,
+        admissionReads,
         receipts,
         createdThreads,
         approvalReads,

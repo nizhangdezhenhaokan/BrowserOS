@@ -13,6 +13,7 @@ import { NewTabChat } from '@/screens/newtab/index/NewTabChat'
 import { NewTabLayout } from '@/screens/newtab/layout/NewTabLayout'
 import { Personalize } from '@/screens/newtab/personalize/Personalize'
 import { OnboardingAiPage } from '@/screens/onboarding-ai/OnboardingAiPage'
+import { NativeTasksPage } from '@/screens/scheduled-tasks/NativeTasksPage'
 import { ScheduledTasksPage } from '@/screens/scheduled-tasks/ScheduledTasksPage'
 import { SkillRecorderPage } from '@/screens/skill-recorder/SkillRecorderPage'
 
@@ -49,6 +50,7 @@ export const App: FC = () => {
           </Route>
 
           <Route path="connect-apps" element={<ConnectMCP />} />
+          <Route path="scheduled/native" element={<NativeTasksPage />} />
           <Route path="scheduled" element={<ScheduledTasksPage />} />
           <Route path="skill-recorder" element={<SkillRecorderPage />} />
         </Route>

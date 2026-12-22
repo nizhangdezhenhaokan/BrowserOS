@@ -24,6 +24,8 @@ import type {
 import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import { bindAuthorizedThreadRead, staleThread } from './authorized-thread-read'
 import type { bindBrowser } from './browser'
+import { frozenRead, matchesReadResources } from './browser-read'
+import { isBrowserRoot, isOriginalAdmission } from './browser-turn-admission'
 import type { bindDelegateAgent } from './delegate-agent'
 
 type InternalCaller = Extract<CallerContext, { type: 'internal' }>
@@ -34,34 +36,26 @@ type GuardedApproval = {
   readonly canDeliver: () => boolean
 }
 
-function isOriginalAdmission(
-  admission: PersistedTurnAdmission | null,
-  caller: InternalCaller,
-  turn: TurnSnapshot['turn'],
-): admission is PersistedTurnAdmission {
-  return (
-    !!admission?.browserGrantFingerprint &&
-    admission.request.clientRequestId === turn.clientRequestId &&
-    admission.receipt.threadId === turn.threadId &&
-    admission.receipt.turnId === turn.turnId &&
-    admission.receipt.acceptedSeq === turn.acceptedSeq &&
-    admission.context.hostEpoch === caller.hostEpoch &&
-    isDeepStrictEqual(admission.context.principal, caller.principal) &&
-    admission.context.lineage.type === 'root' &&
-    admission.configuration.agent.agentDefinitionId === 'orchestrator' &&
-    admission.configuration.driver.kind === 'native-loop'
-  )
-}
-
 export function originalBrowserIntent(
   invocation: ToolInvocationSnapshot | null,
   approval: PersistedToolApproval,
   admission: PersistedTurnAdmission,
-  delegate: Delegate,
+  delegate: Pick<Delegate, 'reference' | 'matches'>,
 ) {
   if (!invocation?.intent) return
   const { origin, intent } = invocation
   const { request } = approval
+  const read = frozenRead(admission.configuration)
+  if (
+    read &&
+    (!intent.resources[0] ||
+      !matchesReadResources(
+        read,
+        intent.context.resources.references,
+        intent.resources[0],
+      ))
+  )
+    return
   if (
     origin.source === 'model' &&
     origin.lineage.type === 'root' &&
@@ -84,6 +78,7 @@ export function originalBrowserIntent(
     intent.arguments.agentId === 'browser'
   )
     return intent
+  return undefined
 }
 
 /** 只显示与快照水位一致且仍未结清的原审批投影。 */
@@ -113,16 +108,9 @@ export async function readOriginalBrowserTurn(
   thread: ThreadSnapshot | null,
   caller: InternalCaller,
   { threadId, turnId }: TurnReadParams,
+  allowCompletedRead = false,
 ) {
-  if (
-    thread?.thread.threadId !== threadId ||
-    thread.thread.profileId !== caller.principal.profileId ||
-    thread.thread.archived ||
-    thread.thread.origin.type !== 'root' ||
-    thread.thread.agentDefinitionId !== 'orchestrator' ||
-    thread.thread.driver !== 'native-loop'
-  )
-    return
+  if (!isBrowserRoot(thread, caller, threadId)) return
   const snapshot = await view.turns.read(threadId, turnId)
   if (
     snapshot?.turn.threadId !== threadId ||
@@ -134,8 +122,9 @@ export async function readOriginalBrowserTurn(
     threadId,
     snapshot.turn.clientRequestId,
   )
-  if (isOriginalAdmission(admission, caller, snapshot.turn))
+  if (isOriginalAdmission(admission, caller, snapshot.turn, allowCompletedRead))
     return { snapshot, admission, active: thread.activeTurnId === turnId }
+  return undefined
 }
 
 function snapshotOnly(snapshot: TurnSnapshot): RuntimeResult<GuardedApproval> {

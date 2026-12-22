@@ -331,6 +331,8 @@ for (const composition of ['static', 'cordis'] as const) {
         expect(summary).not.toContain(oldBody)
         expect(summary).not.toContain(f.root.replaceAll('\\', '\\\\'))
         await f.replace(true)
+        // 设置页看到的当前版本不能替换模型 Turn 固定的技能授权。
+        expect(admitted(path, old.turnId)).toEqual(binding)
         f.beginTool()
         expect(await terminal(f.wire, old)).toBe('completed')
         expect(toolRows(path, old.turnId)).toMatchObject([
@@ -348,6 +350,7 @@ for (const composition of ['static', 'cordis'] as const) {
         expect(await terminal(f.wire, next)).toBe('completed')
         const fresh = admitted(path, next.turnId)
         expect(fresh.catalogRevision).toBe(2)
+        expect(admitted(path, old.turnId)).toEqual(binding)
         const entry = fresh.entries[0]
         if (!entry) throw new Error('缺少新版引用')
         expect(entry.revision).not.toBe(binding.entries[0]?.revision)

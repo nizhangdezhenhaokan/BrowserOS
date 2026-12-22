@@ -16,3 +16,20 @@ export function wrapUntrusted(text: string, origin: string): string {
     `[END_UNTRUSTED_PAGE_CONTENT nonce=${nonce}]`,
   ].join('\n')
 }
+
+/** 核对历史工具输出的完整首尾标记和原提示。不重新生成 nonce，内容仍属外部数据。 */
+export function readUntrusted(value: string, origin: string) {
+  const nonce = /^\[UNTRUSTED_PAGE_CONTENT nonce=([a-f0-9]{16}) /u.exec(
+    value,
+  )?.[1]
+  if (!nonce) return
+  const first = `[UNTRUSTED_PAGE_CONTENT nonce=${nonce} origin=${origin}] ${NOTICE}\n`
+  const last = `\n[END_UNTRUSTED_PAGE_CONTENT nonce=${nonce}]`
+  if (
+    value.length < first.length + last.length ||
+    !value.startsWith(first) ||
+    !value.endsWith(last)
+  )
+    return
+  return value.slice(first.length, -last.length)
+}

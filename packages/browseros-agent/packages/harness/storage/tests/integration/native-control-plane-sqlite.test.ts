@@ -15,14 +15,20 @@ import {
   HOST_IPC_VERSION,
   HostIpcHandshakeResultSchema,
 } from '@browseros/harness-protocol/native/host-ipc'
+import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import { JsonRpcSuccessResponseSchema } from '@browseros/harness-protocol/rpc/schema'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
 import { createNativeClientTickets } from '../../../../../apps/server/src/harness/native-client-ticket'
 import { runNativeHost } from '../../../../../apps/server/src/harness/native-host'
 import { createHostLifecycle } from '../../../boot/src/lifecycle/host-lifecycle'
 import { sqliteOptions, withSqliteFile } from '../fixtures/core-sqlite-harness'
+import {
+  attachFixtureExperts,
+  createExpertFixtureServer,
+  expertId,
+} from '../fixtures/expert-catalog'
 import { loopFixture, modelFixture } from '../fixtures/native-loop'
-import { connectWire, origin } from '../fixtures/wire-client'
+import { connectWire, origin, privateCalls } from '../fixtures/wire-client'
 
 const extensionId = 'a'.repeat(32)
 const extensionOrigin = `chrome-extension://${extensionId}`
@@ -41,9 +47,18 @@ function start(
   port = 0,
   omitBinding = false,
   enableTickets = false,
+  directory?: {
+    server: Awaited<ReturnType<typeof createExpertFixtureServer>>
+    canRead: () => boolean
+  },
 ) {
   const hostEpoch = crypto.randomUUID()
   const fixture = loopFixture(path, modelFixture(), true, undefined, hostEpoch)
+  const published =
+    directory &&
+    attachFixtureExperts(fixture, fixture.options, directory.server, {
+      canRead: directory.canRead,
+    })
   const input = new PassThrough()
   const output = new PassThrough()
   const ready = Promise.withResolvers<URL>()
@@ -56,7 +71,10 @@ function start(
     identity,
     input,
     output,
-    bootstrap: { ...fixture.options, rolloutExport: {} },
+    bootstrap: {
+      ...(published?.bootstrap ?? fixture.options),
+      rolloutExport: {},
+    },
     createHost: (options) => createHostLifecycle({ ...options, composition }),
     clientControl: {
       port,
@@ -88,6 +106,7 @@ function start(
   void ready.promise.catch(() => {})
   return {
     run,
+    published,
     endpoint: ready.promise,
     hostEpoch,
     identity,
@@ -98,26 +117,158 @@ function start(
 
 for (const composition of ['static', 'cordis'] as const) {
   test(
+    `${composition} 签名连接只读已发布的专家摘要，换版、撤权、撤回不派发任务或触发发现`,
+    () =>
+      withSqliteFile(async (path) => {
+        const server = await createExpertFixtureServer(crypto.randomUUID())
+        let readable = true
+        const host = start(path, composition, 0, false, true, {
+          server,
+          canRead: () => readable,
+        })
+        const { lines, rpc } = privateCalls(host)
+        const { published } = host
+        assert(published)
+        let wire: ReturnType<typeof connectWire> | undefined
+        let ordinary: ReturnType<typeof connectWire> | undefined
+        try {
+          const url = await host.endpoint
+          const handshake = await rpc(HOST_IPC_HANDSHAKE_METHOD, {
+            ...host.identity,
+            ipcVersion: HOST_IPC_VERSION,
+            clientConnection: NATIVE_CLIENT_CONNECTION,
+          })
+          assert.equal(
+            handshake.result.capabilities.clientConnection,
+            NATIVE_CLIENT_CONNECTION,
+          )
+          const { ticket } = NativeClientConnectionSchema.parse(
+            (await rpc(NATIVE_CLIENT_CONNECT, { extensionId })).result,
+          )
+          wire = connectWire(url, {
+            origin: extensionOrigin,
+            'sec-websocket-protocol': ticketProtocols(ticket),
+          })
+          await wire.initialize()
+          ordinary = connectWire(url, 'Bearer owner')
+          await ordinary.initialize()
+          const list = wire.result.bind(null, 'agent/list', {})
+          const status = wire.result.bind(null, 'agent/list/watch', {})
+          expect(await status()).toEqual({
+            status: 'inactive',
+            catalogRevision: 0,
+          })
+          expect(await list()).toEqual({
+            builtins: [],
+            experts: [],
+            catalogRevision: 0,
+          })
+          await published.refresh(AbortSignal.timeout(5000))
+          expect(await status()).toEqual({
+            status: 'ready',
+            catalogRevision: 1,
+          })
+          for (const method of ['agent/list', 'agent/list/watch'] as const) {
+            const denied = await ordinary.call(method, {})
+            expect(denied.error.data).toMatchObject({
+              code: HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED,
+            })
+          }
+          // 只有已启用可信发现的签名产品可请求下一批。预置目录没有此能力。
+          for (const client of [ordinary, wire]) {
+            for (const { error } of [
+              await client.call('agent/discovery/watch', {}),
+              await client.call('agent/discovery/refresh', {
+                afterDiscoveryId: crypto.randomUUID(),
+              }),
+            ])
+              expect(error.data).toMatchObject({
+                code: HARNESS_ERROR_CODES.CAPABILITY_UNSUPPORTED,
+              })
+          }
+          const current = await wire.result('agent/list', {})
+          const reference = published.catalog.capture(published.owner)
+            ?.entries[0]
+          assert(reference)
+          expect(current).toEqual({
+            builtins: [],
+            catalogRevision: 1,
+            experts: [
+              {
+                ...reference,
+                name: 'Expert first',
+                description: 'Read reports',
+                skillNames: ['Read'],
+                streaming: false,
+                protocolBinding: 'JSONRPC',
+              },
+            ],
+          })
+          readable = false
+          expect(await list()).toEqual({
+            builtins: [],
+            experts: [],
+            catalogRevision: 1,
+          })
+          readable = true
+          server.update('second')
+          await published.refresh(AbortSignal.timeout(5000))
+          const next = await wire.result('agent/list', {})
+          expect(next.experts[0]?.name).toBe('Expert second')
+          expect(next.experts[0]?.expertRevision).not.toBe(
+            reference.expertRevision,
+          )
+          published.catalog.withdraw(published.owner, expertId)
+          expect(await status()).toEqual({
+            status: 'ready',
+            catalogRevision: 3,
+          })
+          expect(await list()).toEqual({
+            builtins: [],
+            experts: [],
+            catalogRevision: 3,
+          })
+          expect(server.authenticated()).toBe(2)
+          expect(server.calls()).toBe(2)
+          expect(server.nonDiscovery()).toBe(0)
+          for (const hidden of [
+            server.key,
+            server.cardUrl,
+            'expert.test',
+            'private-card-metadata',
+          ]) {
+            expect(JSON.stringify(wire.frames)).not.toContain(hidden)
+          }
+        } finally {
+          await Promise.all([wire?.close(), ordinary?.close()])
+          host.input.end()
+          lines.close()
+          host.output.destroy()
+          await server.stop()
+          await host.run
+        }
+        expect(readOwner(path)).toEqual({ host_epoch: null })
+        using db = new Database(path, { readonly: true })
+        for (const table of [
+          'harness_threads',
+          'harness_admissions',
+          'harness_tool_invocations',
+          'harness_expert_tasks',
+        ]) {
+          expect(
+            db.query(`SELECT COUNT(*) AS count FROM ${table}`).get(),
+          ).toEqual({ count: 0 })
+        }
+      }),
+    15000,
+  )
+
+  test(
     `${composition} 仅私有握手签发一次性扩展连接票`,
     () =>
       withSqliteFile(async (path) => {
         const host = start(path, composition, 0, false, true)
-        const lines = createInterface({
-          input: host.output,
-          crlfDelay: Infinity,
-        })
-        const responses = lines[Symbol.asyncIterator]()
-        async function rpc(method: string, params: object) {
-          const id = crypto.randomUUID()
-          host.input.write(
-            `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`,
-          )
-          const line = await responses.next()
-          assert(!line.done)
-          const response = JSON.parse(line.value)
-          assert.equal(response.id, id)
-          return response
-        }
+        const { lines, rpc } = privateCalls(host)
         try {
           const url = await host.endpoint
           assert((await rpc(NATIVE_CLIENT_CONNECT, { extensionId })).error)

@@ -13,6 +13,7 @@ export function bindJobs(
   storage: SqliteStorage,
   core: HarnessCore,
   enableToolNodes: boolean,
+  backgroundOnly = false,
 ) {
   if (!options)
     return {
@@ -58,11 +59,13 @@ export function bindJobs(
         }),
     },
   )
-  const goals = bindGoal(storage, jobs.composition, now)
-  const plans = bindPlan(storage, jobs.composition, workflows)
+  const goals = backgroundOnly ? null : bindGoal(storage, jobs.composition, now)
+  const plans = backgroundOnly
+    ? null
+    : bindPlan(storage, jobs.composition, workflows)
   return {
-    goals: goals.service,
-    plans: plans.service,
+    goals: goals?.service ?? null,
+    plans: plans?.service ?? null,
     jobs: jobs.service,
     workflows: workflows.service,
     owner: {
@@ -70,18 +73,18 @@ export function bindJobs(
       start() {
         jobs.start()
         workflows.start()
-        goals.start()
-        plans.start()
+        goals?.start()
+        plans?.start()
       },
       stop() {
-        plans.stop()
-        goals.stop()
+        plans?.stop()
+        goals?.stop()
         workflows.stop()
         jobs.stop()
       },
       async drain() {
-        await plans.drain()
-        await goals.drain()
+        await plans?.drain()
+        await goals?.drain()
         await workflows.drain()
         await jobs.drain()
       },

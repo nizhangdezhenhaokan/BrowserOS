@@ -215,6 +215,10 @@ for (const composition of ['static', 'cordis'] as const) {
           expect(body).not.toContain('公开第二轮')
           expect(body).not.toContain(f.own.subjectId)
           expect(body).not.toContain('"admission_json"')
+          expect(body).not.toMatch(
+            /context_evidence_json|request_json|settlement_json|checkpoint_json/u,
+          )
+          expect(body.split('\n')).toHaveLength(first.seq + 2)
           const { manifest, events } = parseRollout(body)
           expect(manifest).toMatchObject({
             threadId,

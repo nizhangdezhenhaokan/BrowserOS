@@ -2,6 +2,14 @@
 
 `@browseros/harness-jobs` 为可信 Host 提供持久 Agent Job 和 Workflow Job 队列。Agent Job 向同 Profile 内已有的 Native Loop 根 Thread 提交一个 Core Turn。Workflow Job 接纳单 Agent 或顺序双 Agent Workflow，由各节点的 Agent Job 驱动 Core Turn。 [服务](src/service.ts) · [Agent handler](src/registry/agent-handler.ts) · [Workflow handler](src/registry/workflow-handler.ts)
 
+## Jobs 任务中心
+
+[JobsService](src/service.ts) 的可选受信守卫仅在新请求事务内准备专用根，再入队。重复请求复用原证据，提交前复核授权。原取消先核对任务归属，再按既有 handler 处理。队列认领、派发、恢复和实际退出仍由原 worker 负责。
+
+## 工作流执行与节点详情
+
+[工作流父任务](src/registry/workflow-handler.ts) 仍只受理单 Agent 和顺序双 Agent。原任务按持久 workflowRunId 关联运行，派生 Job 不进入后台根列表。取消父任务还要求工作流取消权。
+
 ## Host 接入
 
 通过 `CoreBootstrapOptions.jobs` 启用服务。Host 就绪后，从 `HostLifecycle.jobs` 取得 API。静态和 Cordis 通过同一个工厂装配，调用者使用绑定当前 `hostEpoch` 和原主体的内部 `JobCaller`。 [Boot 装配](../boot/src/factories/jobs.ts) · [Host 生命周期](../boot/src/lifecycle/host-runtime.ts)
@@ -37,6 +45,10 @@ SQLite 迁移 13 建立 Job 仓储和按 Job 独立编号的领域事件。入�
 两节点间取消会关闭第二节点的待接纳资格。第二 Job 已关联时，取消沿原关联传给该节点。重启后按原 Workflow 水位继续推进，已入队的第二 Job 沿用原身份及检查点。缺少原助手文本时记为失败，前序工具效果未知时记为中断。 [顺序双 Agent Workflow Job 联调](../storage/tests/integration/sequential-workflow-job-sqlite.test.ts) · [恢复](src/lifecycle/recovery.ts)
 
 ## 源码复用与变更记录
+
+- 2026-12-21 PR-16 第五十一片 工作流入口共用原队列、回执与取消链。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-workflow)
+
+- 2026-12-21 PR-16 第五十片 增加受信事务准备及原取消检查，测试接纳丢帧、硬退出和槽位释放。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-jobs)
 
 - 2026-12-03 Goal 复用 Agent Job 接纳与取消交接。已绑定的 Job 事件在同一 SQLite 事务推进 Goal。 [Goal](../goal/README.md)
 

@@ -1,21 +1,25 @@
-import { JsonRpcResponseError } from '@browseros/harness-client/client'
+import {
+  AdmissionDismissConfirmation,
+  acceptsWorkspaceTaskSnapshot,
+  useAdmissionDismissFocus,
+  type WorkspaceTaskSnapshot,
+  workspaceTurnStatusLabels,
+} from '@browseros/harness-client-ui/workspace-progress'
 import {
   isTerminalTurnStatus,
   type TurnStartResult,
   type TurnStatus,
 } from '@browseros/harness-protocol/app/turn'
 import type { WorkspaceReadResult } from '@browseros/harness-protocol/app/workspace-read'
-import { HARNESS_ERROR_CODES } from '@browseros/harness-protocol/rpc/errors'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { watchHarnessWorkspaceGrantInvalidation } from '@/lib/browseros/harness-workspace-grant-invalidation'
 import {
-  dismissPendingHarnessWorkspaceAdmission,
-  matchesPendingWorkspaceAdmission,
-  type PendingHarnessWorkspaceAdmission,
-  watchPendingHarnessWorkspaceAdmissions,
-} from '@/lib/browseros/harness-workspace-pending-admission'
+  releasesWorkspaceRequest,
+  type WorkspaceAdmissions,
+  watchWorkspaceAdmissions,
+} from '@/lib/browseros/harness-workspace-admission'
+import type { PendingHarnessWorkspaceAdmission } from '@/lib/browseros/harness-workspace-pending-admission'
 import {
   isWorkspaceInterruptSettled,
   type PendingHarnessWorkspaceInterrupt,
@@ -28,62 +32,27 @@ import {
   readRecentHarnessWorkspaceReceipt,
 } from '@/lib/browseros/harness-workspace-receipt'
 import {
-  chooseHarnessWorkspace,
-  createHarnessWorkspaceTaskClient,
+  grantMessages,
+  openWorkspaceReadSession,
+  type PreparedWorkspaceTask,
+  type WorkspaceGrantState,
+} from '@/lib/browseros/harness-workspace-submit'
+import {
+  type createHarnessWorkspaceTaskClient,
   hasHarnessWorkspacePicker,
   isDefinitivelyRejectedWorkspaceInterrupt,
-  prepareHarnessWorkspaceRead,
   type RestoredWorkspaceTurn,
-  revokeHarnessWorkspace,
   type WorkspaceTurnObservation,
 } from '@/lib/browseros/harness-workspace-task'
 
-const statusLabels: Record<TurnStatus, string> = {
-  created: '已接纳',
-  running: '读取中',
-  waiting_approval: '等待批准',
-  waiting_remote: '等待响应',
-  cancelling: '正在取消',
-  completed: '已完成',
-  failed: '失败',
-  cancelled: '已取消',
-  interrupted: '已中断',
-}
-
 const pollingFailure = '无法查询原任务状态。可重连并继续查询。'
 
-type WorkspaceGrantState =
-  | {
-      readonly id: string
-      readonly status: 'active' | 'revoking' | 'unconfirmed'
-    }
-  | {
-      readonly id?: never
-      readonly status:
-        | 'checking'
-        | 'disconnected'
-        | 'check-failed'
-        | 'none'
-        | 'revoked'
-        | 'stale'
-    }
-
-type PreparedWorkspaceTask = {
-  readonly request: ReturnType<typeof prepareHarnessWorkspaceRead>
-  readonly binding: HarnessWorkspaceReceiptBinding
-  readonly recovered?: PendingHarnessWorkspaceAdmission
-}
-
-type TaskSnapshotStatus = {
-  readonly status: TurnStatus
-  readonly throughSeq: number
-}
 type CancelCheck = {
   readonly attemptId: string | null
   readonly checked: boolean
 }
 
-type TaskProgress = TaskSnapshotStatus & {
+type TaskProgress = WorkspaceTaskSnapshot & {
   readonly receipt: TurnStartResult
   readonly cancelCheck?: CancelCheck | undefined
 }
@@ -92,14 +61,12 @@ type TaskProgress = TaskSnapshotStatus & {
 function applyTaskSnapshot(
   previous: TaskProgress | undefined,
   receipt: TurnStartResult,
-  snapshot: TaskSnapshotStatus,
+  snapshot: WorkspaceTaskSnapshot,
   checked?: CancelCheck,
 ): TaskProgress | undefined {
   if (
     previous?.receipt !== receipt ||
-    snapshot.throughSeq < previous.throughSeq ||
-    (snapshot.throughSeq === previous.throughSeq &&
-      snapshot.status !== previous.status)
+    !acceptsWorkspaceTaskSnapshot(previous, snapshot)
   )
     return previous
   const pending = previous.cancelCheck
@@ -128,18 +95,6 @@ const previousTaskErrors: Record<PreviousWorkspaceTask, string> = {
   interrupt: '无法核对上次取消。可重试查询。',
 }
 
-const grantMessages = {
-  checking: '正在查询工作区授权',
-  disconnected: '连接已断开。可重新连接并查询工作区授权。',
-  'check-failed': '未能查询当前工作区授权。可重试查询。',
-  none: '当前没有工作区授权',
-  active: '已有工作区授权',
-  revoking: '正在撤销工作区授权',
-  unconfirmed: '撤销工作区授权未确认。可重试撤销。',
-  revoked: '已撤销工作区授权',
-  stale: '原工作区授权已失效',
-} as const
-
 export function HarnessWorkspaceReadCard() {
   if (!hasHarnessWorkspacePicker()) return null
   return <WorkspaceReadControls />
@@ -151,9 +106,7 @@ function WorkspaceReadControls() {
   const [grant, setGrant] = useState<WorkspaceGrantState>({
     status: 'checking',
   })
-  const grantRequest = useRef<AbortController | null>(null)
-  const grantMutation = useRef<{ invalidated: boolean } | null>(null)
-  const disconnected = useRef(false)
+  const session = useRef<ReturnType<typeof openWorkspaceReadSession>>(null)
   const [path, setPath] = useState('')
   const [prepared, setPrepared] = useState<PreparedWorkspaceTask>()
   const [task, setTask] = useState<RecentHarnessWorkspaceReceipt>()
@@ -163,9 +116,12 @@ function WorkspaceReadControls() {
   const { status, cancelCheck } = progress ?? {}
   const interrupting = useRef(false)
   const [hasRecentTask, setHasRecentTask] = useState(false)
-  const [pendingAdmissions, setPendingAdmissions] = useState<
-    readonly PendingHarnessWorkspaceAdmission[]
-  >([])
+  const admissions = useRef<ReturnType<typeof watchWorkspaceAdmissions>>(null)
+  const [recovery, setRecovery] = useState<WorkspaceAdmissions>({
+    entries: [],
+    removing: false,
+  })
+  const list = useAdmissionDismissFocus(recovery.confirmation?.key)
   const [pendingInterrupts, setPendingInterrupts] = useState<
     readonly PendingHarnessWorkspaceInterrupt[]
   >([])
@@ -185,7 +141,11 @@ function WorkspaceReadControls() {
   const [error, setError] = useState('')
   const hasTask = Boolean(prepared ?? receipt)
   const workspaceId = grant.status === 'active' ? grant.id : undefined
-  const controlsBusy = busy || grant.status === 'revoking'
+  const controlsBusy =
+    busy ||
+    grant.status === 'revoking' ||
+    recovery.removing ||
+    !!recovery.confirmation
   const canChangeInput = !controlsBusy && !hasTask
   const canSubmit =
     workspaceId !== undefined &&
@@ -208,7 +168,7 @@ function WorkspaceReadControls() {
   const applyTaskStatus = useCallback(
     (
       target: TurnStartResult,
-      snapshot: TaskSnapshotStatus,
+      snapshot: WorkspaceTaskSnapshot,
       checked?: CancelCheck,
     ) => {
       setProgress((previous) =>
@@ -225,13 +185,6 @@ function WorkspaceReadControls() {
     setPreviewPending(false)
   }, [])
 
-  const stopGrantLookup = useCallback(() => {
-    const previous = grantRequest.current
-    grantRequest.current = null
-    previous?.abort()
-    return previous !== null
-  }, [])
-
   const stopRecentLookup = useCallback(() => {
     const previous = recentRequest.current
     if (!previous) return
@@ -240,72 +193,32 @@ function WorkspaceReadControls() {
     setRestoringTask(undefined)
   }, [])
 
-  const refreshGrant = useCallback(async () => {
-    const current = client.current
-    if (!current || grantRequest.current || grantMutation.current) return
-    clearPreview()
-    const request = new AbortController()
-    grantRequest.current = request
-    setGrant({ status: 'checking' })
-    try {
-      const id = await current.readCurrentGrant(request.signal)
-      // 旧页面或已被本地操作替代的查询不能恢复授予。
-      if (grantRequest.current !== request) return
-      disconnected.current = false
-      setGrant(id === null ? { status: 'none' } : { id, status: 'active' })
-      return true
-    } catch {
-      if (grantRequest.current === request)
-        setGrant({
-          status: disconnected.current ? 'disconnected' : 'check-failed',
-        })
-    } finally {
-      if (grantRequest.current === request) grantRequest.current = null
-    }
-  }, [clearPreview])
-
   useEffect(() => {
-    function invalidateGrant() {
-      if (client.current !== current) return
-      // 断线后的跨页提示等待用户重连，新的查询会读取当前授予。
-      if (disconnected.current && !grantRequest.current) return
-      stopGrantLookup()
-      const mutation = grantMutation.current
-      if (mutation) {
-        // 本页原生操作仍在途，合并提示并在回执后读取最新授权。
-        clearPreview()
-        mutation.invalidated = true
-      } else void refreshGrant()
-    }
-    const current = createHarnessWorkspaceTaskClient(() => {
-      if (client.current !== current) return
-      // 连接结束时立即收回页面交付，原请求和 SQLite 回执继续保留。
-      disconnected.current = true
-      stopGrantLookup()
-      stopRecentLookup()
-      clearPreview()
-      setGrant({ status: 'disconnected' })
-      setWatching(false)
-      setObservation(undefined)
-    }, invalidateGrant)
-    client.current = current
-    const unwatch = watchHarnessWorkspaceGrantInvalidation(() => {
-      // 旧 Host 仍使用页面提示，新 Host 以自身的变更通知为准。
-      if (!current.hasGrantWatch) invalidateGrant()
-    })
-    void refreshGrant()
+    const current = openWorkspaceReadSession(
+      (next, previous) => {
+        admissions.current?.cancel()
+        if (previous.id && previous.id !== next.id) setPath('')
+        setGrant(next)
+      },
+      () => {
+        stopRecentLookup()
+        setWatching(false)
+        setObservation(undefined)
+      },
+      clearPreview,
+    )
+    session.current = current
+    client.current = current.client
     return () => {
-      unwatch()
-      stopGrantLookup()
-      grantMutation.current = null
       recentRequest.current?.abort()
       recentRequest.current = null
       previewRequest.current?.abort()
       previewRequest.current = null
       current.close()
+      session.current = null
       client.current = null
     }
-  }, [clearPreview, refreshGrant, stopGrantLookup, stopRecentLookup])
+  }, [clearPreview, stopRecentLookup])
 
   useEffect(() => {
     if (hasTask) return
@@ -314,12 +227,43 @@ function WorkspaceReadControls() {
     void readRecentHarnessWorkspaceReceipt().then((recent) => {
       if (!lifetime.signal.aborted) setHasRecentTask(recent !== null)
     })
-    const unwatch = watchPendingHarnessWorkspaceAdmissions(setPendingAdmissions)
-    return () => {
-      lifetime.abort()
-      unwatch()
-    }
+    return () => lifetime.abort()
   }, [hasTask])
+
+  const releasePending = useEffectEvent(
+    (target: PreparedWorkspaceTask | PendingHarnessWorkspaceAdmission) => {
+      if (receipt || !releasesWorkspaceRequest(prepared, target)) return
+      setPrepared(undefined)
+      setPath('')
+      setError('')
+    },
+  )
+
+  // 原输入被锁定期间仍须接收另一页面的移除。已接纳任务只沿用原观察。
+  useEffect(() => {
+    if (receipt || !client.current) return
+    const observer = watchWorkspaceAdmissions(
+      client.current,
+      setRecovery,
+      releasePending,
+    )
+    admissions.current = observer
+    function hide() {
+      if (document.hidden) observer.cancel()
+    }
+    document.addEventListener('visibilitychange', hide)
+    window.addEventListener('pagehide', observer.cancel)
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      window.removeEventListener('pagehide', observer.cancel)
+      admissions.current = null
+      observer.close()
+    }
+  }, [receipt])
+
+  useEffect(() => {
+    if (!receipt) admissions.current?.track(prepared?.recovered)
+  }, [receipt, prepared])
 
   const keepWatching =
     watching && status !== undefined && !isTerminalTurnStatus(status)
@@ -421,53 +365,19 @@ function WorkspaceReadControls() {
     if (!current || !connection || !task || !keepWatching) return
     if (observation && observation.connection !== connection) return
     const lifetime = new AbortController()
-    const signal = AbortSignal.any([lifetime.signal, connection])
-    const turnReceipt = task.receipt
-    const read = () => current.readRestoredTask(task, signal)
-    let timer: ReturnType<typeof setTimeout> | undefined
-    function applySnapshot({
-      turn,
-      throughSeq,
-    }: Awaited<ReturnType<typeof read>>) {
-      if (!signal.aborted)
-        applyTaskStatus(turnReceipt, { status: turn.status, throughSeq })
-    }
-    function stopWithError() {
-      if (signal.aborted) return
-      setWatching(false)
-      setObservation(undefined)
-      setError(pollingFailure)
-    }
-    // 查询原 Turn；离开页面只释放查询和连接。
-    async function poll() {
-      try {
-        signal.throwIfAborted()
-        const snapshot = await read()
-        if (signal.aborted) return
-        applySnapshot(snapshot)
-        if (!isTerminalTurnStatus(snapshot.turn.status))
-          timer = setTimeout(poll, 750)
-      } catch {
-        stopWithError()
-      }
-    }
-    if (observation) {
-      void current
-        .observeTurn(
-          task,
-          observation,
-          lifetime.signal,
-          applySnapshot,
-          stopWithError,
-        )
-        .then((observed) => {
-          if (!observed && !signal.aborted) void poll()
-        }, stopWithError)
-    } else void poll()
-    return () => {
-      lifetime.abort()
-      clearTimeout(timer)
-    }
+    current.followTurn(
+      task,
+      observation,
+      lifetime.signal,
+      ({ turn, throughSeq }) =>
+        applyTaskStatus(task.receipt, { status: turn.status, throughSeq }),
+      () => {
+        setWatching(false)
+        setObservation(undefined)
+        setError(pollingFailure)
+      },
+    )
+    return () => lifetime.abort()
   }, [task, keepWatching, observation, applyTaskStatus])
 
   async function act(operation: () => Promise<void>, failure: string) {
@@ -482,47 +392,17 @@ function WorkspaceReadControls() {
     }
   }
 
-  /** 在新的跨页提示面前，以原生操作结束后的 Host 快照为准。 */
-  function beginGrantMutation() {
-    const interruptedCheck = stopGrantLookup()
-    clearPreview()
-    const mutation = { invalidated: false }
-    grantMutation.current = mutation
-    return (next?: WorkspaceGrantState) => {
-      if (grantMutation.current !== mutation) return
-      grantMutation.current = null
-      if (disconnected.current) return
-      if (
-        mutation.invalidated ||
-        (!next && interruptedCheck) ||
-        next?.status === 'active'
-      )
-        void refreshGrant()
-      else if (next) setGrant(next)
-    }
-  }
-
   function choose() {
-    if (grantMutation.current) return
-    const finish = beginGrantMutation()
-    void act(async () => {
-      let selected: string | undefined
-      try {
-        selected = await chooseHarnessWorkspace()
-      } finally {
-        finish(selected ? { id: selected, status: 'active' } : undefined)
-      }
-    }, '无法选择工作区。')
+    const current = session.current
+    if (current && canChangeInput) void act(current.choose, '无法选择工作区。')
   }
 
   function submit() {
-    const current = client.current
-    const connection = current?.connectionSignal
-    const binding = prepared?.binding ?? current?.receiptBinding
+    const current = session.current
+    const connection = current?.client.connectionSignal
     if (
       !current ||
       !connection ||
-      !binding ||
       receipt ||
       controlsBusy ||
       !canSubmit ||
@@ -531,46 +411,23 @@ function WorkspaceReadControls() {
       return
     stopRecentLookup()
     void act(async () => {
-      const original: PreparedWorkspaceTask = prepared ?? {
-        request: prepareHarnessWorkspaceRead({
-          threadId: await current.createThread(connection),
-          workspaceId,
-          path,
-        }),
-        binding,
-      }
-      setPrepared(original)
-      function markStaleGrant() {
-        // 原提交的响应只影响它使用的授予。恢复的原请求仍可核对。
-        setGrant((grant) =>
-          grant.status === 'active' && grant.id === workspaceId
-            ? { status: 'stale' }
-            : grant,
-        )
-        if (!original.recovered) setPrepared(undefined)
-      }
-      try {
-        const accepted = original.recovered
-          ? await current.retryPendingAdmission(original.recovered, connection)
-          : await current.submit(original.request, connection)
-        if (accepted === 'stale-grant') markStaleGrant()
-        else if (accepted)
-          followReceipt(accepted, original, prepared ? undefined : connection)
-        else setError('当前未查到原接纳回执。可继续核对。')
-      } catch (error) {
-        // 服务已确认授予失效时可重新选目录。其余未知结果继续保留原请求。
-        if (
-          error instanceof JsonRpcResponseError &&
-          typeof error.data === 'object' &&
-          error.data !== null &&
-          'code' in error.data &&
-          error.data.code === HARNESS_ERROR_CODES.STALE_RESOURCE
-        ) {
-          markStaleGrant()
-          return
-        }
-        throw error
-      }
+      let original = prepared
+      const accepted = await current.submit(
+        workspaceId,
+        prepared?.request.path ?? path,
+        prepared,
+        (task) => {
+          original = task
+          setPrepared(task)
+        },
+      )
+      if (session.current !== current) return
+      if (accepted && 'rejected' in accepted) {
+        if (!prepared) setPrepared(undefined)
+        setError(accepted.rejected)
+      } else if (accepted && original)
+        followReceipt(accepted, original, prepared ? undefined : connection)
+      else setError('当前未查到原接纳回执。可继续核对。')
     }, '未取得接纳回执。可核对回执或显式重试原请求。')
   }
 
@@ -595,7 +452,7 @@ function WorkspaceReadControls() {
   }
 
   function checkReceipt() {
-    const current = client.current
+    const current = admissions.current
     if (
       !current ||
       receipt ||
@@ -608,15 +465,9 @@ function WorkspaceReadControls() {
       const query = new AbortController()
       recentRequest.current = query
       try {
-        const { request, binding } = prepared
-        const restored = await current.readAdmission(
-          request,
-          query.signal,
-          binding,
-          prepared.recovered?.admissionOrder,
-        )
-        if (recentRequest.current !== query) return
-        if (restored) followRestoredTurn(restored)
+        const restored = await current.check(prepared, query.signal)
+        if (recentRequest.current !== query || restored === undefined) return
+        if (restored && 'saved' in restored) followRestoredTurn(restored)
         else setError('当前未查到原接纳回执。可继续核对。')
       } catch (error) {
         if (!query.signal.aborted) throw error
@@ -642,12 +493,12 @@ function WorkspaceReadControls() {
               request.signal,
             )
           : selection.kind === 'pending'
-            ? await current.restorePendingAdmission(
+            ? await admissions.current?.check(
                 selection.admission,
                 request.signal,
               )
             : await current.restoreRecentTask(request.signal)
-      if (recentRequest.current !== request) return
+      if (recentRequest.current !== request || restored === undefined) return
       if (restored && 'pending' in restored) {
         // 将查询所见的原请求交给显式操作，恢复时只读。
         const { pending, binding } = restored
@@ -661,9 +512,7 @@ function WorkspaceReadControls() {
           setPendingInterrupts((entries) =>
             entries.filter((entry) => entry.attemptId !== selection.attemptId),
           )
-        } else if (selection.kind === 'pending')
-          hidePendingAdmission(selection.admission)
-        else setHasRecentTask(false)
+        } else if (selection.kind === 'recent') setHasRecentTask(false)
         return
       }
       followRestoredTurn(restored, kind === 'interrupt')
@@ -700,24 +549,12 @@ function WorkspaceReadControls() {
     setWatching(!isTerminalTurnStatus(status))
   }
 
-  function hidePendingAdmission(selection: PendingHarnessWorkspaceAdmission) {
-    setPendingAdmissions((entries) =>
-      entries.filter(
-        (entry) => !matchesPendingWorkspaceAdmission(entry, selection),
-      ),
-    )
-  }
-
   function dismissPendingAdmission(
-    selection: PendingHarnessWorkspaceAdmission,
+    selection: PendingHarnessWorkspaceAdmission | PreparedWorkspaceTask,
   ) {
-    if (controlsBusy || hasTask || recentRequest.current) return
-    void act(async () => {
-      const removed = await dismissPendingHarnessWorkspaceAdmission(selection)
-      if (removed === undefined) throw new Error('会话存储无法移除记录')
-      // 另一页已移除或结清时，只收起当时选中的入口。
-      hidePendingAdmission(selection)
-    }, '无法移除待核对记录。可重试。')
+    if (controlsBusy || receipt || recentRequest.current) return
+    setError('')
+    admissions.current?.requestDismiss(selection)
   }
 
   function setPendingInterruptHidden(
@@ -840,19 +677,10 @@ function WorkspaceReadControls() {
     }, '无法取消原任务。')
   }
 
-  async function revoke() {
-    if (controlsBusy || !grant.id || grantMutation.current) return
-    const pending = { id: grant.id, status: 'revoking' } as const
-    // 先封闭本页结果交付，同步从当前点击调用 Chromium。
-    const finish = beginGrantMutation()
-    setGrant(pending)
+  function revoke() {
+    if (controlsBusy || !grant.id) return
     setError('')
-    try {
-      const revoked = await revokeHarnessWorkspace(pending.id)
-      finish({ status: revoked ? 'revoked' : 'stale' })
-    } catch {
-      finish({ id: pending.id, status: 'unconfirmed' })
-    }
+    void session.current?.revoke()
   }
 
   async function readResult() {
@@ -902,29 +730,17 @@ function WorkspaceReadControls() {
   }
 
   return (
-    <section className="space-y-3 rounded-xl border p-5">
+    <section className="workspace-read-card space-y-3 rounded-xl border p-5">
       <h2 className="font-semibold">工作区只读任务</h2>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" onClick={choose} disabled={!canChangeInput}>
-          {grant.id ? '更换工作区' : '选择工作区'}
-        </Button>
-        {grant.id && (
-          <Button variant="outline" onClick={revoke} disabled={controlsBusy}>
-            {grant.status === 'unconfirmed' ? '重试撤销' : '撤销工作区授权'}
-          </Button>
-        )}
-        {(grant.status === 'check-failed' ||
-          grant.status === 'disconnected') && (
-          <Button
-            variant="outline"
-            onClick={refreshGrant}
-            disabled={controlsBusy}
-          >
-            {grant.status === 'disconnected'
-              ? '重新连接并查询授权'
-              : '重试查询授权'}
-          </Button>
-        )}
+      <div ref={list} className="flex flex-wrap items-center gap-2">
+        <WorkspaceGrantActions
+          grant={grant}
+          choose={choose}
+          revoke={revoke}
+          refresh={() => void session.current?.refresh()}
+          canChangeInput={canChangeInput}
+          controlsBusy={controlsBusy}
+        />
         <Input
           aria-label="文件相对路径"
           className="max-w-xs"
@@ -935,19 +751,20 @@ function WorkspaceReadControls() {
         />
         {!receipt && (
           <WorkspaceAdmissionActions
-            prepared={prepared !== undefined}
-            recovered={prepared?.recovered !== undefined}
+            prepared={prepared}
+            confirmation={recovery.confirmation}
             canSubmit={canSubmit}
             busy={controlsBusy}
             onSubmit={submit}
             onCheck={checkReceipt}
             onBack={leavePrepared}
+            onDismiss={dismissPendingAdmission}
           />
         )}
-        {!hasTask && (
+        {!hasTask && !recovery.confirmation && (
           <PreviousWorkspaceActions
             hasRecentTask={hasRecentTask}
-            admissions={pendingAdmissions}
+            admissions={recovery.entries}
             connected={client.current?.receiptBinding !== undefined}
             matchesReceiptBinding={client.current?.matchesReceiptBinding}
             interrupts={pendingInterrupts}
@@ -980,6 +797,9 @@ function WorkspaceReadControls() {
         )}
       </div>
       <GrantStatus status={grant.status} />
+      {!receipt && (
+        <WorkspaceAdmissionNotice recovery={recovery} busy={controlsBusy} />
+      )}
       {error && (
         <p role="alert" className="text-sm">
           {error}
@@ -992,7 +812,7 @@ function WorkspaceReadControls() {
       )}
       {receipt && status && (
         <p role="status" className="break-all text-muted-foreground text-sm">
-          {statusLabels[status]} · Turn {receipt.turnId}
+          {workspaceTurnStatusLabels[status]} · Turn {receipt.turnId}
         </p>
       )}
       {canPreview && preview && (
@@ -1163,14 +983,17 @@ function PreviousWorkspaceActions({
                 : `核对第 ${index + 1} 条未确认的读取${connected ? ` · ${admission.request.path}` : ''}`}
             </span>
           </Button>
-          <Button
-            variant="ghost"
-            aria-label={`移除第 ${index + 1} 条待核对记录`}
-            onClick={() => onDismiss(admission)}
-            disabled={disabled || restoring !== undefined}
-          >
-            移除待核对记录
-          </Button>
+          {connected && (
+            <Button
+              variant="ghost"
+              aria-label={`移除第 ${index + 1} 条待核对记录`}
+              data-dismiss-order={admission.admissionOrder}
+              onClick={() => onDismiss(admission)}
+              disabled={disabled || restoring !== undefined}
+            >
+              移除待核对记录
+            </Button>
+          )}
         </div>
       ))}
       {hasRecentTask && (
@@ -1186,23 +1009,83 @@ function PreviousWorkspaceActions({
   )
 }
 
+function WorkspaceGrantActions({
+  grant,
+  choose,
+  revoke,
+  refresh,
+  canChangeInput,
+  controlsBusy,
+}: {
+  grant: WorkspaceGrantState
+  choose: () => void
+  revoke: () => void
+  refresh: () => void
+  canChangeInput: boolean
+  controlsBusy: boolean
+}) {
+  return (
+    <>
+      <Button variant="outline" onClick={choose} disabled={!canChangeInput}>
+        {grant.id ? '更换工作区' : '选择工作区'}
+      </Button>
+      {grant.id && (
+        <Button variant="outline" onClick={revoke} disabled={controlsBusy}>
+          {grant.status === 'unconfirmed' ? '重试撤销' : '撤销工作区授权'}
+        </Button>
+      )}
+      {(grant.status === 'check-failed' || grant.status === 'disconnected') && (
+        <Button variant="outline" onClick={refresh} disabled={controlsBusy}>
+          {grant.status === 'disconnected'
+            ? '重新连接并查询授权'
+            : '重试查询授权'}
+        </Button>
+      )}
+    </>
+  )
+}
+
+function WorkspaceAdmissionNotice({
+  recovery,
+  busy,
+}: {
+  recovery: WorkspaceAdmissions
+  busy: boolean
+}) {
+  if (!recovery.problem) return null
+  return (
+    <div role="alert" className="text-sm">
+      {recovery.problem}
+      {recovery.retry && (
+        <Button variant="outline" disabled={busy} onClick={recovery.retry}>
+          重新读取待核对记录
+        </Button>
+      )}
+    </div>
+  )
+}
+
 function WorkspaceAdmissionActions({
   prepared,
-  recovered,
+  confirmation,
   canSubmit,
   busy,
   onSubmit,
   onCheck,
   onBack,
+  onDismiss,
 }: {
-  prepared: boolean
-  recovered: boolean
+  prepared: PreparedWorkspaceTask | undefined
+  confirmation: WorkspaceAdmissions['confirmation']
   canSubmit: boolean
   busy: boolean
   onSubmit: () => void
   onCheck: () => void
   onBack: () => void
+  onDismiss: (original: PreparedWorkspaceTask) => void
 }) {
+  if (confirmation)
+    return <AdmissionDismissConfirmation confirmation={confirmation} />
   return (
     <>
       <Button onClick={onSubmit} disabled={busy || !canSubmit}>
@@ -1213,9 +1096,19 @@ function WorkspaceAdmissionActions({
           核对原回执
         </Button>
       )}
-      {recovered && (
+      {prepared?.recovered && (
         <Button variant="outline" onClick={onBack} disabled={busy}>
           返回待核对列表
+        </Button>
+      )}
+      {prepared && (
+        <Button
+          variant="ghost"
+          data-dismiss-order="current"
+          onClick={() => onDismiss(prepared)}
+          disabled={busy}
+        >
+          移除待核对记录
         </Button>
       )}
     </>

@@ -1,5 +1,17 @@
 # @browseros/harness-core
 
+## 可信 Browser 只读提纲
+
+[接纳检查](src/access/admission-resolver.ts)限定可选的只读选择仅随受信 Browser 授予进入。[原请求核对](src/runtime/turn-admission.ts)比较原输入、授予指纹与选择，保留既有幂等冲突语义。[授权目标](src/access/caller-access.ts)分离读取原提纲与服务目录，不能通过提示词、模型或可见工具推导权限。Core 不加载插件代码。
+
+## Client 插件与原专家展示绑定
+
+[调用者访问](src/access/caller-access.ts)分别映射展示目录只读和绑定写入目标，精确命令交由授权工厂复核。沿用原生会话与专家工具授权。
+
+## 可信插件目录与 Host 启停
+
+[CallerAccess](src/access/caller-access.ts)将可信目录与原命令核对归入读，将设置变更归入写。权限目标来自严格请求。插件启用不授予 Turn 或资源访问。可选工具借用现有工具注册，每次新实例使用新引用。资源作用域仍由获得执行身份的 Turn 登记和释放。
+
 GensideAI Native Harness 的执行内核。当前已实现 [公共历史查询](src/history/history-service.ts)、[给定可信目标的启动恢复](src/recovery/startup-recovery.ts)、[Core 静态装配与启动门禁](src/create-harness-core.ts)、[Thread 创建与查询服务](src/runtime/thread-service.ts)、[root Turn 接纳协调](src/runtime/turn-admission.ts)、[接纳提交的只读核对](src/persistence/commit-reconciliation.ts)、[单轮 Driver 监督](src/runtime/driver-run-supervisor.ts)、[Turn 运行控制](src/runtime/turn-controller.ts)、[Core 执行面关闭协调](src/core-owner.ts)、[纯结算规划](src/runtime/turn-settlement.ts)、[Caller 方法访问入口](src/access/caller-access.ts)、[接纳元数据解析](src/access/admission-resolver.ts)、[静态 Driver 注册器](src/drivers/driver-registry.ts)、[Turn 纯状态规则](src/state/turn-state.ts)、[Turn](src/events/projectors/turn-projector.ts)、[Thread](src/events/projectors/thread-projector.ts)、[Item](src/events/projectors/item-projector.ts) 三个事件投影器及[统一事件入口](src/events/project-event.ts)，均有针对性测试；另已声明[首期基础依赖类型](src/core-dependencies.ts)，仅做编译期验证。另有内部共用投影事务、Driver 数据捕获、依赖成员捕获、服务边界捕获及同步完成检查模块。工厂已接入含公共历史读取的七方法门面，并统一门禁、容量与关闭排空。可信启动检查必须显式注入，认证、配置、资源后端和全局恢复目标扫描待后续接入。真实 SQLite 与 Core 的重开和独立进程崩溃恢复验证见 [Storage README](../storage/README.md)。
 
 PR-04 已实现内部统一 ToolExecutor，串起静态工具注册、参数变换与校验、Policy、Approval、intent、最终派发及结果结算。组合测试使用真实 Core 工具模块和可控账本、策略、审批及工具替身。 [统一 ToolExecutor](src/tools/tool-executor.ts) · [静态工具注册表](src/tools/tool-registry.ts) · [工具 Schema 校验](src/tools/tool-schema.ts) · [调用 intent](src/tools/tool-intent.ts) · [派发](src/tools/tool-dispatch.ts) · [工具结果](src/tools/tool-result.ts)
@@ -48,6 +60,7 @@ Core 不依赖 Cordis、WebSocket、SQLite 驱动、模型 SDK、Chromium 实现
 | [src/runtime/thread-service.ts](src/runtime/thread-service.ts) | 已实现可信绑定下的 root Thread 创建、单事务写入协调与授权读取/分页；真实事务保证归 Storage |
 | [src/runtime/turn-controller.ts](src/runtime/turn-controller.ts) | 已实现 root Turn 的派发门禁、精确取消、进展/终态事务及未决保留；可信后端与跨进程恢复待接 |
 | [src/persistence/projection-transaction.ts](src/persistence/projection-transaction.ts) | 接纳、Controller 与恢复共用回放/追加；Controller 与恢复另共用投影保存和固定批次读取，均为内部函数 |
+| [src/runtime/expert-turn.ts](src/runtime/expert-turn.ts) | `./runtime/expert-turn` 为专用根任务固定原专家引用、原文输入和正文指纹 |
 | [src/runtime/turn-admission.ts](src/runtime/turn-admission.ts) | 已实现公共 root 文本 Turn 的双次幂等核对、空槽/准备绑定复核、同事务接纳及明确移交结果；不执行 Driver |
 | [src/runtime/turn-settlement.ts](src/runtime/turn-settlement.ts) | 已从 Controller 提取纯候选选择、开放助手收敛与有序事实工厂；不持有执行、授权、事务或槽位释放权 |
 | [src/runtime/driver-event.ts](src/runtime/driver-event.ts) | 原监督器的事件/结果捕获逻辑，监督与规划实际共用；内部入口，不增加包出口 |
@@ -330,6 +343,22 @@ Boot 必须停止外部接纳，并在执行面确认停止后按实际 ownershi
 
 ## Caller 方法访问解析
 
+历史专家观察的授权目标只保留原 `threadId`、`turnId`、`acceptedSeq`。[原接纳解析](src/runtime/turn-admission.ts) 从规范请求的唯一文本项及已固定的专家版本生成候选指纹，仍必须调用 `findRootExpertTurnAdmission` 做完整请求比对。政策回调看不到原文或凭据。
+
+[authorizeAgentList](src/access/caller-access.ts) 沿用目录只读授权与[返回范围核对](src/access/service-boundary.ts)。`agent/list` 只接受空对象，授权目标为空。Profile 和主体取自本代认证连接，目录逐项可见性由专家注册表核对。读取不会取得 Thread、模型调用、委派或审批权限。
+
+[authorizeAgentExpertSkills](src/access/caller-access.ts) 单独授权 `agent/expert/skills/read`，只把 `expertId` 和 `expertRevision` 作为读取目标。[服务边界](src/access/service-boundary.ts)核对原方法、主体、目标和返回范围。签名入口还要取得同一范围和策略版本的目录读取许可。此操作不产生模型工具作用域。
+
+[authorizeAgentDiscoveryRefresh](src/access/caller-access.ts) 为 `agent/discovery/refresh` 申请独立写权限。授权结果必须匹配原 Caller、Host、操作、`afterDiscoveryId` 与访问种类。Host 同时核对目录读取与重新发现两个范围，按当前 Profile 启动下一批网络发现。此操作不写入 Thread、Turn 或 SQLite 事件，目录观察仍沿用只读授权。
+
+[authorizeAgentExpertCandidates 和 authorizeAgentExpertRegistration](src/access/caller-access.ts) 分别解析候选读取、原请求核对和注册写入。候选读取的授权目标为空，后两者的策略目标仅为专家 ID 和配置版本。[返回范围核对](src/access/service-boundary.ts)逐项匹配原请求 ID、前驱、配置、方法与访问种类。Host 另核目录、候选、回执和发现权限，不能凭目录读权限发起网络操作。
+
+[运行时注册列表和移除授权](src/access/caller-access.ts)分别解析 `agent/expert/registration/list`、`agent/expert/unregistration/read` 的读范围和 `agent/expert/unregister` 的写范围。[服务边界](src/access/service-boundary.ts)核对完整原请求、Host 代次、Profile、主体和读写方向。目录读取、专家启停与移除互不代授权。原注册、配置摘要和启停版本由正式 Host 与 SQLite 在提交前再核对。
+
+[专家配置换版授权](src/access/caller-access.ts)将可信后继读取、换版回执核对、显式换版分开授权。[服务边界](src/access/service-boundary.ts)按原请求核对 Host 代次、Profile、主体、访问方向与授权范围。写入还需 [Native Host](../../../apps/server/src/harness/native-expert-config-change.ts)逐项核验目录、启停、原注册、后继、回执、换版写入和重新发现授权。配置确认不授予模型工具或任务派发权。
+
+[authorizeAgentExpertSettings 和 authorizeAgentExpertEnabled](src/access/caller-access.ts) 为配置读取与启停申请独立范围。读取的授权目标为空，启停只暴露专家 ID、可信配置版本和目标状态。[返回范围核对](src/access/service-boundary.ts)还要匹配原行版本、发现前驱、身份与访问种类。正式 Host 另核对目录读取，启用时再核对重新发现许可。已有模型、委派、审批和取消授权不变。
+
 工作区结果预览有独立的 `workspace/read/result` 读取授权操作，通过原 Thread 和 Turn 核对目标。产品 Host 将此授权授予固定的内部调用方，并由签名扩展票绑定的连接借用查询。 [访问解析](src/access/caller-access.ts)
 
 `workspace/read/admission` 授权针对原 Thread。查询复用根 ToolTask 的规范化请求、主体及工具指纹比较，返回已提交的原接纳回执或空值。同键变更输入按原规则返回请求冲突。 [接纳核对](src/runtime/turn-admission.ts)
@@ -338,19 +367,35 @@ Boot 必须停止外部接纳，并在执行面确认停止后按实际 ownershi
 
 | 类型/函数 | 职责 |
 | --- | --- |
-| `CallerAccessMethod`、`CallerAccessRequest` | 当前十二类方法与其 protocol 参数配对，参数采用嵌套只读视图 |
+| `CallerAccessMethod`、`CallerAccessRequest` | 当前支持的访问方法与其 protocol 参数配对，参数采用嵌套只读视图 |
 | `CallerAccessTarget`、`CallerAuthorizationRequest` | 向可信授权器提供 Caller、方法、最小目标和预期持久化访问种类，不传输入正文、游标、预算或审批决定内容 |
 | `CallerAccessDecision`、`CallerAccessAuthorizer` | 必须显式注入的可信判断；拒绝只返回 allowed=false，允许只返回 scopeId/policyRevision 引用 |
 | `ResolvedCallerAccess` | 捕获的 Caller、完整已校验请求和 PersistenceScope，本次使用，不是长期授权凭据 |
 | `CallerAccessResolver` | 冻结的 hostEpoch 与 resolve(caller, request, options?) 入口 |
 | `createCallerAccess(hostEpoch, authorize)` | 构造绑定本 Host 的解析器，没有默认放行或 internal 豁免 |
 
-方法访问与存储种类对应如下。这里的 read/write 表示保存/读取 Harness 事实的权限，与工具资源 readOnly、原生 grant 和实际派发分别管理。
+方法访问与存储种类对应如下。read/write 区分读取与有副作用的控制操作。工具资源 readOnly、原生 grant 和实际派发分别管理。
 
 | 访问种类 | 方法 |
 | --- | --- |
-| read | model/list、thread/read、thread/list、turn/read、events/read、history/read、thread/subscribe（Core 的 openThreadEvents 准备入口） |
-| write | thread/create、thread/resume、turn/start、turn/interrupt、approval/respond |
+| read | agent/execution/read、agent/list、agent/expert/skills/read、agent/expert/settings/read、model/list、preset/list、plugins/snapshot、diagnostics/read、diagnostics/export、rollout/export、thread/read、thread/list、thread/list/watch、thread/turn/locate、thread/turn/read、turn/read、events/read、history/read、history/watch、thread/subscribe（Core 的 openThreadEvents 准备入口） |
+| read | browser/turn/admission、browser/turn/approval/read、browser/turn/approval/receipt/read、browser/turn/delegation/read、browser/turn/delegation/watch、browser/turn/result/read、workspace/read/admission、workspace/read/result |
+| read | chat/turn/admission、skill/list、skill/read、mcp/list、service/catalog/watch |
+| write | chat/turn/thread/create、chat/turn/start、mcp/discover |
+| read | expert/turn/capability、expert/turn/admission、expert/turn/read、expert/turn/watch、expert/task/read |
+| write | expert/turn/thread/create、expert/turn/start、expert/turn/approval/respond、expert/turn/interrupt、expert/task/refresh、expert/task/cancel、expert/task/cancel/approval/respond |
+| write | agent/discovery/refresh、agent/expert/enabled/set、thread/create、thread/resume、turn/start、turn/interrupt、approval/respond |
+| read | jobs/list、jobs/read、jobs/events/read、jobs/admission/read、jobs/watch、workflow/list、workflow/read、workflow/admission/read |
+| write | jobs/submit、jobs/cancel、workflow/submit、workflow/cancel |
+| read | diagnostics/access、context/read、artifact/read、artifact/release |
+| read | plugins/settings/read、plugins/mutation/read |
+| write | plugins/enabled/set |
+| read | ui/contributions/read |
+| write | ui/presentation/set |
+
+[调用方核权](src/access/caller-access.ts)将显式 GetTask 接纳与只读快照分开处理。两者都必须携带原专家引用、原 Thread、Turn、请求键、原文摘要、接纳序号及本地任务句柄。刷新和取消另带同一任务上次管理接纳版本，取消还须显式确认风险。签名控制器复核原发送权限，查询只接纳固定的只读 ToolTask。重连只读取原证据。
+
+[接纳解析](src/access/admission-resolver.ts)对工具任务强制只读，唯一例外是内部根执行在专用取消范围内绑定原任务、专家、发送线程和私有版本，且满足[固定请求约束](../core-api/src/ports/expert-task.ts)。[ToolTask Driver](src/drivers/tool-task-driver.ts)再核验唯一工具 `cancel_expert_task` 和唯一参数 `taskId`。外部写入仍需 ToolExecutor 的原调用审批、核销和派发占用。签名审批答复只能操作原任务上的本次管理执行，不能借用首次发送决定。原 `expert/turn/interrupt` 只停止本地 Turn。
 
 thread/resume 虽不复活旧执行，仍是资源恢复命令，按写命令授权。初始化、健康、能力读取及精确取消订阅不属于此入口；特别是 thread/unsubscribe 的连接绑定和句柄身份仍归 App Server。thread/create/list 的授权目标为空对象，实际 Profile/主体取自 Caller，列表的范围过滤必须由对应存储范围落实；指定 Thread/Turn/审批的方法只传其真实目标 ID。
 
@@ -609,6 +654,14 @@ ThreadBindingResolver 是本服务的实际消费需求。CoreDependencies 仍�
 
 readThread/listThreads 每次授权后各进入一个 persistence.read 快照。读取只物化 Thread 投影，不修复日志、载入模型历史或恢复/中断 Driver；可读取已授权的 root/内部 Thread 和活跃槽位。已授权范围内没有记录返回 STALE_RESOURCE。返回 DTO 严格捕获并冻结，同时核对真实 Profile、精确 Thread 目标和持久水位大于零；零水位只允许存在于创建事务内部，不能作为公开读取成功结果。
 
+[`authorizeThreadTurnLocate`](src/access/caller-access.ts) 按原根和水位独立授予 `thread/turn/locate`，不授予 `thread/turn/read`、历史或控制能力。
+
+[`authorizeThreadTurnRead`](src/access/caller-access.ts) 只为 `thread/turn/read` 申请原 Thread、Turn 与引用水位的只读范围。[Controller 的 readBoundTurn](src/runtime/turn-controller.ts)供普通执行查询和签名状态工厂共用。用同一事务的投影版本、Profile、原执行身份及线程水位复核 `TurnSnapshot`。非终态必须占原槽，终态必须已离槽。新 Turn 可以占用该槽，查询目标始终是原 ID。
+
+[`authorizeThreadDirectory`](src/access/caller-access.ts) 使用当前连接的 Host 代、Profile 和主体，分别为 `thread/list/watch` 和 `thread/list` 解析只读授权。观察方法的授权目标固定为 `{}`。它不接收 Thread ID、游标或检索条件，也不调用通用事件订阅。Boot 在提示交付前复核两项授权，列表和选中快照仍交由 ThreadService 独立读取。
+
+[调用方授权](src/access/caller-access.ts)从原请求提取 `searchHistory` 与 `includeInternal` 两个按需出现的标志。前者表示提供了 `query`，后者表示请求列出内部线程。默认列表授权目标仍为空，策略不接收查询文本或游标。正式 Native Host 拒绝这两类扩展读取，列表和点查只取得 [SQLite 根会话范围](../storage/README.md#thread-仓储)。保留内部执行所需的独立授权。
+
 列表将 query、archived、includeInternal、limit 和不透明 cursor 原样交给 Storage；默认页大小和搜索执行属于存储实现，不将 cursor 当作 seq 或本地解析。授权须先于筛选和分页，省略 archived/includeInternal 继续采用协议的未归档/排除内部语义。Core 另行拒绝跨 Profile、重复 Thread、错误归档/内部过滤及超 limit 的坏页，不在内存静默过滤或补齐数据，以免破坏游标。允许带 nextCursor 的空扫描页，也不自动递归读取下一页；历史全文搜索不能从 Thread 标题摘要补造。
 
 查询单独捕获 RuntimeReadOptions 的原生 signal，已取消时不开始授权或读取，等待授权/读取完成后仍检查取消，取消以 reject 结束并等待本次端口调用收尾。选项、Caller、目标和筛选在 await 前捕获，外部改写不替换此次读取；原对象和 signal 不被冻结。后端仍须配合 signal 释放查询资源，本服务不提供强制打断。创建命令不接受查询/连接取消选项，查询取消不会关闭 Thread、取消既有 Turn 或覆盖已经确认的提交。
@@ -627,6 +680,10 @@ readThread/listThreads 每次授权后各进入一个 persistence.read 快照。
 
 **实际复用。** 请求/结果直接使用 [HistoryReadParamsSchema/HistoryReadResultSchema](../protocol/src/app/history.ts)，Thread 使用 [ThreadSnapshotSchema](../protocol/src/app/thread.ts)，签名与读取设施复用 [RuntimeFacade](../core-api/src/runtime-facade.ts) 和 [HarnessPersistence/PersistenceReadView.items.history](../core-api/src/ports/persistence.ts)。两处真实消费后，将 ThreadService 原有 Caller、JSON/结果、持久范围和 signal 选项捕获提取到内部 [service-boundary.ts](src/access/service-boundary.ts)，原服务继续调用同一实现；成员捕获直接复用 [readDependencyMember](src/dependency-member.ts)。没有第二份历史 DTO、游标账本或完整模型历史。
 
+`history/watch` 与 `history/read` 分别经 [CallerAccess](src/access/caller-access.ts) 解析授权。`authorizeHistoryWatch` 只申请原 Thread 的观察范围，`authorizeHistoryWindow` 按同一目标核对正文许可。两者均只向策略传递 `threadId` 和显式 `throughSeq`。观察不会读取 Item、打开生命周期事件流或推进 Client 游标。提交只唤醒 [Boot 的复核](../boot/src/factories/thread-history-watch.ts)，不改变 Turn 的执行归属。
+
+在 [CallerAccess](src/access/caller-access.ts) 中，`history/read` 的授权目标只含原 `threadId` 和请求显式给出的 `throughSeq`，不含分页游标、正文或预算。正式签名产品按原根会话签发独立范围，复用 [HistoryService](src/history/history-service.ts) 的同事务核对与投影读取。目录、原始事件和实时订阅分别核权。未指定窗口的通用请求仍由原策略决定是否接受。
+
 **逐次授权与有限页面。** Caller、原始请求和选项在首次 await 前捕获，随后每次解析 history/read 的当前访问权限；核对返回 Caller、原参数、Host、Profile、subject、授权关联和只读 access，拒绝替换目标或附加写权限。可信装配必须显式提供两个正安全整数，默认值不得超过上限；实际 limit 为 min(请求值或默认值, maxPageSize)。授权器仍核对原请求，存储只取得已授权 scope 与捕获的有限分页参数；不提供默认放行。
 
 **一次快照、固定边界。** 单次 persistence.read 内先检查当前投影版本，再读取授权 ThreadSnapshot；不存在时返回 STALE_RESOURCE。普通持久快照必须有正水位；显式 throughSeq 超过当前可读边界同样返回 STALE_RESOURCE，不将请求静默改成较小边界。无 cursor 且省略 throughSeq 时，固定使用此快照的 Thread 水位；显式 0 允许返回事件前的空历史。带 cursor 且未显式给水位时保持省略，由 Storage 恢复原绑定，不能把新事件的当前水位套到续页。
@@ -640,6 +697,14 @@ readThread/listThreads 每次授权后各进入一个 persistence.read 快照。
 **本地源码依据。** 实际阅读 [Codex thread_read_response_inner/read_thread_view/thread_turns_list_response_inner/paginated_thread_turns_list_response](../../../../../../codex/codex-rs/app-server/src/request_processors/thread_processor.rs)：采纳查询与执行分开、分页交给存储、边界页和结果转换的职责。其 Rust ThreadStore、Turn 倒序分页及 live 状态合并不符合本项目固定 throughSeq 的公共 Item 页，不直接搬入。实际阅读 [DeepSeek SessionQueryEngine.readSession](../../../../../../deepseek-harness/packages/session-query/session-query/src/index.ts) 和 [SessionSearchCursor](../../../../../../deepseek-harness/packages/session-query/session-query/src/cursor.ts)：采纳不激活 Session 的独立只读查询、复制快照及提供方拥有不透明续页身份；其 Cordis、Session 事件模型、搜索 generation 和品牌类型不能直接充当本项目 cursor 校验器。因此运行代码复用本项目既有设施，上游用于职责和设计判断。
 
 验证见 [68 项运行时测试](tests/history/history-service.test.ts) 和[仅编译消费者](tests/history/history-service.types.ts)，覆盖两种 Caller、撤权、固定/旧/零/未来水位、续页省略、页大小、坏后端/替换授权、取消后原读取收尾、独立物化、严格输入和只读构造。跨页示例使用显式版本页替身验证委托参数，未实现真实 SQLite 历史仓储、游标签名/保留期或完整模型历史；原 ThreadService 的既有测试一并回归。
+
+## 普通文本的原请求接纳
+
+[调用方授权](src/access/caller-access.ts)仅把方法、访问类别和目标 Thread 交给策略，新建目标为空。正文、摘要、预期水位及请求 ID 留在业务边界。[专用命令](src/runtime/chat-turn.ts)通过 Owner 接收一项文本。斜杠、感叹号、路径和 @ 引用全部按原文处理。
+
+[接纳事务](src/runtime/turn-admission.ts)先核验同键旧记录，允许已离开活动槽的原请求返回原回执。新键要求未归档的 `native-chat` 原生根会话、整段历史同主体、预期水位仍一致且无活动 Turn。准备结束后在写事务再次校验，竞争同一水位的两个新键最多接纳一次。通用提交不能借用此专用 Thread。
+
+`findRootChatTurnAdmission` 读取原接纳中的单项正文并复算指纹，按原 Profile、主体、Host 代、Thread、请求键、原输入和接纳前水位核对。它不调用模型。Host 换代后，旧键不能在新代重放。相同主体对既有会话继续输入新请求仍须重新授权、读取最新水位及核验历史。
 
 ## root Turn 的持久接纳协调
 
@@ -667,15 +732,31 @@ readThread/listThreads 每次授权后各进入一个 persistence.read 快照。
 
 可信 Native Browser Turn 沿用同一协调器和幂等键。重查核对原主体、完整请求和授予摘要，命中则返回原凭据。新接纳固定原 Tab 引用，分别在准备时、事务开始和提交决定前核对。撤权或重授造成引用失效时回滚本次接纳。持久记录只保存授予摘要。若提交确认丢失，Controller 核对原提交并仅作未派发终态收尾。 [接纳协调](src/runtime/turn-admission.ts) · [运行控制](src/runtime/turn-controller.ts)
 
+`browser/turn/admission` 单独申请原 Thread 的读权限，策略目标不包含输入、授予指纹或请求键。授权读视图中，[findRootBrowserTurnAdmission](src/runtime/turn-admission.ts) 按原 Thread 与请求键点查。先排除旧 Host，再复用根接纳 `replay` 校验主体、完整输入和原授予指纹。未命中返回空值，命中由 Boot 继续核对原根及 Turn 投影。查询不解析活 Tab、不创建执行或调用接纳事务。
+
 Browser 委派待决审批查询由 `CallerAccess` 单独核对读授权，按原 Thread 与 Turn 约束共享存储读范围。Boot 使用该范围读取原接纳和审批事实。 [CallerAccess](src/access/caller-access.ts)
 
-产品可向原审批账本附加目标校验。校验在现有写事务中证明审批归属，首次决定还保留原产品授权的同步提交检查。相同决定在通过归属核对后返回已提交凭据。 [审批账本](src/persistence/tool-execution-ledger.ts)
+产品可向原审批账本附加目标校验。校验在现有写事务中证明审批归属，首次决定还保留原产品授权的同步提交检查。检查通过时返回 `undefined` 允许事务继续。审批已过期时返回 `APPROVAL_EXPIRED`，原绑定失效时返回 `STALE_RESOURCE`。相同决定在通过归属核对后返回已提交凭据。 [审批账本](src/persistence/tool-execution-ledger.ts)
 
 Browser 持久审批回执核对在 `CallerAccess` 中申请专用读范围。授权器取得原 Thread、Turn、调用及审批四个目标字段。Boot 在同一授权视图中读取决定。 [授权入口](src/access/caller-access.ts)
+
+网页摘要委派通过 `authorizeBrowserTurnDelegationRead` 独立申请原 Thread 与 Turn 的读权限。`acceptedSeq` 随严格解析后的请求保留，供 Boot 在同一读视图核对原接纳。策略目标不接收子任务、工具参数或审批决定。[CallerAccess](src/access/caller-access.ts) 与[共享读范围](src/access/service-boundary.ts)沿用原身份核验。通过 [ToolExecutor](src/tools/tool-executor.ts) 暴露已有的 [captureToolInvocationSnapshot](src/tools/tool-result.ts)，允许事务内复核原 intent、授权和历史输出 Schema。[原委派输出封装](src/tools/delegate-agent.ts)按原容量复算子任务摘要、裁剪标记和模型反馈。校验不申请派发权，也不触发工具执行。
+
+`authorizeBrowserTurnDelegationWatch` 为原根委派观察单独申请读权限。[服务边界](src/access/service-boundary.ts)只把原 Thread、Turn 交给策略，接纳序号留在已校验的请求中。每次补查仍由 [Boot](../boot/src/factories/browser-turn-delegation.ts) 在读前、读后核对同一授权。已有 `watchThreadCommits` 只唤醒受控读取，子线程标识由 Host 核实，客户端没有直接订阅该线程或执行工具的权限。
 
 Browser 根 Turn 的网页摘要用 `browser/turn/result/read` 申请独立的正文授权。授权目标来自严格解析的原 Thread 和 Turn。Boot 在同一个受控读视图核对根接纳、审批消费及原 Browser 调用的已提交证据。 [授权入口](src/access/caller-access.ts)
 
 signal 只作用于本次尚未接纳的准备/事务，调用方必须持有独立执行 owner；本文件不接受连接/查询选项，也不能单靠 AbortSignal 类型证明来源。提交后才到达的取消不能抹去已确认接纳，仍返回 accepted，由 Controller 阻止新派发、监督退出并保存终态或未知事实。后续必要结算须另用可信收尾写范围及期限，不沿用已取消的本轮信号。Controller 已实现移交后的资格/期限复核、退出监督与终态事务，具体后端仍待验证；持久接纳记录剥离 signal/resources，不复活历史授权或资源所有权。
+
+## 已授权专家的单次根任务
+
+[authorizeExpertTurn](src/access/caller-access.ts) 将专家与原版本作为授权目标，并按方法带入真实 Thread、Turn、审批与调用标识。正文仅进入接纳输入。[原文绑定](src/runtime/expert-turn.ts)固定序列化专家 ID、版本与未裁剪的文本，用 UTF-8 摘要绑定任务资源。专用入口由 Host 持有，普通 `turn/start` 不能占用 `native-expert-text` 线程。
+
+[接纳事务](src/runtime/turn-admission.ts)优先核实同代、同主体、同线程的原请求。复用原请求键必须匹配历史输入和单个已捕获专家。查无记录时仅接受未使用的专用根线程，接纳前复核原执行权。`findRootExpertTurnAdmission` 从原接纳还原输入，核对摘要后走相同比较逻辑，不调用模型或工具。原任务停用后仍可核对接纳和请求停止本地执行。
+
+[审批事务](src/persistence/tool-execution-ledger.ts)和[专家视图](../boot/src/factories/expert-turn-evidence.ts)共用 [canRecordApproval](../protocol/src/app/approval.ts)。仅 `running` 和 `waiting_approval` 可接受新决定，已提交的原决定仍可核对。
+
+[Native Loop](src/drivers/native-loop-driver.ts) 只在 Host 提供 `requiredSingleTool` 时要求单一工具引用和一次对应提议。模型自报成功、错误工具或多条提议均不能完成任务。实际工具结算成功才完成本轮，不再把专家输出送回模型。不确定的派发按中断处理，具体终态沿用原控制器。其他 Native Loop 配置不改变。
 
 ## 接纳提交的只读核对
 
@@ -1217,7 +1298,90 @@ Agent Job、独立 ToolTask 和 Workflow 工具节点复用 [Turn 接纳](src/ru
 
 Agent Job 的绝对期限从原认领读取，和 Core 解析出的预算期限取最小值。创建事实时复核期限，接纳成功后沿用 Controller 的期限与实际退出监督。请求预算继续和当前授权预算求交。 [Turn 接纳](src/runtime/turn-admission.ts)
 
+## 普通原生对话的模型与预设
+
+`preset/list` 核对只读权限。普通对话在 `captureAdmissionRequest` 固定可选组合。仅内部根执行可传入该目标，接纳前和事务中复核当前发布状态。重放与原回执核对先查原配置，忽略实时目录是否仍列出历史版本。
+
+## 原生技能查看与原文件授权
+
+`skill/list`、`skill/read` 和 `service/catalog/watch` 均为只读。鉴权目标仅携带必要的技能 ID，正文引用由 owner 再核验。
+
+## 出站 MCP 目录和显式发现
+
+`mcp/list` 只读。`mcp/discover` 走独立写授权，授权目标包含原服务 ID、配置版本和批次。该方法不持有 Turn 入口或模型调用权。
+
+## Jobs 任务中心
+
+[调用者鉴权](src/access/caller-access.ts) 和 [服务边界](src/access/service-boundary.ts) 区分后台读写。后台专用根只允许携带匹配认领的队列执行进入 [Turn 接纳](src/runtime/turn-admission.ts)，签名目录不能作为接纳依据。
+
+## 工作流执行与节点详情
+
+签名工作流方法分别分类为读与写，调用目标不含业务输入。节点专用根需原后台 Job 或被授权的 ToolTask。通用 Turn 提交与历史查询不能借用受管工作流角色。
+
+## 执行诊断、上下文与签名下载
+
+[执行模型步骤](src/loop/run-model-step.ts)仅在真实组装就绪后采集来源统计。在[模型账本](src/persistence/model-execution-ledger.ts)随原尝试预算一同提交，不采集提示、工具内容和文件名。[调用者授权](src/access/caller-access.ts)逐方法解析检查、上下文、产物读取和释放，保留原会话及执行的独立范围。
+
+## 原执行驱动、配置和子委派
+
+`authorizeAgentExecutionRead` 独立核对原接纳与水位。仅有 `thread/turn/read`、历史正文或目录读取权不能扩大为配置查询。执行和停止仍按原路由授权。
+
 ## 变更记录
+
+- 2026-12-22 PR-16 第五十五片 检查原输入、授予和用途，保持模型执行边界。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-browser-page-outline)
+
+- 2026-12-22 PR-16 第五十四片 加入展示目录和显式绑定授权目标。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-client-plugins)
+
+- 2026-12-22 PR-16 第五十三片 补充管理目录目标的只读和写入授权测试。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-host-plugins)
+
+- 2026-12-21 PR-16 第五十二片 记录有据可查的来源计数，读取不触发新模型调用。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-diagnostics)
+
+- 2026-12-21 PR-16 第五十一片 隔离工作流专用工具根，扩充后台授权目标。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-workflow)
+
+- 2026-12-21 PR-16 第五十片 收紧后台执行来源，保留前台执行原授权。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-jobs)
+
+- 2026-12-21 PR-16 第四十九片 新增精确根配置的独立只读授权。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-agent-execution)
+
+- 2026-12-21 PR-16 第四十八片 完善访问目标和发现写分类。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-mcp-inventory)
+
+- 2026-12-21 PR-16 第四十七片 注册三项只读授权边界。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-skill-directory)
+
+- 2026-12-21 PR-16 第四十六片 防止同一键在不同模型之间重放。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-chat-presets)
+
+- 2026-12-21 PR-16 第四十二片 复用原生接纳、重放和事务冲突检查，普通对话与专家任务共用原文指纹。补充[方法权限测试](tests/access/caller-access.test.ts)。 [阶段 B 验收](../../../GensideAI_Native_Harness_PR16_Stage_B_Acceptance.md)
+
+- 2026-12-21 PR-16 第四十一片 按原接纳定位历史专家任务，分别核验首次回执、最近的有效查询和取消结算，复用受信任的本地结果视图。验证静态与 Cordis、签名双面板、两个 Renderer、撤权与断线重挂。历史操作没有新增外发。
+- 2026-12-20 PR-16 第三十九片 从原生会话显式定位已离槽执行并核对网页摘要，已加载的助手正文只展示一次。定位、执行状态和原摘要独立授权。验证了 SQLite 连续任务、固定窗口、两页签名读取和重挂。
+- 2026-12-20 PR-16 第三十四片复用原执行查询校验，不改变派发或结算。[调用方范围](tests/access/caller-access.test.ts)及[真实 SQLite 九态](../storage/tests/integration/native-thread-turn-read-sqlite.test.ts)已覆盖。
+- 2026-12-20 PR-16 第三十三片将根会话目录观察列入只读方法，复用授权解析并隔离目录和正文权限。[调用方与只读边界](tests/access/caller-access.test.ts)
+
+- 2026-12-20 PR-16 第三十二片区分根会话历史观察与正文授权，复用调用方和只读范围核对。[目标最小化与拒绝](tests/access/caller-access.test.ts)
+
+- 2026-12-20 PR-16 第三十一片向历史授权目标提供显式快照上界。[最小授权目标](tests/access/caller-access.test.ts) · [历史页核验](tests/history/history-service.test.ts)
+- 2026-12-20 PR-16 第三十片在列表 I/O 前区分正文检索和内部线程授权，复用原 ThreadService。[授权目标测试](tests/access/caller-access.test.ts)
+- 2026-12-20 PR-16 第二十八片增加原任务取消及答复核权，限制内部 ToolTask 的写入例外。[专用接纳测试](tests/access/admission-resolver.test.ts) · [SQLite 双装配](../storage/tests/integration/native-expert-cancel-sqlite.test.ts)
+- 2026-12-20 PR-16 第二十七片增加原专家任务的读取和显式查询授权边界。[签名连接与双装配验证](../storage/tests/integration/native-expert-task-sqlite.test.ts)
+- 2026-12-20 PR-16 第二十六片增加专用根接纳、原请求核对及单工具收尾。通过[真实 SQLite 与签名连接](../storage/tests/integration/native-expert-turn-sqlite.test.ts)和[混合 Browser Preset 回归](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)。
+
+- 2026-12-20 PR-16 第二十五片增加技能明细按原专家版本授权。通过[目标不匹配和授权隔离测试](tests/access/caller-access.test.ts)。
+
+- 2026-12-19 显式返回审批提交检查的通过结果，保留原拒绝码与持久回执语义。通过[签名审批、撤权与回执回读测试](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)。
+
+- 2026-12-20 PR-16 第二十四片增加可信后继和换版读写的独立范围。通过[越权及原目标校验](tests/access/caller-access.test.ts)。
+
+- 2026-12-19 PR-16 第二十三片补齐运行时注册列表、移除与原键查证的独立授权。通过[策略与返回范围校验](tests/access/caller-access.test.ts)。
+
+- 2026-12-19 PR-16 第二十二片增加候选专家与注册的独立授权。通过[目标最小化、原请求与批次不符拒绝测试](tests/access/caller-access.test.ts)。
+
+- 2026-12-19 PR-16 第二十一片增加专家设置独立读写授权。通过[目标最小化和原请求匹配测试](tests/access/caller-access.test.ts)。
+
+- 2026-12-19 PR-16 第二十片接入专家重新发现的独立写授权。已验证[只读拒绝、前驱替换与访问降级](tests/access/caller-access.test.ts)。持久化格式保持不变。
+
+- 2026-12-19 PR-16 第十七片接入 `agent/list` 的最小只读授权，其他方法与持久化格式不变。通过[身份、目标和调用取消测试](tests/access/caller-access.test.ts)与[两种装配的连接验收](../storage/tests/integration/native-control-plane-sqlite.test.ts)。
+- 2026-12-18 PR-16 第十五片增加原根委派观察的[最小授权与目标测试](tests/access/caller-access.test.ts)。复用线程提交监听、共享读范围和原执行账本，审批、派发及取消保持独立。
+- 2026-12-18 PR-16 第十四片为 Browser 委派增加独立只读授权，复用工具快照校验及原额度下的结果封装。原审批、取消、派发及结算规则不变。已验证[最小授权目标](tests/access/caller-access.test.ts)和[静态、Cordis 的 SQLite 投影与异常证据](../storage/tests/fixtures/browser-turn-evidence.ts)。
+
+- 2026-12-17 增加网页摘要原接纳的只读授权与幂等点查。覆盖最小授权目标、旧 Host、其他主体和同键冲突。 [访问测试](tests/access/caller-access.test.ts) · [接纳测试](tests/runtime/turn-admission.test.ts)
 
 - 2026-12-08 增加原 Browser 根 Turn 摘要的独立读授权，签名查询绑定原 Thread 和 Turn。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)
 - 2026-12-08 增加 Browser 持久审批回执的专用读授权。双装配联调验证错目标和普通连接拒绝。 [双装配联调](../storage/tests/integration/native-browser-turn-control-sqlite.test.ts)

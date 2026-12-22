@@ -1129,6 +1129,8 @@ UI 分两阶段迁移：
 
 UI 只提交意图和展示状态，不重新执行模型、推导工具是否成功或自行保存另一份执行终态。旧 runStatus 的 running/completed/failed/aborted 映射要集中维护：WAITING_* / CANCELLING 映射 running，CANCELLED 映射 aborted，INTERRUPTED 以错误说明映射 failed。
 
+原生历史视图按[第三十四片](#pr-16-thread-turn)独立查询原根执行。`ThreadSnapshot.activeTurnId` 是发现入口。执行离槽或换轮后，仍按原 Thread、Turn 与引用水位核对当前持久状态。固定历史分页只随完整窗口切换，审批、工具、专家和工作区结果分别核验。
+
 Browser 创建的页面应通过委派关系投影到根会话的面板/分组展示，而授权及工具追踪仍归实际子 Turn；不能为每个内部子 Thread 自动打开独立面板。后台调度的 presentation policy 同样传递给子任务，保持不主动打开可见面板的行为。
 
 原生 UI 替换扩展不是 Harness 成立的必要条件；后续任何 UI 都使用同一控制面。
@@ -1152,19 +1154,15 @@ list 按稳定 id 和 order 组合，keyed 按明确 renderer key 匹配。首�
 
 SlotMap/SlotProps 是 Client 可编译类型契约，SlotRegistry 负责声明、owner、注册及撤销，React renderer 负责渲染和订阅。Shell 拥有位置和受支持 props，业务插件只实现自己的贡献；禁止通过直接 import 另一个业务插件的运行时组件来插入界面。跨模块共享类型可独立导出，通用基础组件来自公共 UI 层。
 
-拟议客户端注册示例，展示本项目将提供的接口形状，不代表现有 apps/app 已实现：
+第二十九片在本地构建表中声明[结果贡献](apps/app/screens/sidepanel/index/ExpertResultContribution.ts)，由 Shell 按已授权的原任务快照激活。以下为现有报告组件的绑定。
 
 ```ts
-export function apply(ctx: SidebarPluginContext) {
-  ctx.slots.inject('sidebar.expert-result', () =>
-    ctx.slots.register(
-      {
-        name: 'sidebar.expert-result',
-        key: 'finance.report.v1',
-      },
-      FinanceReportPanel,
-    ),
-  )
+const report: ExpertRendererBinding = {
+  pluginId: 'browseros.reports',
+  expertId: 'reports',
+  key: 'reports.text',
+  schemaVersion: 1,
+  component: ExpertReportText,
 }
 ```
 
@@ -1186,9 +1184,19 @@ Callback 必须绑定预期 Thread/Turn、专家 revision、结果版本及请�
 
 ### 14.10 结合现有 apps/app 的落地
 
-当前侧边栏入口是 entrypoints/sidepanel/App.tsx，ChatLayout 直接组合 ChatHeader，Chat 组合消息区和 ChatFooter；不是一个已存在的业务 Slots 系统。先保留这些组件作为默认 Shell 展示，再在对应位置增加 SlotOutlet，逐步将专家入口/结果等业务贡献迁入插件。
+[第三十片](#pr-16-thread-directory)将签名根会话目录接入现有时钟入口，保留旧版历史的独立查询、导航与管理。选择原生会话先查元数据和单个 `ThreadSnapshot`。再点「查看历史对话」时，[第三十一片](#pr-16-thread-history)通过独立签名授权按原快照读取公开 Item。[第三十二片](#pr-16-thread-history-watch)复用面板连接观察原 Thread，核对变更后按阅读位置自动更新或提示。[第三十三片](#pr-16-thread-list-watch)观察当前 Profile 的根会话目录，发现新会话并按已读深度刷新，保留原选择和阅读位置。[第三十四片](#pr-16-thread-turn)在原观察连接上核对原执行，按同轮公开 Item 展示状态与时长。[第三十五片](#pr-16-thread-interrupt)在目录和历史的展开行提供原网页摘要根任务的显式停止与未确认核对。[第三十六片](#pr-16-thread-approval)在同一执行行查证待审批，支持批准一次、拒绝和按原请求核对持久决定。[第三十七片](#pr-16-thread-delegation)在原执行行核验父子执行、AX 调用与委派结算。[第三十八片](#pr-16-thread-delegation-watch)在目录或历史观察之外，按需使用本面板第二个名额观察原委派，收起后精确归还。[第三十九片](#pr-16-thread-summary)从原生会话显式定位已离槽执行并核对网页摘要，已加载的助手正文只展示一次。[第四十片](#pr-16-thread-workspace)在原生目录或历史执行行核对工作区原读取，受控预览和显式停止均借用本页连接。[第四十一片](#pr-16-thread-expert)按原接纳定位历史专家任务，分别核验首次回执、最近的有效查询和取消结算，复用受信任的本地结果视图。在历史中点“定位快照内执行”，只在已安装的 `throughSeq` 内向前查找原接纳。Shell 保留输入、审批和执行控制，不增加 Sidebar Slot。
 
-现有 useA2AExperts 及 A2AExpertDialog 可继续用于注册和管理；增加 Profile 目录 snapshot/变更同步后，其他打开的面板也能及时发现新专家。当前 mutation 的本地 query invalidation 不能替代跨面板的目录版本同步。
+[第四十二片](#pr-16-chat-submit)在 Chat 的 Shell 增加「原生对话」。原生目录创建空会话或打开已授权的普通对话，原生正文单独完成显式输入和回执核对。旧版的消息、草稿、Tab、附件和模型设置均不传入。发送、创建和核对由 Shell 持有，不新增 Slot。
+
+[阶段 C](#pr-16-stage-c)在原生输入区选择下一次提交的获准模型和 Preset，在 AI 设置中查看同一目录。工具与技能页的原生服务区域可阅读授权技能或显式发现出站 MCP 工具。在目录、历史执行行和网页摘要进度展开「驱动与配置」，可核对原执行的版本与驱动能力。技能、MCP 与 ACP 入口不改变普通文本对话的零工具、零委派约束。
+
+[阶段 D](#pr-16-stage-d)在主页导航和旧定时任务页面接入独立 `#/scheduled/native`。后台文本与受信工作流共用目录观察和回执核对。原生历史、后台原执行及工作流节点按各自授权提供诊断和上下文。普通文本会话可按固定水位导出公开前缀，产物从原签名连接核验后保存。入口、启用条件及边界见[操作说明](GensideAI_Native_Harness_PR16_Stage_D_Acceptance.md#stage-d-paths)。
+
+侧边栏入口是 entrypoints/sidepanel/App.tsx，ChatLayout 直接组合 ChatHeader，Chat 组合消息区和 ChatFooter。PR-16 已在 ChatHeader 接入 `sidebar.header` 的「更多插件」，在头部下方接入 `sidebar.task-progress` 的工作区读取和网页摘要进度。两个贡献分别按用户点击核验最近一次已接纳的任务，聊天会话 ID 只用于重建视图。原任务完成后可按需查看网页摘要或工作区结果。工作区预览在原授予失效时清除。`sidebar.footer` 和设置页共用网页摘要与工作区读取两条签名提交链路。工作区可经原生选择器授权目录、输入文件相对路径。接纳未确认时可在同一扩展会话重挂后手动核对。两类任务均支持逐条确认移除待核对记录，网页摘要须重新选页，工作区读取释放对应的锁定路径。网页摘要委派可在侧栏 Shell 或设置页处理，未确认的决定可在侧栏重挂后手动核对。网页摘要和工作区读取均可由 Shell 显式取消原任务，在同一扩展会话重挂后可只读核对未确认的取消。查看网页摘要时，原根进度与 Shell 审批、停止操作自动同步。展开 Browser 委派详情后可在同一订阅上核对原审批、子执行、原生 AX 调用和结算结果。断线后重新取票恢复观察。`sidebar.agent-list` 可查询当前 Profile 可见的内置入口与 A2A 专家，查看能力后可打开原有的网页摘要或工作区读取表单。`sidebar.expert-tabs` 已接入[原版本技能明细](#pr-16-expert-tabs)。`sidebar.expert-result` 已接入[原任务结果与本地 Renderer](#pr-16-expert-result)。 [头部入口实测](#pr-16-sidebar-header) · [工作区进度实测](#pr-16-workspace-progress) · [网页摘要进度实测](#pr-16-browser-progress) · [网页摘要正文实测](#pr-16-browser-summary) · [工作区结果实测](#pr-16-workspace-preview) · [侧栏审批实测](#pr-16-browser-approval) · [工作区取消实测](#pr-16-workspace-interrupt) · [网页摘要提交实测](#pr-16-browser-submit) · [工作区提交实测](#pr-16-workspace-submit) · [网页摘要接纳核对](#pr-16-browser-admission) · [网页摘要记录移除](#pr-16-browser-admission-dismiss) · [工作区记录移除](#pr-16-workspace-admission-dismiss) · [网页摘要取消实测](#pr-16-browser-interrupt) · [委派详情实测](#pr-16-browser-delegation) · [委派订阅实测](#pr-16-browser-delegation-watch) · [根进度自动更新](#pr-16-browser-turn-watch) · [智能体与专家目录](#pr-16-agent-list)
+
+[第十七片](#pr-16-agent-list)通过签名查询按需读取目录。[第十八片](#pr-16-product-experts)在正式 Native Host 按可信启动配置为一个 Profile 发现并发布专家。[第十九片](#pr-16-agent-list-watch)将启动发现的结束提示送达已观察的侧栏，各面板重新核权后自动更新。[第二十片](#pr-16-expert-refresh)支持显式重新发现、失败重试、跨面板核对和目录换版。[第二十一片](#pr-16-expert-settings)支持原配置的持久禁用与重新启用、断线核对和 Host 重启恢复。[第二十二片](#pr-16-expert-registration)在设置页按原请求注册已授权候选，经完整校验与持久化后发布到各面板。[第二十三片](#pr-16-expert-unregistration)支持风险确认、移除原注册、持久回执核对与重新注册。[第二十四片](#pr-16-expert-config-change)支持已注册专家在可信后继间切换配置与端点，并核对原请求、同步目录和重启恢复。[第二十五片](#pr-16-expert-tabs)在概览与技能详情之间切换，换版或撤权时清除旧内容。侧栏选择项仅在本次展开期间有效。[第二十六片](#pr-16-expert-turn)对获准执行的原版本提供单次文本输入，在 Shell 内独立处理审批、停止与首次回执。同代 Host 的原任务可跨侧栏重挂核对。[第二十七片](#pr-16-expert-task)在进度区按原句柄显式查询远端 Task，分开首次回执与最近成功观察。[第二十八片](#pr-16-expert-task-cancel)由 Shell 单独确认取消风险和审批原调用，按管理回执及实际远端观察核对结果。[第二十九片](#pr-16-expert-result)按原专家版本和本地展示契约选择一个结果组件，保留首次回执、最新查询和取消结算正文。
+
+设置页复用「专业智能体 → 注册」入口。Native 模式使用签名候选、注册与原回执查询。各面板依据失效批次重新核权并读取目录，不广播专家配置。Chromium 已发布旧服务端口或没有签名 API 时，沿用 `useA2AExperts` 和 `A2AExpertDialog`。两个入口的存储和授权各自独立。
 
 已有模型、Agent、技能和会话 UI 不必一次重写。ClientPluginRuntime 管理前端插件的启用、依赖、注册和资源撤销；SidebarShell 管理布局与 slots，HarnessClient/领域视图模型管理授权数据和动作，互不持有对方的业务运行状态。
 
@@ -1201,6 +1209,8 @@ WXT 构建阶段将首期可信 Client 插件、共享 React/UI 依赖和样式�
 3. 侧边栏动态 UI：为两个专家挂载不同业务 renderer，验证六个 Slot 的声明/组合、Profile/会话切换、组件失败、启停和反复卸载；无重复注册、跨会话数据泄漏或残留订阅，Shell 的停止/审批始终可用。
 
 以上属于 CoreReady 之后的能力扩展和 UI 集成验收，不回填为核心阶段前置要求，也不扩大首版本地 Orchestrator -> Browser 的单层串行限制。
+
+[阶段 F 三条业务链](GensideAI_Native_Harness_PR16_Stage_F_Acceptance.md#scenarios)分别追踪专家注册与模型可见性、原文档 AX 与持久结果、六个位置与组件失效。签名文档、同目录双装配和 WXT 解压包分别取证。
 
 <a id="chapter-15"></a>
 
@@ -1776,7 +1786,35 @@ Thread/Turn 身份、持久事件写入口、实际工具派发和预算账本�
 
 | 上游文件 | 处置 | 目标落点 | 原因与适配要求 |
 | --- | --- | --- | --- |
+| `packages/client/runtime/src/client/sessions/session.ts`、`ui-conversation/src/client/chat/` 和 Codex `app_server_session/history.rs`、`resume_picker_transcript_preview.rs`、`pager_overlay/transcript.rs` | E+A | `client-ui/src/store/thread-history.ts` 和 `views/ThreadHistory*.tsx` | 提取分页防重、响应归属和滚动锚点，沿用既有原样组件。以原 Thread 的公开 Item 和固定水位取代上游会话节点树。Rust 仅对照读取预算及位置恢复。见[第三十一片](#pr-16-thread-history) |
+| `ui-conversation/src/client/chat/message-chrome.ts` | K | `vendor/deepseek-harness/packages/client/ui-conversation` | 原样迁入，使用 `formatRunDuration` 格式化已核对的执行时长 |
+| `Session`、`SessionManager`、`Connection`、`ToolCallTree`、`ToolRow`、`GenericToolCard`、`ChatView` 与 `scoped-slots` | K + E+A | `harness-thread-controls.ts`、`harness-thread-detail-watch.ts`、`ThreadTurnPanel.tsx` 和 `ThreadExpertTaskPanel.tsx` | [阶段 A](#pr-16-stage-a) 沿用既有原样控件和样式。提取展开、消息定位、单项分发和恢复行为。按本地原接纳、固定水位、签名连接及授权分别核验，未迁入上游执行权限。Codex 行为对照见[来源登记](vendor/deepseek-harness/UPSTREAM.json) |
+| `JobListAction`、`WorkflowRunPanel`、Codex 的 ResumePicker 和 AgentsOverview | K + E+A | `TaskCenter`、`JobListPanel`、`WorkflowNodeRow` | [第五十片](#pr-16-native-jobs)按持久队列秩序分页，Esc 只关闭当前交互。[第五十一片](#pr-16-native-workflow)复用展开交互，原节点归属和结算按 SQLite 核验。 |
+| `contextProvenance`、`CompactionItem`、`SessionLogDownloadController`、Codex Rollout 历史 | K + E+A | `DiagnosticsPanel`、`ArtifactPanel`、`harness-artifact.ts` | [第五十二片](#pr-16-native-diagnostics)原样提取 `downloadUrl`。只读来源统计和压缩引用，按原连接与次序下载受管 JSON、JSONL。 |
+| `ModelSelect`、`PresetMenu`、`AgentPresetSeat`、`ProviderEditor` 和 Codex 模型目录 | E+A | `PresetPanel`、`ModelSelectPanel`、`model-preset.ts` | [下一轮选择](#pr-16-chat-presets)限定本面板已获准的精确组合，接纳与回执读取绑定同一选择 |
+| `SkillRow`、技能文件发现、MCP 连接与工具同步，以及 Codex 技能和 MCP 状态展示 | E+A | `ServiceCatalogPanel`、`SkillPanel`、`McpPanel`、`service-directory.ts` | [技能查看](#pr-16-native-skill-directory)和[显式发现](#pr-16-native-mcp-inventory)共用观察，各自核验原授权及发布版本 |
+| `SubagentReadOnlyComposer`、`indexSubagentDescendants`、`startAcpRun` 和 Codex 代理详情 | E+A | `AgentExecutionPanel`、`createExecutionBinding` | [驱动详情](#pr-16-native-agent-execution)只读原接纳。父子关系仍由现有委派证据核对 |
+| `InputBar`、`ConversationRoot`、`Session.prompt`、`SessionManager.create`、`Connection` 与 Codex 纯文本提交、ThreadEvents、ThreadRouting | K + E+A | [普通文本对话](#pr-16-chat-submit) 的 `ChatSubmitPanel`、`chat-submit.ts` 和 `harness-chat-submit.ts` | [阶段 B](GensideAI_Native_Harness_PR16_Stage_B_Acceptance.md)沿用已迁入控件与 Notifier。提取输入法保护、同步忙状态和过期回调隔离。提交仅按用户手势执行，重连只恢复原请求定位，不迁入自动排队或命令解析。 |
+| `ApprovalPanel.tsx`、`PendingWait`、`Session`、`SessionManager`、`ConnectionController` 与 Codex AppServerRequests、ThreadRouting、PendingInteractiveReplay、ThreadEvents | E+A | `harness-browser-approval.ts`、`harness-thread-approval.ts`、`BrowserTurnApprovalPanel.tsx` 和 `ThreadTurnPanel.tsx` | 复用原审批交互和本面板已认证连接，跨页防重并按原目标核对回执，详见[第三十六片](#pr-16-thread-approval) |
+| `InputBar.tsx`、`Session`、`SessionManager`、`ConnectionController` 与 Codex AgentsOverview、ThreadRouting、ThreadEvents | E+A | `harness-browser-interrupt.ts`、`harness-thread-interrupt.ts`、`thread-turn-interrupt.ts` 和 `TurnInterruptPanel.tsx` | 原执行独立停止、跨页防重和断线只读恢复，详见[第三十五片](#pr-16-thread-interrupt) |
+| `runtime/src/client/sessions/manager.ts`、`sessions/session.ts`、`TurnTailNodeView.tsx` 和 Codex History、ThreadEvents、HistoryPagination | E+A | `harness-thread-turn.ts`、`thread-turn.ts`、`ThreadTurnPanel.tsx` | 原执行定位、单项刷新与过期隔离，固定历史窗口独立，详见[第三十四片](#pr-16-thread-turn) |
+| `runtime/src/client/sessions/manager.ts`、`connection/src/client/connection.ts`、Codex `app_server_session/thread_list.rs` 及 `resume_picker/page_loading.rs` | E+A | `harness-thread-watch-connection.ts`、`harness-thread-list-watch.ts`、`thread-list-window.ts` | 提取在途刷新合并、代次隔离和断线补查。按原授权从首页构建新窗口，详见[第三十三片](#pr-16-thread-list-watch) |
+| `runtime/src/client/sessions/session.ts`、`connection/src/client/connection.ts`、`ChatView.tsx` 和 Codex `app/history_pagination.rs`、`app/thread_events.rs` | E+A | `harness-thread-history-watch.ts`、`client-ui/src/store/thread-history*.ts`、`ThreadHistoryPanel.tsx` | 提取提交补查、连接代次、分页请求归属和底部跟随。只核对公开投影，详见[第三十二片](#pr-16-thread-history-watch) |
+| `packages/client/runtime/src/client/sessions/manager.ts`、`ui-workspace/src/client/WorkspaceBrowser.tsx`、Codex `resume_picker/page_loading.rs` | E+A | `client-ui/src/store/thread-list.ts`、`views/ThreadListPanel.tsx`、扩展 `harness-thread-list.ts` | 提取共享读取、列表刷新、本地标题筛选与失败恢复。按签名身份和原游标读取。Codex Rust 只参考请求代次语义。见[第三十片](#pr-16-thread-directory) |
 | `packages/client/ui-slots/src/index.ts`、`packages/client/ui-slots/src/store.ts`、`packages/client/ui-slots/src/renderer.ts` | K | vendor 中对应原文件；client-ui/src/slots | SlotCore 是无运行时框架依赖的注册内核，保留声明、排序、授权与撤销语义；React 仅为类型依赖。本项目 SlotMap 和六个 sidebar 名称在客户端适配层声明，不为改 slot 名重写内核 |
+| `packages/client/runtime/src/client/sessions/notifier.ts` | K | vendor 中对应原文件，client-ui/src/store | 原样保留无依赖 Notifier。进度状态源使用微任务合并通知，React 订阅稳定的只读快照。握手、稀疏事件水位与恢复继续使用本项目 Client |
+| `packages/client/ui-primitives/src/markdown/MessageText.tsx`、`MessageText.module.css` | K | vendor 中对应原文件，client-ui/src/views/BrowserTurnSummaryPanel.tsx | 原样保留字面文本、换行及断词。沿用原 MIT 许可、CSS Modules 声明和现有 React 19 私有包，只增加 `./message-text` 导出。原任务身份、读取权限和可交付结果由本项目签名链路核对 |
+| `packages/client/ui-primitives/src/Button.tsx`、`Button.module.css` | K | vendor 中对应原文件，client-ui/src/views/BrowserTurnApprovalPanel.tsx | 原样保留按钮与 CSS Modules。私有包增加 `./button` 导出，侧栏审批区局部提供配色与焦点样式，沿用 MIT 许可、React 19 和 clsx |
+| `packages/client/ui-primitives/src/Input.tsx`、`Input.module.css` | K | vendor 中对应原文件，client-ui/src/views/WorkspaceReadSubmitPanel.tsx | 原样保留受控单行输入与 CSS Modules。私有包增加 `./input` 导出，侧栏局部提供主题变量。沿用 MIT 许可、React 19 和 clsx |
+| `packages/client/ui-primitives/src/Pill.tsx`、`Pill.module.css` | K | vendor 中对应原文件，client-ui/src/views/AgentListPanel.tsx | 原样保留按钮、静态标签、选中态及 CSS Modules。私有包增加 `./pill` 导出，沿用 MIT 许可、React 19 和 clsx |
+| `packages/client/ui-agent-preset/src/client/PresetMenu.tsx`、`AgentPresetSeat.tsx`、`seat-store.ts` | E+A | client-ui/src/views/AgentListPanel.tsx、store/agent-list.ts、扩展 harness-agent-list.ts | 提取来源区分、名称回退、显式选择和迟到结果隔离。按当前签名身份及专家版本刷新，只打开已挂载的内置表单，不写入会话预设 |
+| `packages/client/ui-conversation/src/client/skeleton/ConversationSession.tsx`、`packages/client/ui-settings-plugins/src/client/PluginsSettingsSection.tsx`、`packages/client/web-react/src/scoped-slots.tsx` | E+A | client-ui/src/views/ExpertTabs.tsx、slots/SlotOutlet.tsx、store/expert-tabs.ts | 提取按 ID 选中、键盘导航和 `only` 单项挂载。以本地概览保底，只给当前专家的活动项原版本访问函数，切走即卸载 |
+| `packages/client/ui-primitives/src/DisclosureRow.tsx`、`DisclosureRow.module.css`、`icons/props.ts` | K | vendor 中对应原文件，client-ui/src/views/BrowserTurnDelegationPanel.tsx | 原样保留受控折叠行、配套样式与 IconProps。私有包增加 `./disclosure-row` 导出，沿用原 MIT 许可 |
+| `packages/client/ui-primitives/src/icons/index.tsx`、`packages/client/ui-tool/src/client/tool/components/ToolRow.tsx` | E+A | vendor 中 icons/index.tsx、client-ui 委派面板与状态源 | 仅提取下箭头。沿用整行开关和状态提示，按原根接纳查询签名只读投影，不接入上游原始工具内容或操作 |
+| `packages/client/ui-workspace/src/client/WorkspacePicker.tsx`、`packages/client/ui-directory-picker-native/src/client/flow.ts` | E+A | client-ui/src/views/WorkspaceReadSubmitPanel.tsx、扩展 harness-workspace-submit.ts | 提取直接选择、忙碌、取消、失败重试和卸载保护。点击同步调用 Chromium，使用不透明授予 ID 和签名连接。根目录留在原生授权链路 |
+| `packages/client/ui-conversation/src/client/skeleton/InputBar.tsx`、`ApprovalPanel.tsx`、`packages/client/runtime/src/client/sessions/session.ts`、`packages/client/connection/src/client/connection.ts` | E+A | client-ui/src/views/ExpertTextComposer.tsx、ApprovalFlow.tsx、ExpertTurnPanel.tsx、store/expert-turn.ts、扩展 harness-expert-turn.ts | 提取组合输入、防重、按原调用答复和重连核对。复用原样迁入的组件与样式。Shell 独立持有审批与停止，扩展只追踪一条原任务，不回放写请求 |
+| `packages/client/ui-primitives/src/RiskConfirmation.tsx`、`Modal.tsx` 及样式，`InputBar`、`ApprovalPanel`、`Session`、`ConnectionController` | K、E+A | client-ui/src/views/ExpertTaskCancelPanel.tsx、ExpertRiskButton.tsx、ApprovalFlow.tsx、store/expert-turn.ts、扩展 harness-expert-task.ts | 原样复用确认框、按钮和样式。按原请求和管理版本确认风险，按审批身份挂载答复。短连接断开只查原回执，单独移除展示不会向远端发出取消 |
+| `packages/client/ui-conversation/src/client/skeleton/ApprovalPanel.tsx`、`ApprovalPanel.module.css` | E+A | client-ui/src/views/BrowserTurnApprovalPanel.tsx、store/browser-turn-approval.ts、扩展 BrowserTurnShell | 提取按请求重挂、详情键盘滚动、独立操作行和一次性答复。保留 Shell 输入区。由签名 Client 按原任务复查、提交和核对，未知结果不得重发 |
 | `packages/client/web-react/src/bind.ts`、`packages/client/web-react/src/scoped-slots.tsx`、`packages/client/web-react/src/session-provider.tsx`；`packages/client/runtime/src/client/slots.ts` | E+A / R+E | client-ui/src/slots、plugins、renderer | 保留 snapshot/React 渲染、子 slot 绑定和错误隔离实现；上游 runtime SlotRegistry 是 Cordis Service，改接独立 ClientPluginRuntime、已授权视图模型和新 client。Host 不导入这些组件 |
 | `packages/client/ui-primitives/src/`；`packages/client/ui-tool/src/client/tool/models/`、`packages/client/ui-tool/src/client/tool/toolviews/` | E+A，逐文件选择 | client-ui/src/renderer、shell、views | 优先选通用按钮、代码/差异/终端显示和工具卡片算法，核对每个组件的 CSS、资源、locale 与 DTO 依赖后迁入；品牌、整页布局和全局样式不整包复制，不为复用单卡片拉入上游全部 Client |
 | `packages/client/connection/src/client/connection.ts`、`packages/client/runtime/src/client/sessions/projection-store.ts`；`packages/client/ui-conversation/src/client/` | R+E | client/src/subscriptions；client-ui/src/connection、store、shell | 上游连接、Remote 和 Session 投影不同，替换协议/游标/状态归属，提取重连、局部投影和输入交互算法；不保留上游连接再套一层新 Client，也不让聊天组件拥有 Turn 生命周期 |
@@ -2071,7 +2109,7 @@ P4 基础插件装配通过。可信 Base 声明固定必装 Core 插件入口�
 | PR-13 Goal / Plan / Interaction | 目标、版本计划、用户提问/回答、确认后任务提交 | 成功条件/预算、真实进度、revision/授权、重连/取消通过。 [持久 Goal 首片实测](#pr-13-goal-acceptance) · [Plan 首片实测](#pr-13-plan-acceptance) · [Interaction 首片实测](#pr-13-interaction-acceptance) |
 | PR-14 宿主 IPC | Windows Chromium manager/launcher 通过私有 stdio 启动 Harness Host、握手并查询健康 | 原进程 EOF 退出、stdout 协议纯净、stderr 排空、句柄回收与 SQLite owner 接管 |
 | PR-15 Native / OS 隔离 | Gateway、Profile grants、真实 sandbox/进程/文件后端 | Windows Browser 任务、实际隔离/撤权/导航竞态、旁路收口通过 |
-| PR-16 完整 Client UI | client-ui、六个 Slots、全部服务视图、专家 renderer | 控制入口、业务三场景、目录/事件恢复、Schema/缺失降级通过 |
+| PR-16 完整 Client UI | client-ui、六个 Slots、全部服务视图、专家 renderer | 控制入口、业务三场景、目录/事件恢复、Schema/缺失降级通过。 [头部入口实测](#pr-16-sidebar-header) · [工作区进度实测](#pr-16-workspace-progress) · [网页摘要进度实测](#pr-16-browser-progress) · [网页摘要正文实测](#pr-16-browser-summary) · [工作区结果实测](#pr-16-workspace-preview) · [侧栏审批实测](#pr-16-browser-approval) · [工作区取消实测](#pr-16-workspace-interrupt) · [网页摘要提交实测](#pr-16-browser-submit) · [工作区提交实测](#pr-16-workspace-submit) · [网页摘要接纳核对](#pr-16-browser-admission) · [网页摘要记录移除](#pr-16-browser-admission-dismiss) · [工作区记录移除](#pr-16-workspace-admission-dismiss) · [网页摘要取消实测](#pr-16-browser-interrupt) · [委派详情实测](#pr-16-browser-delegation) · [委派订阅实测](#pr-16-browser-delegation-watch) · [根进度自动更新](#pr-16-browser-turn-watch) · [智能体与专家目录](#pr-16-agent-list) · [正式专家发布](#pr-16-product-experts) · [启动发现同步](#pr-16-agent-list-watch) · [显式重新发现](#pr-16-expert-refresh) · [专家启停与恢复](#pr-16-expert-settings) · [候选专家注册与恢复](#pr-16-expert-registration) · [移除注册与回执](#pr-16-expert-unregistration) · [可信配置换版与端点切换](#pr-16-expert-config-change) · [专家技能标签](#pr-16-expert-tabs) · [专家单次执行](#pr-16-expert-turn) · [远端任务显式查询](#pr-16-expert-task) · [远端任务显式取消](#pr-16-expert-task-cancel) · [原任务结果与双专家 Renderer](#pr-16-expert-result) · [原生根会话目录](#pr-16-thread-directory) · [原生历史正文](#pr-16-thread-history) · [历史签名观察](#pr-16-thread-history-watch) · [根会话目录观察](#pr-16-thread-list-watch) · [原根执行状态](#pr-16-thread-turn) · [原网页摘要停止](#pr-16-thread-interrupt) · [原网页摘要审批](#pr-16-thread-approval) · [原生会话的 Browser 委派详情](#pr-16-thread-delegation) · [原生会话委派持续观察与精确释放](#pr-16-thread-delegation-watch) · [原执行定位与网页摘要核对](#pr-16-thread-summary) · [原生会话工作区结果与停止](#pr-16-thread-workspace) · [原生会话的专家回执与可信结果](#pr-16-thread-expert) · [阶段 A 联合验收](#pr-16-stage-a) · [阶段 B 普通原生文本提交](#pr-16-chat-submit) · [阶段 C 模型及能力服务](#pr-16-stage-c) · [阶段 D 后台任务、工作流和诊断下载](#pr-16-stage-d) · [阶段 E 可信插件](#pr-16-plugins-acceptance) · [阶段 F 总验收](#pr-16-stage-f) |
 | PR-17 Schedule 与跨领域闭环 | Schedule -> Jobs -> Workflow/Core、目标/计划 UI 与恢复 | 时区/misfire/去重、后台不弹窗、18 类能力端到端矩阵通过 |
 | PR-18 发行切换 / PlatformReady | 新构建/清单、数据导入、全量替换、安装/升级/回退 | 18 类必需能力、原生/隔离/插件/数据及版本门禁全部通过 |
 
@@ -2968,6 +3006,1278 @@ Windows C6 静态和 Cordis 编译产物均通过五项父进程权限探针、�
 
 全量回归通过 28 个包的类型检查和 164 个文件的 4,325 项测试，退出 0。改动范围的 Biome 检查及 `git diff --check` 通过。
 
+<a id="pr-16-sidebar-header"></a>
+
+#### 2026-12-15 PR-16 第一片 · 侧边栏「更多插件」
+
+Windows x64、Bun 1.4.2。基线 `426a1d828` 已含取数服务清理提交 `ad4fb0df0`。[侧边栏 App](apps/app/entrypoints/sidepanel/App.tsx) 按实例激活随 WXT 构建的 [更多插件](apps/app/screens/sidepanel/index/MorePlugins.tsx)。[ChatLayout](apps/app/components/layout/ChatLayout.tsx) 声明 `sidebar.header`，[ChatHeader](apps/app/screens/sidepanel/index/ChatHeader.tsx) 提供打开固定设置页的动作。点击在独立标签页进入「工具与技能」，原草稿保留。切换对话按本地会话 ID 重挂 Outlet，卸载只释放 UI 注册及订阅。未新增 RPC 或任务状态，审批仍由已有设置页和 Host 处理。
+
+K 保留 DeepSeek Harness 的 SlotCore 三个源文件与 MIT 许可。E+A 提取注册实例 key、独立错误边界，适配同步声明注入、React 快照和释放。适配层限制注册参数，同位置重复 id/key 在任何排序和版本下均被拒绝。N 新增本地六个位置的类型、受控入口及 WXT 接线。Codex Rust TUI 用于核对线程归属、审批和中断职责。其余五个位置尚无产品视图，专家结果的 key、Schema 版本和缺失降级只在组件测试中验证。 [Client UI 契约与验证命令](packages/harness/client-ui/README.md) · [来源与测试映射](vendor/deepseek-harness/UPSTREAM.json)
+
+上游两份原始测试指向迁入的 SlotCore，32 项通过。本地 Client UI 11 项、扩展侧边栏和设置页等 14 个文件 65 项通过。扩展类型检查和 WXT 生产构建通过，产物映射核对了迁入的 SlotCore 源码。使用已有 BrowserOS Chromium 二进制和临时 Profile 加载未打包的 MV3 目录，原生 Tab 侧边栏实测唯一入口、设置页标题、原草稿、切换对话、重载与关闭重开。此验收未启动新任务或重建签名 CRX。 [原生验收](apps/app/tests/acceptance/verify-harness-sidebar.ts)
+
+另在 360 像素宽的原生侧边栏核对了头部三个按钮的尺寸和边界，未发生重叠或横向溢出。只在构建目录的临时副本中让「更多插件」渲染抛错，确认该项隐藏，另外两个按钮和发送按钮仍可见，草稿仍可编辑。解除故障后新建对话，入口重挂并再次打开设置页。停止和审批回调的隔离由 React DOM 测试覆盖。
+
+`bun run test:harness` 通过 29 个包的类型检查和 166 个文件的 4,336 项测试，含上述 Client UI 用例，零跳过。核对了两份上游提交的 17 个文件哈希、迁入代码和许可。定向 Biome 检查无错误或警告，保留 ChatHeader 原有的冗余 Fragment 提示。`git diff --check` 及新增文件空白检查通过。
+
+Native 产品、静态验收和 Cordis 验收三个 Windows 编译产物的依赖图均无 Client UI、SlotCore 或 React。运行静态与 Cordis 两个 C6 验收程序，审批、派发、持久化记录、投影和观察回执一致，进程正常退出，端口可重新绑定，SQLite 所有权已释放。Native 产品本轮仅验证编译和依赖图。
+
+扩展全量回归有 4 个文件失败，647 项通过、20 项失败，另有 1 个 Windows 文件读取错误。单独导出基线 `426a1d828` 的扩展源码，用同一套已安装依赖重测，复现相同的 20 个失败名称和读取错误。涉及 CloudSyncRetiredNotice 的 URL 路径、archive-source-maps 测试中的 WXT 解析，以及 AddProviderSection、configured-targets.helpers 的设置页断言。WXT 构建仍提示第三方代码注释、Geist 字体路径需运行时解析及部分产物超过 500 kB。
+
+应用协议、私有 IPC、事件和投影保持版本 1，SQLite 迁移保持 23。恢复旧入口可撤回本片扩展装配、client-ui 和 ui-slots 工作区及对应锁文件改动后重新构建 WXT，无数据回退。
+
+<a id="pr-16-workspace-progress"></a>
+
+#### 2026-12-15 PR-16 第二片 · 工作区读取进度
+
+Windows x64、Bun 1.4.2。在第一片的 [SlotRegistry](packages/harness/client-ui/src/slots/registry.ts) 上独立激活 [工作区读取进度](apps/app/screens/sidepanel/index/WorkspaceProgressContribution.tsx)。普通窗口的可见侧栏在有原生接口及有效会话回执时显示「查看上次工作区读取」。点击后独立取票，核对 Host 代、Profile、主体、Thread、Turn 和接纳序号。视图不接收票据、文件路径、结果正文或 RPC 句柄。输入、发送、停止和审批保留原有路径。网页摘要、子委派和专家任务进度留给后续消费场景。
+
+[状态源](packages/harness/client-ui/src/store/workspace-task-progress.ts) 与设置卡片共用快照水位判定和状态名称。[扩展适配器](apps/app/lib/browseros/harness-workspace-progress.ts) 调用原有 `queryOriginalTask`，通过共用的 [followTurn](apps/app/lib/browseros/harness-workspace-task.ts) 从快照 `throughSeq` 订阅原 Thread。匹配事件只唤醒原 Turn 的精确查询。旧 Host 的串行轮询也校验水位。断线后等待显式重连，仍绑定原接纳。终态立即释放连接。收起、切换对话、隐藏和卸载只撤销视图资源，不发取消，不结清设置页的待核对记录。
+
+K 原样保留 DeepSeek Harness 的 Notifier 和 MIT 许可。E+A 沿用 ProjectionValueStore 的独立通知通道，用 React 19 的原生接口订阅整份快照。上游 Session 假设连续序号和另一套连接协议，本项目沿用已有 Client 的稀疏事件恢复。Codex 的线程归属、重放和后台退订行为用于核对任务寿命。核对本片两个上游提交的 20 个源文件哈希。上游相关 79 项测试通过，另将 9 项 Notifier 原始测试指向迁入副本并通过。 [来源与差异](vendor/deepseek-harness/UPSTREAM.json) · [契约与验证命令](packages/harness/client-ui/README.md)
+
+WXT 生产构建通过。两个现有 Chromium 构建分别加载未打包的 MV3 目录，核对无接口时隐藏入口、无匹配 Host 时局部降级、原草稿、切换对话、重载及关闭重开。另用已有签名扩展的原生侧栏挂载本轮构建的贡献，运行 [`--workspace-sidebar-progress`](packages/harness/storage/README.md#workspace-sidebar-progress)。临时 Profile 的编译夹具预置真实 NTFS 工作区，设置页提交一次读取。侧栏收起、对话组件重挂均精确退订并释放连接。重连后暂扣终态事件超过一个轮询间隔，零额外查询，放行后只补查一次。再次打开终态只读一次。SQLite 核对原 Turn 的唯一成功派发和实际文件内容，EOF 后写入所有权交接。签名设置页的首次提交、重开恢复、原页续查及待核对取消续查也通过。未重新签发 CRX 或重建 Chromium。
+
+`bun run test:harness` 通过 29 个包的类型检查和 167 个文件的 4,344 项测试，零跳过。Client UI 19 项、扩展定向 27 个文件 269 项通过。Windows 静态与 Cordis 的 C6 编译产物验收通过，两个 Host 的审批、派发、持久化记录、投影和回执一致。三个 Windows Host 产物的依赖图均无 React、Client UI 或 DeepSeek 客户端模块。
+
+扩展全量 90 个文件中 662 项通过、20 项失败，另有 1 个 Windows 文件读取错误。与第一片单独导出的 `426a1d828` 基线逐项比对，仍为 CloudSyncRetiredNotice、archive-source-maps、AddProviderSection 和 configured-targets.helpers 四个文件。签名验收调度函数保留原有的 Biome 复杂度提示。
+
+应用协议、私有 IPC、事件与投影版本保持 1，SQLite 迁移保持 23。可撤销侧栏的进度贡献及声明恢复原布局，现有设置页和已接纳任务无需数据迁移。
+
+<a id="pr-16-browser-progress"></a>
+
+#### 2026-12-15 PR-16 第三片 · 网页摘要根任务进度与待审批提示
+
+Windows x64、Bun 1.4.2。用户在原[设置卡片](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.tsx)选定标签页并授权提交。仅在确认接纳后发布[会话回执](apps/app/lib/browseros/harness-browser-receipt.ts)。跨页次序在提交前异步登记，同一浏览器会话只保留最近一次已确认任务的身份、接纳回执和排序信息。原 Tab 授予继续直接消费用户手势，存储失败不改变提交结果。接纳未确认时保留原页处理路径，不重发。
+
+[网页摘要](apps/app/screens/sidepanel/index/BrowserTurnProgressContribution.tsx)与[工作区读取](apps/app/screens/sidepanel/index/WorkspaceProgressContribution.tsx)在 `sidebar.task-progress` 分别绑定自己的查询动作。[任务状态源](packages/harness/client-ui/src/store/task-progress.ts) 共用水位校验、重试和释放逻辑。工作区保留原事件跟踪。签名 `turn/read` 和 `thread/subscribe` 限于工作区线程，产品 Host 接受两条并发连接。网页摘要使用[已有签名 Client](apps/app/lib/browseros/harness-browser-turn.ts) 逐次握手并核对 Host 代、Profile 和主体。每次点击只发一条 `browser/turn/approval/read`，核对 Thread、Turn、接纳序号及快照水位后释放连接。收起、切换对话、身份变化、面板隐藏及卸载只释放本视图资源。
+
+[进度视图](packages/harness/client-ui/src/views/BrowserTurnProgress.tsx) 显示最近一次查询的根任务状态。待审批提示优先于运行状态，到期或刷新后失效时可在相同水位撤下。根任务完成显示「任务已结束」，审批决定、未确认决定的核对和正文仍在原设置页。未增加 Browser 子任务订阅、后台轮询或专家 Task 视图。六个位置中实际启用 `sidebar.header` 和 `sidebar.task-progress`。
+
+K 原样迁入 DeepSeek [StateDot](vendor/deepseek-harness/packages/client/ui-primitives/src/StateDot.tsx)、样式及类型声明，保留 MIT 许可。E+A 提取 `sessionStatuses` 的展示顺序，沿用 SlotCore 与 Notifier。React 19 和 clsx 由私有包入口接入。Codex 的线程归属、待批提示和退订场景用于行为核对。两个上游共核对 28 个相关文件。DeepSeek 5 个原始测试文件 114 项通过，另将 7 项 StateDot 原始测试指向迁入副本并通过。 [来源与差异](vendor/deepseek-harness/UPSTREAM.json) · [模块与验证命令](packages/harness/client-ui/README.md)
+
+WXT 生产构建通过。在三个 Chromium 构建加载 MV3 目录，核对无 API 时隐藏、双入口独立失败降级、样式、草稿、重挂与重开。签名验收使用原有 CRX，在其原生面板装入本轮编译的贡献，未重新签发扩展。
+
+- [网页摘要签名侧栏](packages/harness/storage/README.md#browser-sidebar-progress) 在临时 Profile、编译产品 Host 和本地模型响应夹具上通过 8 个场景，覆盖原网页导航、丢失接纳回执、批准和拒绝及各自丢失决定回执、快照受限、未送达审批答复。
+- 7 个接纳已确认的场景共 16 次点击查询，逐次验证握手、原目标和连接释放。接纳未确认的场景无新入口、零侧栏调用。暂扣真实响应后切换对话，迟到结果不能覆盖新视图。独立 SQLite 核对接纳、审批、AX 派发、根结果及 EOF 后写入资格。
+- [工作区侧栏回归](packages/harness/storage/README.md#workspace-sidebar-progress) 通过，核对手动查询、收起退订、对话切换、断线重连、事件更新与终态释放。
+
+旧验收浏览器 `pr15-64-browser` 仍暴露 6 个退役凭据方法，导致 `--startup-profile` 在摘要提交前失败。基于 Chromium `8f5d36bc16` 在独立目录重放当前 6 份发行补丁，重新生成扩展类型、Schema 和注册表，编译 6 个单元并增量链接 `pr16-03-browser/chrome.dll`。保留原签名扩展和启动断言，确认旧方法和取数状态项均已移除。签名摘要、重启后原 Profile 与摘要保留、旧授权拒绝、其他 Profile 隔离、隐身和访客不启动 Host 等检查通过。在此产物上复跑上述 WXT 和两组签名侧栏验收均通过。未全量重建 Chromium。
+
+`bun run test:harness` 通过 29 个包的类型检查和 168 个文件的 4,353 项测试，包含 Client UI 28 项，零跳过。扩展定向 29 个文件 288 项通过，相关 33 个文件的 Biome 检查通过。Windows C6 静态与 Cordis 编译产物验收通过，审批、派发、持久事实、投影及观察回执一致。另核对 Native、静态与 Cordis 三份 Host 编译依赖图，均未引入 Client UI、上游前端模块或 React。
+
+另跑扩展全部 92 个测试文件，681 项通过、20 项失败，另有 1 个文件加载错误。将出错的 4 个文件放在独立的 `426a1d828` 源码目录、沿用相同依赖复跑，失败用例和加载错误一致。[云同步提示](apps/app/components/cloud-sync/CloudSyncRetiredNotice.test.tsx) 在 Windows 打开带前导斜线的盘符路径失败，[源码映射](apps/app/lib/build/archive-source-maps.test.ts) 的测试构建找不到 WXT，[添加提供商](apps/app/screens/ai-settings/AddProviderSection.test.tsx) 和[配置操作](apps/app/screens/ai-settings/configured-targets.helpers.test.ts) 的英文断言与现有中文界面不符。
+
+应用协议、私有 IPC、事件及投影版本保持 1，SQLite 迁移保持 23。撤销网页摘要贡献即可移除该侧栏入口，已接纳的执行仍由 Host 负责。
+
+<a id="pr-16-browser-summary"></a>
+
+#### 2026-12-15 PR-16 第四片 · 侧栏按需查看原网页摘要正文
+
+Windows x64、Bun 1.4.2。用户在侧栏点击「查看上次网页摘要」或「刷新」。确认原根任务完成后显示「任务已结束」和「查看摘要」。点击「查看摘要」才读取正文。「隐藏摘要」清空文字并保留进度。明确空结果显示「本次任务暂无网页摘要」，读取失败可「重试读取」。两种情况均保留根任务终态。原设置页继续处理授权、审批与决定核对。
+
+[共享查询](apps/app/lib/browseros/harness-browser-turn.ts) 从[设置卡片](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.tsx)提取原接纳和水位校验。[侧栏适配器](apps/app/lib/browseros/harness-browser-progress.ts) 固定完成快照与原接纳，每次独立取票并核对 Host 代、Profile、主体。只向 `browser/turn/result/read` 发送原 Thread 和 Turn。非空回复须通过 [Client](packages/harness/client/src/rpc/requests.ts) 的[结果 Schema](packages/harness/protocol/src/app/browser-turn.ts)，再核对原 Thread、Turn、接纳序号和最低快照水位。由 [Host](packages/harness/boot/src/factories/browser-turn-result.ts) 核验审批、委派、实际 AX 派发与最终根助手 Item。
+
+[进度观察](packages/harness/client-ui/src/store/task-progress.ts) 在终态立即结束。可选的结果读取动作使用本次视图和调用方的独立取消信号。正文只留在[展开面板](packages/harness/client-ui/src/views/BrowserTurnSummaryPanel.tsx)中。同一身份下收到后续任务回执，已展开的进度仍固定原任务，收起重开后切换。切换对话或身份、隐藏、收起、卸载均释放本次等待，丢弃迟到回复。不自动重试、重新授权、提交或中断任务。工作区进度不接收正文。
+
+K 原样迁入 DeepSeek [MessageText](vendor/deepseek-harness/packages/client/ui-primitives/src/markdown/MessageText.tsx) 及[样式](vendor/deepseek-harness/packages/client/ui-primitives/src/markdown/MessageText.module.css)，沿用 MIT 许可。E+A 复用既有签名 Client、Notifier、状态源和设置页结果校验。DeepSeek 的 `turn-tail`、Codex 的 `TurnItemsView::project_items`、`handle_turn_complete` 及线程路由用于对照结果选择和会话归属。Codex SDK 的 `Thread.run` 会发起新执行，本片只查询已提交结果。核对 DeepSeek 15 份和 Codex 7 份源码、声明、许可或测试。DeepSeek 两个原始测试文件共 49 项通过，并将原始 MessageText 用例直接指向迁入副本验证通过。 [来源、差异及验证映射](vendor/deepseek-harness/UPSTREAM.json) · [本地验证命令](packages/harness/client-ui/README.md#验证)
+
+- [签名侧栏](packages/harness/storage/README.md#browser-sidebar-progress) 在第三片增量构建、已有签名扩展、编译产品 Host、临时 Profile 及本地模型响应夹具上通过 8 个场景。逐次对照 17 次状态查询、7 次正文查询的原目标、握手数和套接字释放。批准及丢失批准回执后均与 SQLite 原根正文一致。拒绝、丢失拒绝回执和快照超限均明确为空。未确认接纳无新入口，撤权和审批答复未送达时无正文查询。逐场核对 EOF 后写入权交接。
+- 暂扣真实正文后切换对话，旧响应无法进入新视图。断线后只重试原结果。隐藏后正文为空，会话回执不变。工作区签名进度、启动 Profile 重启、跨 Profile 隔离、隐身及访客回归通过。本轮未重新签发 CRX 或重建 Chromium。
+- WXT 生产构建及两套 Chromium 的原生侧栏入口验收通过。另在隔离 Profile 用本地测试响应验证生产目录包。360×660 和 320×540 下，65,536 字节的字面正文在面板内折行滚动，草稿和发送按钮可用。9 种错目标、序号、水位、长度或结构异常的响应均未展示，随后明确空结果、成功重试和对话切换正常。
+- `bun run test:harness` 通过 29 个包类型检查和 169 个文件的 4,364 项测试，含 Client UI 39 项，零跳过。扩展类型检查、相关 16 个文件的 Biome 和 `git diff --check` 通过。Native、静态及 Cordis 三份 Host 编译依赖图均未引入 Client UI、上游前端模块或 React。本轮重编译的两份 C6 可执行文件与第三片已验收产物的 SHA-256 分别一致，未重跑整套 C6 验收。
+- 扩展定向 30 个文件 305 项通过。扩展全量 93 个文件中 698 项通过、20 项失败，另有 1 个文件加载错误。独立导出 `426a1d828` 复测出错的 4 个文件，失败用例与加载错误一致。涉及 Windows 盘符路径、源码映射测试构建解析 WXT、提供商和配置操作的英文界面断言，详见[第三片基线记录](#pr-16-browser-progress)。
+
+仍使用 `sidebar.task-progress` 的原网页摘要贡献，未新增 Slot、会话存储字段或 Host 接口。应用协议、私有 IPC、事件与投影版本保持 1，SQLite 迁移保持 23。撤下正文读取动作和面板即可保留第三片进度入口及原设置页。
+
+<a id="pr-16-workspace-preview"></a>
+
+#### 2026-12-16 PR-16 第五片 · 工作区原任务结果预览与撤权清除
+
+Windows x64、Bun 1.4.2。工作区读取由原设置页授权并提交一次。侧栏点击「查看上次工作区读取」，初查或跟随到 `completed` 后提供「查看结果」。没有授予 ID 的旧回执仍可查看状态。收起重开才切换到同一身份下新接纳的任务。隐藏结果、断线或撤权都保留已核验的终态。
+
+[进度适配器](apps/app/lib/browseros/harness-workspace-progress.ts)在原 Thread、Turn、接纳序号和适用的最低水位核验通过后，向[工作区状态源](packages/harness/client-ui/src/store/workspace-task-progress.ts)提供受控读取动作。终态立即结束观察。用户点击后，[签名预览](apps/app/lib/browseros/harness-workspace-preview.ts)用独立 Client 重新取票并核对原 Host 代、Profile 和主体。同一连接先启用 `workspace/read/grant/watch`，再用 `workspace/read/grant/current` 比对原授予 ID。监听不可用、目录变更或同路径重新授权时不查询正文。
+
+`workspace/read/result` 只发送原 Thread 和 Turn。[Host](packages/harness/boot/src/factories/workspace-read-result.ts)核验原成功派发及交付时的授权。[Client](apps/app/lib/browseros/harness-workspace-task.ts)核对原身份与响应目标，[Schema](packages/harness/protocol/src/app/workspace-read.ts)核对 UTF-8 前缀上限及字节总数。[面板](packages/harness/client-ui/src/views/WorkspaceReadPreviewPanel.tsx)只取得正文、总字节数、省略字节数和失效信号。正文不进入进度快照与扩展会话存储。面板持有一条授权监听连接，撤权、断线、隐藏、收起、换代、切换对话或卸载时释放连接，清空正文并丢弃迟到回复。重试只核对原结果。
+
+K 沿用 DeepSeek [MessageText](vendor/deepseek-harness/packages/client/ui-primitives/src/markdown/MessageText.tsx)、[配套 CSS](vendor/deepseek-harness/packages/client/ui-primitives/src/markdown/MessageText.module.css) 和 Notifier，源码与 MIT 许可逐字节一致。E+A 沿用签名 Client 和第四片的终态读取机制，增加预览失效清理。DeepSeek 的 `ReadBlock` 需要准确总行数，现有协议只提供字节前缀。Codex 的 `fs/readFile` 会重新读盘，本片只参考其连接归属与线程路由。核对 DeepSeek 17 份和 Codex 9 份源码、声明、测试或许可。DeepSeek 5 个文件 115 项原测试通过，原始 MessageText 用例直接指向迁入副本也通过。 [来源、差异及验证映射](vendor/deepseek-harness/UPSTREAM.json)
+
+验收结果
+
+- [工作区签名侧栏](packages/harness/storage/README.md#workspace-sidebar-progress)使用第三片增量 Chromium、已有签名扩展、临时 Profile 和预置目录的 Windows 编译夹具。先结算再改写磁盘文件。8,194 字节文件交付 8,191 字节，跨边界汉字完整省略 3 字节。另核对短文本和空文件。每个场景的 SQLite 账本均只有一次派发且保留原文件内容。
+- 设置页撤权时丢弃原生回执。侧栏在回复被暂扣和正文已显示两种情况下都自行清除内容，撤权后重试只查授权。核对实际握手与 RPC 顺序、原目标、会话回执不变、切换对话、隐藏、断线、套接字关闭和 EOF 后写入权交接。[网页摘要签名回归](packages/harness/storage/README.md#browser-sidebar-progress)的 8 个场景通过。
+- WXT 生产构建和两套 Chromium 原生侧栏入口通过。另用隔离 Profile、生产目录包与本地响应夹具核对 320×480、320×540、360×660 的双面板滚动和输入区。两份长文本同时展开时单独限高，320×540 下会话区从 31 像素恢复到 182 像素。错 Thread、错 Turn、字节不符、超限及额外字段均未展示。
+- `bun run test:harness` 通过 29 个包类型检查、170 个文件 4,370 项测试，含 Client UI 45 项。扩展类型检查和定向 31 个文件 333 项通过。扩展全量 94 个文件有 726 项通过、20 项失败及 1 个文件加载错误。独立导出 `426a1d828` 的扩展与 diagnostics，使用相同依赖复跑 4 个出错文件，逐项比对失败名称和加载错误一致。涉及 Windows 路径、WXT 源码映射测试和提供商设置英文断言，见[第三片基线记录](#pr-16-browser-progress)。
+
+本片涉及的 17 个代码、样式和测试文件通过 Biome 检查。复核来源清单中全部 26 份文件的 SHA-256，`git diff --check` 通过。
+
+沿用 `sidebar.task-progress` 原工作区贡献、设置页与 Host。应用协议、私有 IPC、事件和投影版本保持 1，SQLite 迁移保持 23。本片未重建 Chromium 或重签 CRX。撤下结果动作和预览面板即可保留原进度。
+
+<a id="pr-16-browser-approval"></a>
+
+#### 2026-12-16 PR-16 第六片 · 网页摘要原委派审批与未确认回执恢复
+
+Windows x64、Bun 1.4.2。原设置页仍负责选择标签页、通过用户手势取得当前主文档的授予并提交网页摘要。在侧栏点击「查看上次网页摘要」或「刷新」，有有效的原根委派时可查看原因、操作、资源范围、到期时间和原任务 ID，选择「批准一次」或「拒绝」。资源范围沿用 Host 返回的说明，不从活动标签页推测目标。审批回执确认记录的决定及序号，执行进度与正文仍从原任务读取。
+
+[签名审批适配器](apps/app/lib/browseros/harness-browser-approval.ts)由[设置卡片](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.tsx)与[侧栏](apps/app/lib/browseros/harness-browser-progress.ts)共用。状态查询固定原 Host 代、Profile、主体、Thread、Turn 和接纳序号。答复时重新取票，在同一连接先调用 `browser/turn/approval/read`，确认快照水位不回退、原委派仍有效且目标、展示内容、参数摘要、策略与期限均未变，再调用一次 `approval/respond`。原 Tab 已导航、授权失效、过期或无法登记尝试时不提交。确认回执要求四个目标标识与决定一致且记录序号晚于复查水位。Host 沿用原授权、决定、消费与派发事务。
+
+[会话登记](apps/app/lib/browseros/harness-browser-approval-attempt.ts)用 Web Locks 在扩展页间串行登记和条件清理。独立的 `session:harness.browser.approval-attempts` 仅保存原身份、Thread、Turn、接纳序号、审批 ID、调用 ID 和本次尝试 ID。决定、原因、标签页数据、票据和授予均不写入。发送后未确认时，重挂只恢复同一身份的「核对审批回执」。手动取新票后以 `approvalId`、`threadId`、`turnId`、`invocationId` 查询 `browser/turn/approval/receipt/read`，无需重授原页面。核对到持久决定才显示真实结果。查无决定、响应不符或失败时保留入口，不自动重发。更新的任务不会覆盖旧核对项。
+
+[Shell](apps/app/components/layout/BrowserTurnShell.tsx)按对话持有[审批状态源](packages/harness/client-ui/src/store/browser-turn-approval.ts)，在进度 Outlet 外挂载[审批面板](packages/harness/client-ui/src/views/BrowserTurnApprovalPanel.tsx)。单独卸载进度贡献不会撤下审批。业务快照只公开待批提示。隐藏侧栏、切换身份或卸载时释放本地连接、定时器和监听，丢弃迟到的响应，Host 继续管理已接纳的任务。
+
+[上游清单](vendor/deepseek-harness/UPSTREAM.json)新增 `client-ui-button` 和 `client-ui-browser-approval`。DeepSeek Harness `47f943859b` 的 Button 与 CSS Modules 逐字节迁入，沿用 MIT 许可和 Notifier。提取 ApprovalPanel 按请求重挂、键盘滚动、独立操作行与防重交互。上游依赖输入框替换和 Session/Mux 答复，本项目保留输入、发送、停止和签名持久审批。Codex `67f0994b53` 的线程路由、明确审批 ID 和已结清请求的处理只作行为对照。核对 23 份来源文件的 SHA-256，上游 4 个测试文件 182 项及导入迁入副本的 3 项原 Button 测试通过。
+
+验收结果
+
+- [Windows 签名网页摘要](packages/harness/storage/README.md#browser-sidebar-progress)使用第三片增量 Chromium、已有签名扩展、当前源码构建的卡片和 Shell、编译产品 Host 及本地模型响应。13 个场景通过，含侧栏批准、拒绝、两种决定丢回执和答复未送达。核对真实请求、原 SQLite 决定与结果、批准后一次子委派及原生 AX 派发、拒绝后零派发、套接字关闭和 EOF 后写入权交接。
+- 连点、跨页竞争、进度贡献独立卸载重挂、答复在途切换对话、原 Tab 导航后点击旧按钮、未送达后两次空回执均未产生额外提交。实测发现登记清理通知可能晚于失效反馈，已限定只移除对应核对提示并补回归。[工作区签名回归](packages/harness/storage/README.md#workspace-sidebar-progress)3 个场景也通过。
+- WXT 生产构建与[两套 Chromium 原生侧栏入口](apps/app/tests/acceptance/verify-harness-sidebar.ts)通过。另用隔离 Profile 和本地响应夹具验证 320×480、320×540、360×660 窄屏操作、草稿、长说明滚动、策略改变、主体不符、更新接纳、重载和原决定核对。构建提示字体运行时解析及较大分块。已按产物 CSS 路径确认 4 份 Geist 字体均存在。签名传输单测在 Windows 反复创建 Bun 回环 WebSocket 时出现运行时崩溃，改在帧边界使用可控响应，保留正式 Client。42 项帧级测试连续运行 10 轮通过。真实传输由签名场景覆盖。
+- 最终 `bun run test:harness` 通过 29 个包的类型检查、171 个文件的 4,381 项测试，零跳过。含 Client UI 56 项。[审批交互](packages/harness/client-ui/tests/browser-turn-approval.test.tsx)、[答复与只读核对](apps/app/lib/browseros/harness-browser-approval.test.ts)、[跨页登记](apps/app/lib/browseros/harness-browser-approval-attempt.test.ts)分别验证 UI、签名请求和存储边界。改动范围内 26 个代码、样式和测试文件通过 Biome 检查，`git diff --check` 通过。
+- 扩展类型检查和 33 个文件 381 项定向测试通过。扩展全量 96 个文件有 774 项通过，20 项失败及 1 个文件加载错误。在独立导出的 `426a1d828` 使用相同依赖与 WXT 路径配置复跑 4 个出错文件，逐项比对一致。涉及 Windows 路径、WXT 模块解析和提供商设置英文断言，见[第三片基线](#pr-16-browser-progress)。
+- `--startup-profile` 在临时 Profile 完成签名摘要。相同 Profile 重启后原主体与摘要保留，旧授予失效。另一普通 Profile 具有独立身份，隐身和访客窗口均无 Host。此项验证原授权边界。待核对入口的恢复范围为同一扩展会话，未跨浏览器重启持久化。
+- `bun run test:harness:composition:windows` 通过。静态 C6 产物含 471 个模块，Cordis 产物含 495 个模块。两者审批、派发、持久事实、投影及观察回执一致，退出后端口可重绑、SQLite 写入权可交接。命令退出码为 0，另有一条 `Bun.serve()` 请求超时警告。两份 C6 和 Native Host 的构建依赖图均未引入 React、Client UI 或 DeepSeek 前端模块。
+
+本片沿用现有 Slot 和 Host，未重建 Chromium 或重签 CRX。应用协议、私有 IPC、事件与投影版本保持 1，SQLite 迁移保持 23。旧会话没有待核对项时仍可查看原任务。若需回退，先撤下侧栏的新答复入口，保留设置页和未确认决定的只读核对，禁止通过回退重放审批。
+
+<a id="pr-16-workspace-interrupt"></a>
+
+#### 2026-12-16 PR-16 第七片 · 工作区原任务的侧栏取消与未确认核对
+
+Windows x64、Bun 1.4.2。在设置页接纳工作区读取后，点击侧栏「查看上次工作区读取」。查询确认原任务仍可取消时，[Shell](apps/app/components/layout/WorkspaceTaskShell.tsx) 在进度 Slot 外显示原任务 ID 和「取消本次读取」。[停止面板](packages/harness/client-ui/src/views/WorkspaceTaskInterruptPanel.tsx)独立于聊天输入、发送、聊天停止和网页摘要审批。撤下进度贡献时保留 Shell 的控制和观察。收起进度、隐藏侧栏、切换会话或卸载只结束本地等待和订阅，已接纳的执行归 Host 管理。
+
+[签名适配器](apps/app/lib/browseros/harness-workspace-interrupt.ts)和[原任务 Client](apps/app/lib/browseros/harness-workspace-task.ts)复用已确认快照的连接与原接纳。按 Host 代、Profile、主体、Thread、Turn、接纳序号与设置页共用[取消登记](apps/app/lib/browseros/harness-workspace-pending-interrupt.ts)。Web Lock 内比较原尝试并登记新 ID，锁外只发送一次 `turn/interrupt`，参数只有原 Thread 和 Turn。侧栏无法登记时不提交。回执必须匹配原目标和已核验的进度水位。旧连接、过期快照与迟到的清理都不能确认新尝试。
+
+响应未确认时，同一扩展会话、同一身份下重开侧栏只恢复「核对原任务状态」。手动核对才重新取票，按所选尝试读取原 `turn/read`。即使出现更新的接纳，也不改投其他目标。仅原尝试仍匹配且任务仍可取消时开放「再次取消本次读取」，必须由用户再次点击。隐藏的尝试仍防重。另一页在核对中或排队等锁时结清原尝试，迟到的运行快照不能放行新的取消。
+
+[进度与停止](apps/app/lib/browseros/harness-workspace-progress.ts)共用原观察。「正在取消」结束取消操作，继续等待 Host 终态。先收到取消回执，再到达较早的运行快照时仍保留终态订阅。读取抢先完成时沿用[原结果预览](#pr-16-workspace-preview)。撤权后仍能核对执行状态，不申请授权，也不获取正文。
+
+[上游清单](vendor/deepseek-harness/UPSTREAM.json)新增 `client-ui-workspace-interrupt`。逐项核对 DeepSeek Harness `47f943859b` 的 10 份和 Codex `67f0994b53` 的 3 份来源文件 SHA-256。直接沿用已迁入的 Button、Button.module.css 与 Notifier，三份副本与原文逐字节一致。提取 InputBar 的独立停止键、方形图标、禁用和保留输入焦点交互。DeepSeek 的会话与子 Agent 寻址不适用于工作区原接纳。Codex Rust 仅作同一 Turn 防重及匹配终态清理的行为对照，不采用向后续活动 Turn 改投的重试。
+
+验收结果
+
+- [Windows 签名取消](packages/harness/storage/README.md#workspace-sidebar-cancel)使用第三片增量 Chromium、已有签名扩展、当前源码构建的卡片与 Shell、预置目录的编译 Host 夹具和真实 SQLite。5 个场景通过。设置页与侧栏同时排队只发出一次取消。请求未送达时重挂和核对均无重发，核对后再次点击才提交。回执丢失时可核对到原任务「正在取消」。以上三例最终均为「已取消」。另测回执丢失再撤权，实际派发前授权复核失败，侧栏、设置页和数据库一致为「已中断」。四例均只有原 Turn，工作区读取工具零派发。抢先完成一例保留原结果且只有一次成功派发。逐一核对订阅、套接字和 EOF 后 SQLite 写入权交接。
+- 签名回归通过 3 个工作区预览、10 个设置页取消与 13 个网页摘要场景。覆盖较早尝试选择、隐藏和恢复、多页同时操作、事件接续与审批。WXT 生产构建和[两套原生侧栏入口](apps/app/tests/acceptance/verify-harness-sidebar.ts)通过。另用隔离 Profile 及本地响应夹具验证 320×480、320×540、360×660 下的草稿、焦点、并排操作和手动重试。构建有字体运行时解析、存储模块混合导入及大分块提示，按产物 CSS 路径核对 4 个 Geist 字体均存在。
+- 上游 5 个文件 160 项测试通过。映射到本地副本后，3 项 Button 和 9 项 Notifier 原测试通过。[适配器](apps/app/lib/browseros/harness-workspace-interrupt.test.ts)与[面板](packages/harness/client-ui/tests/workspace-task-interrupt.test.tsx)分别覆盖 22 项和 7 项用例，连续运行 10 轮通过。扩展类型检查与 34 个文件 403 项定向测试通过。扩展全量 97 个文件共 796 项通过，20 项失败及 1 个文件加载错误。在独立导出的 `426a1d828` 使用相同依赖与 WXT 路径配置复跑 4 个出错文件，失败项一致。涉及 Windows 路径、WXT 包解析和提供商设置英文断言，见[第三片基线](#pr-16-browser-progress)。
+- 最终 `bun run test:harness` 通过 29 个包的类型检查和 172 个文件的 4,388 项测试，零跳过，含 Client UI 63 项。`bun run test:harness:composition:windows` 通过静态与 Cordis 两套编译产物验收。审批、派发、持久事实、投影及观察回执一致，退出后端口可重绑、SQLite 写入权可交接。改动范围内 20 个代码、样式和测试文件通过 Biome，`git diff --check` 通过。
+
+本片沿用现有 Slot、签名入口、Host 和会话存储。应用协议、私有 IPC、事件与投影版本保持 1，SQLite 迁移保持 23。未重建 Chromium 或重签 CRX。未确认入口不跨浏览器会话持久化。若需回退，可撤下 Shell 取消入口，保留原进度、设置页及未确认尝试的核对路径，不自动重发取消。
+
+<a id="pr-16-browser-submit"></a>
+
+#### 2026-12-16 PR-16 第八片 · 侧栏显式选页和网页摘要签名提交
+
+Windows x64、Bun 1.4.2。[App](apps/app/entrypoints/sidepanel/App.tsx) 按侧栏实例注册 `browseros.browser-submit`。[ChatLayout](apps/app/components/layout/ChatLayout.tsx) 在同一个 root 上声明头部、任务进度和页脚三个位置。[Chat](apps/app/screens/sidepanel/index/Chat.tsx) 按对话挂载 `sidebar.footer`，将[快捷操作](apps/app/screens/sidepanel/index/BrowserTurnSubmitContribution.tsx)放在 [ChatFooter](apps/app/screens/sidepanel/index/ChatFooter.tsx) 的表单外。Shell 保留草稿、附件、发送、停止和审批控制。新标签页不挂载该贡献。
+
+[共享选页逻辑](apps/app/hooks/use-harness-browser-tabs.ts)先确认原生 API 与承载窗口。扩展共享上下文中的隐身窗口或窗口状态不明时不枚举标签页。展开「网页摘要」后手动选择一个普通窗口内已加载的 HTTP(S) 页面。切换活动页不改变选择。导航、同址重载、丢弃、关闭和替换会立即清除原选择。过期查询无法恢复旧目标。收起、隐藏、切换对话和卸载释放当前视图的监听与在途等待。
+
+[设置卡片](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.tsx)和侧栏共用[提交适配器](apps/app/lib/browseros/harness-browser-submit.ts)。点击「授权并提交网页摘要」后先同步请求 Chromium 授予原主文档，再经[一次性票据](apps/app/lib/browseros/harness-connection.ts)握手、创建 Orchestrator 根 Thread，发送绑定授权、原请求键和固定指令的 `browser/turn/start`。每个异步准备阶段后复查原选择和有效期。新授权会替换上一次授权。Chromium 仍核验手势和原文档，Host 持有接纳、审批、派发与执行终态。结束本地等待不会触发中断或重投。
+
+收到与原 Thread 匹配的接纳后收起选择器。[最近回执](apps/app/lib/browseros/harness-browser-receipt.ts)只保存 Host 代、Profile、主体、根任务回执和本地顺序号。较早的回执迟到或会话存储失败时，当前页仍显示本次接纳并区分入口是否更新。正在查看旧任务时先收起，点「查看上次网页摘要」进入新任务。后续沿用[原审批](#pr-16-browser-approval)和[原根正文](#pr-16-browser-summary)。送达不明时本页保留冻结的原请求，折叠重开不允许重复提交。第八片交付时未确认请求只保留在本页，跨重挂恢复见[第十片](#pr-16-browser-admission)。
+
+[上游清单](vendor/deepseek-harness/UPSTREAM.json)新增 `client-ui-browser-submit`。核对 DeepSeek Harness `47f943859b` 的 18 份和 Codex `67f0994b53` 的 5 份来源文件。Button、Button.module.css 和 SlotCore 的 index、store、renderer 五份副本保持逐字节一致。[面板](packages/harness/client-ui/src/views/BrowserTurnSubmitPanel.tsx)提取 ConversationRoot 常驻输入框旁的辅助区域与 InputBar 的鼠标焦点保持、独立动作和禁用交互。使用现有选页和签名契约。Codex Rust 仅用于对照原线程确认、草稿归属与断线处理。无新增依赖。
+
+验收结果
+
+- [签名提交](packages/harness/storage/README.md#browser-sidebar-submit)使用第三片增量 Chromium、已有签名扩展、当前源码构建的侧栏贡献、编译产品 Host、本地模型夹具和真实 SQLite。覆盖 4 个场景。普通后台页选择与原生授予一致，无手势点击没有建线程，连续点击只产生一次接纳。逐条比对请求键、授予指纹、原回执和待审批目标。批准一次后沿唯一委派核对原生 AX 和原根摘要，拒绝或主文档导航后零快照派发。截断接纳回执后无新入口，切对话并放行迟到响应不补投。每例检查连接归零、EOF 正常退出与 SQLite 写入权交接。
+- 签名回归含 13 个设置页提交与侧栏审批、3 个工作区进度与预览、5 个工作区取消场景。一次与构建并行的验收在 4 秒内未观察到接纳帧，改为分别检查真实授权、创建线程、提交和回执四个阶段。另一次设置页批准场景中，AX 工具报告成功但原网页标记断言失败。保留该断言，增加结构诊断并独立复测通过。最终四组 25 个场景连续通过。两次异常的原因未确定，未放宽产品超时、授予或正文校验。
+- [WXT 生产入口](apps/app/tests/acceptance/verify-harness-sidebar.ts)在有、无原生接口的两套 Chromium 中通过。另用隔离 Profile、生产页面及本地响应夹具，从空记录点到查看正文，共 7 次业务 RPC，未发送草稿，重载无重投。320×480、320×540、360×660 的选页、工作区取消、审批、多行草稿与发送按钮可用。构建提示字体运行时解析、存储模块混合导入和大分块，按产物 CSS 路径核对 4 个字体文件均存在。
+- 上游 5 个文件 132 项测试通过。重定向至仓库副本后，32 项 SlotCore 和 3 项 Button 原测试通过。[提交](apps/app/lib/browseros/harness-browser-submit.test.ts) 23 项、[选页](apps/app/hooks/use-harness-browser-tabs.test.tsx) 10 项、[面板](packages/harness/client-ui/tests/browser-turn-submit.test.tsx) 4 项连续 10 轮通过。扩展类型检查与 36 个文件 436 项定向测试通过。扩展全量 99 个文件共 829 项通过，20 项失败及 1 个加载错误。在独立导出的 `426a1d828` 复跑相应 4 个文件，20 个失败名称和加载错误一致，涉及 Windows 路径、WXT 解析和提供商设置英文断言。
+- `bun run test:harness` 通过 29 个包类型检查和 173 个文件的 4,392 项测试，无跳过，含 Client UI 的 67 项。Windows C6 静态与 Cordis 编译产物验收通过，审批、派发、投影和回执一致，端口与 SQLite 写入权可交接。21 个代码、样式和测试文件通过 Biome，`git diff --check` 通过。
+
+应用协议、私有 IPC、事件和投影版本仍为 1，SQLite 迁移仍为 23。没有改动 Chromium、重签 CRX 或扩展 Host 权限。回退时可单独撤下页脚贡献，保留设置页提交、最近任务进度和 Shell 审批，不清除待核对决定或干预原任务。
+
+<a id="pr-16-workspace-submit"></a>
+
+#### 2026-12-16 PR-16 第九片 · 侧栏工作区读取、签名接纳与重挂核对
+
+**可用流程**
+
+- [页脚贡献](apps/app/screens/sidepanel/index/WorkspaceReadSubmitContribution.tsx)在 `sidebar.footer` 与网页摘要并列。普通窗口点击「工作区读取」后才连接。通过「选择工作区」在 Chromium 原生对话框授权目录，输入文件相对路径后点「提交读取」。接纳确认后收起，在上方查看原任务、显式取消或查看完成的结果。撤权后清除预览。聊天草稿、发送、停止和审批留在 Shell。
+- [提交适配器](apps/app/lib/browseros/harness-workspace-submit.ts)与[设置页](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx)共用授权监听、选择、撤销和提交流程。各视图持有独立连接。先监听再读取当前授权，原生选择和撤权同步消费用户手势。取消选择保留原输入，授权变更后旧路径和旧操作失效。确认目录后重新读取 Host 快照。根目录、文件身份与执行能力仍由 Chromium 和 Host 管理。
+- [工作区 Client](apps/app/lib/browseros/harness-workspace-task.ts)在签名连接创建专用 Thread，发送前[登记](apps/app/lib/browseros/harness-workspace-pending-admission.ts)原 Thread、工作区、路径和请求键。跨越建线程与会话写入后复核原连接、身份和授权。只发布匹配的接纳回执，最近入口遵守原登记顺序。首次明确拒绝只移除本次登记，重试被拒不能结清首次未知结果。
+- 在当前面板点「核对原回执」，或同一扩展会话重挂后按原记录核对。只展示当前 Host 代、Profile 和主体的候选。用完整原请求查询 `workspace/read/admission`，命中后再按原 Thread、Turn 和接纳序号校验快照。查空保留原输入，只有原授权有效且用户明确选择重试才可重发同一请求。会话存储故障时仅在当前组件保留未知请求。收起、切换对话或卸载均不取消任务，不自动核对或重放。
+
+**来源与适配**
+
+- [Input](vendor/deepseek-harness/packages/client/ui-primitives/src/Input.tsx)和[配套样式](vendor/deepseek-harness/packages/client/ui-primitives/src/Input.module.css)按 K 原样迁入，沿用 MIT 许可、React 19、clsx、CSS Modules 和既有 Button、SlotCore。私有包仅新增 `./input`。按 E+A 提取 `WorkspacePickFlow` 与 `NativeDirectoryFlow` 的单次选择、忙碌、取消、错误重试和卸载保护。上游在 Effect 中获取目录并提交路径的行为不适用于 Chromium 手势授权。[本地面板](packages/harness/client-ui/src/views/WorkspaceReadSubmitPanel.tsx)只取得相对路径和受控操作。
+- [来源清单](vendor/deepseek-harness/UPSTREAM.json)的 `client-ui-input` 和 `client-ui-workspace-submit` 记录 DeepSeek Harness `47f94385`、Codex `67f0994b`、文件 SHA-256、实现差异和验证映射。Codex 的线程归属、原请求确认和启动恢复仅作行为对照。Chromium API 记录来自当前独立工作树的文件散列。
+
+**验证结果**
+
+- DeepSeek Harness 原仓 5 个文件共 87 项通过。将原测试导入指向仓库副本，Input 和 Button 4 项、SlotCore 32 项通过。逐字节核对组件、样式、许可、类型声明和 SlotCore 共 9 份文件。
+- [提交与核对测试](apps/app/lib/browseros/harness-workspace-submit.test.ts) 37 项、[面板测试](packages/harness/client-ui/tests/workspace-read-submit.test.tsx) 6 项连续 10 轮通过。扩展、Client UI 与 Storage 类型检查通过。扩展定向 37 个文件共 473 项、Client UI 10 个文件共 73 项通过。`bun run test:harness` 完成 29 个包类型检查和 174 个文件共 4,398 项测试，无跳过。
+- [WXT 生产入口](apps/app/tests/acceptance/verify-harness-sidebar.ts)在有、无原生接口两套 Chromium 中通过。另用隔离 Profile 和本地模拟连接检查越界路径、截断接纳回复、重载后手动核对、一次提交、原文预览、撤权与隐身窗口隐藏。320×480、320×540、360×660 下，审批、取消、两项页脚操作和多行聊天草稿可用。构建仍提示字体运行时解析、存储模块混合导入和大分块，4 个字体文件均在产物内。
+- 扩展全量 100 个文件中 866 项通过、20 项失败及 1 个加载错误。与类型检查并行时，模型选择器一次超时。串行复测通过，未放宽时限。在独立导出的 `426a1d828` 复跑相关 5 个文件，20 个失败名称、4 个失败文件与加载错误一致，涉及 Windows URL 路径、WXT 包解析及提供商设置英文断言。
+- [真实签名侧栏](packages/harness/storage/README.md#workspace-sidebar-submit)使用第三片增量 Chromium、已有签名扩展和本片源码构建的侧栏组件。`--workspace-sidebar-picker` 在编译产品 Host 与临时 Profile 中验证无手势拒绝，再用有效手势打开 Windows 原生选择器，只选择本例临时目录。按文件相对路径提交，核对接纳、原 Turn 正文及从页脚撤权后的清除。
+- `--workspace-sidebar-submit` 的编译夹具覆盖连续点击、已接纳回复丢失、发送前请求丢失及重挂后旧回复迟到。逐帧比对原请求，查空后显式重试仍用原键。上述 5 例均核对真实 SQLite 的单一完成 Turn、一次成功读取派发和文件内容。侧栏连接释放，EOF 正常退出并交接端口与写入权。
+- 工作区另外 19 例签名回归覆盖进度与预览、取消、设置页多记录及重试竞争、原任务事件接续和订阅配额。网页摘要另有 4 例页脚提交及 13 例设置页提交与侧栏审批回归。开发中曾在验收函数导出完成前启动一轮测试，导入失败。补齐后按最终代码串行运行 15 组共 40 例全部通过，连同原生目录选择共 41 个独立 Host 实例，均正常 EOF 退出并交接 SQLite 写入权。未重签 CRX。
+- Windows C6 静态与 Cordis 编译产物验收均通过，审批、派发、持久事实、投影和观察回执一致。18 个本项目代码、样式及测试文件通过 Biome，`git diff --check` 通过。
+
+应用协议、私有 IPC、事件和投影版本仍为 1，SQLite 迁移仍为 23。未增加 Host 权限或变更 Chromium。回退时可单独撤下工作区页脚贡献，保留设置页、进度、原任务核对与撤权，不清除会话记录。
+
+<a id="pr-16-browser-admission"></a>
+
+#### 2026-12-17 PR-16 第十片 · 网页摘要签名接纳核对与重挂恢复
+
+网页摘要在请求发出后断线，用户可从侧栏页脚或「设置 → 工具与技能」点击「核对原回执」。同一扩展会话内切换对话、关闭再打开或重载后，已登记的请求仍可逐条核对。查询没有发现接纳时仍显示未确认，不重发提交、申请新授予或替用户审批。
+
+[应用协议](packages/harness/protocol/src/app/browser-turn.ts)增加 `browser/turn/admission`。只用原 Thread、请求键、完整输入与原授予的 SHA-256 指纹，响应是原接纳回执或显式空值。[签名产品入口](apps/server/src/harness/native-browser-turn.ts)固定原主体。[Boot 共用工厂](packages/harness/boot/src/factories/browser-turn-admission.ts)在同一 SQLite 读视图核对未归档的 Orchestrator 根线程、[Core 幂等点查](packages/harness/core/src/runtime/turn-admission.ts)和原 Turn 投影，读取前后复核授权。旧 Host、其他主体、不同输入或指纹不能取得原回执。原 Tab 撤权不抹去接纳事实，仍按原文档授予决定审批与实际派发。
+
+[提交适配器](apps/app/lib/browseros/harness-browser-submit.ts)在用户手势中先取得原 Tab 主文档授权。握手、创建根 Thread 后，[待核对登记](apps/app/lib/browseros/harness-browser-pending-admission.ts)复用第九片的按身份解析、Web Locks 和变更监听。会话只保存 Host 代、Profile、主体、原 Thread、请求键、指纹及本地次序。原始授予、连接票据、网页标题、地址、指令和正文不写入。登记后复核选择、有效期与视图生命期再发一次。登记不可用时仅本页可核对，发送前失败或原 Host 明确拒绝时撤销该项。
+
+[恢复控制器](apps/app/lib/browseros/harness-browser-admission.ts)只为可见且有候选的面板换票筛选来源。用户选择后重新验证签名连接，在同一连接读取原接纳与原任务快照，逐项比对原请求和接纳序号。按原登记顺序发布最近回执后精确结清本项，其他页面同步更新。查空、错误、断线或过期回复不能清除未确认记录。隐藏和卸载只释放本地观察。恢复后沿用[原任务进度](#pr-16-browser-progress)、[Shell 审批](#pr-16-browser-approval)及[摘要正文](#pr-16-browser-summary)。
+
+沿用迁入的 Button、配套样式和 SlotCore。提取 DeepSeek `Session.resync` 和 `PendingWait` 的旧代隔离与原键确认，参考 Codex `bind_submission`、`acknowledged` 和原线程归属。两者的流回放和本地草稿不能替代扩展签名授权。来源、必要差异、文件哈希与测试见 [client-ui-browser-admission](vendor/deepseek-harness/UPSTREAM.json)。
+
+**本片验证记录**
+
+- `bun run test:harness` 正常退出，29 个包类型检查通过，174 个文件共 4,407 项测试通过。服务端 Harness 的 4 项产品配置测试通过。
+- 28 个文件的 1,874 项协议、Core 和 SQLite 定向测试通过。普通连接调用新方法返回 `CAPABILITY_UNSUPPORTED`。静态和 Cordis 均验证撤权后仍可核对原接纳、查空不创建 Turn、同键输入或指纹冲突，以及子线程拒绝。
+- 扩展类型检查通过，39 个文件的 505 项定向测试通过。另以隔离进程运行 6 个登记、核对、原提交及面板测试文件，73 项通过。覆盖排队取消、存储故障、二次清理、跨页多条登记、换票、迟到响应、重新挂载和聊天草稿保护。WXT 生产构建通过，两个 Chromium 构建分别验证原生入口和缺少接口时的隐藏。窄侧栏重连按钮可点击，不遮住聊天输入框。
+- DeepSeek 原始会话、基础组件与 SlotCore 共 108 项通过。将 Button、Input 及样式和 SlotCore 指向本项目副本，其余组件保留上游，3 个文件共 58 项通过。比对本片 16 个来源文件，5 个直接复用的 Button、样式及 SlotCore 文件与上游逐字节一致。
+- 扩展全量 102 个文件中 898 项通过、20 项失败及 1 个加载错误。独立导出 `426a1d828` 后运行同一命令，4 个失败文件、20 个失败名称及加载错误完全一致，涉及 Windows 路径、WXT 包解析和提供商设置断言。服务端以新缓存复测与 HEAD 同为 7 条 TS7030。首次检查时另见的 TS2589 在隔离副本和当前工作树未复现。
+
+**Windows 签名验收**
+
+- Windows 编译产品和已有签名扩展在独立临时 Profile 中通过[网页摘要页脚 5 例](packages/harness/storage/README.md#browser-sidebar-submit)。请求未送达时可反复只读核对，SQLite 的 Turn、委派及工具调用均为零，模型请求为零。回执丢失时先暂扣核对响应并切换对话，旧代释放连接且不结清记录。再从原接纳进入已有审批，沿唯一委派取得真实 AX 和原根摘要。未重签 CRX，生产 WXT 入口单独验证。
+- [设置页提交与侧栏审批 13 例](packages/harness/storage/README.md#browser-sidebar-progress)通过。设置页丢失接纳响应后重挂，连续点击只查一次原接纳和一次原任务，审批恢复，另一页同步清除待核对项。对照原请求、授予指纹、已提交审批记录及 AX 派发次数。
+- 签名工作区回归 18 例通过。编译夹具预置目录，覆盖页脚提交 4 例、多条登记、移除、重试竞争及事件接续 6 例、进度和预览 3 例、Shell 取消 5 例。未重新测试交互式选目录。网页摘要与工作区共 10 组、36 个独立实例均正常 EOF 退出并交接 SQLite 写入权。
+
+**编译产物与复核**
+
+- `bun run test:harness:composition:windows` 退出码为 0。静态 C6 产物 472 个模块，Cordis 产物 496 个模块。审批、派发、持久事实、投影和观察回执一致，端口可重绑，SQLite 写入权已释放。两份 C6 与产品 Host 的依赖图都包含接纳查询工厂，均未引入 React、Client UI 或 DeepSeek 前端模块。
+- C6 结束时另有一条 `Bun.serve()` 的 10 秒超时警告，第六片也有记录。单独保持 [MCP 测试夹具](packages/harness/storage/tests/fixtures/outbound-mcp.ts)的观察流空闲约 12 秒可复现同一警告，未调用工具。原日志没有标明具体请求。另用临时 SQLite 和相同编译产物验证，在观察流仍活跃时发送 EOF，静态与 Cordis 分别在 16 和 17 毫秒后退出，各关闭一条流、删除一次 MCP 会话并释放写入权。未调整超时或产品逻辑。
+- 43 个代码、样式和测试文件通过 Biome 检查，Boot 的 `createCoreBootstrap` 和 Core 的 `admit` 仍有与 HEAD 相同的两条复杂度警告。上游清单、迁入文件、文档链接及 `git diff --check` 均通过。
+
+应用协议、私有 IPC、事件及投影仍为版本 1，SQLite 迁移仍为 23。未增加 Chromium API、扩展权限或外部依赖。回退时停用两处核对入口和新方法，保留既有提交、进度、审批与原接纳记录。
+
+<a id="pr-16-browser-admission-dismiss"></a>
+
+#### 2026-12-17 PR-16 第十一片 · 网页摘要待核对记录移除与重新选页
+
+网页摘要的接纳仍未确认时，用户可以继续[核对原回执](#pr-16-browser-admission)，也可在[侧栏页脚](apps/app/screens/sidepanel/index/BrowserTurnSubmitContribution.tsx)或[设置卡片](apps/app/screens/mcp-settings/HarnessBrowserTurnCard.tsx)逐条点击「移除待核对记录」。[共用确认区](packages/harness/client-ui/src/views/BrowserAdmissionActions.tsx)显示登记序号，提示已接纳的任务仍会继续，再次提交可能重复执行。勾选后才能确认。取消或在确认区按 Escape 会回到原行。移除后选择器恢复为空，只有重新选页并在用户手势中取得新授予，才能提交新的请求。
+
+[网页摘要登记](apps/app/lib/browseros/harness-browser-pending-admission.ts)与[工作区登记](apps/app/lib/browseros/harness-workspace-pending-admission.ts)共用[原工作区的精确移除操作](apps/app/lib/browseros/harness-session-receipt.ts)。移除与发布回执按同一把 Web Lock 排队，锁内重读并核对 Host 代、Profile、主体、原 Thread、请求键、授予指纹及登记次序。保留其他记录、最近回执、审批及各自原有的次序键。仅本页可核对的记录只解除本页等待。存储失败保留重试入口，重新操作时须再次确认。
+
+[恢复控制器](apps/app/lib/browseros/harness-browser-admission.ts)把确认动作绑定到本次选择，收起面板、卸载或刷新候选列表后，旧确认失效。连续点击也只执行一次。另一页移除原记录时，停止对应的只读查询。迟到结果不能重新发布该项，也不能结清后续同键登记。移除本身不申请授权、不调用业务 RPC，不取消任务或替用户作出审批决定。
+
+原样复用 DeepSeek Harness 的 Button、配套样式和 SlotCore。提取 `PopupSelectController` 的原选项绑定和确认失效逻辑，适配 `RiskConfirmation` 的受控勾选与取消。行内确认保留 Shell 输入、发送、停止和审批区域。Codex 的 `startup_recovery` 与 `actionable_banner` 作为原请求归属和草稿保护的行为参考。提交、文件哈希、必要差异和测试映射见 [client-ui-browser-admission-dismiss](vendor/deepseek-harness/UPSTREAM.json)。
+
+**本片验证记录**
+
+- `bun run test:harness` 正常退出，29 个包类型检查和 175 个文件的 4,411 项测试通过。扩展类型检查和 39 个文件的 516 项定向测试通过。另将 6 个相关文件按文件隔离运行 5 轮，每轮 84 项均通过。覆盖[精确匹配与锁顺序](apps/app/lib/browseros/harness-browser-pending-admission.test.ts)、[跨页与卸载](apps/app/lib/browseros/harness-browser-admission.test.ts)、[迟到接纳与新授权](apps/app/lib/browseros/harness-browser-submit.test.ts)、[勾选与取消](packages/harness/client-ui/tests/browser-admission-actions.test.tsx)及[聊天草稿与焦点](packages/harness/client-ui/tests/browser-turn-submit.test.tsx)。
+- WXT 生产构建通过。使用两套 Chromium 验证原生接口可用和缺失时的入口，来源未经核验时隐藏移除操作。另用临时页面加载生产样式和当前组件，在 320×480、280×340、260×200 的侧栏和 370×460 的设置页布局检查勾选、Escape、焦点返回与按钮可点击性。
+- Windows 的[签名侧栏页脚 6 例](packages/harness/storage/README.md#browser-sidebar-submit)和[设置页与侧栏 14 例](packages/harness/storage/README.md#browser-sidebar-progress)通过。未送达请求在移除后仍为零 Turn、零委派、零工具调用和零模型请求。丢失接纳响应时分别验证原页移除、设置页移除与侧栏在途核对竞争。暂扣响应后先确认读连接释放，再交付迟到响应。无额外业务请求或授权，SQLite 仍保留原根 Turn、授予指纹与待审批记录。使用已有签名扩展挂载当前组件探针及编译产品 Host，未重签 CRX。
+- 工作区签名回归 18 例通过，覆盖多项登记、精确移除、重试、事件接续、提交、进度、预览和取消。夹具预置目录，未复测交互式选目录。两类场景共 10 组 38 个独立实例均正常 EOF 退出，SQLite 写入权完成交接。
+- DeepSeek 上游 5 个文件的 96 项测试通过。将 Button、Input、配套样式与 SlotCore 指向仓库内副本后，3 个文件的 58 项测试通过。核验 14 份 DeepSeek 文件与 4 份 Codex 参考文件的哈希。沿用的 5 份 Button、样式及 SlotCore 文件与上游逐字节一致。20 个代码、样式和测试文件通过 Biome。
+- 扩展全量测试 102 个文件共 909 项通过，20 项失败及 1 个加载错误。与第十片及当时导出的 `426a1d828` 基线日志比对，4 个失败文件、用例名及错误类型一致，涉及 Windows 路径、WXT 包解析和提供商设置。本片 26 个文件的差异与 56 处文档链接检查通过。全树默认 `git diff --check` 仍报告 Core README 原有的 6 行混合换行，按 Windows 行尾规则检查通过。
+
+应用协议、私有 IPC、事件及投影仍为版本 1，SQLite 迁移仍为 23。未增加 Chromium 权限、Host 方法或运行依赖。回退时移除两处确认入口，原登记仍可按第十片的流程核对。
+
+<a id="pr-16-workspace-admission-dismiss"></a>
+
+#### 2026-12-17 PR-16 第十二片 · 工作区读取待核对记录移除与重新输入
+
+用户可在[侧栏页脚](apps/app/screens/sidepanel/index/WorkspaceReadSubmitContribution.tsx)或[设置页](apps/app/screens/mcp-settings/HarnessWorkspaceReadCard.tsx)选择列表中的一条待核对记录，也可从当前锁定的原请求进入确认。勾选风险提示后才能确认移除。取消或在确认区按 Escape 返回原处，重新打开须重新勾选。已接纳的任务仍由 Host 管理，重新提交可能重复读取。
+
+**原请求与页面归属**
+
+- [工作区读取适配器](apps/app/lib/browseros/harness-workspace-submit.ts)与设置页各自持有签名连接。两者共用[登记观察与确认控制器](apps/app/lib/browseros/harness-workspace-admission.ts)。只向已匹配的连接显示登记的相对路径。确认绑定原选择及连接，只对当次勾选生效。页面退出、授权变化会撤回尚未写入的移除。
+- [精确移除](apps/app/lib/browseros/harness-workspace-pending-admission.ts)沿用[会话锁](apps/app/lib/browseros/harness-session-receipt.ts)。锁内重读 Host 代、Profile、主体、Thread、请求键、工作区、相对路径与序号。空列表保留最大序号。仅本页可核对的原请求按对象身份释放，不读写其他页的同键登记。旧单条登记序号 0 仍走会话锁。
+- 另一页结清或移除时，只释放匹配的原输入并停止该项的[只读核对](apps/app/lib/browseros/harness-workspace-task.ts)。提交时跟踪实际登记，核对返回时复核原记录。漏收变更通知、迟到回执或查空都不能恢复已移除项。查询失败保留原选择，移除写入失败须重新确认。回执先结清时保留最近任务。
+- 无关草稿、授权、审批与取消记录保持不变。移除不会重新提交、撤权或取消执行。授权有效时可重新输入后以新请求键提交。用户仍可选择原有的只读核对、显式重试及撤权流程。
+
+**上游复用**
+
+将第十一片的[网页摘要确认](packages/harness/client-ui/src/views/BrowserAdmissionActions.tsx)提取为[共用确认区](packages/harness/client-ui/src/views/AdmissionDismissConfirmation.tsx)，保留 DeepSeek PopupSelectController 原选项绑定和 RiskConfirmation 受控勾选。行内确认只处理本区键盘事件，避免全页 Modal 接管 Shell 焦点。继续原样复用 Button、Input、配套样式和 SlotCore。沿用 WorkspacePicker 与 NativeDirectoryFlow 的选择及退出保护。Codex Rust TUI 的原请求归属和草稿保留只作行为参考。来源提交、SHA-256、差异及验证见 [client-ui-workspace-admission-dismiss](vendor/deepseek-harness/UPSTREAM.json)。
+
+**验收结果**
+
+- 扩展类型检查通过。扩展相关 39 个文件 533 项、Client UI 定向 4 个文件 18 项测试通过。Harness 全量通过 29 个包类型检查和 176 个文件 4,414 项测试。19 个相关代码、样式及测试文件通过 Biome。DeepSeek 原仓库 7 个文件 125 项测试通过，指向本地副本的 3 个文件 58 项测试通过。核对 20 份 DeepSeek、4 份 Codex 源文件，7 份沿用文件逐字节一致。
+- WXT 生产构建通过。两套 Chromium 的[未签名入口验收](apps/app/tests/acceptance/verify-harness-sidebar.ts)覆盖缺少 API、无法签名、未验证路径和移除按钮隐藏、草稿及重挂。另用真实组件配合构建样式验证 5 组尺寸与入口，覆盖 260×200 矮侧栏、长路径、键盘勾选、Escape 及返回焦点。
+- [Windows 签名验收](packages/harness/storage/README.md#workspace-sidebar-submit)共 10 组 39 例通过，工作区 19 例、网页摘要 20 例。设置页与侧栏交叉移除，暂扣接纳响应后先移除再交付，检查零新增业务 RPC、授权保留、空输入和重挂。真实 SQLite 回读未送达请求零 Turn，已接纳请求仅原 Turn 和一次派发。各实例正常 EOF 退出并交接 SQLite 写入权。采用预置临时目录和已有签名扩展挂载本片组件，未复测交互式系统目录选择、未重签 CRX。
+- 扩展全量测试 102 个文件，926 项通过、20 项失败及 1 个加载错误。在 `426a1d828` 导出的源码复跑 4 个失败文件，失败用例与错误类型一致，涉及 Windows 路径、WXT 包解析和提供商设置。默认全树差异检查仍报告 Core README 已有的 6 行混合换行。
+
+应用协议、私有 IPC、事件及投影仍为版本 1，SQLite 迁移仍为 23。未新增权限、运行依赖或 Host 方法。回退时可撤下工作区移除入口，保留原登记、签名查询和显式重试。
+
+<a id="pr-16-browser-interrupt"></a>
+
+#### 2026-12-18 PR-16 第十三片 · 网页摘要原根任务取消与重挂核对
+
+在侧栏点「查看上次网页摘要」，确认原任务 ID 后点「取消本次摘要」。[Shell](apps/app/components/layout/BrowserTurnShell.tsx) 独立持有停止和审批控制。待审批时停止不会产生批准或拒绝。已派发时，Host 沿原委派关系通知 Browser 子任务退出。「正在取消」可刷新，若摘要先完成仍可查看原正文。收起、切换对话和卸载只结束本页等待。
+
+**签名控制与执行归属**
+
+- [应用协议](packages/harness/protocol/src/app/browser-turn.ts)新增 `browser/turn/interrupt`，只接收原 `threadId`、`turnId`、`acceptedSeq`。沿用 `TurnInterruptResultSchema`。[App Server](packages/harness/app-server/src/rpc/dispatch-request.ts) 与通用取消共用独立调度名额，仅调用[签名连接绑定的控制器](apps/server/src/harness/native-browser-turn.ts)。未绑定时返回 `CAPABILITY_UNSUPPORTED`。
+- [Boot](packages/harness/boot/src/factories/browser-turn-interrupt.ts) 沿用原根查询授权及 [readOriginalBrowserTurn](packages/harness/boot/src/factories/browser-turn-approval.ts)，在同一读视图校验 Orchestrator、原接纳、主体、Host 代和活动执行，读后复核授权。控制优先级只传给持久化。随后由 Core 的 `interruptTurn` 独立核验写权限。导航撤销原文档授予后仍可停止原执行，不能借此读取新文档或指定子任务。
+- [签名适配器](apps/app/lib/browseros/harness-browser-interrupt.ts)只在用户点击后换票。先撤下本次查询的审批按钮，再核对 Host 代、Profile 和主体。[会话登记](apps/app/lib/browseros/harness-session-interrupt.ts)在短锁内按原接纳与尝试 ID 比较写入。另按原目标即时试取发送锁，其他页面可核对，不能排队重发。登记或清理仍在等锁时收起视图，立即撤销排队并释放发送锁。
+- [待核对记录](apps/app/lib/browseros/harness-browser-pending-interrupt.ts)只保留身份、接纳回执、尝试 ID 及已观察水位。同一扩展会话重挂只恢复入口。点「核对原任务状态」时按原目标执行 `browser/turn/approval/read`。只有仍在运行且核对前后尝试一致，才允许「再次取消本次摘要」。收尾或终态须推进水位。明确拒绝或确认结果只清理匹配尝试。待核对的审批回执独立保留。
+
+**上游复用**
+
+沿用第七片的工作区取消流程，提取共用的 [TurnInterruptPanel](packages/harness/client-ui/src/views/TurnInterruptPanel.tsx) 与[停止状态源](packages/harness/client-ui/src/store/turn-interrupt.ts)。两类任务分别持有实例，业务 Slot 不获得停止或审批权限。原样复用 DeepSeek Button、配套 CSS Modules 和 Notifier。沿用 InputBar 的独立停止键、禁用、图标与鼠标焦点保持。上游按会话或子 Agent 寻址，本片固定原接纳。参考 Codex 对同一 Turn 合并中断、匹配终态清理的行为，禁止改投新活动任务。来源提交、SHA-256、差异及测试映射见 [client-ui-browser-interrupt](vendor/deepseek-harness/UPSTREAM.json)。
+
+**验收结果**
+
+- [真实 SQLite 双装配](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts) 14 项通过。覆盖未签名、错主体、错误接纳、子任务目标、审批中取消、撤权及完成先于取消。受控私有管道暂扣已派发 AX 的退出回执，第二条签名取消仍只产生一个停止帧。子执行退出后再确认父子终态和原审批回执。
+- [Windows 签名验收](packages/harness/storage/README.md#browser-sidebar-cancel) 11 组 42 例通过，网页摘要 23 例、工作区 19 例。新增 3 例覆盖导航撤权、跨页截断请求和丢失真实回执。这 3 例各自只写入一次 `cancelling` 和一次 `cancelled`，均未写入审批决定、启动子委派或派发工具。各实例正常 EOF 退出并交接 SQLite 写入权。使用已有签名扩展在临时 Profile 挂载当前组件，未重签 CRX 或重建 Chromium。真实 Chromium 取消在审批阶段验证，已派发 AX 的退出由上述受控管道验证。网页提交回归在与全量测试及 C6 并行时有一例超过 4 秒观察期限。保持原期限单独复跑，6 例全部通过。
+- 扩展类型检查及 40 个文件 562 项定向测试通过。WXT 生产构建与[两套 Chromium 侧栏入口](apps/app/tests/acceptance/verify-harness-sidebar.ts)通过。两个扩展页面使用真实 Web Locks 和会话存储，验证两类任务在等待登记或清理时退出排队，记录未误删且后续操作成功。另用实际组件与产物样式核对 5 种尺寸，两类停止控制和审批共存，草稿焦点保留。DeepSeek 原仓库 5 个文件 160 项测试通过，映射仓内副本复跑 2 个文件 35 项通过。核对 12 份 DeepSeek 与 3 份 Codex 源文件，3 份沿用文件逐字节一致。
+- Harness 全量通过 29 个包类型检查和 178 个文件 4,433 项测试。服务端 Browser 配置 4 项通过。Windows C6 静态与 Cordis 编译产物验收通过，进程退出、端口重绑与 SQLite 写入权交接成功。结束时有一条 `Bun.serve` 的 10 秒请求超时警告。47 个代码、样式及测试文件通过 Biome。
+- 扩展全量 103 个文件中 955 项通过，20 项失败及 1 个加载错误。对照上一片及当时导出的 `426a1d828` 基线日志，4 个失败文件的用例和错误类型一致，涉及 Windows 路径、WXT 包解析和提供商设置。服务端类型检查仍有本片开始前的 7 条 TS7030。默认全树差异检查仍报告 Core README 原有的 6 行混合换行，本片差异检查通过。
+
+应用协议请求增至 33 项。应用协议、私有 IPC、事件及投影版本仍为 1，SQLite 迁移仍为 23。未增加权限、运行依赖或私有消息。回退时先撤下网页摘要停止入口，保留原状态核对和 Host 对已接纳任务的监督，再移除新增方法绑定。
+
+<a id="pr-16-browser-delegation"></a>
+
+#### 2026-12-18 PR-16 第十四片 · 网页摘要原根任务的 Browser 委派详情
+
+在「查看上次网页摘要」下点击「Browser 委派详情」，或聚焦标题后按 Enter、空格。原审批、委派调用、Browser 子任务和原生 AX 快照分别显示。父流是否已记录子任务结果单独提示。例如，子任务已完成但快照失败时，详情显示 AX 失败，不能据此交付摘要。「刷新」只复查详情，断线可以就地重试。
+
+**只读查询与结果核对**
+
+- [应用协议](packages/harness/protocol/src/app/browser-turn.ts)的 `browser/turn/delegation/read` 只接收原根 `threadId`、`turnId`、`acceptedSeq`。响应仅回显原目标、父流水位和可空的委派状态。子执行有独立的状态、水位、结算标记和可空 AX 状态。客户端无法指定子目标，也不会获得审批 ID、调用参数、子回复、原生快照或私有错误。
+- [App Server](packages/harness/app-server/src/rpc/dispatch-request.ts)只调用[签名 Browser 控制器](apps/server/src/harness/native-browser-turn.ts)，断开只取消读取。[双装配查询](packages/harness/boot/src/factories/browser-turn-delegation.ts)在授权读前后核验身份，在同一 SQLite 快照中核对原根接纳、主体、Profile 和 Host 代。原文档失效后仍可核对历史事实。不会恢复授予、重新执行或替用户答复审批。
+- [共享证据读取](packages/harness/boot/src/factories/browser-turn-evidence.ts)按唯一原父调用核对模型来源、审批卡、原决定和一次性消费。对照 [SQLite 原授权核销版本](packages/harness/storage/src/sqlite/repositories/tool-invocation-repository.ts)及父子执行、Item、Agent 实例、子接纳和只读归属。子接纳可先于父调用的派发状态落盘，子任务结束也可先于父流结算。缺少记录不推断成功，归属冲突或多个候选拒绝交付。
+- 复用 [Core 工具快照校验](packages/harness/core/src/tools/tool-result.ts)检查原输入、派发授权和历史输出 Schema。按[原委派工具](packages/harness/core/src/tools/delegate-agent.ts)的额度与裁剪规则比较父流结算结果，并在同一 Tab 资源上核对[快照工具](packages/harness/browser/src/tools/snapshot.ts)的状态、输出和模型反馈。[正文读取](packages/harness/boot/src/factories/browser-turn-result.ts)只选择原父调用与 AX 成功、子任务完成并结算后产生的原根助手 Item。
+- [扩展适配器](apps/app/lib/browseros/harness-browser-delegation.ts)用同一原接纳取票并校验签名连接。父子水位各自单调，父流未推进时子流仍可推进，结算后的子水位不可替换。[详情状态源](packages/harness/client-ui/src/store/browser-turn-delegation.ts)只在展开、刷新和重试时查询，收起、撤销贡献、切换会话或卸载均释放等待并丢弃迟到结果。重挂后从原接纳手动恢复，不另存子任务记录。审批、停止和输入仍由 [Shell](apps/app/components/layout/BrowserTurnShell.tsx) 掌握。
+
+**上游复用**
+
+[委派面板](packages/harness/client-ui/src/views/BrowserTurnDelegationPanel.tsx)原样复用 DeepSeek Harness 的 DisclosureRow、配套 CSS 和 IconProps，提取单个 IconChevronDownOutline14。沿用 StateDot、Button、MessageText、Notifier 与 SlotCore。提取 ToolRow 的整行展开、键盘开关和状态文字。其会话工具上下文、原始输入输出与文件操作不符合签名只读投影。Codex Rust TUI 用于对照按子执行呈现活动、保留父任务权威答复的行为。来源、SHA-256、差异和验证见 [client-ui-disclosure-row 与 client-ui-browser-delegation](vendor/deepseek-harness/UPSTREAM.json)。
+
+**验收结果**
+
+- [真实 SQLite 双装配](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts) 14 项通过。覆盖普通连接、主体或 Host 不符、错接纳、直接指定子执行、审批、撤权、拒绝、AX 失败及取消。通过[受控管道](packages/harness/storage/tests/fixtures/browser-turn-delegation.ts)检查真实已派发状态与停止退出。[异常读取](packages/harness/storage/tests/fixtures/browser-turn-evidence.ts)只替换已完成任务的读取结果，覆盖核销版本、原审批、父子归属、结果和模型反馈不一致，原 SQLite 记录保持不变。
+- 核对 DeepSeek 28 份与 Codex 4 份源文件。新增 3 份文件和沿用的 10 份实现逐字节一致，图标片段与原定义一致。上游 5 个文件 105 项测试通过，将组件、SlotCore 与 Notifier 映射至仓内副本复跑同一组也通过。
+- [签名侧栏](packages/harness/storage/README.md#browser-sidebar-delegation)共 11 组 42 例通过，网页摘要 23 例、工作区 19 例。42 个独立 Host 都确认标准输出干净、EOF 正常退出和 SQLite 写入权交接。直接核对委派详情 18 次，其中待审批 3 次、批准且快照成功 6 次、拒绝 5 次、快照失败 1 次、取消 3 次。按原目标对照实际请求、Host 投影和四行状态。每次都显式刷新，4 次另验证移除贡献、重挂、迟到响应和断线重试。使用已有签名扩展在临时 Profile 挂载当前组件，未重签 CRX 或重建 Chromium。真实 Chromium 的取消场景在审批阶段，AX 已派发的中间状态和退出由上面的私有管道验证。
+- 扩展类型检查和 41 个文件 568 项定向测试通过。WXT 生产构建及[两套 Chromium 侧栏入口](apps/app/tests/acceptance/verify-harness-sidebar.ts)通过。用实际组件、受控状态和产物样式检查 6 种尺寸，从 240×240 到 380×760。分别验证与审批、两类停止键及草稿共存，以及两份长正文同时展开、独立刷新、工作区撤权清除与草稿保留。字体、动态导入与包体积警告延续上一片。服务端 Browser 配置 4 项、编译 Host 私有 stdio 验收及 44 个非 vendor 源码、样式和测试文件的 Biome 检查通过。
+- Harness 全量通过 29 个包的类型检查、179 个文件的 4,444 项测试。Windows C6 静态与 Cordis 编译产物验收通过，两种装配的审批、派发、持久事实、投影和观察回执一致，进程退出、端口重绑、SQLite 写入权释放均已核对。两套构建合计通过 44 项 LPAC 检查。隔离能力声明沿用既有范围。
+- 扩展全量 104 个文件中 961 项通过，20 项失败和 1 个加载错误。对照上一片及导出的 `426a1d828` 基线，4 个失败文件的用例和错误类型一致，涉及 Windows 路径、WXT 包解析和提供商设置。服务端类型检查仍为本片开始前的 7 条 TS7030。逐文件对比本片开始时的内容，新增差异检查通过。默认全树检查仍报告 Core README 原有的 6 行混合换行。
+
+应用协议请求增至 34 项。应用协议、私有 IPC、事件和投影仍为 1，SQLite 迁移仍为 23。无新增浏览器权限、运行依赖或私有消息。回退时先从现有网页摘要进度贡献撤下委派详情入口，再移除专用方法绑定。保留原接纳、审批、停止、正文权限和 Host 对已接纳任务的监督。
+
+<a id="pr-16-browser-delegation-watch"></a>
+
+#### 2026-12-18 PR-16 第十五片 · 网页摘要原根任务的 Browser 委派只读订阅
+
+在「查看上次网页摘要」中展开「Browser 委派详情」。显示「正在自动更新」后，可以在侧栏或设置页处理原审批。详情自动核对原审批、委派调用、Browser 子任务、原生 AX 调用和父流结算记录。详情的「刷新」可随时复查这些事实。观察结束时，若根进度仍可刷新，详情会提示点击上方「刷新」核对任务进度。摘要仍需通过「查看摘要」读取。收起、切换对话或卸载会结束观察。重开后选回原接纳并重新展开即可恢复。
+
+**协议、归属与容量**
+
+- [协议](packages/harness/protocol/src/app/browser-turn.ts)增加 `browser/turn/delegation/watch`，只接受原根 `threadId`、`turnId`、`acceptedSeq`。回执和 `browser/turn/delegation/changed` 的参数都只有 `status`，值为 `watching` 或 `ended`。通知可以合并，不含事件、游标、子目标、工具内容或执行结果。收到结束提示后仍要用原任务补读一次。
+- [签名控制器](apps/server/src/harness/native-browser-turn.ts)和 [Core](packages/harness/core/src/access/caller-access.ts)为观察单独核对原根读权限。[双装配工厂](packages/harness/boot/src/factories/browser-turn-delegation.ts)复用第十四片的原任务查询、授权读和[执行证据](packages/harness/boot/src/factories/browser-turn-evidence.ts)。只有唯一、归属一致的子接纳才提供 Host 内部的子线程标识。
+- [提交监听](packages/harness/boot/src/factories/browser-turn-delegation-watch.ts)复用 `watchThreadCommits`。先监听原根，子接纳核实后再跟踪该子线程。每次安装后补查，避免遗漏交接期间的提交。对父子流分别比较水位，读期间的多次提交合为下一次检查。授权前后不一致、归属改变或水位回退时结束连接。正常观察以原根的持久终态为结束条件。
+- [App Server](packages/harness/app-server/src/subscriptions/browser-turn-delegation-subscription.ts)与工作区授予共用[回执先行和通知合并逻辑](packages/harness/app-server/src/subscriptions/change-delivery.ts)。每连接最多一个准备中或已启用的委派观察。与工作区授予、Thread 订阅合计最多两个。签名连接上限仍为两条。终态、断开和失败都会清理监听，等待在途读取退出。
+
+**恢复与控制边界**
+
+- [扩展观察适配器](apps/app/lib/browseros/harness-browser-delegation-watch.ts)逐代取票、握手并核验原 Host、Profile 和主体。先订阅再用[原详情查询](apps/app/lib/browseros/harness-browser-delegation.ts)核对基线。断线后丢弃旧连接的响应，每次展开至多自动重连三次，耗尽时显示「重试」。旧 Host 或明确不支持订阅时保留手动刷新。拒绝授权和目标冲突不能降级绕过。
+- [签名连接](apps/app/lib/browseros/harness-browser-turn.ts)只对同一回执对象共享握手和已验签连接。Shell 可显式答复或停止，收起详情会保留在途控制操作的回执等待。恢复过程不重发接纳、审批或取消，不重取文档授予。[进度视图](packages/harness/client-ui/src/store/task-progress.ts)只持有受限读取动作。[详情面板](packages/harness/client-ui/src/views/BrowserTurnDelegationPanel.tsx)退出时释放自己的订阅。根进度、审批、停止和摘要仍由原有入口核对。
+- 复用已迁入的 DisclosureRow、StateDot、Button、MessageText、配套样式、Notifier 与 SlotCore。原样提取 DeepSeek Harness 的可取消等待，适配 ConnectionController 的代次和退避、Session 的重建与补查。其会话历史、多路流和待答复重放依赖上游运行时。Codex Rust TUI 只用于对照父子归属、重连期间替换旧通道和恢复失败处理。来源、哈希、适配原因和验证映射见 [client-ui-browser-delegation-watch](vendor/deepseek-harness/UPSTREAM.json)。
+
+**验收结果**
+
+- [双装配 SQLite](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts) 14 项通过。按原根接纳对照实际通知、子任务与持久账本。利用[受控私有通道](packages/harness/storage/tests/fixtures/browser-turn-delegation.ts)暂扣 AX 调用，确认父流水位未改变时，子流从已授权进入已派发仍能唤醒详情查询。另验普通连接、错身份、直接指定子任务、错接纳、拒绝、取消及终态重开。
+- 核对 DeepSeek 25 个文件和 Codex 4 个文件。沿用文件中 15 个与上游逐字节一致，另核对箭头片段与可取消等待函数。上游 7 个文件 169 项测试通过，映射到仓内组件、Notifier 和 SlotCore 后复跑同组 169 项通过。
+- [签名验收](packages/harness/storage/README.md#browser-sidebar-delegation)共 16 组 48 例通过，覆盖网页摘要 23 例和工作区 25 例。48 个独立 Host 均核对标准输出、EOF 正常退出和 SQLite 写入权交接。9 次展开观察跨越原任务的实际结束，分别为批准且 AX 成功 4 次、拒绝 3 次、AX 失败 1 次、审批阶段取消 1 次。另有 3 次暂扣真实响应、撤销贡献、重新挂载、断线后重新取票和原位刷新。验证另一条连接已用于工作区时仍可在侧栏显式停止，未产生新审批决定、子派发或第三次握手。验收用本地模型响应、已有签名扩展和临时 Profile 挂载当前组件，未重签 CRX 或重建 Chromium。AX 派发的中间状态由前述 SQLite 和受控私有通道验证。
+- Client UI 14 个文件 89 项、扩展定向 42 个文件 590 项测试通过。WXT 生产构建、扩展类型检查和[两套 Chromium 入口](apps/app/tests/acceptance/verify-harness-sidebar.ts)通过。用真实组件、受控状态与产物样式在 240×240 至 380×760 的 6 种尺寸各验证两组场景，覆盖重连、结束后的根进度提示、审批与停止、长正文、工作区撤权和草稿保留。WXT 字体、动态导入和包体积警告与前一片一致。编译 Host 私有 stdio 和本片 46 个 TypeScript 文件的 Biome 检查通过。
+- Harness 全量通过 29 个包的类型检查和 180 个文件的 4,470 项测试。最后补充根任务刷新提示后，单独复跑 Client UI、扩展定向与全量测试、生产构建、布局和网页摘要全部 23 个签名场景。提示只在根进度仍可刷新时显示。即使委派观察已结束，根任务仍拒绝同一水位相互矛盾的终态。服务端 Browser 配置 4 项测试通过。
+- Windows C6 静态和 Cordis 编译产物均通过。两套产物的审批、派发、持久事实、投影和观察回执一致。逐一确认进程退出、端口重绑和 SQLite 写入权释放，合计通过 44 项 LPAC 检查。Sandbox 隔离能力声明不变。
+- 扩展全量 105 个文件，983 项通过，20 项失败，另有 1 个加载错误。4 个失败文件、用例名称与错误类型和上一片、导出的 `426a1d828` 基线日志一致，涉及 Windows 路径、WXT 包解析和提供商设置。服务端类型检查仍为本片开工前的 7 条 TS7030。对照开工快照，新增差异通过空白检查。全树默认检查仍报告 Core README 原有的 6 行混合换行。
+
+[请求与通知映射](packages/harness/protocol/tests/app/methods.test.ts)现有 35 项请求、4 项通知样本。应用协议、私有 IPC、事件及投影版本仍为 1，SQLite 迁移仍为 23。未新增运行依赖、浏览器权限或持久 UI 记录。回退时先撤下观察适配器，保留原委派查询和手动刷新，再移除专用观察入口。保留原任务授权、审批、取消和 Host 监督。
+
+<a id="pr-16-browser-turn-watch"></a>
+
+#### 2026-12-18 PR-16 第十六片 · 网页摘要原根进度自动更新与 Shell 控制同步
+
+点击「查看上次网页摘要」，即使委派详情一直收起，也能看到原任务从已接纳到等待审批、运行中、正在取消或已结束的变化。另一页处理原审批后，侧栏自动核对进度并撤下旧操作。收起详情保留根进度。收起整个进度、切换对话或卸载后，再次点击入口可用会话内的原接纳恢复查看。完成后由用户点击「查看摘要」读取正文。
+
+**签名观察和终态**
+
+- [扩展入口](apps/app/lib/browseros/harness-browser-progress.ts)按原接纳创建[共享观察](apps/app/lib/browseros/harness-browser-turn-watch.ts)。沿用[第十五片](#pr-16-browser-delegation-watch)的 `browser/turn/delegation/watch` 和原签名连接，先订阅，再分别补查根进度和已展开的详情。每个视图串行读取，读取期间积累的通知合并补查。刷新一个视图只读该视图。慢详情不会阻塞根任务，展开、收起和重开均不增加订阅。
+- `watching` 和 `ended` 只触发复核。[原根查询](apps/app/lib/browseros/harness-browser-turn.ts)通过 `browser/turn/approval/read` 核实线程、任务、接纳序号和待审批归属。[进度源](packages/harness/client-ui/src/store/browser-turn-progress.ts)拒绝水位回退、同序不同状态或取消中回退到运行。收到结束提示后仍须确认原根的真实终态。子任务结束、AX 成功、审批决定和正在取消都不能解锁正文。停止回执也只接受原任务的实际状态。
+- [审批核对](apps/app/lib/browseros/harness-browser-approval.ts)在 Host、Profile、主体和原接纳均一致时可借用观察连接。[停止控制](apps/app/lib/browseros/harness-browser-interrupt.ts)区分用户核对和被动补读。自动补读不会清掉未确认的取消或允许再次发送。[Shell](packages/harness/client-ui/src/store/turn-interrupt.ts)撤下过期按钮后仍等待已发出的操作。收起进度立即结束本页取消等待，保留未确认的原尝试。仅导航而无新线程提交时可点「刷新」核对原授权，点击审批时仍会复查。
+- 断线时撤下旧控制，每次查看至多自动重连三次。换票、核对原身份并重建只读基线，丢弃旧连接响应。耗尽后可点「重试」。旧 Host 缺少订阅能力时显示「仅手动刷新」。身份或授权不符时停止读取。重连不会提交、授权、审批或取消。原根与委派合计占用一条签名连接和一个订阅，保留另一条连接供工作区使用。
+
+**上游复用**
+
+[来源和验证映射](vendor/deepseek-harness/UPSTREAM.json)新增 `client-ui-browser-turn-watch`。核对 DeepSeek Harness 25 个源文件和 Codex 4 个源文件。DisclosureRow、StateDot、Button、MessageText、配套样式、Notifier、SlotCore 等 15 个文件与上游字节一致。复核提取的下箭头和可取消等待函数。按 Connection 的代次与退避、Session 的恢复和补查方式重建观察。签名通知不带事件游标，恢复只读原任务。Codex 的 Rust 会话归属和重连行为用于对照。未引入通用历史回放或待发请求重放。
+
+**验收结果**
+
+- [扩展回归](apps/app/lib/browseros/harness-browser-turn-watch.test.ts)覆盖首读期间新增审批、迟到响应、原接纳不符、同一水位撤权、在途答复和取消、跨页核对及重挂。19 项连续 8 轮通过。[React 回归](packages/harness/client-ui/tests/browser-turn-delegation.test.tsx)确认详情释放不结束根进度，断线时撤下操作，正文只按需读取。6 项连续 5 轮通过。
+- [签名 Chromium 验收](packages/harness/storage/README.md#browser-sidebar-progress)共 16 组 48 例通过，含网页摘要 23 例和工作区 25 例。全部核对独立 Host 代、标准输出、EOF 正常退出和 SQLite 写入权交接。暂扣首次查询，在 SQLite 已有新审批后交付旧快照，详情保持收起时 Shell 自动呈现原审批。10 次原根跟踪确认无手动刷新，另核实重挂后断线换票、原位刷新及工作区占用另一连接时的显式停止。[双装配 SQLite](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts) 14 项通过。修正收起时的在途取消等待后，复跑 23 个网页摘要和 5 个工作区取消场景均通过。
+- 正式 WXT 构建及[两套入口检查](apps/app/tests/acceptance/verify-harness-sidebar.ts)通过，分别验证有、无原生接口。使用当前组件、WXT 样式和受控数据，在 240×240 至 380×760 的六种尺寸核对操作、长正文、重连、草稿和收起后的回执隔离。签名业务验收使用现有签名扩展、临时 Profile、当前侧栏组件、编译的 Windows Host 和本地模型响应，未重签 CRX 或重建 Chromium。
+- `bun run test:harness` 通过 29 个包的类型检查和 180 个文件的 4,471 项测试。扩展类型检查、43 个文件的 609 项定向测试、服务端 Browser 配置 4 项和 21 个文件的 Biome 检查通过。上游及仓内映射各 169 项通过。最后调整后复验 Harness 类型、Client UI 的 90 项测试和扩展测试。
+- Windows Native Host 私有 stdio 和 C6 静态、Cordis 编译产物通过。两套产物的审批、派发、持久记录、投影和观察回执一致，已确认进程正常退出、端口可重新绑定、SQLite 写入权已释放。合计 44 项 LPAC 检查通过。Sandbox 能力声明保持不变。
+- 扩展全量 106 个文件，1,002 项通过、20 项失败，另有 1 个加载错误。4 个文件、失败用例和错误类型与前一片及导出 `426a1d828` 的日志一致，涉及 Windows 路径、WXT 解析和提供商设置。服务端仍有原 7 条 TS7030。相对开工快照的差异通过空白检查，全树默认检查仍报告 Core README 原有的 6 行混合换行。
+
+应用协议、私有 IPC、事件及投影版本仍为 1，SQLite 迁移仍为 23。未增加 Host 接口、运行依赖、浏览器权限或持久 UI 记录。回退时恢复第十五片的独立委派观察和根任务手动查询，保留原授权、接纳校验、审批与取消回执核对及 Host 监督。
+
+<a id="pr-16-agent-list"></a>
+
+#### 2026-12-19 PR-16 第十七片 · 当前 Profile 的智能体与专家目录
+
+第十六片已打通网页摘要原任务的持续观察。新任务仍只能从两个固定表单开始，用户无法查看当前 Host 提供哪些入口和专家。本片接入第四个位置 `sidebar.agent-list`，提供按需查询、明确选择和打开原表单的完整操作。
+
+**使用与边界**
+
+- 展开「智能体与专家」才为本次读取换票。内置入口只列 Host 已装配的网页摘要与工作区读取。选择后再点「打开」，Shell 展开已有的页脚表单并移入焦点，保留原草稿。选页、授权、提交、审批和停止均须按原流程操作。Browser 子委派不单列为可发起的根入口。
+- A2A 专家单独分组。名称、ID、说明、最多八个技能名、绑定协议及流式标志均作为文本展示。即使名称和 ID 与内置项相同也不能打开表单。查询只看本代 Host 已发布的可见目录，不发起远端发现或任务，不传递路由、凭据、原始 Card 或可执行组件。
+- 点「刷新」先撤下旧内容。仅在 Host 代次、Profile、主体和原选择仍匹配时保留选中态，专家还须匹配版本。刷新后发现撤权、移除或换版时清除原选择。收起、隐藏、换对话及卸载释放本次读取，再展开重新取票。无 API 或隐身窗口隐藏入口。旧 Host、无可用项、容量已满及读取失败均在目录内处理，保留聊天和原任务控制。
+
+**新增文件与既有模块**
+
+相对本片开工快照，新增 17 个文件、修改 51 个文件。下表列出所有新增文件和主要接线。全部 55 个代码、测试、配置与样式文件见 [client-ui-agent-list 的 targetFiles](vendor/deepseek-harness/UPSTREAM.json)，另同步来源清单、11 份模块 README 和本文。
+
+| 路径 | 新增文件 | 关联模块 |
+| --- | --- | --- |
+| `packages/harness/protocol` | [app/agent.ts](packages/harness/protocol/src/app/agent.ts)、[agent.test.ts](packages/harness/protocol/tests/app/agent.test.ts)、[fixtures/agent.json](packages/harness/protocol/tests/app/fixtures/agent.json) | 在 [methods.ts](packages/harness/protocol/src/app/methods.ts) 和 [schema.ts](packages/harness/protocol/src/app/schema.ts) 登记 `agent/list`。请求只接受空对象，身份与最多 16 个专家的限制与 Turn 共用 |
+| `apps/server` | [native-agent-list.ts](apps/server/src/harness/native-agent-list.ts)、[native-agent-list.test.ts](apps/server/tests/harness/native-agent-list.test.ts) | [Native Host](apps/server/src/harness/native-host.ts) 按已就绪入口装配，只向兑换签名票据的连接提供查询。[Core](packages/harness/core/src/access/caller-access.ts) 核对只读范围，[目录](packages/harness/experts/src/registry/catalog.ts) 逐项核权，[App Server](packages/harness/app-server/src/rpc/dispatch-request.ts) 在排队写出时复查快照和可见性。静态与 Cordis 共用 [Boot 工厂](packages/harness/boot/src/factories/expert-catalog.ts) |
+| `packages/harness/client-ui` | [agent-list.ts](packages/harness/client-ui/src/agent-list.ts)、[store/agent-list.ts](packages/harness/client-ui/src/store/agent-list.ts)、[AgentListPanel.tsx](packages/harness/client-ui/src/views/AgentListPanel.tsx)、[agent-list.test.tsx](packages/harness/client-ui/tests/agent-list.test.tsx) | 复用 SlotCore 和 Notifier。最后一个订阅者离开时中止读取，迟到结果与旧回调均失效 |
+| `apps/app` | [harness-agent-list.ts](apps/app/lib/browseros/harness-agent-list.ts)、[对应测试](apps/app/lib/browseros/harness-agent-list.test.ts)、[harness-short-connection.ts](apps/app/lib/browseros/harness-short-connection.ts)、[AgentListContribution.tsx](apps/app/screens/sidepanel/index/AgentListContribution.tsx)、[AgentShortcuts.tsx](apps/app/components/layout/AgentShortcuts.tsx) | [侧栏入口](apps/app/entrypoints/sidepanel/App.tsx)、[ChatLayout](apps/app/components/layout/ChatLayout.tsx) 和两个页脚贡献按 Shell 实例注册与撤销。复用原 Client 和短连接超时、关闭逻辑。目录不占常驻连接，不重试有副作用的请求 |
+| `vendor/deepseek-harness` 与 `packages/harness/storage` | [Pill.tsx](vendor/deepseek-harness/packages/client/ui-primitives/src/Pill.tsx)、[Pill.module.css](vendor/deepseek-harness/packages/client/ui-primitives/src/Pill.module.css)、[sidebar-expert-fixture.ts](packages/harness/storage/tests/acceptance/sidebar-expert-fixture.ts) | 私有包导出 `./pill`，扩展提供主题和窄栏布局。测试专家仅在独立验收 Host 装配，产品不内置测试专家 |
+
+**上游复用**
+
+[来源、目标文件和验证映射](vendor/deepseek-harness/UPSTREAM.json)新增 `client-ui-pill` 与 `client-ui-agent-list`。核对 DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 的 38 个文件和 Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的 4 个文件。Pill 与样式原样迁入，复核已有 DisclosureRow、Button、MessageText、Notifier、SlotCore 等 15 个文件和提取的下箭头。PresetMenu、AgentPresetSeat 与控制器依赖上游会话预设、Zustand 和 Immer。本片只提取来源标示、名称回退、显式选择和迟到加载隔离。Codex Rust 的根条目筛选、更新时选择处理及目录快照查询仅供行为对照。
+
+**验收结果**
+
+- [真实 SQLite](packages/harness/storage/tests/integration/native-control-plane-sqlite.test.ts)在静态与 Cordis 两种装配分别验证普通连接拒绝、签名查询、发布、同版撤权、换版、撤回、零额外发现与派发和写入权回收。[服务端配置及目录测试](apps/server/tests/harness/native-agent-list.test.ts)共 9 项通过。
+- [满目录单项撤权](packages/harness/experts/tests/expert-catalog.test.ts)验证其余 15 个条目的顺序与版本。另用临时夹具对两种装配分别装入 16 位专家，每位提供 8 个中文长技能名。正式 Client 从 6 个数据帧和 1 个结束帧重组 46,049 字节的响应。单项撤权后排队中的原响应失效，重新查询时目录版本保持不变，未再次请求 Agent Card。
+- [签名 Chromium](packages/harness/storage/README.md#sidebar-agent-list)通过 16 组 48 例，含网页摘要 23 例和工作区 25 例。逐例核对独立 Host 代次、标准输出、EOF 正常退出及 SQLite 写入权交接。验证首读延迟时切换对话、隐藏恢复、重挂、焦点、同名同 ID 专家、撤权后刷新和两条连接占满时保留原任务。用原表单实际提交后核对接纳、进度、审批、取消及资源释放。验收使用已有签名扩展页面、当前侧栏组件、临时 Profile、Windows 编译产物、本地模型响应和独立专家夹具，未重签 CRX 或重建 Chromium。
+- WXT 正式构建及[有无原生 API 的入口检查](apps/app/tests/acceptance/verify-harness-sidebar.ts)通过。另在 360×420 原生侧栏核对未授权时的局部提示、无横向溢出、草稿保留及输入与发送控件可见。使用当前组件、WXT 样式及受控数据，在 240×240 至 380×760 的六种尺寸核对长目录、长说明、内置操作和聊天输入区。WXT 产物为 9.97 MB，已核对入口标识，不包含本机上游目录路径或独立验收标记。构建仍提示 `@wxt-dev/storage` 混合导入和部分分块超过 500 kB，与第十六片同类。DeepSeek 原树和映射至迁入文件的 12 个测试文件各通过 262 项。
+- `bun run test:harness` 通过 29 个包的类型检查和 182 个文件的 4,494 项测试。补入单项撤权用例后重跑专家包，12 项通过。另逐文件复验本片涉及的 8 个 Harness 测试文件，372 项通过。比对用例清单，只增加上述 1 项，合计覆盖 4,495 项。扩展类型检查、44 个文件的 614 项定向测试、Client UI 的 98 项测试和 52 个文件的 Biome 检查通过。
+- Windows 私有 stdio 与 C6 静态、Cordis 编译产物通过。两套产物的审批、派发、持久事实、投影和观察回执一致，进程正常退出、端口可重绑、SQLite 写入权释放。两种产物合计 44 项 LPAC 检查通过。
+- 扩展全量 107 个文件，1,007 项通过、20 项失败，另有 1 个加载错误。4 个文件的失败用例与错误类型和前五片日志一致，涉及 Windows 路径、WXT 解析和提供商设置。服务端仍有开工前的 7 条 TS7030。相对开工快照的全部差异通过空白检查。全树默认检查仍标出 Core README 既有的 6 行混合换行，原始内容已逐行核对。
+
+应用协议、私有 IPC、事件及投影版本仍为 1，SQLite 迁移仍为 23。未增加运行依赖、浏览器权限或连接额度。旧设置页注册尚未同步到 Native Host，目录无变更推送，已显示的内容在下次读取时重新核权。专家任务、业务标签与结果渲染留待后续接入。回退可先移除目录贡献并保留两条原表单链路。
+
+<a id="pr-16-product-experts"></a>
+
+#### 2026-12-19 PR-16 第十八片 · 正式 Native Host 的 Profile 专家目录发布
+
+按[服务端配置示例](apps/server/README.md#native-product-experts)显式启用后，签名侧栏的「智能体与专家」可以显示本 Profile 通过 HTTPS 发现的专家。选择专家显示说明、技能和协议。启动发现尚未完成时可使用原内置入口，稍后点击「刷新」或重新展开即可读取新目录。
+
+| 环节 | 实现与边界 |
+| --- | --- |
+| 可信启动 | [配置](apps/server/src/harness/native-product-expert-config.ts)和[产品入口](apps/server/src/harness/native-product-entry.ts)在 Boot 前读取显式开关与严格清单。固定 `profileId`、`subjectId` 和 1 至 16 个唯一 ID，逐项绑定版本、HTTPS Card、端点和认证。私网另行授权。只捕获本次发现引用的专用环境凭据。默认关闭，身份不符不取凭据，错误配置只停用可选发现。 |
+| 授权与生命周期 | [正式装配](apps/server/src/harness/native-product-bootstrap.ts)把同一个[目录](apps/server/src/harness/native-product-experts.ts)交给 Boot 和[原生入口](apps/server/src/harness/native-host.ts)。[私有管道](apps/server/src/harness/native-stdio.ts)在启动身份、签名连接能力匹配且握手回执写完后才异步启动一次。仅健康握手、身份失败、写入失败均不触发。EOF 中止本代请求，等实际退出再交接 SQLite。 |
+| 发现与发布 | 沿用 [Discovery](packages/harness/experts/src/a2a-client/discovery.ts)、[网络策略](packages/harness/experts/src/a2a-client/network-policy.ts)、[凭据解析](packages/harness/boot/src/factories/resolve-expert-credential.ts)与 [ExpertCatalog](packages/harness/experts/src/registry/catalog.ts)。核对全部 DNS 结果，限制重定向，按用途解析并固定目标 IP。逐张校验 1.0 Card、能力、技能、批准接口及目的地址。整批共用 12 秒期限，单张 256 KiB。发布前重验授权，任一候选失败均不部分发布，完成后撤销本批凭据授予。 |
+| 签名侧栏 | 原 [agent/list](apps/server/src/harness/native-agent-list.ts) 仅返回可见摘要。[目录面板](packages/harness/client-ui/src/views/AgentListPanel.tsx)与[扩展贡献](apps/app/screens/sidepanel/index/AgentListContribution.tsx)沿用第十七片实现。读取、刷新和重挂均不发起新发现，不返回路由、凭据引用或原始 Card。 |
+| 执行权限 | 发现与只读目录分别绑定 `native-expert-discovery` 和 `native-expert-directory`。复用 [Boot 专家工厂](packages/harness/boot/src/factories/expert-catalog.ts)，保留原 Turn 授权。工作区、网页摘要和 Browser 子委派没有新增专家资源或模型工具。未装配专家任务服务。 |
+
+[上游登记](vendor/deepseek-harness/UPSTREAM.json) 的 `native-product-expert-directory` 记录提交、文件 SHA-256、依赖与测试映射。提取 DeepSeek Harness Profile 的可信配置快照、Connection 的单次启动、代次隔离和在途清理逻辑。原插件配置、MCP 重连和工具注册依赖其运行时，本项目沿用原生身份与 Host 生命周期。Codex 的 Rust 模型与 MCP 目录用于对照配置快照和稳定版本。已迁入的 UI 组件、样式、Notifier 和 SlotCore 原样复用。
+
+**验收记录**
+
+- [服务端配置](apps/server/tests/harness/native-product-expert-config.test.ts)和[目录测试](apps/server/tests/harness/native-product-experts.test.ts)覆盖无认证与 Bearer、整批预检、私网拒绝、顺序和原子性、无效 Card、版本、撤权、迟到结果与固定错误。[双装配 SQLite](packages/harness/storage/tests/integration/native-product-experts-sqlite.test.ts)核对握手、在途读取、退出和写入权交接。[共存测试](packages/harness/storage/tests/integration/native-workspace-browser-coexistence-sqlite.test.ts)核对原工作区、审批、模型工具和父子执行。
+- [Windows 正式产物](packages/harness/storage/README.md#native-product-experts)检查正常发布、其他身份、未获许可的私网、无效 Card 和无效配置。签名侧栏显示实际 HTTPS 说明与技能，刷新保留选择，重挂清除选择。使用 Chromium 首次生成的身份重启后，原 Profile 可见，另一普通 Profile 继承同一配置时无发现请求。验收使用原有 `pr16-03-browser` 构建、签名扩展页、当前侧栏组件、临时 Profile、本机 HTTPS 和受控模型响应。未重建 Chromium 或重签 CRX。
+- 专家已发布时，`--expert-directory` 对网页摘要分别执行批准一次、拒绝和取消。批准后核对原 AX 调用、子委派和摘要正文。拒绝、取消路径均未派发子任务。三组的模型请求分别为 4、2、1 次，根任务只见 `delegate_agent`，子任务只见 `snapshot`。模型请求无夹具的专家名称、说明、路由或凭据，父子接纳记录均无专家绑定，专家任务数为 0。
+- 另用临时 HTTPS 夹具对正式 exe 运行六组检查。混合无认证与 Bearer 的 16 名专家，每名 8 个中文长技能名。最后一张 Card 阻塞期间只读到版本 0 和内置入口。全批通过后一次得到版本 1 的 16 位专家，结果 JSON 为 44,058 字节。末项无效、重定向、超时和 EOF 均未交付部分目录。证书不受信时服务端收到零个 HTTP 请求。六组均以退出码 0 结束，确认连接关闭、端口可重绑、SQLite 可重新写入，零 Thread、接纳、工具调用和专家任务。
+- 静态和 Cordis 装配在发现阻塞时均可使用两条签名连接，第三次升级返回 429。释放一个名额后使用原票重连，两个连接读取同一快照。8 项[正式装配测试](packages/harness/storage/tests/integration/native-product-experts-sqlite.test.ts)连续三次通过。
+- DeepSeek Harness 原树 20 个文件 381 项通过，映射到已迁入 UI 依赖的 14 个文件 299 项通过。复核 19 个原样文件与箭头图标提取片段。扩展类型检查、44 个文件 614 项定向测试、WXT 正式构建和有无原生 API 两种侧栏入口检查通过。
+- 服务端 Harness 4 个文件 24 项通过，包含 Boot 前拒绝同主体旧代目录和其他 Profile 目录。原服务端 A2A 相关 8 个文件 102 项通过。18 个变更代码文件通过 Biome。服务端全量类型检查与开工前同为 7 条 TS7030，WXT 保留已有的混合导入和大分块提示。
+- Windows C6 静态和 Cordis 两套编译产物通过。私有管道正常退出和输出阻塞两条路径均释放 SQLite 写入权，两套产品的审批、派发、持久事实、投影和观察回执一致。共通过 44 项 LPAC 检查。
+- 原有签名侧栏回归共 16 组 48 例通过，包括网页摘要 23 例和工作区 25 例。逐例核对独立 Host 代次、标准输出、EOF 退出码和 SQLite 写入权交接。模拟网页摘要丢失接纳回执时有一次未在 4 秒内观察到被暂扣的回复，使用原时限整组复跑 6 例通过。另行运行上述 3 例专家共存验收和真实启动 Profile 验收。
+- `bun run test:harness` 最终通过 29 个包的类型检查和 183 个文件的 4,503 项测试。与首轮 4,501 项逐例核对，仅增加两种装配的握手回执写入失败用例。本片变更通过空白检查。全树检查仍报告 [Core README](packages/harness/core/README.md) 原有的 6 行混合换行，该文件与开工快照逐字节一致。
+
+应用协议、私有 IPC、事件及投影版本仍为 1，SQLite 迁移仍为 23。未增加运行依赖、浏览器权限或连接额度。配置生效范围为本次启动，移除开关或设为 `0` 后重启即可关闭。旧设置页同步、目录变更推送、专家任务、标签与结果渲染留待后续接入。
+
+<a id="pr-16-agent-list-watch"></a>
+
+#### 2026-12-19 PR-16 第十九片 · Profile 专家目录启动发现与侧栏自动同步
+
+展开“智能体与专家”时，当前 Profile 的专家还在发现中也可以选择内置入口。整批发布后，已展开的面板会自动显示获准的专家。失败时保留内置入口并显示固定提示。断线恢复、手动刷新与重新展开都只读取本代结果，不会重新请求 Agent Card。
+
+| 环节 | 实现与约束 |
+| --- | --- |
+| 签名只读协议 | [agent.ts](packages/harness/protocol/src/app/agent.ts) 新增 `agent/list/watch`，只接受 `{}`。未启用、发现中、失败分别返回 `inactive`、`discovering`、`failed` 和版本 0。已发布返回 `ready` 和正版本。仅发现中保留观察，结束时 `agent/list/changed` 只含状态和目录版本。原 `agent/list` 继续核权并返回可见摘要。 |
+| 原子发布 | [签名入口](apps/server/src/harness/websocket.ts)复用[目录授权](apps/server/src/harness/native-agent-list.ts)核对 Host 代次、Profile 与主体。[启动发现](apps/server/src/harness/native-product-experts.ts)在核权后同步返回完成状态或登记监听。整批校验和发布后才通知。失败版本仍为 0，也会结束等待。各面板互不阻塞，退出时清除监听。 |
+| 交付与容量 | [目录订阅](packages/harness/app-server/src/subscriptions/agent-list-subscription.ts)复用[第十五片交付器](packages/harness/app-server/src/subscriptions/change-delivery.ts)。先占用一个共享名额，再核权、写回执和交付一次结束提示。重复观察、超额及无能力连接均被拒绝。无需等待、交付结束或断开即释放。与 Thread、工作区授予、Browser 委派共用[原连接上限](packages/harness/app-server/src/server.ts)。 |
+| 恢复与核对 | [扩展适配器](apps/app/lib/browseros/harness-agent-list-watch.ts)在同一签名连接先观察再读初始目录。结束提示与首次读取交错时暂存提示，串行补读并核对版本。单次 RPC 限时 10 秒，等待本批结束另限 15 秒，Host 整批期限保持 12 秒。握手后断线重新检查窗口并取新票，最多恢复三次。授权或容量被拒需显式重试。旧 Host 无订阅能力时回落到原单次查询。 |
+| 侧栏与归属 | [侧栏贡献](apps/app/screens/sidepanel/index/AgentListContribution.tsx)沿用 `sidebar.agent-list` 和[面板](packages/harness/client-ui/src/views/AgentListPanel.tsx)。[状态源](packages/harness/client-ui/src/store/agent-list.ts)按 Host 代次、Profile、主体和精确选择键核对，专家还须匹配原版本。重连期间隐藏旧条目，收起、隐藏、切换会话及卸载清除本次选择并释放观察。重挂后由用户展开并读取当前状态。 |
+
+[上游登记](vendor/deepseek-harness/UPSTREAM.json) 的 `client-ui-agent-list-watch` 记录来源提交、SHA-256、符号和测试映射。原样复用已迁入的 UI 组件、配套样式、Notifier 和 SlotCore。DeepSeek Harness 的 WorkspaceManager、Session 与 Connection 依赖其工作区增量和共享流，这里提取在途快照保护、代次隔离、重连补读与[可取消的抖动退避](apps/app/lib/browseros/harness-subscription.ts)。Codex Rust 的目录快照和 MCP 启动事件用于对照授权、迟到回调及运行中任务的归属。
+
+**验收记录**
+
+- [协议](packages/harness/protocol/tests/app/agent.test.ts)和[服务端交付](packages/harness/app-server/tests/server.test.ts)验证严格状态、通知方向、回执先行、背压和名额回收。[静态与 Cordis 的真实 SQLite 集成](packages/harness/storage/tests/integration/native-product-experts-sqlite.test.ts)覆盖两个签名连接并发观察、第三个连接受限、断开换票恢复、在线端各收到一次提示、失败重挂和退出后写入权交接。
+- [扩展观察测试](apps/app/lib/browseros/harness-agent-list-watch.test.ts)和[面板测试](packages/harness/client-ui/tests/agent-list.test.tsx)覆盖在途发布、旧快照失效、补读授权拒绝、版本冲突、等待时选择、撤销和重挂。上游原树和映射本地 UI 各通过 17 个文件 385 项测试，复核 19 个原样文件与原箭头图标片段。
+- [Windows 正式 Host 与签名侧栏](packages/harness/storage/README.md#native-product-experts)在 HTTPS Card 响应暂缓时先断开、重连和重挂，再放行一次。批准一次、拒绝、取消三条路径均自动收到一次结束提示并补读，无重复发现。原模型工具、审批回执、Browser 子委派与实际终态保持原边界，专家任务为零。`--startup-profile`、`--workspace-sidebar-submit` 和 `--workspace-subscription-budget` 验证 Profile 隔离、工作区撤权和连接容量。沿用现有 Chromium 和签名扩展页加载本片侧栏，未重建 Chromium 或重签 CRX。
+- 另以临时 Bun 桥模拟扩展取票和窗口，连接正式 exe、HTTPS 与真实 SQLite。慢响应在 10.535 秒发布，持续阻塞由 Host 在 12.010 秒报告失败。两组各一次 HTTPS、一次提示，重挂读取相同终态，连接归零，EOF 后写入权交接，未创建任务。仅延长受控 HTTPS 夹具的空闲时限。
+- 扩展类型检查、45 个文件 627 项定向测试、WXT 正式构建和有无原生 API 两种入口验收通过。服务端 Harness 4 个文件 25 项通过，服务端全量类型检查与开工时同为 7 条 TS7030。WXT 保留混合导入和大分块提示。本片 35 个代码与夹具文件通过 Biome。
+- `bun run test:harness` 通过 29 个包的类型检查和 183 个文件的 4,521 项测试。收尾时再次通过 29 个包类型检查和 7 个相关文件的 334 项测试。本片范围空白检查通过。全树检查仍报告 [Core README](packages/harness/core/README.md) 原有的 6 行混合换行。
+- Windows C6 静态和 Cordis 两种编译产物均通过，审批、派发、持久事实、投影和观察回执一致。44 项 LPAC 检查通过。私有管道正常结束和输出阻塞两条路径均交还 SQLite 写入权。
+
+应用协议、私有 IPC、事件与投影版本均为 1，SQLite 迁移仍为 23。未增加权限、依赖或连接额度。观察范围限每代 Host 的启动批次。旧设置页同步、运行时注册与变更推送、专家任务、标签和结果渲染仍待后续接入。侧栏需要回退时可将目录贡献接回 [readHarnessAgentList](apps/app/lib/browseros/harness-agent-list.ts)。
+
+<a id="pr-16-expert-refresh"></a>
+
+#### 2026-12-19 PR-16 第二十片 · 当前 Profile 专家目录的显式重新发现
+
+展开“智能体与专家”后，点击“重新发现专家”可重新读取本代已授权服务的 Agent Card。失败后可点“重试发现”。初次失败时仍可使用内置入口。后续失败时继续显示上一次验证通过且仍获授权的目录。“刷新”、断线恢复和重新展开只读当前状态，不会再次访问专家服务。
+
+| 环节 | 实现与约束 |
+| --- | --- |
+| 批次和目录版本 | [协议](packages/harness/protocol/src/app/agent.ts)增加 `agent/discovery/watch`、`agent/discovery/refresh` 与 `agent/discovery/changed`。Host 用 `discoveryId` 区分每次发现，用 `previousDiscoveryId` 绑定直接前驱，仅首批为 `null`。同版成功或失败也会换批。只有目录内容变化才增加 `catalogRevision`。旧 `agent/list` 和 `agent/list/watch` 保留原结构及只读语义。 |
+| 签名授权 | [签名控制](apps/server/src/harness/native-expert-refresh.ts)先核验原 Host、Profile、主体与目录读取范围，再通过 [Core](packages/harness/core/src/access/caller-access.ts) 单独申请重新发现的写许可。发起前核对两份授权及策略版本。调用方只传 `afterDiscoveryId`，不能提供身份、地址、凭据、配置或专家列表。未启用专家、无签名或缺少订阅能力时不提供新操作。 |
+| 接纳与原子发布 | [Host](apps/server/src/harness/native-product-experts.ts)在首次异步操作前占用已结束的前驱。并发及迟到的同前驱请求得到同一对批次 ID。更旧的前驱或以在途批次发起下一批时返回 `STALE_RESOURCE`。每批重新授予并撤销发现凭据，沿用原网络策略与 [ExpertCatalog.refresh](packages/harness/experts/src/registry/catalog.ts) 的整批校验和 12 秒期限。任一候选失败均保留原目录，成功时只轮换发生变化的专家引用。 |
+| 观察与核对 | [目录订阅](packages/harness/app-server/src/subscriptions/agent-list-subscription.ts)与第十九片共用一个观察名额和[有序交付器](packages/harness/app-server/src/subscriptions/change-delivery.ts)。只有发现中保留监听，先写回执再发一次结束提示。已有目录在等待时仍可读取。结束后由[扩展适配器](apps/app/lib/browseros/harness-agent-list-watch.ts)核对前驱、批次、版本，再通过 `agent/list` 核权读取。若查询时已再次换版，仅补读一次。 |
+| 跨面板与恢复 | [显式请求](apps/app/lib/browseros/harness-agent-refresh.ts)每次操作最多发送一次。收到回执或结果不明时，通过 `BroadcastChannel` 只告知原批次失效，其他展开面板自行核对。握手后断线最多重取票三次。恢复时核对原身份、前驱和已知回执，未确认与已被后续批次取代分别提示。Chromium 同时只接受一个原生取票回调，[连接适配器](apps/app/lib/browseros/harness-connection.ts)用 Web Locks 将回调串行化，握手、RPC 和订阅均不持锁。保留两条连接、每条两项订阅的上限。 |
+| 视图生命周期 | [原目录贡献](apps/app/screens/sidepanel/index/AgentListContribution.tsx)复用 [AgentListPanel](packages/harness/client-ui/src/views/AgentListPanel.tsx) 和[状态源](packages/harness/client-ui/src/store/agent-list.ts)。只在 Host、Profile、主体、专家 ID 与版本仍相同时保留原选择。旧按钮和迟到响应不能操作新视图。收起、换对话、隐藏及卸载释放观察，Host 持有已接纳的发现。重挂后展开即可恢复当前批次。 |
+
+**复用依据**
+
+[上游清单](vendor/deepseek-harness/UPSTREAM.json)的 `client-ui-expert-refresh` 登记来源提交、SHA-256、符号、适配和测试。原样沿用 DeepSeek Harness 已迁入的组件、CSS Modules、Notifier 和 SlotCore。WorkspaceManager、Session 和 Connection 的工作区增量与共享流不能直接承载本项目的授权批次，提取在途变化合并、代次隔离与重连补读。DeepSeek Provider 目录整批替换与 Codex Rust 的 MCP 显式刷新、策略失效及按原 Client 发布用于行为对照。未引入上游运行时。
+
+**验收记录**
+
+- [协议](packages/harness/protocol/tests/app/agent.test.ts)、[授权](packages/harness/core/tests/access/caller-access.test.ts)、[交付](packages/harness/app-server/tests/server.test.ts)和 [Host](apps/server/tests/harness/native-product-experts.test.ts) 验证非法输入、只读权限不足、前驱替换、重复接纳、末项失败、单项换版及原授权复核。拒绝时未进行 DNS、取密或网络请求。
+- [静态和 Cordis 集成](packages/harness/storage/tests/integration/native-product-experts-sqlite.test.ts)使用真实 SQLite、HTTPS 和签名连接，核对启动失败重试、同版、换版、后续失败和断线。暂扣第二批有效 HTTPS 响应时，关闭面板不影响原请求，私有管道 EOF 触发中止，实际退出后才交还 SQLite 写入权。未新增任务。
+- [Windows 签名探针](packages/harness/storage/tests/acceptance/sidebar-expert-refresh.ts)在原生侧栏和独立扩展标签页挂载相同贡献。截住真实回执并断开，另一页自动观察。再从另一页发起失败批次，两边同时重试，回执一致。最后一批在途时释放两份视图，仅重挂侧栏。启动加四个后继共五次认证 GET，零专家派发。网页摘要批准、拒绝、取消均沿用原模型工具、审批和实际终态。检查进程退出、管道、连接和 SQLite 写入权。
+- `--startup-profile`、`--workspace-sidebar-submit`、`--workspace-subscription-budget` 通过，覆盖原 Profile 重启、其他 Profile 零发现、工作区撤权和连接容量。沿用已安装的签名扩展页与现有 Chromium 验收本次贡献，未重建 Chromium 或重签 CRX。
+- 另用临时 Bun 窗口与取票适配器连接正式 exe、HTTPS 和真实 SQLite。两个观察者在 10.384 秒收到同版成功，在另一用例中由 Host 于 12.010 秒报告失败，均保留原目录。两组重挂后仅由显式操作换版，连接归零，EOF 后交还写入权，未创建 Thread 或任务。
+- DeepSeek 原树和映射到已迁入模块各通过 18 个文件 405 项测试，复核 19 个原样文件及箭头图标片段。扩展类型检查、47 个文件 646 项定向测试、WXT 正式构建和有无原生 API 两种入口验收通过。服务端 Harness 4 个文件 27 项通过。服务端全量类型检查仍有开工时相同的 7 条 TS7030。WXT 保留混合导入和大分块提示。
+- `bun run test:harness` 通过 29 个包的类型检查和 183 个文件的 4,545 项测试。本片 43 个代码和验收文件通过 Biome。对照开工快照复核新增行未发现空白问题。全工作树的 `git diff --check` 仍报告 [Core README](packages/harness/core/README.md) 原有的 6 行混合换行。
+- `bun run test:harness:composition:windows` 通过。静态和 Cordis 编译产物分别校验 483 和 507 个模块，审批、派发、持久事实、投影和观察回执一致。44 项 LPAC 检查通过。两种装配在私有管道正常关闭及输出阻塞时均交还 SQLite 写入权。与全量测试同时运行时，验收结束后 Bun 输出一次 10 秒请求超时警告。独立复跑未重现该警告。
+
+应用协议共 39 项请求和 6 项通知。应用协议、私有 IPC、事件、投影版本均为 1，SQLite 迁移为 23。批次仅属于本代 Host，不跨进程持久化。配置变更需重启。没有新增专家注册、模型工具或任务派发权限。PR-16 仍需完成专家标签、结果渲染、其余服务视图及第 14.11 节业务验收。
+
+<a id="pr-16-expert-settings"></a>
+
+#### 2026-12-19 PR-16 第二十一片 · 当前 Profile 已授权专家的禁用与重新启用
+
+在“智能体与专家 → 管理专家”中，可以禁用或重新启用本 Profile 的可信配置。禁用后各面板清除旧选择和专家详情，已开始的任务仍由 Host 处理。重新启用后须等整批验证通过才能重新选择。若显示“已启用，暂不可用”，可点击“重试发现”。禁用全部条目后仍可按专家 ID 重新启用。
+
+| 环节 | 实现与约束 |
+| --- | --- |
+| 协议与身份 | [agent.ts](packages/harness/protocol/src/app/agent.ts) 增加 `agent/expert/settings/read` 和 `agent/expert/enabled/set`。同一签名连接读取配置引用与状态，写入携带原专家 ID、可信配置版本、预期行版本、前驱批次和目标状态。回执确认原配置的后继行和批次，实际可见性仍以 [agent/list](apps/server/src/harness/native-agent-list.ts) 为准。 |
+| 独立授权 | [App Server](packages/harness/app-server/src/server.ts)要求签名入口和订阅能力。[Host](apps/server/src/harness/native-expert-settings.ts)用 [Core](packages/harness/core/src/access/caller-access.ts) 分别复核原主体、本代目录、设置读取及启停许可。重新启用还需发现授权。旧 Host 或管理读取未获准时保留普通目录。 |
+| 启动与存储 | [Boot](packages/harness/boot/src/core-bootstrap.ts)在取得 SQLite 写入资格后、首次发现前用同一 [持久化端口](packages/harness/core-api/src/ports/expert-settings.ts) 恢复。[迁移 24](packages/harness/storage/src/migrations/0024-expert-settings.sql) 以 Profile、主体、专家 ID、`configRevision` 为主键，仅保存启用位和行版本。未设置的原配置默认启用，版本为 0。新配置使用独立键，切回原版本可恢复该键的设置。 |
+| 并发与提交 | [Host 设置](apps/server/src/harness/native-product-expert-settings.ts)合并同一原请求，冲突或过期返回 `STALE_RESOURCE`。只在当前直接后继复用同一回执。[SQLite 仓储](packages/harness/storage/src/sqlite/repositories/expert-settings-repository.ts)比较原行后插入或更新，提交前复核授权。提交结果未知时只回读原键，无法确认则停止本代旧目录交付。 |
+| 原子换版 | [专家装配](apps/server/src/harness/native-product-experts.ts)在提交后调用 [ExpertCatalog.withdraw](packages/harness/experts/src/registry/catalog.ts) 撤下原专家并中止旧候选，保留其他已验证条目。禁用不发起新网络请求，全部停用可发布空目录。重新启用等待被中止的请求退出，再经同一 `refresh`、网络策略、发现凭据和 Card 校验整批发布。重新加入的条目使用新专家版本，其他未变条目保留原引用。 |
+| 跨面板同步 | [签名操作](apps/app/lib/browseros/harness-agent-refresh.ts)每次点击至多发送一次，跨面板只广播失效的前驱 ID。面板各自取票，复用[原批次观察](apps/app/lib/browseros/harness-agent-list-watch.ts)和原连接。事务未决时观察等候提交，遇到换版补读一次。[断线核对](apps/app/lib/browseros/harness-agent-settings.ts)要求原 Host、Profile、主体、批次直接后继、配置、行版本加一和目标状态一致。其他批次、身份切换或无权读取均不能冒认成功。 |
+| 侧栏与恢复 | [管理视图](packages/harness/client-ui/src/views/ExpertSettingsPanel.tsx)按需接入原 `sidebar.agent-list`，区分启用意图和实际可用性。[状态源](packages/harness/client-ui/src/store/agent-list.ts)隔离旧按钮、迟到回调和失效选择。收起、卸载和断开只释放本地观察。重新挂载或 Host 重启后从已授权快照读取，不重放写入、审批、取消或任务。 |
+
+**复用依据**
+
+[UPSTREAM.json](vendor/deepseek-harness/UPSTREAM.json) 中的 `client-ui-expert-settings` 登记 DeepSeek Harness `47f94385` 和 Codex `67f0994b` 的原文件、SHA-256、符号及测试映射。沿用已迁入的 Button、Pill、DisclosureRow、MessageText、Notifier、SlotCore 和 CSS Modules。提取 WorkspaceManager 的在途变化合并与重连恢复，以及 PluginInventorySettingsTab 的加载失效、行身份和配置与运行状态分列。上游插件库存页只读，工作区增量缺少本项目的 Profile、原配置和发现前驱约束。Codex 的插件可操作性判断、按 ID 写入和异步结果归属提供行为参考，保留本项目签名授权和持久化事务。
+
+**验证范围**
+
+- [访问测试](apps/server/tests/harness/native-agent-list.test.ts)和[协议分派](packages/harness/app-server/tests/server.test.ts)覆盖错误 Host、Profile、主体、缺少任一许可、无订阅能力、路由注入和排队快照失效。[迁移](packages/harness/storage/tests/migrations.test.ts)和[原配置仓储](packages/harness/storage/tests/expert-settings-repository.test.ts)覆盖从版本 23 升级、范围隔离、条件写入和回滚。
+- [正式双装配](packages/harness/storage/tests/integration/native-product-experts-sqlite.test.ts)与[事务故障](packages/harness/storage/tests/integration/native-expert-settings-sqlite.test.ts)共 25 项通过。使用真实 SQLite、本机 HTTPS 和签名连接核对并发、旧配置、首次失败、全部停用、重启、重试与跨版本恢复。暂扣旧 HTTPS 响应后禁用并立即重新启用，确认原请求实际退出后才发出新请求。提交应答丢失、结果不明、明确失败、回读不可用或键不匹配均未重发写入。
+- [上游复用核对](vendor/deepseek-harness/README.md)在上游原树和映射本地组件两种条件下各通过 21 个文件 413 项测试，逐项比对用例身份。19 个迁入文件与上游逐字节一致，折叠箭头片段匹配。
+- [Windows 签名双页](packages/harness/storage/tests/acceptance/sidebar-expert-refresh.ts)在 `--expert-directory` 中截住已提交的禁用回执并断开，核对两页撤下旧选择和详情。另一页重新启用，等待两个观察建立后放行 HTTPS。再暂缓一批发现，两页各占一条连接时从侧栏禁用，核对另一页收到原批次中止提示、两端同步撤下与连接释放。批准场景中，启动、五次重新发现和两次重新启用共八次认证 GET，两次禁用均未新增 GET。专家派发为零。批准、拒绝与取消原网页摘要均核对模型工具、实际终态和 SQLite 写入权交还。
+- [完整启动验收](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)的 `--startup-profile` 复用 Chromium 自行生成的身份。原 Profile 通过侧栏禁用后再次重启，新增发现为零，设置表中仅一条原键记录且版本为 1。另一个普通 Profile 的设置表为空，未发现该专家。旧票与授予失效，原摘要仍可读，隐身和访客窗口未启动 Host。`--workspace-sidebar-submit` 和 `--workspace-subscription-budget` 核对原工作区任务、撤权与订阅名额复用。
+- 扩展类型检查通过，47 个文件共 656 项定向测试通过。WXT 生产构建及[两套 BrowserOS 原生侧栏验收](apps/app/tests/acceptance/verify-harness-sidebar.ts)通过，分别覆盖存在与缺少 Harness API。另用临时本地数据挂载实际 React 目录及生产样式，检查 16 位专家、最长 ID 和长名称。280×340、320×480、380×760 三种尺寸下首个按钮均完整可见，末行可操作，横向无溢出，Esc 恢复焦点。WXT 仍提示 Geist 字体在运行时解析、动态与静态混合导入及大分块。
+- `bun run test:harness` 正常退出，29 个包类型检查、185 个文件共 4,579 项测试通过。服务端 Harness 4 个文件 28 项通过。服务端单独类型检查仍有开工时同位置同内容的 7 条 TS7030。全工作树 `git diff --check` 与开工前同为 [Core README](packages/harness/core/README.md) 的 6 行混合换行提示。本片涉及的 53 个 TypeScript、TSX、CSS 和 JSON 文件通过 Biome 检查。
+- `bun run test:harness:composition:windows` 通过。静态程序包含 487 个模块，无 Cordis 依赖。Cordis 程序包含 511 个模块，其中 8 个来自 Cordis。两套程序均使用 SQLite 迁移 24，审批、派发、持久事实、投影及观察回执一致。两套共通过 44 次 Windows LPAC 检查，并核对正常退出、端口再绑定及标准输出阻塞时的 SQLite 写入权交还。
+
+应用协议版本仍为 1，合计 41 项请求、6 项通知。私有 IPC、事件及投影版本保持 1，SQLite 迁移为 24。验收沿用现有 Chromium 和签名扩展页面，未重建 Chromium、重签或发布 CRX。启停只作用于可信清单中的配置。PR-16 尚未结束，仍需专家注册与配置变更、专家标签和结果位置、其余服务视图与第 14.11 节验收。
+
+<a id="pr-16-expert-registration"></a>
+
+#### 2026-12-19 PR-16 第二十二片 · 当前 Profile 已授权 A2A 候选专家的注册与恢复
+
+在「设置 → 工具与技能 → 专业智能体 → 注册」中按 ID 筛选候选，选择专家并核对配置版本，再点击「验证并注册」。取消或仅打开弹窗不会发起注册。验证成功后，已展开的侧栏自动更新，可在「智能体与专家 → 管理专家」中启停。注册回执确认已保存原配置的注册决定，当前可用性以该 Profile 的签名目录为准。
+
+| 环节 | 实现与约束 |
+| --- | --- |
+| 可信来源 | [启动配置](apps/server/src/harness/native-product-expert-config.ts) 中 `experts` 为预置专家，`candidates` 为待选择专家。两组可单独提供，合计 1 至 16 项，ID 唯一。[配置示例](apps/server/README.md#native-product-experts)包含原 Profile、精确路由及凭据引用。未注册的候选不参与启动发现、重新发现或启停。 |
+| 协议 | [agent.ts](packages/harness/protocol/src/app/agent.ts) 增加 `agent/expert/candidates/read`、`agent/expert/register`、`agent/expert/registration/read`。候选读取只传空对象，返回当前批次、发现状态及允许选择的 ID 和配置版本。注册和核对均绑定 `requestId`、`expertId`、`configRevision` 和 `afterDiscoveryId`。回执还标明唯一后继批次。[样例](packages/harness/protocol/tests/app/fixtures/agent.json)不含路由、凭据或原始 Card。 |
+| 身份与授权 | [App Server](packages/harness/app-server/src/server.ts) 在具备订阅能力的签名入口装配控制器。[签名控制器](apps/server/src/harness/native-expert-registration.ts) 经 [Core](packages/harness/core/src/access/caller-access.ts) 分别核对 Host 代、Profile、主体、目录读取、候选、原回执及注册写入许可。写入还须具备重新发现许可。排队中的读取在交付时再次检查。 |
+| 并发与发现 | [注册控制器](apps/server/src/harness/native-product-expert-registration.ts) 在首次异步查询前占用原批次。同一在途请求共享结果，同一请求 ID 不能挪作其他配置，启停、重新发现和其他注册不能抢占。仅原批次的直接后继可复用写回执，其他代次只读核对。[正式 Host](apps/server/src/harness/native-product-experts.ts) 将本次明确选择的候选与原启用集合一起交给既有 A2A Discovery，继续执行 HTTPS、网络策略、用途凭据与 Agent Card 校验。 |
+| 原子发布 | [ExpertCatalog.refresh](packages/harness/experts/src/registry/catalog.ts) 在整批校验后才调用可选的持久化步骤，写入前、提交点与发布前核对授权和原目录。失败保留整份旧目录，成功时一次替换快照，未变化的专家保持原版本。已提交但未能发布时，当前状态仍看目录，可重新发现或在重启时恢复。 |
+| 持久化与重启 | [迁移 25](packages/harness/storage/src/migrations/0025-expert-registrations.sql) 按 Profile、主体、专家 ID 和配置版本保存原回执与可信配置摘要，分别约束原请求和前驱批次唯一。[独立仓储](packages/harness/storage/src/sqlite/repositories/expert-registration-repository.ts) 不保存密钥、路由明文或 Card。提交不明只读查证原键和后继，无法确认时隔离该候选至重启。Boot 取得 SQLite 写入资格后先恢复仍匹配可信摘要的注册，再恢复启停状态，最后按授权发现。 |
+| 设置入口 | [专业智能体](apps/app/screens/mcp-settings/IntegrationsSection.tsx) 复用原注册按钮位置。Native 模式挂载[确认面板](packages/harness/client-ui/src/views/ExpertRegistrationPanel.tsx)，只接受 Host 提供的候选。变更筛选、候选或身份后必须重新选择。已发布旧端口或没有签名 API 时保留原 HTTP 表单。Native 取票或注册失败不得转发到旧服务。 |
+| 跨页与断线 | [扩展适配器](apps/app/lib/browseros/harness-expert-registration.ts) 在发送前用会话锁按 Profile 和主体登记原请求。锁只覆盖本地记录。跨页只广播失效前驱，原 `sidebar.agent-list` 独立取票核权。[注册状态源](packages/harness/client-ui/src/store/expert-registration.ts) 合并在途提示，错开目录读取后核对各自持有的原键。断线或重新挂载只查询回执。未查到时可继续核对，或明确结束核对并重新选择。释放前再次查询且只移除同一记录。关闭弹窗、断线与卸载均不撤销 Host 已接纳的工作。完整浏览器重启后以数据库和最新目录为准。 |
+
+**复用依据**
+
+[UPSTREAM.json](vendor/deepseek-harness/UPSTREAM.json) 中的 `client-ui-modal` 和 `client-ui-expert-registration` 记录 DeepSeek Harness `47f94385` 与 Codex `67f0994b` 的源文件、SHA-256、差异和验证。原样迁入 [Modal](vendor/deepseek-harness/packages/client/ui-primitives/src/Modal.tsx) 和[配套样式](vendor/deepseek-harness/packages/client/ui-primitives/src/Modal.module.css)，提取关闭图标。继续使用 Button、Input、Pill、Notifier 和 SlotCore。提取 `CustomProviderCard` 打开时绑定版本和单次确认的交互，以及 `WorkspaceManager` 合并失效与重连恢复的逻辑。Codex 的插件安装目标解析、结果归属和拒绝项测试用于核对联网前的校验边界。没有引入上游自由录入地址和凭据的表单、插件市场或 Rust 运行时。
+
+**验证范围**
+
+- [授权](apps/server/tests/harness/native-agent-list.test.ts)、[协议分派](packages/harness/app-server/tests/server.test.ts)、[升级](packages/harness/storage/tests/migrations.test.ts)和[仓储](packages/harness/storage/tests/expert-registration-repository.test.ts)覆盖额外参数、授权缺失、旧快照、从版本 24 升级、唯一键和主体隔离。
+- [正式 Host 签名注册](packages/harness/storage/tests/integration/native-expert-registration-sqlite.test.ts)在静态和 Cordis 装配中用真实 SQLite 与本机 HTTPS 验证双端竞争、仅发包给选中候选与原启用项、整批失败保留旧目录、断线和重启恢复。[事务故障](packages/harness/storage/tests/integration/expert-registration-commit-sqlite.test.ts)覆盖明确失败、提交应答丢失、提交不明、回读不可用、后继不符和关闭。两组共 12 项通过。
+- [Windows 签名双页](packages/harness/storage/tests/acceptance/sidebar-expert-registration.ts)在 `--expert-directory` 中验证取消时无新增请求，两页重复点击仅一次注册。截留回执并断开后，两个弹窗各自按相同原键核对一次，两个目录和管理列表都自动更新，连接全部释放。批准场景从 8 次认证 GET 增加到 10 次，对应原启用项与所选候选重新校验。原网页摘要的批准、拒绝和取消均核实实际终态，模型工具保持原范围，专家派发为零。
+- [完整重启](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)的 `--startup-profile` 在只有候选的原 Profile 注册并禁用，完整重启后仅有一条注册记录和一条版本 1 的禁用设置，未新增发现请求。另一个 Profile 无相应记录。隐身、访客、旧票与授予边界保持不变。`--workspace-sidebar-submit` 和 `--workspace-subscription-budget` 核对原任务、撤权、双连接与订阅名额回收。
+- [上游验证](vendor/deepseek-harness/README.md)比对 21 个原样文件及两段图标。原树与映射本地模块后均通过 14 个文件、401 项测试，逐项核对用例身份。
+- `bun run test:harness` 正常退出，29 个包类型检查、189 个文件共 4,620 项测试通过，无失败或跳过。涉及的 64 个 TypeScript、TSX、CSS 和 JSON 文件通过 Biome 检查。
+- 扩展类型检查及 39 个文件的 618 项定向测试通过，[服务端 Harness](apps/server/tests/harness) 4 个文件共 30 项通过。WXT 生产构建和[实际设置页](apps/app/tests/acceptance/verify-harness-sidebar.ts)通过 Native 启动失败、已发布旧服务以及缺少签名 API 三种入口验证。生产样式下用 16 个最长 ID 和版本检查 280×340、320×480、380×660、480×720、768×500 五种视口，Tab 可移到末项，空格选中、回车确认和 Esc 恢复焦点均通过，无横向溢出。WXT 仍提示 Geist 字体运行时解析、混合导入和大分块。
+- 单独运行服务端类型检查仍有开工时相同的 7 条 TS7030。扩展全量 111 个文件中 4 个失败，使用开工副本复现相同的 20 个失败用例与 1 个文件加载错误，涉及 Windows 路径、WXT 测试依赖和原 AI 设置页英文断言。全工作树 `git diff --check` 仍提示 [Core README](packages/harness/core/README.md) 原有的 6 行混合换行。按 CRLF 复查通过。
+- `bun run test:harness:composition:windows` 通过。静态程序 491 个模块，无 Cordis 依赖。Cordis 程序 515 个模块，其中 8 个来自 Cordis。两种编译产物的审批、派发、持久事实、投影和观察回执一致，共通过 44 次 Windows LPAC 检查，核对进程退出与 SQLite 写入权交还。两轮命令均以 0 退出，第二轮在通过后另有一条 `Bun.serve` 10 秒超时告警，未指明请求来源。单独复跑 `--expert-directory` 正常退出，未复现告警，双页原回执和三次写入权交还均已核对。
+
+应用协议仍为 1，共 44 项请求、6 项通知。私有 IPC、事件和投影版本均为 1，SQLite 迁移为 25。本次使用现有 Chromium、签名扩展文档及本地测试服务，未重建 Chromium、重签或发布 CRX。PR-16 尚未结束，仍需注册移除与端点变更、专家标签与结果位置、其余服务视图及第 14.11 节验收。
+
+#### 2026-12-19 PR-16 验收修复 · 服务端类型检查与扩展测试
+
+- 重现上次验收的 7 条 TS7030。[Browser 授予](packages/harness/browser/src/service.ts)、[策略](packages/harness/boot/src/factories/browser-policy.ts)和[原任务审批](packages/harness/boot/src/factories/browser-turn-approval.ts)在未命中时显式返回 `undefined`。[审批提交检查](packages/harness/core/src/persistence/tool-execution-ledger.ts)通过时、[顺序节点](packages/harness/workflow/src/continuations.ts)无拒绝码以及[工具节点](packages/harness/workflow/src/tool-node.ts)可恢复时也明确返回原有空值。审批、派发、重试和结算条件保持原样。
+- 清除上述诊断后，声明检查另报 TS2883 和 TS4058。[Browser 工厂](apps/server/src/harness/native-product-browser.ts)使用 Boot 已定义的驱动签名和产品实际消费的契约，[专家工厂](apps/server/src/harness/native-product-experts.ts)返回 `NativeExpertDiscovery`。服务端 `typecheck`、空缓存检查、独立 `tsc --emitDeclarationOnly` 和 [4 个文件的 30 项测试](apps/server/tests/harness)均通过。
+- 扩展原 4 个文件复现 20 项断言或构建失败及 1 个加载错误。[云同步提示](apps/app/components/cloud-sync/CloudSyncRetiredNotice.test.tsx)改用实际挂载、关闭和重挂，避免 Windows 盘符路径错误。[添加模型](apps/app/screens/ai-settings/AddProviderSection.test.tsx)按现有 OpenAI 兼容模型入口检查显示、缺少模板及点击回调，替换旧版多分类用例。[菜单](apps/app/screens/ai-settings/configured-targets.helpers.test.ts)核对中文标签、禁用状态和原对象。[归档测试](apps/app/lib/build/archive-source-maps.test.ts)用工作区 WXT CLI 和[双入口配置](apps/app/tests/fixtures/source-map-build.config.ts)验证完整映射先供 Vite 读取，再由应用的 `build:done` 原样归档。
+- 扩展类型检查、上述 4 个文件 29 项和 `bun run --filter @browseros/app test` 的 111 个文件 1,079 项全部通过，零跳过。另用含中文和空格的临时目录复核提示与归档共 8 项。WXT 生产构建的 9 份映射全部留在扩展目录之外，逐份确认含有源码内容并匹配对应的脚本。原有字体解析、混合导入和大分块提示仍在。
+- `bun run test:harness` 正常退出，29 个包类型检查、189 个文件 4,620 项测试全部通过，零跳过。13 个相关 TypeScript 和 TSX 文件通过 Biome。同步 [Core 文档](packages/harness/core/README.md)时仅对原先报错的 6 行修正换行符，核实这 6 行正文未变。全工作树 `git diff --check` 通过。
+- Windows 正式 Host 编译通过。实际 Chromium 加载 WXT 产物验证 [Host 不可用时的降级](apps/app/tests/acceptance/verify-harness-sidebar.ts)。[签名验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)的 `--expert-directory` 核对双页专家注册、原请求回执、网页摘要批准、拒绝和取消。三次 Host 均正常退出并交还 SQLite 写入权。
+- `bun run test:harness:composition:windows` 正常退出。静态产物含 491 个模块，Cordis 产物含 515 个模块。两者的审批、派发、持久记录、投影和观察回执一致，合计通过 44 项 Windows LPAC 检查。正常退出与标准输出阻塞超时两条路径均交还 SQLite 写入权。
+- 复用本项目的 [React 挂载夹具](packages/harness/client-ui/tests/react-root.ts)、Boot 和 Host 接口。对照本地 DeepSeek Harness `47f94385` 的 `ScopedLayers.peek`、`effectiveApprovalPolicy` 和工作线程取消逻辑，以及 Codex `67f0994b` 的 `take_connection_callback`。上游分别使用会话作用域、工作线程和 Rust 连接表，本次保留现有 Profile 授权与 SQLite 事务，沿用[来源记录](vendor/deepseek-harness/UPSTREAM.json)的 `browser-agent-tab-lease`、`windows-native-signed-browser-approve-once`、`windows-native-settings-browser-turn-approval-read`、`persistent-sequential-agent-workflow` 与 `persistent-single-tool-workflow`。未迁入上游新代码，协议和迁移版本不变。
+
+<a id="pr-16-expert-unregistration"></a>
+
+#### 2026-12-19 PR-16 第二十三片 · 当前 Profile 的 A2A 专家移除注册、回执与重新注册
+
+在「智能体与专家 → 管理专家」中，已注册和已禁用的运行时专家都可点击「移除」。弹窗显示原专家 ID、配置版本、对启停设置的影响及重新注册条件。勾选风险提示后才能确认。预置专家沿用启停操作。移除只作用于本次注册，保留已有任务及原注册和移除两份回执。再次使用须在「设置 → 工具与技能 → 专业智能体 → 注册」重新选择并完成验证。
+
+| 环节 | 实现与约束 |
+| --- | --- |
+| 协议 | [agent.ts](packages/harness/protocol/src/app/agent.ts) 增加 `agent/expert/registration/list`、`agent/expert/unregister` 和 `agent/expert/unregistration/read`。列表包含当前批次和至多 16 项运行时注册。原注册的 `discoveryId` 是稳定的 `registrationId`，与当前发现批次、目录版本、设置版本和专家执行版本分别核对。 |
+| 签名授权 | [App Server](packages/harness/app-server/src/rpc/dispatch-request.ts)、[Core](packages/harness/core/src/access/caller-access.ts) 和 [Native Host](apps/server/src/harness/native-expert-unregistration.ts) 独立核对目录、设置、原注册、回执与移除写权限。扩展不能指定 Profile、主体、URL、凭据或 Card。复用已有批次观察与连接容量。 |
+| 原注册与互斥 | [移除控制器](apps/server/src/harness/native-product-expert-unregistration.ts) 核验 `expertId`、`configRevision`、`registrationId`、`expectedRevision`、`afterDiscoveryId` 和 `requestId`，另核对可信配置摘要。先占用前驱再异步读写，同请求同参数共享结果。注册、启停、移除与重新发现不能抢占同一后继。 |
+| 持久化 | [迁移 26](packages/harness/storage/src/migrations/0026-expert-unregistrations.sql) 保留 25 的活动数据。[SQLite 仓储](packages/harness/storage/src/sqlite/repositories/expert-registration-repository.ts) 在同一事务中匹配原行、归档两份回执、删除活动注册和对应启停设置。提交不明只回读原请求，无法确认时隔离这一代并等待重启恢复。 |
+| 目录与任务 | [Host 装配](apps/server/src/harness/native-product-experts.ts) 复用 [ExpertCatalog.withdraw](packages/harness/experts/src/registry/catalog.ts)，撤下原条目，阻止迟到的发现结果回填。移除不请求网络。已禁用项可只换批次。新注册沿用可信候选、网络策略、凭据解析、整批校验及原子发布，生成新的注册和专家身份。历史回执不能恢复执行权限。 |
+| 侧栏 | [管理面板](packages/harness/client-ui/src/views/ExpertSettingsPanel.tsx)复用 `sidebar.agent-list`。取消和 Escape 归还原按钮焦点。长内容在窄窗口从顶部显示。换批、换身份、收起及卸载使旧确认失效。[共用会话锁](apps/app/lib/browseros/harness-expert-request.ts)按操作、Profile 和主体隔离请求。会话记录损坏只关闭移除入口。 |
+| 核对与重启 | [签名适配器](apps/app/lib/browseros/harness-expert-unregistration.ts) 在发出前保存原请求。跨页只传失效批次，断线和重挂只查原键。回执与列表交错换版只补读一次。未查到回执时，显式结束核对还要重读并匹配本地原键。同一扩展会话内可跨 Host 代次核对。完整浏览器重启后，目录与历史由 SQLite 恢复，扩展会话记录随浏览器退出清空。 |
+
+**复用依据**
+
+DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 的 [RiskConfirmation](vendor/deepseek-harness/packages/client/ui-primitives/src/RiskConfirmation.tsx) 和[样式](vendor/deepseek-harness/packages/client/ui-primitives/src/RiskConfirmation.module.css)按字节保留，只提取 `IconWarningOutline16`。沿用 Modal、Button、Pill、Notifier、SlotCore 与既有样式。[风险确认](packages/harness/client-ui/src/views/ExpertUnregistration.tsx)提取 `PopupSelectController` 的原选项绑定和勾选确认。[状态源](packages/harness/client-ui/src/store/agent-list.ts)适配 `WorkspaceManager` 的移除、在途快照保护与重连逻辑，以注册身份区分同名后继。Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的插件卸载仅参考目标校验和清单刷新，其 Rust 路径、存储和网络契约不同。[来源与测试映射](vendor/deepseek-harness/UPSTREAM.json)记录源文件哈希、符号、目标文件和差异。
+
+**验收**
+
+- 通过[迁移与旧数据](packages/harness/storage/tests/migrations.test.ts)、[仓储原子性](packages/harness/storage/tests/expert-registration-repository.test.ts)、[静态与 Cordis 真实 SQLite 恢复](packages/harness/storage/tests/integration/native-expert-unregistration-sqlite.test.ts)和[提交异常注入](packages/harness/storage/tests/integration/expert-unregistration-commit-sqlite.test.ts)。验证已禁用项、同名重注册、原版本失效、迟到 Card、写前冲突、应答丢失和未确认隔离。
+- [签名双面板](packages/harness/storage/tests/acceptance/sidebar-expert-unregistration.ts)核对风险勾选、Escape、Tab 循环、两页一次写入和断线后各查原回执。移除前后认证 GET 均为 10 次，重新注册时两项启用配置各校验一次，合计 12 次。批准、拒绝和取消保留原模型工具，专家任务派发为零。
+- [真实 Chromium 重启](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)先验证注册与禁用状态，再移除最后一项并重启。测试只向新扩展会话回填原请求，新 Host 返回原持久证明。独立数据库连接核对活动表及设置表为空、归档保留两份回执、另一 Profile 无记录，原网页摘要和原主体未变。
+- DeepSeek Harness 原树与本地模块映射各通过 16 个文件的 439 项测试，测试身份和加载路径已核对。23 个保留文件和 3 个图标片段与原源码一致。
+- `bun run test:harness` 正常退出。29 个包类型检查、192 个文件共 4,658 项测试通过，零失败、零跳过。[确认与焦点测试](packages/harness/client-ui/tests/expert-unregistration.test.tsx)及[扩展会话恢复测试](apps/app/lib/browseros/harness-expert-unregistration.test.ts)覆盖过期按钮、存储不可用、原键核对及同名新注册。改动范围内的 58 个文件通过 Biome，`git diff --check` 通过。
+- 服务端和扩展类型检查通过。服务端 Harness 4 个文件 31 项测试、扩展 112 个文件 1,090 项测试通过，均无失败或跳过。WXT 生产构建和[旧服务及 Native 不可用验收](apps/app/tests/acceptance/verify-harness-sidebar.ts)通过。保留 Geist 字体路径、存储模块混合导入及分块大小提示。另将实际管理组件与产物样式用于 280 × 340 至 480 × 720 的五种 Chromium 视口，最长 ID 与版本均无横向溢出，弹窗从顶部显示，键盘取消和确认通过。
+- `bun run build:harness:native:windows` 和 `verify:harness:native:windows` 的 `--expert-directory`、`--startup-profile` 两项通过。正式 Host 产物校验 338 个模块，无 Cordis。两次专项均包含原有边界回归。
+- `bun run test:harness:composition:windows` 通过。静态和 Cordis 产物分别有 494 和 518 个模块，Cordis 模块数分别为 0 和 8。审批、实际派发、持久事实、投影与观察回执一致。合计通过 44 项 LPAC 检查，并验证正常退出、端口重绑和输出阻塞时的 SQLite 写入权交还。与其他验收同时执行的一轮在通过后有一条 `Bun.serve` 超时提示，独立复跑未出现。
+
+应用协议、私有 IPC、事件和投影版本仍为 1，共 47 项应用请求、6 项通知，SQLite 迁移为 26。使用现有 Windows Chromium 和签名扩展载入本次贡献，另验 WXT 生产扩展。未重建 Chromium 或重签 CRX。PR-16 仍需端点变更、专家标签和结果两个位置、其余服务视图及第 14.11 节业务验收。
+
+<a id="pr-16-expert-config-change"></a>
+
+#### 2026-12-20 PR-16 第二十四片 · 已注册 A2A 专家的可信配置换版和端点切换
+
+在「智能体与专家 → 管理专家」中，已启用且有直接后继的运行时注册可以选择「切换配置」。核对专家 ID、原版本与目标版本，勾选端点和认证变化的风险说明，再点击「确认切换」。预置专家沿用启停操作。禁用项须先显式启用。可信启动清单如何声明后继见[服务端示例](apps/server/README.md#切换已注册专家的配置)。
+
+| 环节 | 本片行为 |
+| --- | --- |
+| 可信配置 | [启动解析](apps/server/src/harness/native-product-expert-config.ts)接收可选 `successors`。同一候选最多只有一个直接后继，整份清单最多 16 个后继。允许乱序声明，拒绝跳版、分支、环、预置项和不可达版本。整批预检 HTTPS 路由、独立私网策略和凭据引用。 |
+| 签名请求 | [协议](packages/harness/protocol/src/app/agent.ts)增加 `agent/expert/config/candidates/read`、`agent/expert/config/change` 和 `agent/expert/config/change/read`。[签名入口](apps/server/src/harness/native-expert-config-change.ts)核验原 Profile、主体和各自范围。显式写入还需重新发现授权。读写都不接收客户端指定的端点、凭据、Profile 或 Card。 |
+| 原注册与并发 | [Host 控制器](apps/server/src/harness/native-product-expert-config-change.ts)比较原注册 ID、专家 ID、原配置和目标版本、启停修订、前驱批次与请求键。相同原请求共享结果，与注册、移除、启停和重新发现互斥。过期请求在目标 I/O 前拒绝。 |
+| 原子发布 | [目录装配](apps/server/src/harness/native-product-experts.ts)只替换完整启用集合中的目标配置，沿用 [ExpertCatalog.refresh](packages/harness/experts/src/registry/catalog.ts)、A2A Discovery、网络策略和按用途授权的凭据。先验证整批 Card，再提交并复查发布资格，最后同步切换配置和目录。验证失败保留原目录。注册 ID 不变，专家版本更新，旧引用不会改投新地址。 |
+| 数据与恢复 | [SQLite 27](packages/harness/storage/src/migrations/0027-expert-config-changes.sql)追加换版证明。[同一事务](packages/harness/storage/src/sqlite/repositories/expert-config-change-repository.ts)核对有效配置及启停修订，迁移已有启用行并保留修订。原注册和移除历史保留。[提交核对](apps/server/src/harness/native-product-expert-mutation.ts)匹配原请求、双端摘要和预分配批次，无法验证时隔离该项。重启复核整条可信链，缺项或漂移时不回退旧端点。 |
+| 侧栏与断线 | [管理快照](apps/app/lib/browseros/harness-agent-list-watch.ts)在同一连接交叉核对目录、启停、注册和后继批次。[换版控制器](apps/app/lib/browseros/harness-expert-config-change.ts)与移除共用[原请求核对](apps/app/lib/browseros/harness-expert-mutation.ts)。按 Profile、主体和操作分别加锁保存会话键。跨页只广播失效批次。断线重连和重挂只读核对，查空后显式结束前还要再次核实。旧回执只证明历史操作。 |
+
+**复用与适配**
+
+DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 已迁入的 RiskConfirmation、Modal、Button、Pill、样式、Notifier 和 SlotCore 原样复用。[共用风险按钮](packages/harness/client-ui/src/views/ExpertRiskButton.tsx)提取 PopupSelectController 的勾选、取消和一次确认。[状态源](packages/harness/client-ui/src/store/agent-list.ts)和[换版视图](packages/harness/client-ui/src/views/ExpertConfigChange.tsx)提取 ProviderEditor 的版本冲突处理与 WorkspaceManager 的过期快照保护、重连刷新。上游通用路径编辑、密钥写入与工作区事件不适配这里的可信配置边界。
+
+Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的 `ConfigManager::apply_edits` 和 `version_conflict_rejected` 仅用于对照目标约束与期望版本。Rust 文件配置不直接迁入。来源、SHA-256、差异和验证映射见 [UPSTREAM.json](vendor/deepseek-harness/UPSTREAM.json) 中的 `client-ui-expert-config-change`。
+
+**验证**
+
+- [迁移用例](packages/harness/storage/tests/migrations.test.ts)验证 26 至 27 升级。[真实 SQLite](packages/harness/storage/tests/expert-config-change-repository.test.ts)覆盖启停修订、原键防重及历史保留。[静态和 Cordis 签名联调](packages/harness/storage/tests/integration/native-expert-config-change-sqlite.test.ts)覆盖并发、断线、连续两次换版、错凭据、接口未获授权、其他专家验证失败、撤去可信链和重新注册。[提交故障](packages/harness/storage/tests/integration/expert-config-change-commit-sqlite.test.ts)检查丢失应答、摘要和批次不符、不可读、发布前撤权及关闭。
+- Windows `verify:harness:native:windows` 完整模式通过，含 27 次 Chromium 私有 IPC 生命周期核验。批准、拒绝和取消时模型工具保持原集合，专家任务派发为零。[签名双面板](packages/harness/storage/tests/acceptance/sidebar-expert-config-change.ts)核对两次确认只提交一次、两端只读原键和重新挂载。[整进程重启](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)使用两个本机 HTTPS 端点和不同的发现凭据。旧端点仅注册时访问一次，新端点在换版与重启各访问一次。禁用、移除、异 Profile 均无额外发现。扩展会话存储随浏览器退出清空，探针只回填原请求，实际换版、启停及移除证明由新 Host 与 SQLite 核对。
+- 上游原树和映射本地模块各通过 16 个文件的 439 项测试，逐项核实测试身份及实际模块路径。23 个完整文件、3 个已提取图标片段与原文件一致。新增来源记录核对 50 份源文件哈希，原有 155 条记录未改动。
+- 扩展和服务端类型检查通过。扩展全量 113 个文件 1,102 项，服务端 Harness 4 个文件 33 项全通过。WXT 生产构建和[正常入口、Host 不可用、旧版无 API](apps/app/tests/acceptance/verify-harness-sidebar.ts)通过。用当前组件和生产侧栏 CSS 验证 260×200 至 480×720 六种尺寸，最长合法 ID 和版本号下无横向溢出，初始滚动位置、键盘确认、Escape 和焦点恢复通过。针对禁用、待核对、查空、历史回执另验 4 种宽度和 2 组字段长度，共 32 种组合。
+- `bun run test:harness` 独立复跑正常退出。29 个包类型检查、196 个文件共 4,700 项测试通过，零失败、零跳过。首轮与 C6 同时执行时，[Windows Job 的 hold 用例](packages/harness/subprocess/tests/windows-job.test.ts)未在 25 秒内取得三代进程启动标识。原文件独立复跑 6 项全通过，再独立执行全量时该项用时 13.74 秒。未修改超时或断言。
+- `bun run test:harness:composition:windows` 通过。静态 exe（500 个模块、0 个 Cordis）和 Cordis exe（524 个模块、8 个 Cordis）均使用 SQLite 27。合计通过 44 项 LPAC 检查，审批、派发、持久化和观察结果一致。两种产物均在退出时释放端口和 SQLite 写入权，也在输出阻塞时交还写入权。
+
+应用协议、私有 IPC、事件及投影仍为 1，应用请求 50 项、通知 6 项，SQLite 迁移为 27。沿用现有 Windows Chromium 和签名扩展文档加载本次探针，未重建 Chromium 或重签 CRX。换版不增加连接或订阅容量，不授予模型工具权限，不改变审批、取消或 Host 执行终态。PR-16 尚余专家标签、专家结果及 Renderer、其余服务视图和第 14.11 节业务验收。
+
+<a id="pr-16-expert-tabs"></a>
+
+#### 2026-12-20 PR-16 第二十五片 · 已授权 A2A 专家的原版本技能明细与侧栏标签
+
+展开「智能体与专家」，选择已发布技能的 A2A 专家。概览显示名称、说明、技能名和协议。点击「技能详情」或按左右方向键查看技能名、说明和标签，Home 和 End 到首末项。展开「专家版本」可以核对原引用。详情中的「刷新」重读已发布数据，不重新发现或调用专家。没有可用技能或标签组件时仍可查看概览。
+
+| 环节 | 本片行为 |
+| --- | --- |
+| 只读协议 | [agent.ts](packages/harness/protocol/src/app/agent.ts) 增加 `agent/expert/skills/read`。请求只含 `expertId`、`expertRevision`。结果回显这两个字段和 `catalogRevision`，按 Card 摘要顺序返回最多 8 项技能。每项只有名称、说明和标签。拒绝身份、端点、远端技能 ID、路由、凭据和额外字段。 |
+| 授权与交付 | [Native 入口](apps/server/src/harness/native-expert-skills.ts) 要求本代签名连接与启动 Profile、主体一致，先核目录，再单独核对[原版本读取目标](packages/harness/core/src/access/caller-access.ts)。两次授权的范围和策略版本必须一致。[Boot](packages/harness/boot/src/factories/expert-catalog.ts) 通过 [ExpertCatalog](packages/harness/experts/src/registry/catalog.ts) 的 `readDirectory`、`describe` 和 `canRead` 复用已校验 Card。[App Server](packages/harness/app-server/src/rpc/dispatch-request.ts) 在写出前复核可见性，过期或撤下时只交付同一 RPC 的 `STALE_RESOURCE`。 |
+| 可信注册 | [Shell](apps/app/components/layout/ChatLayout.tsx) 在原目录内接入第五个位置 `sidebar.expert-tabs`。[随包贡献](apps/app/screens/sidepanel/index/ExpertSkillsContribution.ts) 注册 `browseros.a2a/<expertId>/skills`。固定概览不参与抢占。[注册表](packages/harness/client-ui/src/slots/registry.ts) 校验插件、专家、视图三段标识与本地文案。[SlotOutlet](packages/harness/client-ui/src/slots/SlotOutlet.tsx) 只挂载属于当前专家的选中项。冲突、组件异常或撤销均局部处理。 |
+| 视图与恢复 | [标签](packages/harness/client-ui/src/views/ExpertTabs.tsx) 只给活动项原专家引用及绑定的读取函数。[技能视图](packages/harness/client-ui/src/views/ExpertSkillsPanel.tsx) 只渲染文本，允许同名技能和重复标签。[签名连接](apps/app/lib/browseros/harness-expert-skills.ts) 每次独立换票，核对 Host、Profile、主体、原专家版本、目录修订号与有序技能名。已握手断线最多重连三次，容量和握手失败由用户重试，旧 Host 缺少方法时回退概览。 |
+| 换版与撤权 | [目录观察](apps/app/lib/browseros/harness-agent-list-watch.ts) 沿用第十九片订阅和后续批次失效提示。各页独立读回签名快照，不传递正文或选择。[目录状态源](packages/harness/client-ui/src/store/agent-list.ts) 在核对时撤下旧详情，同一身份、原专家版本仍可见才恢复标签并重读。换版、禁用、移除或撤权清空选择。[详情状态源](packages/harness/client-ui/src/store/expert-tabs.ts) 在切换、收起、隐藏、换会话和卸载时丢弃在途结果并释放本次连接。重挂从概览开始。 |
+
+**复用与适配**
+
+DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 的 SlotCore、Notifier、Button、Pill、DisclosureRow、MessageText 和配套样式继续使用已迁入文件。提取 ConversationSession 的按 ID 选择和回退、PluginsSettingsSection 的键盘和焦点管理，以及 scoped-slots 的 `only` 过滤。业务身份由本地签名目录提供，已访问但不活动的面板不保留实例。Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的 Agent 选择器与窄栏标签只用作可见性、选择归属和活动项显示的行为对照。[来源登记](vendor/deepseek-harness/UPSTREAM.json) 中的 `client-ui-expert-tabs` 记录提交、39 份 DeepSeek 与 4 份 Codex 文件的 SHA-256、实际复用符号、差异和测试映射。原有 156 条记录保持不变。
+
+**验证范围**
+
+- [协议](packages/harness/protocol/tests/app/agent.test.ts)、[Core](packages/harness/core/tests/access/caller-access.test.ts)、[App Server](packages/harness/app-server/tests/server.test.ts) 和[产品授权](apps/server/tests/harness/native-agent-list.test.ts) 覆盖严格字段、原目标替换、缺少能力、跨 Profile、策略不一致和迟到交付。
+- [双装配与 SQLite](packages/harness/storage/tests/integration/native-expert-skills-sqlite.test.ts) 对照两个签名面板、同一 HTTPS 服务和真实数据库。初次发现和显式重新发现各一次网络访问。读取明细不发出额外 HTTP 请求，专家任务、Turn 和工具调用表为空，关闭后交还 writer。
+- [标签交互](packages/harness/client-ui/tests/expert-tabs.test.tsx) 与[扩展读取](apps/app/lib/browseros/harness-expert-skills.test.ts) 验证严格模式、键盘循环、单项挂载、异常降级、原目标恢复、重连上限、撤权及释放。DeepSeek 原树与映射本地模块各通过 13 个文件、304 项，逐项对比测试名与结果。核对 15 份完整文件及下拉图标片段。
+
+- 扩展与服务端类型检查通过。扩展全量 114 个文件、1,108 项，服务端 Harness 4 个文件、34 项全通过。WXT 生产构建通过。[实际入口](apps/app/tests/acceptance/verify-harness-sidebar.ts)覆盖正常入口、Host 不可用和旧版无 API。构建提示 Geist 字体路径留到运行时解析，并有大于 500 kB 的分块。
+- 使用当前组件、生产侧栏 CSS 和测试目录，在 260×200 到 480×720 的六种尺寸分别验证短文本和上限长度，共 12 组。标签与首项技能第一行可见，无横向溢出。验证焦点移动、活动面板对应、展开版本、切回概览、Escape 收起与焦点恢复。
+- [完整 Windows Native Host 验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)通过。静态产品图 344 个模块、0 个 Cordis。真实 Chromium 和[两份签名扩展文档](packages/harness/storage/tests/acceptance/sidebar-expert-tabs.ts)核对原版本、断开换票和返回概览后迟到的响应。[重新发现与禁用](packages/harness/storage/tests/acceptance/sidebar-expert-refresh.ts)核对两页清除、同主体回读和无额外 Card 请求。模型工具集不变，审批、拒绝、取消均无专家派发。27 次私有 IPC 验收均正常退出，stdout 干净并交还 SQLite 写入权。
+- `bun run test:harness:composition:windows` 通过。静态产物 501 个模块，未引入 Cordis。Cordis 产物 525 个模块，其中 8 个 Cordis 模块。两种产物合计通过 44 项 Windows LPAC 检查。审批、派发、持久事实、投影和观察回执一致。退出后端口可复用，正常退出与输出阻塞都交还 SQLite 写入权。
+- `bun run test:harness` 在 Windows 编译产物验收结束后独立复跑，29 个包类型检查、198 个文件共 4,723 项测试全部通过，零失败、零跳过。本片涉及的 46 个源码、测试与配置文件通过 Biome，Git 差异检查通过。
+
+应用协议、私有 IPC、事件和投影仍为 1，应用请求 51 项、通知 6 项，SQLite 迁移仍为 27。沿用现有 Windows Chromium 和签名扩展文档，未重建 Chromium 或重签 CRX。技能查看不改变连接与订阅容量、模型工具权限、审批、取消或 Host 执行终态。PR-16 尚余专家结果与 Renderer、其余服务视图和第 14.11 节业务验收。
+
+<a id="pr-16-expert-turn"></a>
+
+#### 2026-12-20 PR-16 第二十六片 · 已授权 A2A 专家的单次文本任务与首次执行回执
+
+在侧栏展开「智能体与专家」，选中具备独立执行授权的专家，在概览中输入原文并点击「提交任务」。模型会先读取原文。Shell 显示将交给专家的文本、专家及版本，再由用户决定「批准一次」或「拒绝」。即使已收起目录，仍能查看原审批和首次回执，或请求停止本地执行。
+
+| 环节 | 本片行为 |
+| --- | --- |
+| 能力与权限 | [启动配置](apps/server/README.md#native-expert-text)可给预置、候选和后继的精确配置版本设置 `taskGrants`。仅已发布、启用、注册有效且使用 JSONRPC 的原版本可执行。发现与发送使用不同用途和凭据引用。启用 Browser 时共享受信模型部署，也可只启用专家模型。目录读取、注册和查看技能都不授予发送权。 |
+| 签名请求 | [expert-turn.ts](packages/harness/protocol/src/app/expert-turn.ts)新增 `expert/turn/` 下的 `capability`、`thread/create`、`start`、`admission`、`read`、`approval/respond` 和 `interrupt`。[正式 Host](apps/server/src/harness/native-host.ts)仅向已兑换票据的签名连接开放。[授权](packages/harness/core/src/access/caller-access.ts)核对当前 Host、Profile、主体、方法和原目标。客户端不能声明端点、凭据、工具、预算或身份。 |
+| 接纳 | [专用根线程](packages/harness/core/src/runtime/expert-turn.ts)只接纳一轮，正文不裁剪，按 UTF-8 限 4096 字节、JSON 字符串限 6144 字节。[原接纳](packages/harness/core/src/runtime/turn-admission.ts)固定专家 ID、原版本、请求键、原文和执行范围。重复原请求只回原凭据，同键不同请求被拒绝。`admission` 只读核对原文摘要和完整原输入。查空不重发。 |
+| Native Loop 与审批 | [执行定义](apps/server/src/harness/native-product-expert-turn.ts)只允许一次 `call_expert_agent` 提议。模型改写原文、替换目标、多条提议或仅声称成功均不外发。[控制器](packages/harness/boot/src/factories/expert-turn.ts)复用原审批事务，交叉核对接纳、调用、审批和时限。可答复状态与 [ToolExecutor 的决定事务](packages/harness/core/src/persistence/tool-execution-ledger.ts)一致。批准后再复核当前配置、路由和网络授权。 |
+| 首次回执 | [工具装配](packages/harness/boot/src/factories/expert-tasks.ts)复用 [A2A Client](packages/harness/experts/src/a2a-client/task.ts) 和 [SQLite 任务绑定](packages/harness/storage/src/sqlite/repositories/expert-task-repository.ts)。[原调用查证](packages/harness/boot/src/factories/expert-turn-evidence.ts)核对审批消费、派发占用、输出、投影及私有路由。即时消息只返回外部文本。远端任务还返回本地句柄和首次观察状态。未确认的外发保持未知，根终态由 Host 独立结算。不再让模型改写专家回执。 |
+| 侧栏与恢复 | [输入](packages/harness/client-ui/src/views/ExpertTextComposer.tsx)绑定当前受信目录项。[Shell](apps/app/components/layout/ExpertTurnShell.tsx)独立持有审批、停止与[回执区](packages/harness/client-ui/src/views/ExpertTurnPanel.tsx)。[会话记录](apps/app/lib/browseros/harness-expert-turn-record.ts)仅保存一项原身份、请求定位、摘要、回执和待核对动作标识，不保存原文、决定内容、回复或凭据。[签名适配](apps/app/lib/browseros/harness-expert-turn.ts)在写出前登记，跨页加锁并按原记录比较更新。断线、重挂与其他面板只读核对，撤权清除敏感内容。移除本地记录不影响已接纳任务。 |
+
+**复用与适配**
+
+DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 的 SlotCore、Notifier、Input、Button、Pill、DisclosureRow、MessageText 和样式沿用仓库内实现。提取 InputBar 的输入法与防重复提交交互，网页和专家共用 [ApprovalFlow](packages/harness/client-ui/src/views/ApprovalFlow.tsx)。沿用 Session 与 Connection 的原会话重读、过期回调隔离和重新连接思路。原项目的队列、连续会话和传输不能表达本项目单次票据与原请求核对，因此复用既有 Harness Client 和短连接。Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的线程归属、事件路由、审批消除和任务发布测试只作行为对照。[来源登记](vendor/deepseek-harness/UPSTREAM.json) 的 `client-ui-expert-turn` 包含 40 份 DeepSeek 和 5 份 Codex 文件的 SHA-256、符号、依赖、差异与测试映射。保留原 157 条记录。
+
+**验收范围**
+
+- [协议样例与状态校验](packages/harness/protocol/tests/app/expert-turn.test.ts)覆盖未知字段、原文边界、审批状态及回执。上游 15 组 Vitest 在原仓库与本地映射下各通过 416 项，逐项比对测试身份与状态。核对 17 个原文件和下箭头图标片段。
+- [静态与 Cordis 联调](packages/harness/storage/tests/integration/native-expert-turn-sqlite.test.ts)使用真实 SQLite、本机 HTTPS 与受控模型流。按原请求并发接纳、拒绝、连接断开、消息和任务回执、发送后停止均通过。批准后暂停凭据解析，禁用再启用同名专家，旧授权发出零次请求。改动派发占用、原文摘要、端点或首次观察状态，均拒绝交付。[混合装配](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts)验证原 Browser 工具集不变。
+- [受信配置示例](apps/server/README.md#native-expert-text)用实际解析器验证。单独授权 `reports` 的 `v1`，未授权时仅发现，其他 Profile 不加载。启用任务时，旧客户端的严格目录校验无法识别 `expertTextTasks` 字段，需同步部署识别该字段的扩展。
+- [扩展](apps/app/lib/browseros/harness-expert-turn.test.ts)和 [Client UI](packages/harness/client-ui/tests/expert-turn.test.tsx)覆盖输入法选词、并发防重、丢回执、晚到回执、过期答复、移除、重挂及资源释放。终态后撤权时，两页清除原回执，旧按钮不能操作。使用实际 React 组件与生产样式，在 260×200 到 480×720 六种窗口各核验短文本和上限长度，包括审批滚动和长标识换行。
+- 扩展和服务端类型检查通过。扩展全量 115 个文件、1,120 项测试，服务端 Harness 4 个文件、36 项测试，服务端旧 A2A 路由与服务 7 个文件、90 项测试全部通过。WXT 生产构建和[生产侧栏入口](apps/app/tests/acceptance/verify-harness-sidebar.ts)通过正常入口、Host 不可用和无原生 API 三种场景。构建仍提示 Geist 字体路径留待运行时解析和分块超过 500 kB。
+- [两份签名扩展文档](packages/harness/storage/tests/acceptance/sidebar-expert-turn.ts)运行四个原任务。接纳、审批和读取回执丢失后重挂或换票核对。批准后分别观察到远端任务和未知回执，拒绝及发送前停止没有外发。实际共两次 `SendMessage`，两份 SQLite 绑定，无 Tab 或工作区授权。
+- `bun run test:harness:composition:windows` 通过。静态 exe 为 507 个模块，未引入 Cordis。Cordis exe 为 531 个模块，其中 8 个 Cordis 模块。两种产物合计通过 44 项 Windows LPAC 检查。审批、派发、持久事实、投影和观察回执一致。端口可重新绑定，正常退出和标准输出阻塞时均交还 SQLite 写入权。
+- `bun run test:harness` 通过 29 个包的类型检查、201 个文件共 4,779 项测试，零失败、零跳过。72 个涉及的源码、测试与配置文件通过 Biome，`git diff --check` 通过。
+- 同时运行多组 Windows 验收时，已有网页摘要 `dismiss-receipt` 场景有一次未在 4 秒内捕获接纳响应。保留原观察时限和产品超时，单独运行 `--browser-sidebar-submit` 的 6 个场景全部通过。
+- 在其他测试退出后，重新编译并单独运行[完整 Windows 签名验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)。静态产品图 350 个模块、0 个 Cordis。包含上述回执场景的 28 次 Chromium 私有 IPC 全部通过，标准输出无杂讯，EOF 退出码均为 0，SQLite 写入权全部交还。
+
+应用协议、私有 IPC、事件和投影版本保持 1，应用请求 58 项、通知 6 项，SQLite 迁移仍为 27。未扩充浏览器权限、连接或订阅名额。仅核验本机受控服务，未连接生产模型或外部业务专家。沿用现有 Windows Chromium 和签名文档，未重建 Chromium 或重签 CRX。当前支持同一 Host、Profile 和主体下重新挂载，停止只作用于本地 Turn。PR-16 仍需远端任务后续状态、`sidebar.expert-result` 与 Renderer、其余服务视图及第 14.11 节三场景验收。
+
+<a id="pr-16-expert-task"></a>
+
+#### 2026-12-20 PR-16 第二十七片 · 按原任务显式查询 A2A 专家进度
+
+在已批准的原任务收到 Task 回执、本地执行终结且具有独立查询授权后，侧栏进度区显示远端状态。点击「刷新远端任务」才向专家查询一次。点击「远端查询结果」展开上次成功查询的有界纯文本。首次回执保留在 Shell，即使远端已完成，首次显示的「已提交」也不会被覆盖。查询失败保留上一次有效观察。远端返回失败、完成、取消或拒绝均视为远端终态。
+
+| 环节 | 本片行为 |
+| --- | --- |
+| [签名协议](packages/harness/protocol/src/app/expert-task.ts) | `expert/task/read` 只查 Host 持久快照，`expert/task/refresh` 按 `expectedVersion` 显式接纳。两者均要求原专家 ID、版本、Thread、Turn、请求键、原文摘要、接纳序号及首次发布的本地 Task 句柄。协议共 60 个请求、6 个通知。应用、私有 IPC、事件与投影版本均为 1。 |
+| [独立配置](apps/server/README.md#native-expert-task-read) | `taskReadGrants` 默认空，逐项匹配原 `taskGrants` 的专家、配置版本与认证方式。签名连接须有发送回执访问和独立查询许可，Bearer 查询另取 `HARNESS_NATIVE_EXPERT_READ_TOKEN_*`。沿用 Profile、主体、专家版本、原端点与租户、DNS 固定、网络授权和凭据用途限制。 |
+| [接纳与派发](packages/harness/boot/src/factories/expert-task-control.ts) | 复用原任务接纳、审批决定和核销、首次派发与结果证据。初次查询按绑定版本关联唯一[只读 ToolTask 线程](packages/harness/boot/src/factories/expert-task-reader.ts)。按前驱序号生成请求键，同一原任务只接纳一次当前版本的查询。查询无模型、无工作区、无委派，使用 [ToolExecutor 和 A2A Client](packages/harness/boot/src/factories/expert-tasks.ts) 发出一次 GetTask。模型仍只有 `call_expert_agent`。 |
+| [SQLite](packages/harness/storage/src/sqlite/repositories/expert-task-repository.ts) | 保留 `harness_expert_tasks` 的首次观察，后续状态和正文随只读查询的工具结算持久化。用查询线程最近尝试和最近成功两个序号区分 `version` 与 `observedVersion`。[读回核验](packages/harness/boot/src/factories/expert-task-evidence.ts)比较实际接纳、前驱、调用身份、资源、派发、投影和有界输出。没有新增表或迁移，仍为 27。 |
+| [扩展](apps/app/lib/browseros/harness-expert-task.ts) | 同一短连接复核原回执与查询版本。用 Web Locks 和[会话登记](apps/app/lib/browseros/harness-expert-turn-record.ts)防重，待核对标志只记录动作、请求定位、本地句柄与比较版本。两页通过会话变化各自向 Host 取快照，隐藏、切换和卸载释放本页资源。丢失回执只换票核对，未看到新版本不自动重发。 |
+| [侧栏](apps/app/screens/sidepanel/index/ExpertTaskProgressContribution.tsx) | `sidebar.task-progress` 与原任务共用 [Notifier](packages/harness/client-ui/src/store/expert-turn.ts)。Slot 只拿展示值、订阅和显式刷新动作。Shell 持有审批、停止和记录清理。已接纳的查询尚未结算时约每 850 毫秒读 Host，结算后停止。窗口重新挂载、展开和跨页同步不会自动调用 GetTask。 |
+
+**源码复用**
+
+[来源登记](vendor/deepseek-harness/UPSTREAM.json) 中的 `client-ui-expert-task` 记录 DeepSeek Harness `47f94385` 与 Codex `67f0994b` 的文件散列、符号、差异和测试映射。原样复用 DisclosureRow、StateDot、Button、Pill、MessageText、配套样式、Notifier、SlotCore 和原图标提取。ToolRow 的状态标签和局部展开用于[远端查询结果](packages/harness/client-ui/src/views/ExpertTaskProgress.tsx)，Session 和 Connection 的代次隔离与恢复逻辑接入本地签名短连接。上游通用会话、代码卡片和事件流依赖不适配原任务授权。Codex 的任务详情读取、线程归属、审批路由和重放只作行为对照。
+
+**验收范围**
+
+- [协议](packages/harness/protocol/tests/app/expert-task.test.ts)及 [App Server](packages/harness/app-server/tests/server.test.ts)验证原请求、版本、字段、普通连接拒绝、快照无远端调用和交付前撤权。DeepSeek 原树与本地映射各通过 13 个文件的 257 项 Vitest，逐项一致。复核 17 个原样文件与展开图标。
+- [静态与 Cordis 双装配](packages/harness/storage/tests/integration/native-expert-task-sqlite.test.ts)使用临时 SQLite、真实本地 HTTPS 和受控模型流。覆盖并发、断线、无查询权、即时消息、未确认发送、原始或后续终态、错误 Task 与 Context、取凭据和响应到达前撤权。独立回读确认首次状态不变，输出最多 1024 个 Unicode 码点。替换私有绑定、请求键或输出后禁止交付和新派发。与原执行、通用 A2A、混合 Browser 及配置测试合计 5 个文件 61 项。
+- [Client UI](packages/harness/client-ui/tests/expert-task.test.tsx)与[扩展](apps/app/lib/browseros/harness-expert-turn.test.ts)定向 26 项。BrowserOS [生产入口](apps/app/tests/acceptance/verify-harness-sidebar.ts)覆盖正常、Host 不可用及旧版无 API。用 WXT 产物样式和本片组件在 260 至 480 像素宽的 6 种视口中分别检查普通及长文本，12 组无横向溢出，键盘展开、等待及完成颜色通过。系统 Chrome 未在 30 秒内加载该扩展，独立 Chromium 缺少 `browserosToggle`，两者不计为产品入口验收。
+- [双页签名验证](packages/harness/storage/tests/acceptance/sidebar-expert-turn.ts)使用 Windows 编译 Host 与隔离 BrowserOS Chromium。两份签名文档挂载当前组件，4 次原任务提交中共 2 次 SendMessage。三次显式刷新分别返回处理中、错误上下文和已完成。丢失查询接纳答复、重挂、展开和另一页同步后仍只有 3 次 GetTask。模型只见发送工具。
+- 扩展和服务端类型检查通过。扩展全量 115 个文件 1,125 项，服务端 Harness 4 个文件 37 项、原有 A2A 7 个文件 90 项全部通过。WXT 生产构建通过，仍有 Geist 字体运行时解析、混合导入和大分块提示。用服务端读取器加载合并后的[配置示例](apps/server/README.md#native-expert-task-read)，复核缺省查询许可与主体隔离。60 项请求及成功响应名称与协议文档一致。
+- [Windows C6](packages/harness/storage/tests/acceptance/verify-host.ts) 两种 exe 通过 44 项 LPAC 验证，审批、派发、持久化、投影与观察结果一致。重编译[正式 Native Host](apps/server/src/harness/native-product-entry.ts)，静态产品依赖图 355 个模块、0 个 Cordis。[全量签名验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)的 28 次 Chromium 私有 IPC 均通过，标准输出无杂讯，EOF 退出码均为 0，SQLite 写入权全部交还。
+- 最终 `bun run test:harness` 通过 29 个包的类型检查，204 个文件共 4,812 项测试，零失败、零跳过。本片 52 个代码、测试与配置文件通过 Biome，`git diff --check` 通过。
+
+本片没有重建 Chromium、重签 CRX 或访问线上专家。任务恢复限定同一 Host 代、Profile 与主体。继续输入、远端取消、`sidebar.expert-result` 与专家 Renderer 未在本片接入。PR-16 仍需其余服务视图、缺失与版本降级、以及第 14.11 节三场景验收。
+
+<a id="pr-16-expert-task-cancel"></a>
+
+#### 2026-12-20 PR-16 第二十八片 · 原远端任务的签名取消与回执核对
+
+对本代 Host、Profile 和主体已批准发送、取得 Task 首次回执且仍有原专家版本权限的任务，用户可申请取消。入口默认关闭。旧的发送或查询授权均不能开启取消。正式模型仍只见 `call_expert_agent`。
+
+| 环节 | 已实现的行为与边界 |
+| --- | --- |
+| [可信配置](apps/server/README.md#native-expert-task-cancel) | `taskCancelGrants` 唯一匹配原 `taskGrants` 的专家、配置版本和认证方式。Bearer 只接受独立的 `HARNESS_NATIVE_EXPERT_CANCEL_TOKEN_*` 引用。按 `native-expert-task-cancel` 核权，按 `a2a-task-cancel` 取凭据。只授予取消时可读本地快照，不能发起 GetTask |
+| [签名契约](packages/harness/protocol/src/app/expert-task.ts) | `expert/task/cancel` 绑定原目标、接纳序号、正文摘要、本地句柄、管理前驱和明确确认。响应只代表 Host 接纳。`expert/task/cancel/approval/respond` 另绑管理版本及实际 Thread、Turn、审批和调用身份。应用协议、私有 IPC、事件与投影保持版本 1，应用请求 62 项，通知 6 项 |
+| [互斥与派发](packages/harness/boot/src/factories/expert-task-control.ts) | 原发送和独立管理权限均有效，才允许在固定管理线程接纳。查询和取消共用前驱及活跃槽，动作和私有绑定版本进入原请求键。取消只能由绑定四项资源的内部根 ToolTask 执行。无模型、委派或工作区。审批必须先于外发，取凭据后重查原绑定和当前授权 |
+| [持久事实](packages/harness/boot/src/factories/expert-task-evidence.ts) | 沿用 SQLite 迁移 27 的首次绑定、接纳、工具账本、审批与消费、派发占用和投影。核实原 Task、Context、租户和路由。已派发但无法证实结果时为 `unconfirmed`，不再发送 CancelTask。仅证实未派发且任务非终态时允许用户重新申请 |
+| [扩展恢复](apps/app/lib/browseros/harness-expert-task.ts) | Web Locks 和扩展会话记录跨文档防重。先保存动作及原比较版本或审批定位，不保存原文、决定、结果、远端标识或凭据。保留原连接容量，换票、重挂和跨面板广播只读核对原请求。过期审批凭原关闭身份核对。卸载和移除本地定位不会停止 Host 或远端任务 |
+| [Shell 与进度](packages/harness/client-ui/src/views/ExpertTaskCancelPanel.tsx) | 「停止本地执行」仅作用于原 Turn。「取消远端任务」须先勾选风险提示，再点「申请取消」。已接纳时展示原发送任务和本次取消执行，只有「批准一次」或「拒绝」。调用结算可能返回处理中、已完成或已取消。首次回执、最近成功的 GetTask 正文与取消回执分别保留，进度显示最近核验的远端状态 |
+
+**源码复用**
+
+- [上游登记](vendor/deepseek-harness/UPSTREAM.json) 的 `client-ui-expert-task-cancel` 记录 DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 和 Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6`、源文件 SHA-256、符号、改动与测试映射。沿用已迁入的 RiskConfirmation、Modal、Button、Pill、DisclosureRow、StateDot、MessageText、Notifier、SlotCore 及样式，不改 vendor 源码。已核对包括许可在内的 21 份原样文件，另核对 3 个提取图标。上游原树和映射各通过 15 个文件的 368 项 Vitest，逐项一致。
+- 提取 InputBar 的独立动作、ApprovalPanel 的按请求挂载与一次答复、Session 和 Connection 的代次失效及恢复。上游会话传输和 Codex Rust TUI 不使用本项目的签名协议，沿用本地 Client 核对和 Boot 持久事务。Codex 线程归属、审批匹配与提交前和确认前取消的测试仅作源码对照。
+
+**验收**
+
+- [真实 SQLite 与受控 HTTPS](packages/harness/storage/tests/integration/native-expert-cancel-sqlite.test.ts) 的 32 项静态及 Cordis 测试通过。覆盖默认关闭、只开取消、首次远端终态、错任务或专家、审批与查询竞争、拒绝、丢失回执、错误 Task 或 Context、撤权和被改写的账本。两组并发场景在两种装配各重复 6 轮，24 项均通过。已修复调用记录的主体索引错位会把未确认取消误判为未派发的问题。原调用不可见时还需核实本轮在创建调用前已经结算。另用两套 Host 实际等待 90 秒审批期限，均记录 `expired` 和 `not-dispatched`，拒绝迟到批准，未发出 CancelTask 或 GetTask。
+- [签名双面板](packages/harness/storage/tests/acceptance/sidebar-expert-turn.ts) 在已有 BrowserOS Chromium 的两个签名文档内挂载当前组件，使用编译 Host 和受控 HTTPS。两页确认只接纳一次，拒绝后显式再申请。分别暂扣已到达扩展的接纳与批准回执并断线重挂。实际共 2 次 SendMessage、3 次 GetTask、2 次取消接纳、1 次 CancelTask。取消调用返回处理中，随后查询为已完成，两页保留首次回执。未新增连接或自动重发。
+- 扩展与服务端类型检查通过。扩展全量 115 个文件 1,131 项，服务端 Harness 4 个文件 38 项，既有 A2A 7 个文件 90 项均通过。WXT 生产构建通过，仍提示 Geist 字体运行时解析、混合导入和大分块。用生产样式检查 260×200 到 480×720 共 6 种尺寸，普通与长文本共 12 组。确认框键盘操作、焦点返回、内容滚动与审批按钮均可用。
+- 完整 Windows Native Host 验收通过，正式静态产物加载 355 个模块，未引入 Cordis。28 个 Chromium Native IPC 场景均正常读完 stderr、保持 stdout 纯净、在 EOF 后以 0 退出并交还 SQLite 写入权。首次与多项回归同时运行时，网页摘要提交等待接纳回执超过 4 秒。单独复测目录交叉场景和完整套件均通过，保留原时限。网页批准、拒绝和取消核对均未触发专家派发。
+- Windows C6 静态产物加载 512 个模块，不含 Cordis。Cordis 产物加载 536 个模块，其中 8 个属于 Cordis。两种装配的审批、执行、持久事实与回执核对一致，退出后端口与 SQLite 写入权均已释放。
+- `bun run test:harness` 最终通过 29 个包的类型检查和 205 个文件的 4,863 项测试。按用例名核对上一轮，保留全部 4,861 项并补入两项主体索引错位回归。Biome 检查本片 51 个代码、测试及样式文件通过。整仓 `git diff --check` 和本片独立差异的空白检查通过。
+
+本片未重建 Chromium、重签 CRX 或连接线上专家。跨面板恢复限定同一 Host 代、Profile 与主体。继续输入、`sidebar.expert-result`、专家 Renderer 和剩余服务视图未在本片接入。PR-16 仍需第 14.11 节三场景和降级验收。
+
+<a id="pr-16-expert-result"></a>
+
+#### 2026-12-20 PR-16 第二十九片 · 专家结果与可信 Renderer
+
+[ChatLayout](apps/app/components/layout/ChatLayout.tsx) 已声明全部六个 Sidebar Slots。[ExpertTurnShell](apps/app/components/layout/ExpertTurnShell.tsx) 在原任务内提供 `sidebar.expert-result`。用户看到的是原专家返回的有界外部文本。`reports` 按报告原文展示，支持本地行距切换，字符数和行数仅针对收到的文本。`support` 使用引文展示答复。两者来自配置示例中的本地 ID，映射本身不注册专家或授予权限。
+
+| 归属 | 实现及边界 |
+| --- | --- |
+| [原任务观察](apps/app/lib/browseros/harness-expert-turn.ts) | 验证原 Host 代、Profile、主体、请求和首个 Turn。管理快照复用协议的 [sameExpertTaskTarget](packages/harness/protocol/src/app/expert-task.ts)，核对专家、原版本、Thread、Turn、请求键、原文摘要、接纳序号和本地 Task 句柄 |
+| [共用状态源](packages/harness/client-ui/src/store/expert-turn.ts) | 在结果、进度与控制分流前校验签名视图。仅 `getSnapshot` 和 `subscribe` 进入结果面板，沿用同一 Notifier。进度区显示实际状态和显式刷新，Shell 保留原文、审批、停止、取消与记录移除 |
+| [结果投影](packages/harness/client-ui/src/store/expert-result.ts) | 已批准的即时 Message 或首次 Task 以 `throughSeq` 标识首次快照。首次即终态的任务保留该状态，不采用后续矛盾观察。查询用 `observedVersion`，取消只取 `settled` 且有核验观察的 `receipt.version`。仅在管理线程内比较版本。失败或未确认不产生伪造正文，已核验空正文单独标明 |
+| [结果组件](packages/harness/client-ui/src/views/ExpertResultPanel.tsx) | 默认展开最新有效观察，可切换首次、最新查询与取消结算。切换、展开和行距不触发网络或 Host 操作。只挂当前一份正文，来源为 `external-agent-data`，保留原 2048 个 UTF-16 码元上限 |
+| [注册与选择](packages/harness/client-ui/src/slots/registry.ts) | WXT [静态表](apps/app/screens/sidepanel/index/ExpertResultContribution.ts)声明 `reports.text` 和 `support.answer`。Schema 1 仅支持纯文本。按原专家 ID、可选固定版本和实际原版本创建本次挂载的独占绑定。[SlotOutlet](packages/harness/client-ui/src/slots/SlotOutlet.tsx)同时核验 key、Schema 和绑定对象。缺项、冲突、错版、加载或组件异常只回退到通用纯文本，不执行 HTML、链接、脚本或外部组件 |
+| [目录与重连](apps/app/lib/browseros/harness-agent-batch.ts) | 目录失效广播只传前驱批次。两页先撤销旧结果，按原记录重新核权。签名验收暂缓 Agent Card 时曾复现另一页在发布前重读旧版。现复用第十九片提前通知缓存与批次匹配，使用原短连接等待批次结束后再核对，不占额外连接。错批次、过期订阅和断线旧代都不能恢复正文 |
+
+**上游复用。** [登记](vendor/deepseek-harness/UPSTREAM.json) `client-ui-expert-result` 记录 DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 和 Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的逐文件 SHA-256。原样使用 SlotCore、Notifier、DisclosureRow、StateDot、Button、Pill、MessageText 和配套样式，核对 17 份原样文件与既有下箭头片段。提取 ToolCallTree、GenericToolCard、ToolRow、scoped-slots 与 Session 的按 key 分发、文本降级、展开、挂载和订阅代次逻辑。Codex 的线程归属、事件重放和 MCP 结果展示仅作源码与测试对照。上游的文件动作、工具块、传输及 Rust 组件不符合本项目的只读结果契约。13 个原树套件与映射到迁入实现后的 245 项测试逐项一致。
+
+**本片验收。** [结果交互](packages/harness/client-ui/tests/expert-result.test.tsx)覆盖两个专家、占位冲突、缺失、Schema 与原版本不匹配、异常与暂停降级、脚本样文本、反复重挂、会话代次和迟到回调。[历史选择](packages/harness/client-ui/tests/expert-task.test.tsx)覆盖三类回执、空文本、错目标和未确认。 [签名适配](apps/app/lib/browseros/harness-expert-turn.test.ts)覆盖 Profile、主体与 Host 切换，等待期间断线和旧通知丢弃。
+
+[Windows 双页验收](packages/harness/storage/tests/acceptance/sidebar-expert-turn.ts)在既有签名扩展的独立文档装载本次真实侧栏组件，运行编译后的 Native Host、真实 SQLite、两个受控 HTTPS 专家与测试模型流。六个位置同时可见，目录选中 support 时 reports 的已接纳结果仍由原组件展示。五次原文任务产生三次 SendMessage、三次显式 GetTask、一次 CancelTask，回读十个本地 Turn 和三个绑定。丢回执、重挂、历史切换、目录换版和撤权都没有重复外发。
+
+**回归与构建。**
+
+- 结果所在的 Client UI 全部 22 个文件、160 项测试通过。协议原任务测试 6 项，扩展签名任务、发现、刷新与连接测试 70 项，服务端 Harness 测试 38 项通过。
+- 服务端及扩展类型检查通过。扩展全量 115 个文件、1,136 项测试通过。按名称核对保留上一片 1,131 项，新增 5 项身份与批次回归。
+- WXT 生产构建通过。检查生产侧栏依赖的脚本和样式，六个 Slot 名称、两个本地 key、通用与专用结果视图均在包中。沿用存储模块静态和动态导入并存、部分产物超过 500 kB 的构建提示。[解压加载的 WXT 生产侧栏验收](apps/app/tests/acceptance/verify-harness-sidebar.ts)分别在正常入口和 Native Host 不可用时通过。使用产物样式在 260 × 200 到 480 × 720 的六种窗口中分别核对三种结果视图、普通文本和上限文本、折叠重开及宽行距，均无横向溢出。
+- `bun run test:harness` 通过 29 个包的类型检查和 206 个文件的 4,874 项测试。按用例名核对，上一片的 4,863 项全部保留，新增 11 项。
+- 重编译[正式 Native Host](apps/server/src/harness/native-product-entry.ts)，静态依赖图含 355 个模块，未引入 Cordis。[全量签名验收](packages/harness/storage/tests/acceptance/verify-native-host-product.ts)通过 28 个 Chromium 私有 IPC 场景。28 个独立 Host 均排空标准错误，标准输出无杂讯，收到 EOF 后以退出码 0 结束并交还 SQLite 写入权。
+- `bun run test:harness:composition:windows` 通过。[Windows C6](packages/harness/storage/tests/acceptance/verify-host.ts) 核验静态产物 512 个模块、0 个 Cordis 模块，Cordis 产物 536 个模块、8 个 Cordis 模块。两者合计通过 44 项 LPAC 检查，审批、派发、持久事实、投影及观察回执一致。退出后端口可重新绑定，正常退出与标准输出阻塞均交还 SQLite 写入权。
+- Biome 检查本片 33 个代码、测试和样式文件通过。已核对上游 SHA-256、来源登记、协议方法清单、文档链接、整仓 `git diff --check` 与本片独立差异。
+
+应用协议、私有 IPC、事件和投影仍为 1，共 62 项请求、6 项通知，SQLite 迁移仍为 27。未扩展模型工具、网络、连接或订阅权限。未重建 Chromium、重签 CRX 或访问线上专家。本片仅支持已核验的文本，没有引入远端结构化业务 Schema。六个 Slot 已有实际贡献，PR-16 尚需其他服务视图和第 14.11 节业务场景总验收。
+
+<a id="pr-16-thread-directory"></a>
+
+#### 2026-12-20 PR-16 第三十片 · 原生根会话目录和快照核对
+
+从[签名只读适配器](apps/app/lib/browseros/harness-thread-list.ts)接入 [ConversationHistoryOverlay](apps/app/screens/sidepanel/index/ConversationHistoryOverlay.tsx)。点击侧栏时钟，有原生连接 API 时默认显示「原生会话」，选择「旧版对话」才挂载旧服务查询、打开及删除。没有 API 时沿用旧入口。签名失败时显示局部错误，两个来源的 ID、缓存和管理操作保持独立。原生选择不切换旧对话、修改草稿或发送输入。
+
+| 环节 | 已实现与边界 |
+| --- | --- |
+| [签名与授权](apps/server/src/harness/native-product-bootstrap.ts) | 每次使用短连接和 Chromium 一次性票。原 Host 代、Profile 和主体相同才可续页或核对旧定位。[Core 授权目标](packages/harness/core/src/access/caller-access.ts)只向策略传递请求历史检索或包含内部线程的标志。产品拒绝这两种扩展读取。 |
+| [SQLite 范围](packages/harness/storage/src/sqlite/access-scope.ts) | `native-root-metadata` 对应只读 `root-metadata`。[仓储](packages/harness/storage/src/sqlite/repositories/thread-repository.ts)在点查和分页之前按 Profile、根来源、[管理 Agent](packages/harness/protocol/src/app/thread.ts)筛选。原始专家用户会话可见，Browser 子委派、GetTask 和取消管理根不可见。其他仓储不能用这个范围读取 Item、事件或执行记录。 |
+| [目录与分页](packages/harness/client-ui/src/store/thread-list.ts) | 复用 [ThreadService](packages/harness/core/src/runtime/thread-service.ts) 与[不透明游标](packages/harness/storage/src/sqlite/pagination-cursor.ts)。最近与已归档分开，每页最多 16 条，更新时间降序，同毫秒按标识升序。每页各有读事务，活动可能改变排序，刷新从首页开始。后页短暂失败保留已核验行及游标，重复行、游标环或排序异常停止合并。 |
+| [单项选择](packages/harness/client-ui/src/views/ThreadListPanel.tsx) | 本地筛选已加载标题。通过 [Client.readThread](packages/harness/client/src/services/thread-reads.ts) 和 `ThreadSnapshot` 核验原 ID、Profile、根来源、创建时间、Agent、驱动、归档状态、更新时间和已有投影水位下界。显示活动槽位与快照版本，不据此推断 Turn 终态。键盘选择列表末项后详情回到可视范围。 |
+| [恢复和释放](apps/app/screens/sidepanel/index/HarnessThreadHistory.tsx) | 每页 `sessionStorage` 只保存核验过的定位及版本下界，不保存标题、活动任务、游标、正文、快照或票据。视图释放即中止等待。已握手连接断开后最多三次退避换票重读原请求。重挂读取首页和原定位，不扫描其余页。换主体、换 Profile、换 Host 代或失权时清空，显式刷新后按当前身份读取。 |
+
+**上游复用。** [`client-ui-thread-directory`](vendor/deepseek-harness/UPSTREAM.json) 登记 DeepSeek `47f943859bef60e4160492346772ded9b24f765a` 的 31 个来源文件及 Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的 4 个 Rust 文件 SHA-256。14 个既有迁入文件与原树逐字节一致，包括 Notifier、SlotCore、Input、Button、Pill、StateDot、样式、声明及许可。DeepSeek 原树与映射迁入实现的 10 个测试文件各 262 项结果一致。保留会话列表共享读取和快照通知，提取标题筛选、显式选择及连接退避。上游完整会话实例、全量排序合并及远端内容搜索不适合当前只读分页。Codex `PaginationState.finish_load`、`ingest_page`、`apply_filter` 与后页失败测试仅作行为参考，使用独立 AbortSignal 隔离响应代次。
+
+**验收记录。**
+
+- [协议](packages/harness/protocol/tests/app/thread.test.ts)、[Core](packages/harness/core/tests/access/caller-access.test.ts) 和[真实 SQLite](packages/harness/storage/tests/repositories.test.ts)定向 308 项通过。[Client UI](packages/harness/client-ui/tests/thread-list.test.tsx) 和[扩展适配](apps/app/lib/browseros/harness-thread-list.test.ts)各 8 项，覆盖 StrictMode、重复刷新、过期页与选择、原身份核验、迟到的重连回调和后页重试时的滚动位置。
+- 服务端 [Harness 授权等测试](apps/server/tests/harness/native-thread-list.test.ts) 5 个文件 41 项，静态与 Cordis 的[专家查询](packages/harness/storage/tests/integration/native-expert-task-sqlite.test.ts)与[独立取消](packages/harness/storage/tests/integration/native-expert-cancel-sqlite.test.ts) 48 项通过。实际管理根不可见，原任务仍能处理批准与结果。Windows C6 的静态、Cordis 产物分别核对 512 和 536 个模块，均正常退出并释放端口与 SQLite。
+- [正式 Host](packages/harness/storage/tests/acceptance/verify-native-host-product.ts) 的 `--thread-list` 使用独立临时 Profile，在两个不同窗口的真实签名扩展侧栏挂载同一[历史组件探针](apps/app/tests/acceptance/thread-history.probe.tsx)，并核对窗口和文档 ID 均不同。[双页验证](packages/harness/storage/tests/acceptance/sidebar-thread-history.ts)包含同毫秒跨页、独立选择、冻结分页与点查回执后断线、连续三次重挂、页面隐藏返回及旧 Profile 定位清除。目录组件只发握手、`thread/list` 和 `thread/read`。操作前后均为 23 条线程、23 条创建事件，零 Turn、零工具和零模型尝试。另由[签名客户端](packages/harness/storage/tests/acceptance/native-extension-page.ts)验证越权目标、搜索、正文、事件、创建与恢复均不可用。
+- 扩展及服务端类型检查通过，扩展全量 116 个文件 1,144 项。WXT 生产构建通过，[解压侧栏入口](apps/app/tests/acceptance/verify-harness-sidebar.ts)覆盖正常入口、Host 不可用和无原生 API、来源切换、草稿及焦点恢复。使用生产样式与本地只读夹具检查 255、320、400 像素宽度，长标题和长 ID 无横向溢出。WXT 仍提示部分字体运行时解析、存储依赖静态和动态导入并存、部分分块超过 500 kB。
+- `bun run test:harness` 正常退出。29 个包类型检查、207 个测试文件、4,885 项测试全部通过。按测试名称与上一片逐项核对，保留 4,874 项并新增 11 项。补强后页重试和迟到回调断言后，另跑 Client UI 与目录适配 24 个文件 176 项通过，扩展全量、WXT 和双窗口验收也重新通过。
+- 正式 Native Host 完整验收保留原有 28 个 Chromium 场景，增加双窗口目录，共 29 个独立 Host 代。逐次核对 stderr 排空、stdout 无额外输出、EOF 退出码 0 和 SQLite 写入权交接。生产侧栏包包含六个 Slot、目录脚本和样式，无验收探针及本机上游路径。Biome 检查本片 31 个代码、测试和样式文件与 Client UI 包清单，`git diff --check`、来源哈希及文档链接检查通过。
+
+应用协议、私有 IPC、事件与投影版本仍为 1，共 62 项请求、6 项通知，SQLite 迁移仍为 27。未重建 Chromium 或重签 CRX。没有开放历史正文、原始事件、全文检索、自动订阅、创建或恢复 Turn。PR-16 仍在进行，后续授权历史视图与持续观察需分别验收。
+
+<a id="pr-16-thread-history"></a>
+
+#### 2026-12-20 PR-16 第三十一片 · 已授权根会话的只读历史正文
+
+在侧栏时钟入口选「原生会话」，核对选中行后点「查看历史对话」。[原生与旧版入口](apps/app/screens/sidepanel/index/HarnessThreadHistory.tsx)继续互斥挂载，原生 Thread 不进入旧版查询、打开或删除。打开历史不改变当前草稿、发送目标、审批、执行或停止控制。
+
+| 环节 | 本片落地与边界 |
+| --- | --- |
+| [签名读取](apps/app/lib/browseros/harness-thread-history.ts) | 每页重新取得一次性票，核对普通窗口及原 Host 代、Profile 和主体。在同一连接先用 [thread/read](apps/app/lib/browseros/harness-thread-list.ts) 核对原 Thread、创建时间、Agent、驱动、归档、更新时间与水位下界，再按原 `throughSeq` 和不透明游标读取至多 8 条。断线只重试原只读请求，至多换票三次。容量、权限和目标错误不触发重发。 |
+| [正式 Host](apps/server/src/harness/native-product-bootstrap.ts) | [WebSocket](apps/server/src/harness/websocket.ts)按连接核验实际兑换票据。[CallerAccess](packages/harness/core/src/access/caller-access.ts)向授权器提供原 Thread 与显式水位，不传预算、正文或游标。正文必须取得独立的 `native-root-history:<threadId>` 只读范围。`native-root-metadata` 继续只用于目录。 |
+| [历史投影](packages/harness/storage/src/sqlite/queries/history-query.ts) | 沿用 [HistoryService](packages/harness/core/src/history/history-service.ts)、同事务快照、检查点、投影器和签名游标。[Thread 仓储](packages/harness/storage/src/sqlite/repositories/thread-repository.ts)核对原根线程及全部接纳主体，排除异 Profile、Browser 子委派、专家查询和取消管理线程。原始事件与检查点仅由内部回放使用。 |
+| [Client](packages/harness/client/src/services/thread-reads.ts) | `readHistoryPage` 按需读取单页。`readHistory` 仍从首页读完整个窗口后一次性交付。共用原连接、协议校验、Profile、目标、固定上界、页大小和游标进展检查，不改变订阅恢复语义。 |
+| [分页状态](packages/harness/client-ui/src/store/thread-history.ts) | 首个观察者读取首页，同一窗口同时只读一页。校验后按创建序号追加，拒绝重复 Item、错误顺序及游标环。临时失败保留已核验页和原游标。身份或元数据授权失效清空目录与正文。仅正文授权被拒时撤下正文和恢复标记，保留已核验目录。 |
+| [历史视图](packages/harness/client-ui/src/views/ThreadHistoryPanel.tsx) | [单条记录](packages/harness/client-ui/src/views/ThreadHistoryItem.tsx)显示用户消息、助手消息、工具调用、审批、上下文压缩、专家任务引用和产物引用。普通消息按字面展示。只对原专家 Agent 的规范输入拆出原版本和提问。卡片只呈现公开摘要及快照状态，不能派发、审批、调用专家或下载产物。 |
+| [切换和恢复](packages/harness/client-ui/src/store/thread-list.ts) | 关闭、切换来源或卸载释放本页读取和内容，迟到响应不能覆盖新窗口。仅在已显式打开正文时将历史水位附在本面板定位上。重挂重新授权并从原水位第一页开始，不持久化正文、标题、游标或票据。返回目录后只恢复选中项，显式刷新才采用最新快照。 |
+
+**上游复用。** [来源清单](vendor/deepseek-harness/UPSTREAM.json) 的 `client-ui-thread-history` 登记 DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 与 Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的源文件和测试哈希、符号、目标、差异及验证映射。19 个已迁入文件与上游逐字节一致，沿用 MessageText、DisclosureRow、StateDot、Button、Pill、Input、Notifier、SlotCore、类型、许可和配套样式。提取 Session 的读取防重与代次隔离、ChatView 的[滚动锚点](packages/harness/client-ui/src/views/history-scroll.ts)，适配 MessageItem、AssistantNodeView 和 CompactionItem 的分项展示。上游按 `beforeSeq` 取较早节点，本地按固定水位向后取公开 Item。原树与迁入件映射各跑 10 个文件，219 项逐项一致。Codex 的 AppServerSession History、TranscriptPreview 与 TranscriptOverlay 源码和测试用于对照分页归属、读取预算和位置恢复，未迁入或执行 Rust。
+
+**验收。**
+
+- [真实 SQLite](packages/harness/storage/tests/history-query.test.ts) 验证检查点后翻页，页间修改旧 Item 并新增消息，旧窗口仍返回旧内容，新快照可见更新。错误游标、水位、主体、Profile、委派和越权仓储操作均失败。静态与 Cordis 在[工作区撤权](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)及[原专家任务](packages/harness/storage/tests/integration/native-expert-task-sqlite.test.ts)中核验公开历史不含文件内容、私有标识、凭据或外部响应正文。
+- [签名双窗口](packages/harness/storage/tests/acceptance/sidebar-thread-transcript.ts)使用编译 Host、既有签名扩展两窗口和当前侧栏组件探针。通过 `--thread-history` 在临时 Profile 打开两个不同的原生会话，覆盖首屏 8 条、续页 1 条、七类公开记录、断线换票、过期响应、刷新、连续三次重挂、旧版切换和连接释放。数据库前后均为 23 个 Thread、47 条事件和 2 个由[夹具](packages/harness/storage/tests/fixtures/thread-transcript.ts)预置的已结束 Turn，零新增执行、零模型尝试、零工具调用。
+- 定向测试中，Client、Core、存储及服务端 14 个文件 318 项通过，目录、正文视图及签名适配 3 个文件 31 项通过。扩展和服务端类型检查通过，扩展全量 116 个文件 1,148 项通过。WXT 构建通过，[解压侧栏](apps/app/tests/acceptance/verify-harness-sidebar.ts)分别验证正常入口、Host 不可用、无原生 API。以生产样式和本地只读夹具检查 255、320、400 像素宽度、长文本、键盘、焦点和分页锚点。64 字符专家标识、原版本和 3,500 字符以上的提问均无横向溢出，脚本片段按字面展示。WXT 提示部分字体运行时解析、存储模块静态与动态导入并存、部分分块超过 500 kB。
+- `bun run test:harness` 正常退出。29 个包类型检查、208 个文件 4,901 项测试全部通过。逐名核对上一片的 4,885 项 Harness 和 1,144 项扩展测试全部保留，分别新增 16 项和 4 项。Biome 检查本片 35 个代码、测试与样式文件。生产侧栏包保留六个 Slot，无夹具、验收探针和本机上游目录依赖。
+- 正式 Native Host 回归保留第三十片全部 29 个场景，增加双窗口正文验收，共 30 个独立 Host 代。逐次核对 stderr 排空、stdout 无额外输出、私有管道 EOF 后退出码 0、SQLite 写入权交接。Windows 编译产物通过 C6 静态及 Cordis 双装配和 CordisReady，核对审批、派发、持久事实、投影、观察回执及资源释放。首轮通过后日志有一条 Bun 请求空闲超时警告。保持原超时设置，待其他回归结束后独立重跑 `bun run test:harness:composition:windows`，两轮 51 条验收结果逐项一致，复验无警告，原端口可重绑且无残留 Host 进程。
+
+应用协议、私有 IPC、事件与投影版本仍为 1，共 62 项请求、6 项通知，SQLite 迁移仍为 27。未重建 Chromium 或重签 CRX。未开放原始事件、模型内部请求、私有输出、全文检索、通用创建、恢复或执行。PR-16 仍在进行，历史正文不自动跟随新提交，持续观察单独验收。
+
+<a id="pr-16-thread-history-watch"></a>
+
+#### 2026-12-20 PR-16 第三十二片 · 原生根会话历史观察
+
+在侧栏显式打开原生历史后，面板复用一条已认证连接观察该 Thread。首次订阅、收到变更提示和断线重连时自动核对快照。用户仍可刷新、翻页或返回目录。普通会话选择只读取元数据。旧版历史保持独立，Shell 继续负责发送、审批、取消与停止。
+
+| 环节 | 本片实现 |
+| --- | --- |
+| [应用协议](packages/harness/protocol/src/app/history.ts) | `history/watch` 必须给出原 `threadId` 和正 `throughSeq`。成功回执只有 `watching`。`history/changed` 只有 `changed` 和 `unavailable` 两种状态，不携带序号、事件、身份或正文。 |
+| [签名授权](apps/server/src/harness/native-product-bootstrap.ts) | 仅向已兑换扩展票的连接提供观察能力。目录、正文、观察分别授权。`native-root-history-watch:<threadId>` 只允许点查原根会话快照。[SQLite](packages/harness/storage/src/sqlite/repositories/thread-repository.ts)核对 Profile、原 Thread、来源和每次接纳主体，排除 Browser 内部委派、专家查询和取消管理线程。 |
+| [提交跟踪](packages/harness/boot/src/factories/thread-history-watch.ts) | 复用 `bindAuthorizedThreadRead`、`watchThreadCommits`，保留观察与正文的授权版本。先查原会话，挂接后补查，合并在途唤醒。确认水位增加后才提示变化。撤权在后续提交或重新核验时发现，空闲期间不轮询。单个 Turn 结束后继续观察会话。 |
+| [订阅交付](packages/harness/app-server/src/subscriptions/root-subscription.ts) | 与 Browser 委派共用预占、回执、合并和释放逻辑。`createChangeDelivery` 先写回执，背压期间只保留最新提示。撤权或归属失效终止观察。产品仍限 2 条连接，每连接 2 个订阅名额和 4 项普通在途请求。 |
+| [面板连接](apps/app/lib/browseros/harness-thread-history-watch.ts) | 先核对 Host 代、Profile、主体，再观察原 Thread。回执后立即通过 `thread/read` 核实原快照。[正文与续页](apps/app/lib/browseros/harness-thread-history.ts)复用同一连接。已握手连接中断后最多退避换票 3 次，重新观察并复查，不能把旧 ID 或游标交给新主体。授权拒绝及容量错误不触发自动重试。旧 Host 缺少能力时可手动刷新，空闲重连需另读原窗口首页复核正文。重连耗尽后一次显式刷新即可打开最新窗口。 |
+| [分页状态](packages/harness/client-ui/src/store/thread-history.ts) | 提交提示、最新已核对的持久水位和已安装窗口分开。旧页保持原水位及游标，续页校验与安装同步完成。[新窗口](packages/harness/client-ui/src/store/thread-history-window.ts)从第一页独立校验，不跨水位拼接。自动换窗在新末页通过后整体发布。定位中的 `throughSeq` 用于元数据防回退，`historyThroughSeq` 只记录已安装的正文窗口。 |
+| [阅读体验](packages/harness/client-ui/src/views/ThreadHistoryPanel.tsx) | 贴近末尾时跟随，自动回读不超过已读页数加一且最多 8 页，每页最多 8 条。未读完、上滚、在途离开底部或超过预算时保留旧窗口和阅读位置，显示「有新记录」。点「查看更新」核对最新快照并显示第一页。原有七类公开 Item 继续只读。 |
+| [恢复与清理](packages/harness/client-ui/src/store/thread-list.ts) | 返回目录、切换来源、隐藏或最后一次卸载释放本页连接及在途等待。重新挂载需重新核验原身份，只恢复已安装快照的定位。拒绝正文时撤下内容与正文恢复标记，目标或观察失效清除原目录、正文和定位。卸载不会中断或重新执行 Host 任务。 |
+
+**上游复用。** [来源登记](vendor/deepseek-harness/UPSTREAM.json)的 `client-ui-thread-history-watch` 记录 DeepSeek `47f943859bef60e4160492346772ded9b24f765a` 的 34 个文件及 Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的 9 个文件、SHA-256 和测试映射。沿用 SlotCore、Notifier、MessageText、DisclosureRow、StateDot、Button、Pill、Input 和配套样式，19 个迁入文件逐字节一致。Session 提供单次补查及代次隔离，Connection 沿用已有退避适配，ChatView 提供阅读位置和底部跟随。上游直接接收会话事件，签名面板只能按公开投影重建固定快照。Codex 的 AppServerSession History、HistoryPagination、ThreadEvents 和 TranscriptOverlay 仅参考请求归属、读取预算、过期响应隔离和位置恢复。未引入 Rust 或新的运行依赖。
+
+**验收。**
+
+- [SQLite 提交与观察](packages/harness/storage/tests/integration/native-thread-history-watch-sqlite.test.ts)覆盖注册前后夹缝、重复唤醒、连续提交、两项授权轮转、其他 Profile、错误 Thread、旧 Host 和在途关闭。[原窗口与检查点](packages/harness/storage/tests/history-query.test.ts)核对旧页不混入修改及新增 Item。观察范围不能查询正文、事件、检查点或写入。
+- [静态与 Cordis](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)以真实任务提交触发状态提示，原窗口仍空，最新页面可见脱敏工具记录。普通同主体凭据被拒。在测试授权器分别撤销观察和正文权限，真实的双连接各自核权，观察失效只提示一次，授权恢复后可在原连接重新订阅。撤销工作区后原文件结果不可读，公开历史不含私有输出。
+- [签名双面板](packages/harness/storage/tests/acceptance/sidebar-thread-history.ts)在受控模型返回委派提议前观察同一网页摘要根会话。两个窗口各占一条连接，一侧安装审批记录，另一侧暂缓快照核对后断线，重连后核对到同一水位和唯一审批记录。原任务仍待审批，读取没有决定审批或触发新任务。
+- [固定快照签名回归](packages/harness/storage/tests/acceptance/sidebar-thread-transcript.ts)验证独立会话、七类公开记录、断线续原页、反复重挂和切换。两个场景在现有签名扩展文档中挂载当前源码探针，另用解压 WXT 产物验证当前 Chromium、旧 Chromium 和 Host 不可用时的入口及降级。生产样式配合受控投影在 255、320 和 400 像素宽度核对分页锚点、自动跟随、上滚提示和键盘换窗。
+- 本地 DeepSeek 原树和映射到迁入文件的 10 个测试文件各通过 219 项，逐项一致。扩展 116 个文件共 1,151 项通过，保留上一片 1,148 项。WXT 构建通过，产物保留六个 Slot，无验收探针。仍有字体运行时解析、Storage 静态和动态导入并存及部分分块超过 500 kB 的构建提示。
+- Windows 正式 Native Host 两轮全量验收均通过 30 个场景。60 个独立启动代均排空 stderr，stdout 无额外输出，私有管道 EOF 后退出码为 0，SQLite 写入权完成交接。静态与 Cordis 编译产物通过 C6 和 CordisReady，51 条结果覆盖两种装配的业务事实、审批、工具派发、观察、端口重绑及 SQLite 释放。
+- 扩展与服务端类型检查通过。13 个文件的 704 项定向测试、服务端 Harness 目录 6 个文件的 44 项测试均通过，各组有重叠。Biome 检查本片 47 个 TypeScript 和 TSX 文件及 1 个 JSON 夹具。
+- `bun run test:harness` 最终复验通过 29 个包的类型检查、209 个文件的 4,927 项测试。逐项对照上一片，原 4,901 项全部保留，新增 26 项。
+
+应用协议、私有 IPC、事件与投影版本仍为 1，共 63 个请求、7 个通知。SQLite 迁移仍为 27。未重建 Chromium 或重签 CRX。未开放原始事件、模型内部请求、私有输出、全文检索、产物下载或通用创建、恢复及执行能力。PR-16 仍在进行。
+
+<a id="pr-16-thread-list-watch"></a>
+
+#### 2026-12-20 PR-16 第三十三片 · 原生根会话目录观察
+
+侧栏时钟入口现在可以发现其他面板创建的原生根会话。最近和归档列表分别刷新，选中的会话按原 Thread 核对。当前是否有活动任务取自 `ThreadSnapshot.activeTurnId`，没有活动任务不能用来判断成功、失败或取消。原生目录不接管旧版对话的搜索、创建、打开或删除操作。
+
+| 环节 | 实现与边界 |
+| --- | --- |
+| [目录协议](packages/harness/protocol/src/app/thread.ts) | `thread/list/watch` 只接受显式空对象，回执 `watching` 确认已挂接。`thread/list/changed` 仅发送 `changed` 或终止提示 `unavailable`，不发送 Thread、身份、事件、提交序号、游标或正文。 |
+| [调用方](packages/harness/core/src/access/caller-access.ts)与[正式 Host](apps/server/src/harness/native-product-bootstrap.ts) | 只有已兑换扩展票的连接可挂接。`native-root-metadata-watch` 不开放 SQLite 视图。挂接和提交核对都需另取 `thread/list` 元数据许可。核对前后检查 Host 代、Profile、主体、授权范围和策略版本。历史观察、正文读取和工作区、专家、产物权限保持独立。 |
+| [持久化端口](packages/harness/core-api/src/ports/persistence.ts)与[SQLite 提交](packages/harness/storage/src/sqlite/unit-of-work.ts) | `watchThreadDirectoryCommits` 按 Profile 接收批次内每个 Thread 的末尾序号。提交结果未知时也只交接内部候选。原 [ThreadRepository](packages/harness/storage/src/sqlite/repositories/thread-repository.ts) 在分页前排除跨 Profile、Browser 子委派与两类专家管理线程。 |
+| [共用观察工厂](packages/harness/boot/src/factories/thread-list-watch.ts) | 复用 `createCommitWake`，按 Thread 合并在途候选。可见根快照达到候选水位才触发重查。每轮最多保留 256 个不同 Thread。超出预算且无法确认可见变化时关闭连接，恢复后重读。授权失效时停止交付并释放监听。静态与 Cordis 共用实现。 |
+| [App Server](packages/harness/app-server/src/subscriptions/thread-list-subscription.ts) | `createRootSubscription` 预占名额，`createChangeDelivery` 等回执发送成功再交付变化，合并背压并排空释放。每连接至多观察一份目录。产品仍限两条连接，每条连接两项订阅和四个普通在途请求。 |
+| [签名连接](apps/app/lib/browseros/harness-thread-watch-connection.ts)与[目录适配](apps/app/lib/browseros/harness-thread-list-watch.ts) | 目录的订阅、分页和原选择点查共用一条连接。目录与正文互斥挂载。已认证连接中断后至多退避换票三次。重新握手先核对原身份，旧回调和原目录游标失效。授权或容量拒绝不试图换票绕过。旧 Host 没有订阅能力时仍可手动刷新。 |
+| [目录状态](packages/harness/client-ui/src/store/thread-list.ts)与[分页窗口](packages/harness/client-ui/src/store/thread-list-window.ts) | 只把提交提示记为待核对。最新已核验窗口、已显示窗口分别持有页和游标。从新首页回读已加载深度，每页 16 条，自动和手动刷新均最多回读 8 页。逐页检查原范围、唯一 ID、更新时间降序、同毫秒的 UTF-8 字节序及游标。核对期间再收到提示就废弃旧轮并合并补查。 |
+| [侧栏视图](packages/harness/client-ui/src/views/ThreadListPanel.tsx) | 原选择移到窗口外也只点查该 Thread。在顶部时整体替换。向下阅读或超过预算时保留原列表，点「查看更新」再切换，按稳定 Thread 锚点恢复，锚点离窗则沿用原滚动偏移。卸载后只保留原面板定位，重挂签名核对。观察失效或身份异常时清除目录和定位。 |
+
+[上游登记](vendor/deepseek-harness/UPSTREAM.json)中的 `client-ui-thread-list-watch` 记录 DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 的 37 个文件和 Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的 6 个文件、各自 SHA-256 与测试映射。Notifier、Input、Button、Pill、StateDot、SlotCore 及既有历史组件与样式原样复用，包含许可证的 19 个文件逐字节一致。SessionManager 提供刷新防重与待补查语义，Connection 提供连接代次及释放逻辑。上游 `mergeOrderedBaseline` 保留旧次序，本片需按 SQLite 最近活动重新排序。Codex AppServerSession ThreadList、ResumePicker 和 PageLoading 提供分页请求归属、筛选与过期响应处理的行为参考，未迁入或运行 Rust。
+
+**验收**
+
+- [SQLite 提交](packages/harness/storage/tests/integration/native-thread-list-watch-sqlite.test.ts)覆盖跨 Profile、隐藏线程、提交未确认、积压、权限换版与重复释放。[双装配签名连接](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)验证目录读取与观察分别撤权和重新授权。在原生文件句柄仍被占用时看到原活动 Turn，实际结算后再看到空槽。正文观察撤权不影响目录。
+- [双面板验收](packages/harness/storage/tests/acceptance/sidebar-thread-list-watch.ts)使用现有签名扩展文档挂载本片源码，正式编译 Host 与真实 SQLite。由夹具分三批显式创建 4 个空根会话。两个文档都观察变化并按同一 Profile 的目录范围核对，写入端每轮也与 SQLite 首页对照。首屏响应被延迟、并发提交和断线后，一侧从 18 条更新到 22 条，与 SQLite 完全同序。手动刷新后两侧分别保持两页和一页及各自选择。最终 27 条线程和 27 条创建事件，Turn、工具与模型调用均为零。
+- [生产扩展入口](apps/app/tests/acceptance/verify-harness-sidebar.ts)分别验证当前 Chromium、旧 Chromium 和 Host 不可用时的来源隔离、降级、草稿及焦点。WXT 产物含六个 Slot、目录和正文订阅，不含测试探针。生产样式与受控投影在 255、320 和 400 像素宽度下，提示期间阅读行位置不变，安装新页后偏移均为 0.5 像素。构建仍提示字体在运行时解析、Storage 静态与动态导入并存、部分分块超过 500 kB。
+- 本地 DeepSeek 原树和映射到迁入文件的 11 个测试文件各通过 279 项，逐项一致。15 个文件 866 项定向测试、扩展目录适配 18 项、服务端 Harness 6 个文件 45 项通过，各组有重叠。[公共工厂](packages/harness/storage/tests/lifecycle.test.ts)逐项核对暴露的接口、提交前零交付、提前释放及关闭排空。
+- [历史观察复验](packages/harness/storage/tests/acceptance/sidebar-thread-history.ts)确认两个签名侧栏都看到网页摘要的原活动任务。切换至正文后，一侧在快照核对中断线。两侧最终读到同一份待审批记录，未替用户作出决定。
+- `bun run test:harness` 通过 29 个包的类型检查和 210 个文件的 4,954 项测试。扩展全量 116 个文件的 1,154 项测试通过。与上一片逐项对照，保留全部 4,927 项 Harness 和 1,151 项扩展测试，分别新增 27 和 3 项。扩展和服务端类型检查通过。Biome 检查本片 45 个 TypeScript 或 TSX 文件、1 个 CSS 文件及 1 个 JSON 夹具。
+- Windows 静态和 Cordis 两个编译产物均通过 C6，CordisReady 核对两种装配的审批、派发、持久事实、投影和观察回执一致。51 条运行结果与上一片逐项对照，仅模块计数变化。两个进程均以 0 退出，端口可重新绑定，SQLite 写入权已释放。
+- Windows 正式 Native Host 全量验收保留此前 30 个 Chromium 场景，新增 `--thread-list-watch`，共 31 个场景通过。31 个独立启动代均排空 stderr，stdout 无额外输出，私有管道 EOF 后退出码为 0，SQLite 写入权完成交接。验收结束时本项目无残留 Host 进程。
+
+应用协议、私有 IPC、事件和投影版本仍为 1，共 64 个请求、8 个通知。SQLite 迁移仍为 27。未开放原始事件、全文检索、模型内部请求、私有工具输出、通用创建、恢复或执行。目录观察没有审批、取消或终态决定权。未重建 Chromium 或重签 CRX。PR-16 仍在进行。
+
+<a id="pr-16-thread-turn"></a>
+
+#### 2026-12-20 PR-16 第三十四片 · 原生根会话执行状态
+
+侧栏时钟的「原生会话」现在能核对已选根会话的原执行。目录展示最近观察到的轮次，历史视图在同轮最后一个已加载的公开 Item 下提供展开入口。点「刷新执行状态」只核对原 Turn。打开、切换、重挂或离开面板都不会创建、恢复、取消或重放任务。
+
+| 环节 | 实现与边界 |
+| --- | --- |
+| [协议](packages/harness/protocol/src/app/turn.ts) | `thread/turn/read` 只接受 `threadId`、`turnId` 和原引用 `throughSeq`。`ThreadTurnView` 返回原 ID、`acceptedSeq`、`status`、`createdAt`、`startedAt`、`completedAt` 和本次读取的持久水位。`matchesThreadTurn` 检查原身份及 `acceptedSeq ≤ 引用水位 ≤ 当前水位`。复用九态和时间校验，保持原完整 Turn 的序列化顺序。 |
+| [签名入口](apps/server/src/harness/native-host.ts)和[授权](apps/server/src/harness/native-product-bootstrap.ts) | 只向已兑换扩展票的连接注入[独立分发](packages/harness/app-server/src/rpc/dispatch-request.ts)。`native-root-turn:` 后按 JSON 绑定完整目标。未装配时拒绝。工作区 `turn/read` 的专用路由和权限不变，目录、历史正文与执行状态分别核权。 |
+| [共用读取工厂](packages/harness/boot/src/factories/thread-turn-read.ts) | 静态和 Cordis 使用同一工厂。`bindAuthorizedThreadRead` 在读取前和交付前复核当前 Host 代、主体、Profile、授权范围与策略版本。[Core 的 readBoundTurn](packages/harness/core/src/runtime/turn-controller.ts)在同一读事务核对投影版本、原 `TurnSnapshot` 与 `ThreadSnapshot`。非终态仍须占用原槽，终态必须已离槽。 |
+| [Thread 仓储](packages/harness/storage/src/sqlite/repositories/thread-repository.ts)与 [Turn 仓储](packages/harness/storage/src/sqlite/repositories/turn-repository.ts) | `root-turn` 只读范围禁止写入、枚举、其他执行、历史与原始事件。SQL 排除 Browser 委派和两类专家任务管理线程，核对原接纳的请求键、回执、上下文、根归属、主体与序号。缺失或冲突时不交付状态。 |
+| [签名适配](apps/app/lib/browseros/harness-thread-turn.ts)和[状态源](packages/harness/client-ui/src/store/thread-turn.ts) | 目录和正文互斥借用当前面板已认证连接。提交提示触发原 Thread 核对，随后只读已定位的轮次。面板内单次在途，按原 ID 合并补查。最近两次活动槽和一个显式展开项按 ID 去重。快速连续换轮时，在当前会话中继续核对移出摘要的未结算轮次。页级定位最多额外保存 8 个待核对 ID 与引用水位。断线清空状态，重挂换票重查，身份变更清除原定位。 |
+| [目录](packages/harness/client-ui/src/views/ThreadListPanel.tsx)、[历史](packages/harness/client-ui/src/views/ThreadHistoryPanel.tsx)与[执行详情](packages/harness/client-ui/src/views/ThreadTurnPanel.tsx) | 固定历史快照的页、游标和滚动位置不随状态读取推进。跨页同轮只挂载一个状态入口。拒绝把尚未在该页接纳的执行关联到早期记录。旧轮离槽时先核对，迟到响应不能覆盖新轮次。状态拒绝或组件异常单独降级。没有活动槽或公开引用时不猜测最近执行。 |
+
+**状态解释**
+
+- `created`、`running`、`waiting_approval`、`waiting_remote`、`cancelling` 均为非终态。审批 Item 与持久执行状态分别展示，不能根据待审批卡片改写 Host 状态。已接纳取消后只接受继续取消、已取消或异常中断。
+- `completed`、`failed`、`cancelled`、`interrupted` 分别表示本地执行完成、失败、已取消、异常中断。执行完成不能证明网页摘要、工作区访问或远端专家任务成功。只有开始与结束时间均已持久化时才展示时长。
+- 「旧版对话」仍由原服务管理。新入口不提供原始事件、模型内部请求、错误正文、私有工具输出、全文检索或产物下载。工作区撤权、专家版本、审批、取消和连接容量沿用各自的原边界。
+
+**复用与验证**
+
+[来源表](vendor/deepseek-harness/UPSTREAM.json)增加 `client-ui-message-chrome` 和 `client-ui-thread-turn`。DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 的 [message-chrome.ts](vendor/deepseek-harness/packages/client/ui-conversation/src/client/chat/message-chrome.ts) 原样迁入，使用 `formatRunDuration`。保留原许可和已迁入的 Notifier、DisclosureRow、StateDot、Button、Pill、SlotCore 与样式。提取 SessionManager、Session、TurnTailNodeView 的活动定位、补查和尾部归属。Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的 AppServerSession History、ThreadEvents 和 HistoryPagination 仅作行为对照，未移植或运行 Rust。已记录 45 个 DeepSeek 和 5 个 Codex 文件的 SHA-256。20 个复用文件逐字节一致，原树和映射后的 13 组测试各通过 309 项，逐项对应。
+
+- [真实 SQLite](packages/harness/storage/tests/integration/native-thread-turn-read-sqlite.test.ts)覆盖九态、连续接纳、跨 Profile、错主体、损坏或缺失的接纳、内部线程与事务中撤权。[静态与 Cordis](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts)覆盖工作区专用路由、普通连接拒绝、固定快照和只读范围隔离。
+- [状态测试](packages/harness/client-ui/tests/thread-turn.test.tsx)和[历史测试](packages/harness/client-ui/tests/thread-history.test.tsx)覆盖 A → B → C 在途换轮、幂等核对、缺失时间、固定旧页、撤权、断线及重挂。14 个文件 955 项定向测试通过，服务端 Harness 6 个文件 46 项通过，组间有重叠。扩展和服务端类型检查通过。扩展全量 116 个文件 1,157 项通过，保留上一片全部 1,154 项。
+- `bun run test:harness` 通过 29 个包的类型检查和 212 个文件的 4,987 项测试。与上一片逐项对照，保留全部 4,954 项，新增 33 项。
+- [执行状态源](packages/harness/client-ui/src/store/thread-turn.ts)另用临时受控读取器延迟首个响应。64 轮连续切换、320 次快照提示期间同一时间只有一项在途，逐轮核对最终状态。128 次断连重挂后没有已释放监听收到通知。Biome 对本片纳入检查的 57 个文件未报告问题。
+- [`--thread-turn`](packages/harness/storage/tests/acceptance/sidebar-thread-turn.ts)在两个独立窗口的既有签名扩展文档加载生产组件探针。一侧停留目录，一侧打开固定历史。受控网页摘要审批待决时，两侧自动读到同一 SQLite 水位，原根执行仍为 `running`。保留一侧观察，另一侧释放名额给单独的测试控制页显式取消。验证旧响应迟到、断线换票和反复重挂后读取同一 `cancelled` 终态，SQLite 中仍只有原 Turn。
+- `bun run test:harness:composition:windows` 在 Windows 上编译并运行静态和 Cordis 两个 Host。两者均通过 C6，CordisReady 核对审批、派发、持久事实、投影和观察回执一致。与上一片的 51 条运行结果逐项核对，仅模块计数变化。退出码均为 0，端口可重新绑定，SQLite 写入权已释放。
+- 正式 Native Host 完整验收运行两轮。每轮保留此前 31 个 Chromium 场景，新增根执行状态，共 32 个场景通过。两轮共 64 个独立 Host 代，均排空 stderr、stdout 无额外输出、私有管道 EOF 后退出码为 0，SQLite 写入权完成交接。验收后无残留测试 Host。
+- WXT 构建通过。另行加载解压产物验证[当前浏览器、旧版无 API、Host 不可用](apps/app/tests/acceptance/verify-harness-sidebar.ts)。用生产组件和 WXT 样式配受控数据核对 255、320、400 像素宽度、长 ID、键盘、时长、滚动锚点与返回焦点。构建保留 Zod 注解、Storage 同时静态与动态导入及部分分块超过 500 kB 的提示。
+
+应用协议、私有 IPC、事件和投影版本仍为 1，共 65 个请求、8 个通知。SQLite 迁移仍为 27。未重建 Chromium 或重签 CRX。PR-16 仍在进行。
+
+<a id="pr-16-thread-interrupt"></a>
+
+#### 2026-12-20 PR-16 第三十五片 · 原生会话中的网页摘要停止
+
+在侧栏时钟入口选择「原生会话」，展开目录中的「最近执行」或历史中对应的「本轮执行」。核对执行 ID 后，用户可以点「取消本次摘要」。若收到「取消结果未确认」，只点「核对原任务状态」即可查询原执行。仍在运行并且原尝试未被替换时，允许再次显式取消。取消已经进入收尾时继续跟踪实际终态。打开、切换、收起、断线、重挂都不会发起取消。
+
+| 环节 | 实现与边界 |
+| --- | --- |
+| [共用提交](apps/app/lib/browseros/harness-browser-interrupt.ts)和[待核对登记](apps/app/lib/browseros/harness-browser-pending-interrupt.ts) | 进度和原生会话复用按原任务即时试取的 Web Lock、会话锁、尝试 ID、点击水位及响应校验。键由 Host 代、Profile、主体、Thread、Turn 和 `acceptedSeq` 组成。兼容进度原有完整接纳回执。历史只写入已核验的三项定位，不合成 `created` 回执，不覆盖最近摘要。 |
+| [签名适配器](apps/app/lib/browseros/harness-thread-interrupt.ts)和[原连接控制](apps/app/lib/browseros/harness-browser-turn.ts) | [目录](apps/app/lib/browseros/harness-thread-list-watch.ts)和[历史](apps/app/lib/browseros/harness-thread-history.ts)各自交出本代受限操作。展开时按原根执行与接纳序号复用 `browser/turn/delegation/read` 核对 Browser 归属，委派内容不进入历史。该专用核对失败时只读。无需最近摘要回执，不按 Agent 名称授权，不请求原审批正文。 |
+| [执行状态源](packages/harness/client-ui/src/store/thread-turn.ts)和[展开行控制](packages/harness/client-ui/src/store/thread-turn-interrupt.ts) | 点击后的预检和手动核对复用原 `thread/turn/read` 串行队列。原定位失效、活动槽更换或读授权被撤回时撤销旧动作。发送前再次检查存储锁等待期间的身份变化。发出后由 Host 结算。取消响应给出核对下限，旧运行中、同水位矛盾状态和取消路径冲突不能恢复旧操作。 |
+| [Shell 展开行](packages/harness/client-ui/src/views/ThreadTurnPanel.tsx)和[停止面板](packages/harness/client-ui/src/views/TurnInterruptPanel.tsx) | 复用 `createTurnInterrupt`。同一执行只挂载一次，按钮引用展开行的完整 ID。原公开 Item、专家 Renderer 和其他 Slot 无写权限。保持历史分页和阅读位置。旧版对话、工作区停止、专家停止、远端取消及待核对审批仍分别处理。 |
+| [原任务归属](packages/harness/boot/src/factories/browser-turn-approval.ts)和[Host 取消入口](packages/harness/boot/src/factories/browser-turn-interrupt.ts) | 沿用签名 `browser/turn/interrupt`。Host 复核原接纳、主体和活动槽，Core 单独授权并执行。原网页授予过期后仍能停止已接纳的任务。没有通用取消路由、额外连接或新订阅。`cancelling` 只说明进入收尾，实际结果来自核验过的原执行，不能据此改写审批或直接取消子委派。 |
+
+**上游复用**
+
+[来源登记](vendor/deepseek-harness/UPSTREAM.json)增加 `client-ui-thread-interrupt`。DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 的 20 个已迁入文件含许可逐字节一致。沿用原样的 Button、Pill、DisclosureRow、StateDot、Notifier、SlotCore 和样式。InputBar 的独立停止和焦点、Session 的取消与重建、SessionManager 的过期交互释放及 Connection 的代次隔离按本项目原执行与一次性签名票适配。原树与迁入模块映射各执行 14 个套件，374 个用例名称和结果一致。Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的 AgentsOverview、ThreadEvents、ThreadRouting 及测试只作行为对照。保留同一原执行防重与按 ID 清理，排除冲突时改投新活动 Turn 的重试逻辑。
+
+**验收**
+
+- [签名适配测试](apps/app/lib/browseros/harness-browser-interrupt.test.ts)覆盖任务进度与历史共用锁、最近回执更换、原登记双向兼容、旧按钮、错接纳、主体切换、锁等待期间换轮、审批提示撤下和未确认恢复。[执行状态](packages/harness/client-ui/tests/thread-turn.test.tsx)和[固定历史](packages/harness/client-ui/tests/thread-history.test.tsx)核对回复早晚次序、矛盾状态、固定分页、焦点关联、撤权和反复重挂。
+- [真实 SQLite 双装配](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts)中，静态和 Cordis 各验证待审批目录停止与原网页撤权后的正文停止。[观察与回读](packages/harness/storage/tests/fixtures/browser-turn-interrupt.ts)确认另一条连接保持委派订阅，原连接收到提交提示，重连后核对同一终态，原水位正文逐项相等。
+- [Windows 签名双面板](packages/harness/storage/tests/acceptance/sidebar-thread-turn.ts)保留 `--thread-turn` 只读观察基线，新增 `--thread-interrupt`。在两个独立窗口的既有签名扩展文档中挂载生产历史组件探针，分别停留目录与正文。暂缓左页预检并同时点击，两个连接无需重新握手，只有一次取消提交。恢复场景先截住请求，再显式核对、再次点击、截留真实回执并断线。补查和重挂零重发。SQLite 只出现一次取消收尾和一次实际退出，原审批没有被答复或消费，没有派发或子委派。
+- 临时受控压力检查覆盖 64 轮切换、320 次提交提示、128 次重挂及另 128 次带在途核对的收起、断连或重置。过期动作零写入，没有遗留控制实例。WXT 生产样式与受控数据在 255、320、400 像素宽核对键盘停止、长 ID、无横向溢出和分页锚点。解压产物分别验证正常签名 API、Host 不可用和旧版无 API 的入口与降级。
+- Windows Native Host 发行验收保留原有 32 个场景，加入两个停止场景后，34 个独立 Host 代均通过。标准输出干净，标准错误排空，EOF 后以 0 退出，SQLite 所有权交还。另连续复测三轮并发停止与丢失回执，6 个独立 Host 均通过。C6 静态和 Cordis 编译产物均通过，端口可重新绑定，SQLite 可重新接管。
+- Client UI、Storage、扩展与服务端类型检查通过。定向 12 个文件 205 项通过。Harness 全量 29 个包类型检查、212 个文件 4,991 项测试通过。扩展全量 116 个文件 1,170 项通过。与第三十四片逐项比对，Harness 新增 4 项，扩展新增 13 项，原用例均保留。Biome 检查本片 28 个源码与测试文件，`git diff --check` 通过。
+- WXT 生产构建通过，产物 10.14 MB。四个 Geist 字体在运行时解析的提示、`@wxt-dev/storage` 静态和动态混用提示及大于 500 kB 的分块提示与上片一致，字体文件随包交付。
+
+应用协议、私有 IPC、事件和投影版本仍为 1，共 65 个请求、8 个通知。SQLite 迁移仍为 27。未重建 Chromium 或重签 CRX。PR-16 仍在进行。
+
+<a id="pr-16-thread-approval"></a>
+
+#### 2026-12-20 PR-16 第三十六片 · 原生会话中的网页摘要审批
+
+**使用路径**
+
+在「历史对话记录 → 原生会话」中选择会话，展开目录里的「最近执行」，或在「查看历史对话」中展开对应的「本轮执行」。只有已查证的原网页摘要根执行出现待审批时，Shell 才展示原因、操作、资源范围和有效期。核对执行 ID 后可点「批准一次」或「拒绝」。历史里的审批 Item 保留原快照，消息、业务 Slot、专家 Renderer 和旧版历史都没有答复接口。
+
+**签名与生命周期**
+
+- [共用审批路径](apps/app/lib/browseros/harness-browser-approval.ts)和 [Browser 原任务客户端](apps/app/lib/browseros/harness-browser-turn.ts)供进度、设置与原生历史使用。目录和正文只借本面板已认证的本代连接，保持现有连接和订阅容量。目录不读历史正文，历史授权保持独立。
+- [展开行控制](packages/harness/client-ui/src/store/thread-turn-interrupt.ts)复用[原执行状态源](packages/harness/client-ui/src/store/thread-turn.ts)和[停止入口](apps/app/lib/browseros/harness-thread-interrupt.ts)。`thread/turn/read` 先核对原执行。专用 `browser/turn/delegation/read` 再证明原 Browser 接纳。只有运行中的根执行和待审批委派才进入[审批详情查询](apps/app/lib/browseros/harness-thread-approval.ts)。`browser/turn/approval/read` 核对原接纳、起始时间和水位。点击后再次核对相同的待审批内容和有效期。只有显式操作能调用原 `approval/respond`。审批读权限或原文档授权失效时，合法的停止入口仍可用。
+- [会话登记](apps/app/lib/browseros/harness-browser-approval-attempt.ts)绑定 Host 代、Profile、主体、Thread、Turn、`acceptedSeq`、`approvalId`、`invocationId` 和 `attemptId`。跨页面锁只保护读取、比较与写回。记录不含页面内容、审批理由、决定或可重发载荷。停止、收起或换轮撤下旧操作并中止未送出的等待。已经送达 Host 的答复由 Host 负责结算。
+- [审批状态源](packages/harness/client-ui/src/store/browser-turn-approval.ts)只为原尝试提供「核对审批回执」。`browser/turn/approval/receipt/read` 只发送原 Thread、Turn、审批和调用四个标识。空回执保留待核对状态，连接重建或重挂不重发。新尝试替换原记录时，旧等待不能清除新入口。原文档撤权或根执行结束后仍可按原权限核对持久决定。
+- `decidedSeq` 证明审批决定已保存。审批消费、工具派发、Browser 子执行和根执行实际终态分别核对。收到决定后补查 `thread/turn/read`，不据此切换历史窗口、拼接不同水位或移动阅读位置。保留工作区撤权、专家版本、原文档授权及 Host 执行边界。
+
+**来源与差异**
+
+[UPSTREAM.json](vendor/deepseek-harness/UPSTREAM.json) 的 `client-ui-thread-approval` 登记来源提交、文件 SHA-256、目标文件、差异和验证映射。DeepSeek Harness `47f943859bef60e4160492346772ded9b24f765a` 的 20 个已迁入文件含许可逐字节相等。复用 Button、Pill、DisclosureRow、StateDot、Notifier、SlotCore 和配套样式。[Shell 审批面板](packages/harness/client-ui/src/views/BrowserTurnApprovalPanel.tsx)沿用 [ApprovalFlow](packages/harness/client-ui/src/views/ApprovalFlow.tsx) 的请求级挂载、可滚动详情与单次操作，按钮关联同一行的执行 ID。按 Session、SessionManager 与 ConnectionController 的断开和重建逻辑隔离过期操作。上游 PendingWait 依赖多路流 `rpcId`，本项目必须按持久四字段核对，不能在传输失败时重新开放答复。原树和迁入映射各执行 14 个套件，374 项名称和结果一致。
+
+Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的 AppServerRequests、ThreadRouting、PendingInteractiveReplay、ThreadEvents 及测试只作行为对照。按原会话和请求定位，已决定或失效时撤下交互，连接恢复时重新验证。未移植 Rust 或重放原始请求。
+
+**验收**
+
+- [原执行审批测试](apps/app/lib/browseros/harness-thread-approval.test.ts)覆盖相反决定、设置页与历史共用登记、原审批与执行错配、预检时停止、已发出答复晚于实际取消、换轮、撤权、替换登记、回执丢失和重新挂载。[历史视图测试](packages/harness/client-ui/tests/thread-history.test.tsx)核对执行 ID、两种答复、原游标、滚动锚点和清理。
+- [真实 SQLite 双装配](packages/harness/storage/tests/integration/native-browser-turn-control-sqlite.test.ts)共 18 项。静态与 Cordis 各增加目录批准、历史拒绝。另一连接继续观察 Browser 委派。[原观察连接](packages/harness/storage/tests/fixtures/browser-turn-observation.ts)上查证待审批、持久决定、冲突、变更提示和真实终态。决定前后按原 `throughSeq` 读取的历史页逐项相等。
+- [Windows 签名双面板](packages/harness/storage/tests/acceptance/sidebar-thread-approval.ts)通过 `--thread-approval` 验证两个独立窗口中的签名扩展文档。生产组件探针分别挂载目录和历史。两个面板常驻时，批准与拒绝各先登记一次，每轮只有一次答复，无额外握手。截留真实回执后导航撤权、断线重挂可核对原决定。请求未送达时只查原请求，保留空回执。停止抢先或网页撤权后没有答复。直接核对 SQLite，批准只派发一次，拒绝不派发，停止分支没有审批消费或子执行。
+- 临时受控压力检查覆盖 64 轮执行切换、320 次提交提示、128 次重挂、128 次在途停止预检释放和 128 次审批详情、预检、答复、核对期间的释放。旧操作零重发，监听全部释放。生产样式配受控长文本在 255、320、400 像素宽核对键盘批准、拒绝、回执和历史锚点，没有横向溢出。解压 WXT 产物分别通过当前 API、Host 不可用和旧版无 API 的[侧栏入口验收](apps/app/tests/acceptance/verify-harness-sidebar.ts)。
+- 上方的审批控件被另一页登记和清除时，原来 320 像素宽的视图中可见正文上移 156.5 像素。[历史样式](apps/app/entrypoints/sidepanel/sidepanel.css)在展开执行且未翻页时让 Chromium 锚定可见正文，排除会变化的控制行。翻页和底部跟随仍沿用 ChatView 的显式锚点。三种宽度下正文位置变化不超过 0.5 像素，分页后保持锚点，跟随底部时剩余距离为零。
+- Client UI、Storage、扩展和服务端类型检查通过。定向 19 个文件 319 项通过。Harness 全量 29 个包类型检查、212 个文件 4,998 项测试通过，原 4,991 项均保留。C6 静态与 Cordis 编译产物均通过，两种装配的审批、派发和持久事实一致，端口可重新绑定，SQLite 可重新接管。
+- 首轮 Harness 回归中，静态装配的 LPAC IPv4 回环 TCP 探针返回一次管道失败。未改动该后端或断言。单独连续五轮，两种装配共 10 次均取得网络拒绝证据，随后独立的全量回归通过。未确定首次管道失败原因。
+- 首轮 Windows 发行验收中，无痕窗口退出码为空。[启动探针](packages/harness/storage/tests/acceptance/verify-chromium-native-ipc.ts)改为确认本次启动的空白页可以枚举，再执行检查或关闭。保留零退出、无痕和访客不启动 Host 的断言。已由签名扩展导航撤权的场景核对原生撤权日志，避免重复导航。启动专项和完整发行验收已通过。
+- 扩展全量 117 个文件 1,198 项测试通过。原 1,170 项逐项保留，新增 28 项，包含跨页结清后的迟到空回执或失败、停止尚未登记时手动刷新重新查证等边界。Biome 检查本片 26 个源码、样式与测试文件，`git diff --check` 通过。
+- WXT 生产构建通过，产物 10.14 MB。沿用四个 Geist 字体运行时解析、`@wxt-dev/storage` 动静态导入混用和大于 500 kB 的分块提示。四个字体已随包交付。
+- Windows 发行全量保留原 34 个场景，加入 6 个原执行审批场景。最终全量的 40 个场景和随后两轮审批专项的 12 个场景分别对应 52 个独立 Host 代，全部通过。标准输出干净，标准错误排空，EOF 后以 0 退出，SQLite 所有权交还。签名验收使用既有签名扩展文档挂载生产组件，解压 WXT 产物另验入口、样式和权限降级。
+
+应用协议、私有 IPC、事件和投影版本仍为 1，共 65 个请求、8 个通知。SQLite 迁移仍为 27。未重建 Chromium 或重签 CRX。PR-16 仍在进行。
+
+<a id="pr-16-thread-delegation"></a>
+
+#### 2026-12-20 PR-16 第三十七片 · 原生会话的 Browser 委派详情
+
+- 目录和固定历史共用[执行行](packages/harness/client-ui/src/views/ThreadTurnPanel.tsx)和[专用原接纳核验](apps/app/lib/browseros/harness-thread-delegation.ts)。按原 Thread、Turn、`acceptedSeq` 和原面板连接读取。审批、停止、详情共用核验基线，交付时再检查父水位，子执行可以独立推进。终态仍可查证。
+- 复用任务进度区的委派面板，区分原审批、委派派发、Browser 子执行、AX 调用和父流结算。只记当前页的展开意图，恢复时先重新核权。StrictMode 首次恢复曾重复发起只读查询，改为等订阅稳定后再恢复，保留单次读取断言。
+- 扩展、Client UI、Storage 类型检查通过。10 个文件 183 项定向测试通过，包含真实 SQLite 静态和 Cordis 装配。15 个文件 Biome 通过。编译正式 Host，签名双面板 `--thread-approval` 六个场景通过，其中四个场景增加委派明细、手动刷新与重挂检查。协议保持 65 请求、8 通知，SQLite 迁移 27。
+- [上游映射](vendor/deepseek-harness/UPSTREAM.json)沿用第十四片组件和第三十六片原根连接。DeepSeek 原仓与仓内迁入映射各 20 套、461 项结果相同。Codex 仅作归属、恢复和回归行为对照。
+
+<a id="pr-16-thread-delegation-watch"></a>
+
+#### 2026-12-20 PR-16 第三十八片 · 原生会话委派持续观察与精确释放
+
+- 从 [网页摘要观察](apps/app/lib/browseros/harness-browser-turn-watch.ts) 提取父子水位与脏提示合并读取。[连接内的详情观察](apps/app/lib/browseros/harness-thread-detail-watch.ts) 与 [委派绑定](apps/app/lib/browseros/harness-thread-delegation-watch.ts) 使用现有目录或历史连接，不新增连接、业务 Slot 或轮询。先启用，后补读。只认本代标识，结束后再核对实际投影。
+- [可释放观察](packages/harness/protocol/src/app/browser-turn.ts) 增加可选 `releasable: true`。Host 启用后分配 UUID v4 `watchId`，提示携带该实例号。新增 `browser/turn/delegation/unwatch`，按连接、三字段原接纳和实例匹配。[App Server](packages/harness/app-server/src/subscriptions/root-subscription.ts) 排空通知和监听后归还名额，旧目标、重复退订、晚到提示不影响后继。旧调用无新字段。旧 Host 不支持新参数时手动刷新；授权或容量失败不降级绕过。
+- 16 个文件 687 项定向测试通过，包括真实 SQLite 静态和 Cordis 装配、退订延迟、断线和在途切换。回归曾发现错误提示的额外字段在校验前被丢弃，已恢复严格校验，并拒绝下层伪造实例标识。Protocol、App Server、Core、Client、扩展、Storage、服务端类型检查通过，36 个文件 Biome 通过。Windows 编译 Host 和 `--thread-approval` 六个真实签名场景通过，覆盖两页稳定在线、多次收起重开、暂扣退订回执、断线恢复和自动核对终态。应用协议 66 个请求和 8 个通知，四类版本均为 1，SQLite 迁移仍为 27。
+
+<a id="pr-16-thread-summary"></a>
+
+#### 2026-12-20 PR-16 第三十九片 · 原执行定位与网页摘要核对
+
+- 从 [原摘要查询](apps/app/lib/browseros/harness-browser-turn.ts) 拆出同连接能力，在 [展开行](apps/app/lib/browseros/harness-thread-summary.ts) 复核原接纳、实际完成状态、Item 标识、字节和水位。[窗口匹配](packages/harness/client-ui/src/store/thread-turn-summary.ts) 核对原 Thread、Turn、已完成助手消息、完成序号及原文。已载入时只提供焦点和滚动定位，其他页显示独立摘要，绝不跨页拼接。重挂只存展开意图，拒绝、无结果和失败均可区分。
+- 目录初次进入已离槽根会话没有执行定位，直接依赖历史会混用授权。[定位协议](packages/harness/protocol/src/app/turn.ts) 增加显式 `thread/turn/locate`。经 [独立授权](packages/harness/core/src/access/caller-access.ts)、[原根校验](packages/harness/boot/src/factories/thread-turn-read.ts) 和 [精确 SQL](packages/harness/storage/src/sqlite/repositories/turn-repository.ts)，一次只返回本主体在水位内的一条原接纳引用。查更早一轮以原接纳序号减一为界。目录和正文仍逐次调用 `thread/turn/read`，旧 Host 可从历史选择。
+- 14 个文件 823 项定向测试、受影响包类型检查和 62 个文件 Biome 通过。初测发现恢复展开时未即时保存意图，已修复并补实测断言。一次并行运行在第四个场景的测试握手失败，单独重跑 Windows Host 构建和六个签名双面板场景全部通过，覆盖无本页记录定位、空结果、正文去重、重挂和零重复派发。67 个请求、8 个通知，四类版本仍为 1，SQLite 迁移仍为 27。
+
+<a id="pr-16-thread-workspace"></a>
+
+#### 2026-12-21 PR-16 第四十片 · 原生会话工作区结果与停止
+
+- 从 [受控预览](apps/app/lib/browseros/harness-workspace-preview.ts) 提取共用的 UTF-8 校验，在 [原任务绑定](apps/app/lib/browseros/harness-thread-workspace.ts) 复核原 Thread、Turn、接纳水位、主体和 Host 代。工作区结果只取原工具结算。由 Host 验原授予，面板先装观察，再在读取前后核对授予。失联、收起、切换或撤权均释放预览。未得到可释放观察标识的旧 Host 不交付历史预览。
+- [原任务登记](apps/app/lib/browseros/harness-workspace-task.ts) 和 [Shell 控制](apps/app/lib/browseros/harness-thread-controls.ts) 复用当前连接及跨页尝试锁。授予观察新增按连接和实例释放的 `workspace/read/grant/unwatch`。取消只发原 `turn/interrupt`，接纳、结算和实际终态分别确认。丢失回执后保留原尝试，重挂不重发。
+- [真实 SQLite](packages/harness/storage/tests/integration/native-workspace-tool-task-sqlite.test.ts) 和 [Windows 双签名页](packages/harness/storage/tests/acceptance/sidebar-thread-workspace.ts) 验证历史与授予观察共存、精确释放、改变磁盘后仍显示原文、空文件、授权替换、并发停止及请求与回执分别丢失。测试发现授予提示误把实例标识传给发送层核权回调并导致断线，已修复并验证撤权时原连接持续在线。12 个文件 688 项定向测试、七个受影响项目类型检查、80 个文件 Biome、Windows 产品 Host 构建和全部六个双面板场景通过。68 个请求、8 个通知，四类版本仍为 1，SQLite 迁移仍为 27。
+
+<a id="pr-16-thread-expert"></a>
+
+#### 2026-12-21 PR-16 第四十一片 · 原生会话的专家回执与可信结果
+
+- 从 [专家首次回执](apps/app/lib/browseros/harness-expert-turn.ts) 抽取本地快照读取。新增 [Host 原专家观察](packages/harness/boot/src/factories/expert-turn-watch.ts)。`expert/turn/watch` 只接收原 Thread、Turn 和 acceptedSeq。Host 从 SQLite 规范接纳还原请求指纹与原版本，复用完整原任务归属核对，按权限观察管理线程及目录换版。`expert/turn/changed` 仅通知本实例重查或撤权，`expert/turn/unwatch` 精确释放。旧端缺方法时不猜测身份。
+- [历史适配](apps/app/lib/browseros/harness-thread-expert.ts) 只借当前连接第二个名额。首次 Message 或 Task、最后成功查询、取消接纳、审批、调用结算和实际远端状态分别核对。[只读结果](packages/harness/client-ui/src/store/thread-expert-task.ts) 不携带端点、凭据、原请求或工具调用接口。复用第二十九片可信结果视图及局部安全文本降级。在历史打开时暂停背景订阅，关闭后恢复原 Shell。
+- [SQLite 静态及 Cordis](packages/harness/storage/tests/integration/native-thread-expert-sqlite.test.ts) 验证非最近原任务、错目标、首次绑定管理线程、拒绝跨页退订和撤权。[Windows 双签名面板](packages/harness/storage/tests/acceptance/sidebar-thread-expert.ts) 使用两名受控专家，不保存最近记录。两次 SendMessage、一次 GetTask、一次 CancelTask 全由独立夹具显式发起。实际页面完成报告和问答视图、三份回执切换、自动提示、断线补读、撤权丢弃在途结果和反复重挂。查看前后执行、工具、事件与模型计数不变。22 个测试文件 791 项、10 个项目类型检查、113 个文件 Biome 和编译 Host 签名场景通过。协议 70 个请求、9 个通知，四类版本仍为 1，SQLite 迁移仍为 27。
+
+<a id="pr-16-stage-a"></a>
+
+#### 2026-12-21 PR-16 阶段 A 联合验收 · 原生会话中的完整任务详情与结果
+
+- [第三十七片](#pr-16-thread-delegation)与[第三十八片](#pr-16-thread-delegation-watch)核验并持续观察 Browser 父子执行，按原实例归还观察。[第三十九片](#pr-16-thread-summary)定位已离槽执行、匹配已加载助手消息或独立读取原摘要。[第四十片](#pr-16-thread-workspace)按原授予查看工作区有界结果，显式停止并核对原尝试。[第四十一片](#pr-16-thread-expert)从原接纳查证专家版本、首次执行、最近观察及取消回执，沿用两个可信 Renderer 与安全文本降级。
+- 联合验收补充[快照内直接定位](packages/harness/storage/tests/acceptance/sidebar-thread-transcript.ts)，在没有本页定位记录时仍能从已安装的历史水位向前找。原按钮清单未覆盖新入口，现对完整清单和水位 13、2、1 的精确请求逐项断言。修正丢失停止回执的验收时序，同时等待原执行行和待核对入口。新增委派组件异常后实际审批及停止、较早回执状态标注和窄侧栏检查。
+- Windows x64、Bun 1.4.2。四项指定类型检查通过。Harness 29 个包、217 个文件、5,048 项，扩展 122 个文件、1,225 项，服务端 Harness 6 个文件、46 项。Biome 118 个文件、WXT、Git 空白检查和上游 SHA-256 比对通过。DeepSeek 原树及已迁入映射各 461 项，Codex 仅作 Rust 源码及测试行为对照。
+- 正式 Native Host 构建、静态与 Cordis C6 及 CordisReady 通过。默认组 40 场和追加 15 场签名验收覆盖 55 个不同 Host 代，均成功退出并交还 SQLite。签名文档探针使用真实连接，解压 WXT 分别验证当前浏览器、原生不可用及旧版缺少 API。未重编 Chromium 或重签 CRX。工作区专项使用编译夹具与真实 NTFS，专家使用受控 HTTPS。详见[完整业务矩阵](GensideAI_Native_Harness_PR16_Stage_A_Acceptance.md#stage-a-matrix)和[本轮文件清单](GensideAI_Native_Harness_PR16_Stage_A_Acceptance.md#stage-a-files)。
+- 应用协议 70 个请求、9 个通知。应用、私有 IPC、事件和投影版本均为 1，SQLite 迁移 27。保留 2 条连接、每连接 2 个订阅和六个 Sidebar Slots。阶段 A 在此结束。普通原生文本提交见后续[阶段 B](#pr-16-chat-submit)，其他服务视图另行验收。
+
+<a id="pr-16-chat-submit"></a>
+#### 2026-12-21 PR-16 第四十二片 · 阶段 B 普通原生文本提交
+
+- [Chat](apps/app/screens/sidepanel/index/Chat.tsx) 的「原生对话」打开现有目录。新建只建立空根会话，选择只读取历史。[输入面板](packages/harness/client-ui/src/views/ChatSubmitPanel.tsx) 按明确的发送手势提交一段原文，保留输入法、换行、重复按键及双面板保护。切回旧版恢复原草稿。
+- [签名适配](apps/app/lib/browseros/harness-chat-submit.ts)复用本面板已认证连接，新增[三项请求](packages/harness/protocol/src/app/chat-turn.ts)。`chat/turn/thread/create` 和 `chat/turn/start` 需独立写授权，`chat/turn/admission` 只核对原接纳。空会话、活动槽、固定历史水位、原接纳和执行终态分别核验。
+- [可信启动配置](apps/server/src/harness/native-product-chat-config.ts)按 Profile、主体启用单独模型与凭据，默认关闭。[Core](packages/harness/core/src/runtime/turn-admission.ts)复用原幂等接纳，结合[SQLite](packages/harness/storage/src/sqlite/repositories/admission-repository.ts)原执行归属与预期水位拒绝竞写。每轮最多一次模型尝试，禁用工具和委派。未开放通用 Turn 或其他写权限。
+- 跨页先登记原请求定位和原文摘要。断线、卸载及再次打开不重发。未确认时只能核对，查无记录后允许明确移除本地登记。已确认接纳的当前状态和回复仍取自独立授权的原执行与公开历史。
+- [双装配](packages/harness/storage/tests/integration/native-chat-turn-sqlite.test.ts)及[签名双面板](packages/harness/storage/tests/acceptance/sidebar-chat-submit.ts)已验证丢帧、竞争、重挂、重放与模型隔离。上游复核覆盖 20 份原样文件、11 个测试文件和两次各 339 项同名通过。详见[阶段 B 验收与文件清单](GensideAI_Native_Harness_PR16_Stage_B_Acceptance.md)。
+- 本片联合验收通过 Harness 29 包类型检查、220 文件 5,090 项测试，扩展 123 文件 1,231 项、服务端 Harness 7 文件 48 项，Windows 静态与 Cordis 编译产物 51 项。已复现并修复另一面板先登记下一条时迟到回执覆盖核对入口的问题，两轮字节上限原文跨帧读取也已通过两种装配核验。
+- Chromium 签名验收覆盖 56 个场景，另复跑固定历史和普通文本对话。58 个独立 Host 代全部正常退出并交还 SQLite 写入权。普通对话在两面板持续在线下完成三轮接纳与回复，工具调用为零。模型对端为受控 SSE 服务，WXT 解压入口单独验收。
+- 应用协议 73 个请求、9 个通知。应用、私有 IPC、事件和投影版本仍为 1，SQLite 迁移仍为 27。维持 2 条连接、每连接 2 个订阅与六个 Sidebar Slots。阶段 B 本片到此结束。未引入通用停止、附件、模型切换或自动续发。
+
+<a id="pr-16-chat-presets"></a>
+#### 2026-12-21 PR-16 第四十六片 · 普通原生对话的模型与预设
+
+- 在原生对话输入区展开[本轮配置](packages/harness/client-ui/src/views/PresetPanel.tsx)，联结 `model/list` 和 `preset/list` 的当前获准组合。AI 设置页独立只读。不修改已有 Provider 设置，选择不会新建 Turn。
+- [Host](apps/server/src/harness/native-product-chat-config.ts) 用独立凭据和计量器绑定两条可区分的 DeepSeek V4.1 Flash 部署。普通对话继续零工具、零委派。显式选择、默认请求、实际原快照和保留版本分开核对，撤销后拒绝新调用。
+- [原接纳](packages/harness/core/src/runtime/turn-admission.ts) 核对会话水位、原请求摘要与精确组合，`includeConfiguration` 只回投影。签名目录出队再查。应用协议 74 请求、9 通知，版本及 SQLite 迁移 27 不变。
+- 10 个包和应用的类型检查、11 个文件 610 项定向测试及 Biome 通过。[真实 SQLite](packages/harness/storage/tests/integration/native-chat-turn-sqlite.test.ts) 覆盖静态与 Cordis。`--chat-presets` 实测编译 Host 双面板两次接纳、两条路由、丢失回执与重挂，零工具调用，EOF 退出并交还数据库。
+- 上游登记 `client-ui-native-chat-presets`。已迁入的 24 份文件逐字节一致，DeepSeek 原树与映射的 13 套 363 项一致。Codex 为行为参考。第四十三至四十五片不在本阶段。
+
+<a id="pr-16-native-skill-directory"></a>
+#### 2026-12-21 PR-16 第四十七片 · 原生技能查看与原文件授权
+
+- 工具与技能设置页展开原生服务后，当前普通窗口按签名身份观察授权变化。目录只交付公开名称、摘要、禁用标记和版本，显式加载仅返回原版有界纯文本。切换、收起、换版、撤权及断线即撤下正文。重连只取目录。旧服务保留独立存储和入口。
+- 增加 `skill/list`、`skill/read`、`service/catalog/watch` 与 `service/catalog/changed`，共 77 个请求、10 个通知。共用本面板一条连接一个观察。应用协议、私有 IPC、事件、投影仍为 1，SQLite 仍为 27。文件与授权清单由 Host 受控读取，模型 `load_skill` 继续核对原 TurnSkillBinding、工具策略及账本。普通对话无额外工具。
+- 修正目录与模型可见性混用、同内容替换身份、迟到正文和非授权文件触发通知问题。坏更新不替换完整快照，失效旧项不可读。11 处类型检查、10 文件 597 项定向、88 文件 Biome 通过。Windows 编译 Host `--skills` 真实签名双页验证加载、断线、迟到换版、撤权、折叠与零新增模型、工具及执行，EOF 0、SQLite 移交。
+- 沿用既有 K 登记。DeepSeek 16 套件原树及迁入映射各 444 项通过，24 个文件字节相同。Codex 仅核对源码和测试。见 `client-ui-native-skill-directory`。
+
+<a id="pr-16-native-mcp-inventory"></a>
+#### 2026-12-21 PR-16 第四十八片 · 出站 MCP 目录和显式发现
+
+- 工具与技能设置页的原生服务按本连接签名身份读取出站 MCP 目录，与入站 MCP、浏览器内置工具和旧版设置独立。目录及重连不出站。显式发现由 Host 校验服务配置版本、发现授权与原批次，两面板竞争仅一批获接纳。
+- 增加 `mcp/list`、`mcp/discover`，共 79 个请求和 10 个通知。复用 `service/catalog/watch` 和无数据提示，技能及 MCP 共一条连接一个订阅。应用协议、私有 IPC、事件、投影仍为 1，SQLite 仍为 27。
+- 出站服务使用已有 `createOutboundMcpTools` 和真实工具注册。固定 HTTPS、逐请求网络策略及 IP、`mcp-request` 凭据、只读工具白名单与完整候选校验。失败保留仍有效的旧注册，`list_changed`、断流和撤权即时撤下。普通会话无新增工具，设置页无工具派发权限。
+- 修正独立发现的写分类与测试映射、重定向夹具和并发回执验证。10 处类型检查、12 文件 631 项定向、107 文件 Biome 通过。Windows 编译 Host `--mcp` 与 `--skills` 签名双页面均通过。受控 HTTPS 验证三批初始化、五次列表页、零调用，断线和重新展开无重复副作用，EOF 0 与 SQLite 所有权移交。
+- DeepSeek 17 套件原树与迁入映射各 478 项通过，24 个原样文件核对一致。Codex 仅读源码和对应测试。见 `client-ui-native-mcp-inventory`。
+
+<a id="pr-16-native-agent-execution"></a>
+#### 2026-12-21 PR-16 第四十九片 · 原执行驱动、配置和子委派
+
+- 从 `apps/app/lib/browseros/harness-agent-execution.ts` 进入。目录或固定历史先按 `thread/turn/locate`、`thread/turn/read` 核对原轮，再由用户展开「驱动与配置」。任务进度借用网页摘要原接纳和在线连接。只保存本页展开意图，身份切换、卸载或收起立即放弃旧请求。
+- 新增 `agent/execution/read` 独立签名只读入口。SQLite 在同一视图核对根来源、Profile、主体、原 Thread、Turn、acceptedSeq 与 throughSeq 下界。只投影原 Agent、Preset、驱动及 ACP 版本和能力。普通状态授权不能取配置，内部 Browser 和专家管理线程不可直接读取。80 请求、10 通知，应用、私有 IPC、事件、投影版本 1，迁移 27。
+- ACP 能中断但当前签名入口没有 ACP 停止权。驱动不支持恢复、调整输入和审批桥，内部上下文不可见。真实 Orchestrator 与 Browser 的审批、委派调用、子执行、AX 和父记录仍走原详情，保持根执行状态及 Shell 已授权控制独立。查阅不启动进程、不发提示、不恢复任务。
+- 复用原 `Notifier`、`DisclosureRow`、`StateDot`、`Pill`、`MessageText`、`Button` 与样式，抽出 `createTaskDetail` 和 `useTaskDetail`。上游 24 份原样源码与样式校验一致。DeepSeek 原树与映射 14 个套件各 406 项通过，各有 1 项 Unix 目录搜索权限用例按上游 Windows 条件未运行。Codex 仅对照行为。详见 `client-ui-native-agent-execution`。
+- 9 处类型检查、12 个文件 683 项定向测试、144 个源码及清单文件的 Biome 均通过。静态与 Cordis 完成真实 ACP 两轮、断管、取消、Job 后代退出与正式产品重启交接。编译 Host 的 `--agent-execution` 通过两页在线、旧回复、重连及反复重挂，`--thread-approval` 和 `--browser-sidebar-progress` 共 20 场通过。实际进程已退出，交接后执行账本不变。
+
+<a id="pr-16-stage-c"></a>
+#### 2026-12-21 PR-16 阶段 C · 模型及能力服务视图联合验收
+
+- [完整报告](GensideAI_Native_Harness_PR16_Stage_C_Acceptance.md) · [业务矩阵](GensideAI_Native_Harness_PR16_Stage_C_Acceptance.md#stage-c-matrix) · [本轮文件清单](GensideAI_Native_Harness_PR16_Stage_C_Acceptance.md#stage-c-files)。承接第四十二片，按规划实施第四十六至四十九片，未将第四十三至四十五片视为已完成。
+- 本面板选择的精确组合只在下一次获准的显式提交使用。技能正文和出站 MCP 能力分别核权。原执行配置投影不授予进程启动、恢复或停止权。保持六个 Sidebar Slots 与原 Shell 的控制边界。
+- 应用协议 80 个请求、10 个通知。应用协议、私有 IPC、事件和投影版本仍为 1，SQLite 迁移 27。保留 2 条连接、每连接 2 个订阅与 4 个在途请求，单帧 8192 字节。
+- 联合检查发现文件替换的连续提示会产生重叠目录读取。提取 [createServiceDirectory](packages/harness/client-ui/src/store/service-directory.ts) 保证每类目录仅一项在途，补查只核对最新代。两个签名面板分别在技能场景测得峰值 2，在 MCP、混合场景最高 3。独立撤销 MCP 后仍可阅读获准技能，最后一个来源失效时连接释放。
+- 编译 Host 的签名集合保留阶段 B 的 41 个默认场景，新增两条模型路由、技能、MCP、两种服务共存和原 ACP 执行 5 个场景。另验专家与工作区专项、旧版入口、能力缺失和不同宽度的配置交互。详见报告内编译产品与受控夹具的计数说明。
+- [联合工程验收](GensideAI_Native_Harness_PR16_Stage_C_Acceptance.md#stage-c-verification)通过。Harness 29 包类型检查、230 文件 5,166 项测试，扩展 126 文件 1,239 项，服务端 8 文件 49 项。152 个文件的 Biome、WXT 构建、Windows 正式 Host 编译及 `git diff --check` 通过。
+- 静态与 Cordis 两个编译产物 51 项通过。签名默认 46 场及附加 15 场通过，含两次单独复测共核对 63 个 Host 代的退出和 SQLite 交接。服务端口可重新独占绑定。签名探针与 WXT 解压入口分别验证。使用受控服务和原签名扩展，未重签 CRX、重建 Chromium 或运行 Codex Rust 套件。上游的一项 Unix 权限测试按原平台条件未在 Windows 运行。详见[限制和工作树](GensideAI_Native_Harness_PR16_Stage_C_Acceptance.md#stage-c-boundaries)。
+
+<a id="pr-16-native-jobs"></a>
+#### 2026-12-21 PR-16 第五十片 · Jobs 任务中心
+
+- 从 [Jobs 契约](packages/harness/protocol/src/app/jobs.ts) 到 [原生任务入口](apps/app/screens/scheduled-tasks/NativeTasksPage.tsx)。导航和旧定时任务页均能进入。旧服务故障不阻止独立路由加载。原生后台会话不进入通用历史。
+- [签名目录](packages/harness/boot/src/factories/job-directory.ts) 在 SQL 排序前过滤主体、Profile、根类型和派生来源。列表每页至多 6 项，按 ordinal 倒序。观察只传失效信号。展开时依据原 Thread 与 Job 查询八态、接纳、Turn 或父运行及近期进度。独立 Job 序号每批至多补读 8 条，视图最多保留 64 条。
+- [可信配置](apps/server/src/harness/native-product-jobs-config.ts) 分开授权读、观察、接纳核对、提交与取消。文本用途独立授权且无工具。提交在同一事务准备专用根和入队。同键异参拒绝。丢回执仅查原键与摘要。确认取消后仍需核对原执行与物理退出，不能从最终状态推断哪次取消生效。只读核对可等登记锁释放，写操作不排队。
+- 本片应用协议 87 请求、11 通知，版本与 SQLite 迁移不变。复用现有 JobsService、队列恢复、Core、SQLite 和签名交付。`client-ui-native-jobs` 登记 24 个原样文件及 JobListAction 交互差异。上游 15 个套件原树与迁入映射各 435 项。Codex 只读行为对照。
+- 10 个受影响包与应用类型检查通过。11 文件 901 项定向测试、68 文件 Biome、WXT 构建和解压真实导航通过。[签名 Jobs 双面板](packages/harness/storage/tests/acceptance/sidebar-jobs.ts) 由编译 Host 驱动，3 次接纳、2 次取消、2 次真实受控模型请求，丢帧核对及重挂零重发，撤权和 EOF 释放，SQLite 所有权交接。静态和 Cordis 覆盖队列、竞争与硬退出。
+
+<a id="pr-16-native-workflow"></a>
+#### 2026-12-21 PR-16 第五十一片 · 工作流执行与节点详情
+
+- 从 [工作流契约](packages/harness/protocol/src/app/workflow.ts) 到 [任务中心](packages/harness/client-ui/src/views/TaskCenter.tsx)。受信配置列举可用模板。直接运行支持单 Agent、单 ToolTask、Agent → Agent、Agent → ToolTask、ToolTask → Agent。排队运行仍只允许单 Agent 与双 Agent。单统计可无模型执行。工具与 Agent 不共享根，不向模型开放工具。
+- [模板](packages/harness/boot/src/factories/workflow-template.ts) 将 Profile 策略版本与含输入的规范定义摘要分开，原 requestId 与文本摘要可在重开后只读定位。定义和原根同事务接纳。[详情](packages/harness/boot/src/factories/workflow-evidence.ts) 通过原节点边核验首个助手结果或工具调用检查点、原 Job、原 Turn、派发与结算。跳过不等同条件未命中。没有伪造运行水位或工具任务 Job。
+- 父任务和运行之间按精确身份重读授权。切页移交同一条连接和 `jobs/watch`，不为节点加订阅。真实双面板曾复现一页停在取消中，修复 SQLite 校验回调漏传观察标记导致节点结算未唤醒运行，并以只在收到新提示后核对终态的测试覆盖。取消丢帧只读核对，不自动接替推进。
+- 应用协议 92 请求、11 通知，协议、事件、投影和 SQLite 迁移不变。`client-ui-native-workflow` 登记 24 个原样文件与 DeepSeek 的展开交互，原树与迁入映射 13 套件各 372 项。Codex Rust 只做行为对照。
+- 11 个受影响包与应用类型检查通过。18 文件 833 项定向测试及扩充后的签名 SQLite 6 项复验，按用例去重为 835 项，覆盖双装配、检查点、取消、条件、跨根权限及硬退出。91 文件 Biome、WXT、解压入口及打包内容扫描通过。[编译 Host 签名双面板](packages/harness/storage/tests/acceptance/sidebar-workflow.ts) 3 次接纳、1 次取消、1 个工具调用、4 次模型请求，首次与取消回执丢失及重复重挂不重发，撤权、EOF、端口与 SQLite 释放。Jobs 专项复验通过。
+
+<a id="pr-16-native-diagnostics"></a>
+#### 2026-12-21 PR-16 第五十二片 · 执行诊断、上下文与签名下载
+
+- 从 [签名读取入口](apps/app/lib/browseros/harness-diagnostics.ts) 接入原生会话目录、历史、原 Turn、后台 Job 和工作流节点。`HARNESS_NATIVE_DIAGNOSTICS_CONFIG` 分开授予诊断、上下文、两种导出及下载。没有授权不展示数据。任务由原根和真实节点关系证明，禁止借后台读取获得会话导出。保留原审批、停止与执行边界。
+- [模型步骤](packages/harness/core/src/loop/run-model-step.ts)的来源记录此前只存在于组装期。原账本没有版本、来源次数与组装水位的同笔证据。[迁移 28](packages/harness/storage/src/migrations/0028-context-evidence.sql)仅追加可空统计，旧记录不反推。内部压缩仅给来源水位，公开摘要另验历史权。诊断窗口按主体和执行筛选，最多 64 条，签名回复预留帧空间，整条裁剪计入省略数。
+- 普通原生文本会话按固定 `throughSeq` 导出白名单 JSONL。诊断 JSON 仅含保留窗口。通过[原连接下载](packages/harness/boot/src/factories/inspection-artifact.ts)，每片至多 4096 字节，先校验原能力与偏移，再复查授权。末片摘要、长度、UTF-8、用途及内容全部通过才交付。完成、放弃和关闭释放原引用。HTTP 路径仍不能凭 Origin、ID 或升级票取回文件。
+- 新增 `diagnostics/access`、`context/read`、`artifact/read`、`artifact/release`。合计 96 请求和 11 通知。协议、IPC、事件和投影仍为 1。`client-ui-native-diagnostics` 记录浏览器保存函数的原样提取与必要适配。24 份原样文件，15 套件前后各 393 项。Rust 只作行为对照。
+- 独立验证通过 15 个包与应用类型检查、31 文件 447 项定向测试、152 文件 Biome、WXT 及产品入口。真实静态与 Cordis 验证旧库升级、原执行归属、跨主体隔离、窗口裁剪、下载配额、中断和撤权。编译 Host 的四个阶段 D 专项全部通过。[双面板下载验收](packages/harness/storage/tests/acceptance/sidebar-diagnostics.ts)核对浏览器完成事件与两份隔离文件，逐行对照原 SQLite 事件。最初的临时下载策略曾因 CDP 连接过早关闭而失效，现保持至验收结束。
+
+<a id="pr-16-stage-d"></a>
+#### 2026-12-22 PR-16 阶段 D · Jobs、Workflow、诊断与产物联合验收
+
+- [操作及启用](GensideAI_Native_Harness_PR16_Stage_D_Acceptance.md#stage-d-paths) · [业务矩阵](GensideAI_Native_Harness_PR16_Stage_D_Acceptance.md#stage-d-matrix) · [工程验证](GensideAI_Native_Harness_PR16_Stage_D_Acceptance.md#stage-d-verification) · [增量文件](GensideAI_Native_Harness_PR16_Stage_D_Acceptance.md#stage-d-files)。承接第四十二和第四十六至四十九片，范围到第五十二片为止。
+- 任务中心按原主体区分 Job、运行、节点和执行。受信定义与签名接纳同事务定位，恢复只重新观察和核对原请求。原生历史和任务执行复用本面板连接，产物授权限于原连接、原引用和用途。共 96 请求、11 通知，应用协议、私有 IPC、事件及投影版本均为 1，SQLite 迁移 28。
+- 联调实测发现 Portal 的 Esc 沿 React 树冒泡，会同时收起底层详情，且新确认标题未命中旧遮罩主题。目录只消费自身按键，确认主题由本地语义标记触发。原样保留上游 Modal 与 RiskConfirmation。补充了签名双页的关闭后零写入、焦点和操作恢复断言。
+- 最终联合矩阵 D01～D16 通过。15 个指定类型检查、服务端 8 文件 49 项、Harness 29 包类型检查与 240 文件 5309 项、扩展 130 文件 1254 项、Windows 静态和 Cordis 51 项通过。与阶段 C 按用例核对无缺失。Biome 153 文件、WXT、Windows 正式 Host 编译和 Git 差异检查通过。本轮 172 个增量文件，64 新增、108 修改，含原有工作区增量，无暂存或提交。
+- 真实签名默认 50 场，另跑 17 组专项 46 次。扣除 31 次复验共 65 个不同场景，50 个正式 Host、15 个受控夹具。96 次启动均为独立 Host 代，逐一核对 EOF 退出、私有管道和 SQLite 交接。Jobs 3 次接纳、2 次取消与 2 次模型调用，Workflow 3 次接纳、1 次取消、1 个工具和 4 次模型调用。两类未知回执均未重放。默认与单跑各核验一次 Chromium 下载的 1329 字节诊断 JSON 与 7973 字节公开日志 JSONL，逐条核对 SQLite 固定前缀，停止和传输中撤权均无多余文件。
+- 三种 WXT 解压入口、24 个宽度与视图组合及两页字体加载通过。构建保留字体运行时解析、Storage 动静态混合引用及大块提示。签名文档探针与解压入口分开验证，未重签 CRX、重建 Chromium 或接入真实付费服务。首轮下载隔离问题、证据口径与限制详见[验收报告](GensideAI_Native_Harness_PR16_Stage_D_Acceptance.md#stage-d-verification)。阶段 D 到此结束，未实施阶段 E 或 PR-17。
+
+<a id="pr-16-host-plugins"></a>
+
+#### 2026-12-22 PR-16 第五十三片 · 可信插件目录与 Host 启停
+
+- 设置页沿用[原服务签名连接](apps/app/lib/browseros/harness-services.ts)。用户可筛选、查看依赖及实况、确认启停、核对失联请求。未安装入口、路径、命令、权限表和任意版本被拒绝。目录可读、可观察、工具可见、设置可写与执行权分别控制。
+- [共享工厂](packages/harness/boot/src/factories/plugin-directory.ts)借用原注册表。静态和 Cordis 分别管理独立实例，不重装 Core。先阻断新派发再排空已进入调用和 Hook，发布失败回收本次注册。工具定义提前提取，实际网页业务在第五十五片接线。
+- [迁移 29](packages/harness/storage/src/migrations/0029-plugin-settings.sql)合并期望配置、持久修订和原请求回执。原配置哈希与实例代分开，旧请求可查但不能控制后继。新增 3 请求，合计 99 请求与 11 通知。旧快照、握手及全局版本不变。
+- [真实 SQLite](packages/harness/storage/tests/integration/native-plugin-lifecycle-sqlite.test.ts)对照静态与 Cordis。两个方向各验证提交前、提交后发布前、发布后回执前三处硬退出，由父进程确认原进程死亡后授权接管。生产环境不放宽旧 Host 所有权核验。
+- 12 项类型检查、39 文件 1,857 项定向测试、59 文件 Biome、WXT 构建通过。Windows 正式 Host 启动图 602 模块、0 Cordis。[签名双面板](packages/harness/storage/tests/acceptance/sidebar-plugins.ts)的 `--plugins` 和 `--plugin-lifecycle` 验证断线、撤权、竞争只写一次、丢回执核对及反复重挂。单页各 1 连接，在途峰值 4，EOF 和 SQLite 交接正常。修复刷新时旧确认框可能绑定新行、验收夹具取错监听地址后重跑。
+- [上游记录](vendor/deepseek-harness/UPSTREAM.json) `native-trusted-plugin-lifecycle`，24 个文件逐字节对齐，19 套件原树和迁入映射各 448 项。Rust 行为对照，未执行 Rust 测试。
+
+<a id="pr-16-client-plugins"></a>
+
+#### 2026-12-22 PR-16 第五十四片 · Client 插件与原专家展示绑定
+
+- [正式设置页](packages/harness/client-ui/src/views/ExpertPresentationPanel.tsx)确认后，持久设置与回执共用同一 SQLite 提交。读取绑定需核对原注册、当前专家版本、可信入口、实例代和 Schema。受管展示撤回后不回退静态绑定。Host 启停与专家启停、Client 开关、展示绑定四者独立。
+- [随包清单](apps/app/entrypoints/sidepanel/plugin-manifest.ts)只提供本地工厂。原六槽不变。按需交接面板连接，进度使用服务变更观察，历史在原专家任务观察中核对，重挂与换票后重新核权。空列表、授权失效、API 或组件异常只显示仍获权的内容。设置无权控制原任务。
+- [静态与 Cordis 验证](packages/harness/storage/tests/integration/expert-presentation-sqlite.test.ts)覆盖 HTTPS 注册、竞争、错误目标、启停、解绑、换版及真实重开。新一代专家重新签发，旧回执可核对，旧绑定不能授权新版本。[Orchestrator](packages/harness/storage/tests/integration/expert-catalog-sqlite.test.ts)在两种装配中核对模型请求、实际派发与两版可见能力，仅提供 `list_expert_agents`。
+- 新增 2 请求，共 101 请求、11 通知。SQLite 29，协议、IPC、事件与投影 1。复用 `service/catalog/watch` 和 `expert/turn/watch`，无新订阅。
+- 12 包类型、78 个文件 2,144 项定向、91 个文件 Biome、WXT 10.30 MB 和 Windows 正式产物通过。正式启动图 604 模块、0 Cordis。签名双文档 `--client-plugins` 运行中注册、三轮启停、键盘归焦与撤权，`--expert-presentation` 区分双专家 Renderer、解绑、重连与原生历史，每页至多 1 条连接和 4 个在途请求。两个专家各 1 次显式发送，展示操作 0 次远端查询或取消。另跑 `--expert-turn`，原显式查询和取消不变。
+- [上游登记](vendor/deepseek-harness/UPSTREAM.json) `native-client-plugin-presentation`。24 个文件逐字节对齐，23 套件原树及迁入映射各 510 项。Rust 仅作行为对照。
+
+<a id="pr-16-browser-page-outline"></a>
+
+#### 2026-12-22 PR-16 第五十五片 · 可信 Browser 只读提纲
+
+- **显式操作**　从「网页摘要」选择原文档，点「查看提取插件」并在可用时点「提取页面提纲」。用户手势触发原 Chromium 授予。[Shell](apps/app/lib/browseros/harness-browser-extraction.ts)在同一认证连接核对用途和配置。批准一次、拒绝、取消、原请求核对及原结果读取均沿用原任务控制。提交未知只读核对，进度和固定历史分别按需查看。
+- **原派发**　[接纳与选择](packages/harness/boot/src/factories/browser-read.ts)固定原输入、原授予和注册身份。父审批、子接纳和模型组装核对活实例。父级私有资源摘要不授予子级，子级只继承原 Tab。[工具](packages/harness/browser/src/tools/page-outline.ts)与摘要共用原租约，同一同步段最终复核资格。原摘要仅见 `snapshot`，原提纲仅见 `page_outline`。子执行仍限两步、一次工具调用。切换或撤权拒绝新调用，已进入后端的操作要核实物理退出。
+- **原结果**　[读取器](packages/harness/boot/src/factories/browser-turn-outline.ts)只认原接纳、批准、父子实际状态、精确工具注册和原持久输出。只显示 `rootWebArea` 或 `heading` 文本中的标题和提纲候选。原始 AX 名称可能含伪造换行，不断言 DOM 层级。每项最多 128 个标量，最多 12 行，候选文本经 JSON 转义后最多 2,600 字节。无候选、截断、无结算、输入超限分别处理。终态可由有读权的原身份跨 Host 代核对，失效、断线及离开视图立即清空。旧实例不能复活。
+- **增量**　`plugins/settings/read` 只在显式选项下返回可信选择，`browser/turn/start` 与接纳查询增可选用途，原委派读取标识实际用途。原可释放观察增加结果撤权模式。新增 `browser/turn/outline/read`。合计 **102 个请求、11 个通知**，全局版本仍为 1，SQLite 迁移 29。连接、在途、订阅和帧预算不变。无 Chromium 或发行补丁变更。
+- **来源**　[来源登记](vendor/deepseek-harness/UPSTREAM.json) `native-browser-page-outline`。K 沿用既有原件。E/A 提取 ToolRuntime、Session、ToolRow、ConnectionController 的工具可见性、原调用定位、单项展示和过期清理。R 用原签名身份、审批、Host 账本与 AX 边界替换上游派发和回放。N 增加本地候选解码、登记及验证。DeepSeek 55 项、Codex 9 项来源分别核对 SHA‑256。原树和迁入映射分别通过 21 套 658 项。未把 Rust 作为运行时依赖。
+- **验证**　13 个包和应用类型检查，97 文件 2,457 项定向测试，Browser MCP 9 文件 41 项。含 [SQLite 双装配](packages/harness/storage/tests/integration/native-browser-plugin-sqlite.test.ts) 22 项。真实签名 `--browser-plugin` 两场、`--thread-approval` 六场、`--browser-sidebar-progress` 十四场均核对 stdout、stderr、EOF 和 SQLite 所有权。提纲双页各最多一条连接、两个订阅、四个在途，最大请求 672 字节、响应 3,192 字节、发送缓存 712 字节。拒绝、导航、停用和显式停止均无额外 AX。双侧栏各持一个执行视图和提纲观察，第三份签名设置文档明确提示满额。释放一条连接后手动重试恢复，原侧栏重挂只补读一次提纲。签名文档加载生产组件探针，WXT 解压构建单验。
+- **交互复核**　真实 Chromium 发现组字中的 Esc 被上游弹窗当作普通关闭。保留原件，在本地焦点适配修复组合键，普通 Esc 只关闭当前弹窗。复跑 Client UI 41 文件 281 项及应用类型与构建。Biome 157 个文件及 `git diff --check` 通过。280、336、820 像素浅深六组受控交互均核对键盘、焦点、确认、错误态、候选文本和滚动命中。
+
+<a id="pr-16-plugins-acceptance"></a>
+
+#### 2026-12-22 PR-16 阶段 E · 可信插件联合验收
+
+[阶段 E 验收报告](GensideAI_Native_Harness_PR16_Stage_E_Acceptance.md)列出真实操作路径、本地最小清单、方法与权限、E01～E18 证据、构建标识、回归差异和逐文件清单。本轮保留所有已存在的工作区修改。
+
+- **业务入口**　「更多插件 → 工具与技能 → 原生服务 → 可信插件」分别管理 Host 提纲能力和 WXT 视图。两个专家原版本可选择不同标签、报告或问答展示。侧栏「网页摘要 → 查看提取插件」明确选页和批准后，原执行仅获一次只读 AX 提纲调用。已有执行回看仍受当前独立读取权约束。
+- **授权复核**　未配置沿用旧行为。已指定的插件清单不存在、不可解析或身份不符时保留受管提示，原本没有可用服务的装配也明确拒绝插件操作。签名双面板分别复验目录读取被拒、独立技能仍可用、SQLite 无新设置。旧清单失效后不加载远端代码或放宽原授权。管理和展示命令共用原请求回执。
+- **契约**　新增 6 个可选请求，共 102 请求、11 通知。应用协议、私有 IPC、事件、投影与插件 API 均保持 1。迁移 29 添加设置与回执，验证临时库 27 经 28 至 29、既有 28 库升级、两种装配三个提交时点的硬退出。未改变正式连接、在途、订阅和帧预算。
+- **回归**　21 项独立类型检查，Harness 29 包类型与 249 文件 5,406 项，扩展 133 文件 1,270 项，服务端 8 文件 49 项，Browser MCP 9 文件 41 项。与阶段 D 按名称核对无丢失。Windows 双装配 51 项、WXT、157 文件 Biome 与 `git diff --check` 通过。修复测试临时库的旧版本结构后复测，未调整生产迁移语义。
+- **签名及兼容**　正式 Host 启动图 607 模块、0 个 Cordis。默认集 57 场、22 组专项 53 次，合计 72 个不同场景，110 次独立启动，95 次正式 Host、15 次夹具。另做两代 Host 与 Client 双向交叉。每次核对私有管道、EOF 退出及 SQLite 交接。三种 WXT 解压入口、六组主题与宽度、下载文件回读、双页连接容量均通过。
+- **结束点**　[上游登记](vendor/deepseek-harness/UPSTREAM.json)追加 3 项，复核原 182 项、24 个原样迁入文件、实际差异和验证映射。本次仅完成阶段 E，保留既有六个 Sidebar Slots 与 Shell 控制。未实施阶段 F、PR-17 或 PR-18，未重签扩展、重编 Chromium、提交或推送。
+
+<a id="pr-16-stage-f"></a>
+
+#### 2026-12-22 PR-16 阶段 F · 完整 Client UI 总验收
+
+[总报告](GensideAI_Native_Harness_PR16_Stage_F_Acceptance.md#stage-f-decision)以本轮锁定工作树为准。[逐片核对](GensideAI_Native_Harness_PR16_Stage_F_Acceptance.md#coverage)覆盖 1～42、46～55 的 52 片实际实现。第四十二片交付普通原生文本创建、显式发送与接纳核对。未找到 43～45 的独立实现或独立交付记录，不能按片次编号推定完成。普通文本没有工具及通用审批、停止权限，原任务专用控制沿用已有授权。阶段 A～E 的数据保留为各阶段当时的结果。
+
+- **补充实证**　同一目录测试将签名注册及启停与获准 Orchestrator 的真实 list_expert_agents 调用对齐。签名文档补运行中注册、两种本地 Renderer、历史回读、提纲、审批、停止、诊断导出和真实工作区目录选择。正式文本聊天工具清单保持不变。
+- **可用性修复**　历史视图忽略输入法组字期间的 Esc，与风险对话框共用焦点循环。输入和历史弹窗按浅深主题取色。WXT 入口增加窄屏、长文本、焦点和字体核验。
+- **联合复验结论**　工程、SQLite、服务端、Client UI、签名扩展、Windows 双装配、WXT、Browser MCP、旧端交叉和真实目录选择均已退出码 0。F01～F26 全部通过，实际证据与边界见总报告。默认首跑的诊断竞争、三次普通工作区超时及首次默认失败结果均排除在通过统计之外，并以独立成功重跑替代。
+- **版本与范围**　最终源码摘要为 582bef67c57778bdcf291fd113bdcf2999d044e038fe69db72360af70131f862。应用、IPC、事件、投影、插件与展示版本仍为 1，102 个请求、11 个通知，SQLite 29。正式 Native Host 保留两条连接、每连接两个订阅、四个待处理请求及既定消息/缓冲限制。PR-16 在完整 Client UI 范围内正式结束，不代表 PlatformReady，也不进入 PR-17 或 PR-18。
+
 <a id="chapter-17"></a>
 
 ## 17. 数据切换、功能开关与旧实现退出
@@ -2999,6 +4309,14 @@ Windows C6 静态和 Cordis 编译产物均通过五项父进程权限探针、�
 
 ### 18.1 必需验证
 
+[PR‑16 验收范围与逐项归属](GensideAI_Native_Harness_PR16_Stage_F_Acceptance.md#coverage)标出本轮验证的入口、既有下层能力及后续阶段工作。Windows 运行范围和发行要求分开核对。
+
+原生会话任务详情的[阶段 A 业务矩阵](GensideAI_Native_Harness_PR16_Stage_A_Acceptance.md#stage-a-matrix)列出 20 项业务边界、实测证据和对应测试。该结论限定于第三十七至第四十一片。
+
+[阶段 B 业务矩阵](GensideAI_Native_Harness_PR16_Stage_B_Acceptance.md#stage-b-matrix)单独核对普通文本的显式发送、独立授权、幂等接纳、丢帧和恢复。
+
+[阶段 C 业务矩阵](GensideAI_Native_Harness_PR16_Stage_C_Acceptance.md#stage-c-matrix)分别核对两路模型实际派发、技能原文件、出站 MCP 工具发布和真实 ACP 执行。混合授权还要实测独立撤销、原连接复用、页面重挂和资源交接。
+
 | 范围 | 必测场景 |
 | --- | --- |
 | 协议 | initialize 版本/能力、方法授权、超限、未知方法、重复请求、start 重试、取消错 turnId |
@@ -3019,6 +4337,7 @@ Windows C6 静态和 Cordis 编译产物均通过五项父进程权限探针、�
 | Browser | Profile 越权、Tab 关闭、导航/子 frame 变化、旧 eN/pageId、并发写、撤权、epoch 变化、run/raw CDP 旁路 |
 | 技能/进程 | 安装目录只读、用户技能、路径穿越/junction、脚本版本变化、输出限制、真实超时终止 |
 | Sandbox / FS / Credentials | 真实隔离声明、要求隔离时拒绝不支持后端、文件/网络/进程边界、grants/撤权、安全凭据引用和命名空间隔离 |
+| [阶段 D 签名入口](GensideAI_Native_Harness_PR16_Stage_D_Acceptance.md#stage-d-matrix) | 双面板目录、专用接纳和只读核对、节点检查点与条件、取消及物理退出、模型上下文证据、诊断脱敏、固定前缀和原连接下载、真实文件回读、撤权与资源释放 |
 | Workflow / Jobs | 任务幂等/配额、节点条件/变量/检查点、Agent 与 ToolTask 统一执行、等待不占满槽位、跨服务取消/恢复、未知写不重试 |
 | Goal / Plan / Preset | 成功条件/期限/预算、计划确认和 revision、实际进度、失效引用、配置合并不提权、经任务提交不能绕过委派深度 |
 | Context / Compaction / Interaction | 来源与顺序、请求冻结、压缩配对/来源、辅助模型预算、提问持久化/重连/超时/回答幂等及审批桥接 |
@@ -3067,9 +4386,12 @@ Server OTA 轮询在当前 Chromium 配置中暂时关闭，但版本管理和�
 | run/evaluate/Python 的权限收口 | 当前 run 注入完整 BrowserSession，存在原始 CDP | 不可绕过的 SDK/网关、真正超时终止、明确进程权限模型 |
 | 旧数据 Profile 归属 | 默认全局产品目录，部分 profile_id 预留 | 明确导入/共享策略、默认 Provider 约束和凭据迁移 |
 | 定时 ACP 的端到端路径 | 数据表统一，现有调度请求仍为 browseros | DriverResolver 接入并通过实际 ACP 定时执行 |
-| Orchestrator -> Browser 本地委派 | 本文新增设计，当前代码尚未接入 | LocalDelegationService 和两份定义落地；通过权限/预算/取消/恢复测试，并完成真实 Native 端到端任务 |
-| 动态专家目录与 Sidebar Slots | 已有专家注册 UI 和静态 ChatLayout/Chat 组件，当前没有业务 Slots | CoreReady 后完成 Host/Client 贡献协议、六个 Slot、版本/卸载/降级测试及第 14.11 节三场景验收 |
-| 持久历史与执行可观测性 | 现有 ConversationStore、Pino、系统 DiagnosticsSnapshot；完整 Harness 能力尚未接入 | 同事务状态/日志、授权历史、无副作用回放、关联诊断、清理/脱敏/故障隔离和 Hook 契约通过；启用 OTel 时另验 exporter |
+| Orchestrator -> Browser 本地委派 | 网页摘要专用路径已通过原生签名端到端验证，[阶段 A](#pr-16-stage-a) 可核对原根、子委派、AX 和最终助手消息 | 其他工具与委派场景须按各自的权限、预算、取消和恢复契约独立验收 |
+| 动态专家目录与 Sidebar Slots | 六个位置均已接入。[第十八片](#pr-16-product-experts)在正式 Host 按启动 Profile 发现并发布专家，[第十九片](#pr-16-agent-list-watch)自动同步到已展开的签名侧栏，[第二十片](#pr-16-expert-refresh)支持重新发现和跨面板换版，[第二十一片](#pr-16-expert-settings)支持原配置运行时启停与重启恢复，[第二十二片](#pr-16-expert-registration)支持已授权候选注册、原回执核对和目录发布，[第二十三片](#pr-16-expert-unregistration)支持移除原注册、恢复回执与重新注册，[第二十四片](#pr-16-expert-config-change)支持配置换版、端点切换与重启恢复，[第二十五片](#pr-16-expert-tabs)支持原版技能明细、单项挂载与撤权清除，[第二十六片](#pr-16-expert-turn)支持签名单次任务、审批与首次回执，[第二十七片](#pr-16-expert-task)接入原任务显式查询和状态恢复，[第二十八片](#pr-16-expert-task-cancel)接入远端取消、独立审批与原回执核对，[第二十九片](#pr-16-expert-result)接入结果、两个本地 Renderer 和通用降级，[第四十一片](#pr-16-thread-expert)在原生历史复用同一份可信清单，[阶段 E](#pr-16-plugins-acceptance)支持可信插件启停、显式绑定与提纲提取 | 其余服务视图与第 14.11 节三场景见[阶段 F](#pr-16-stage-f)。安装、迁移与平台条件另验 |
+| 后台任务与运行详情 | [阶段 D](#pr-16-stage-d)可操作受信后台文本与工作流，按原执行查看诊断与上下文，授权下载诊断或固定前缀日志 | 授权与模板由 Host 配置。保留队列、工作流和执行的独立结算。未开放任意定义、原始事件读取、任意附件、定时或跨领域编排 |
+| 模型及能力服务视图 | [阶段 C](#pr-16-stage-c)可选择普通对话的下一轮配置、阅读技能、显式发现 MCP 工具、核对 ACP 与子执行 | 视图只授予对应请求，普通对话不获得工具，签名查询不获得 ACP 启动或中断权。发行切换与其他平台能力另验 |
+| 普通原生文本提交 | [第四十二片](#pr-16-chat-submit)完成专用签名提交与原接纳核对 | 只允许已配置的 Profile 和主体，其他执行控制单独评审 |
+| 持久历史与执行可观测性 | [第三十片](#pr-16-thread-directory)接入根会话目录，[第三十一片](#pr-16-thread-history)独立授权固定快照历史分页，[第三十二片](#pr-16-thread-history-watch)接入历史观察和断线补查，[第三十三片](#pr-16-thread-list-watch)接入目录观察与多页重建，[第三十四片](#pr-16-thread-turn)核对原执行和实际终态，[第三十五片](#pr-16-thread-interrupt)由 Shell 显式停止已核验的原网页摘要根任务，[第三十六片](#pr-16-thread-approval)接入原审批操作和持久回执核对。[阶段 A](#pr-16-stage-a)支持已离槽执行定位、Browser 委派和摘要、工作区原结果和显式停止、原专家任务的只读回执。旧版 ConversationStore 保持独立 | 同事务状态/日志、授权历史、无副作用回放、关联诊断、清理/脱敏/故障隔离和 Hook 契约通过；启用 OTel 时另验 exporter |
 | 安装包与新旧版本兼容 | 已有 manifest/GN/版本设施 | 干净 Windows 安装、升级、回退和协议不匹配测试 |
 
 CoreReady 和 CordisReady 分别表示核心稳定与插件装配完成；PlatformReady 才表示包含全部必需能力的原生平台交付。判定必须同时满足：

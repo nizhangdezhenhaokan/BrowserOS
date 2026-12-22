@@ -184,6 +184,14 @@ for (const composition of ['static', 'cordis'] as const) {
           expect(body).not.toContain(secret)
           const payload = DiagnosticsExportPackageSchema.parse(JSON.parse(body))
           expect(payload.diagnostics).toEqual(snapshot)
+          expect(Object.keys(payload.manifest).sort()).toEqual([
+            'createdAt',
+            'kind',
+            'version',
+          ])
+          expect(body).not.toMatch(
+            /providerConfig|modelRequestSnapshot|request_json|input_upper_bound_tokens|context_evidence_json/u,
+          )
           expect(payload.manifest.createdAt + retentionMs).toBe(
             artifact.expiresAt,
           )

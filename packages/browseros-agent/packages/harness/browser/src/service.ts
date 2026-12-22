@@ -50,6 +50,7 @@ export function createBrowserService({
       now() < record.grant.expiresAt
     )
       return record
+    return undefined
   }
 
   function stop() {
@@ -166,7 +167,7 @@ export function createBrowserService({
         grant: record.grant,
         lifetime,
         ready,
-        async snapshot(maxBytes, signal, verify, dispatch) {
+        async snapshot(maxBytes, signal, verify, dispatch, stillAuthorized) {
           check()
           const operation = AbortSignal.any([lifetime, signal])
           const handle = await opening
@@ -176,6 +177,8 @@ export function createBrowserService({
             await verify()
             check()
             operation.throwIfAborted()
+            if (stillAuthorized && !stillAuthorized())
+              throw new Error('Browser 原工具派发资格已失效')
             if (!handle.reportsDispatch) dispatch.markEntered()
             return handle.snapshot(maxBytes, operation, {
               ...dispatch,

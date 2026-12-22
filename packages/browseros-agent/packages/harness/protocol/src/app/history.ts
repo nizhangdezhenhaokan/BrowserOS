@@ -1,5 +1,8 @@
 import { z } from 'zod'
-import { ThreadEventCursorSchema } from '../events/envelope'
+import {
+  ThreadEventCursorSchema,
+  ThreadEventSeqSchema,
+} from '../events/envelope'
 import type { JsonRpcRequest, JsonRpcSuccessResponse } from '../rpc/messages'
 import { JsonRpcIdSchema, JsonValueSchema } from '../rpc/schema'
 import { JSON_RPC_VERSION } from '../rpc/version'
@@ -124,3 +127,41 @@ export const HistoryReadSuccessResponseSchema = JsonValueSchema.pipe(
     result: HistoryReadResultSchema,
   }),
 ) satisfies z.ZodType<HistoryReadSuccessResponse>
+
+/** 一个已验签连接只观察一个原根会话。交接期间的变化由调用方重新读取快照。 */
+export const HISTORY_WATCH_METHOD = 'history/watch' as const
+export const HISTORY_CHANGED = 'history/changed' as const
+export const HistoryWatchParamsSchema = JsonValueSchema.pipe(
+  HistoryReadParamsSchema.out.pick({ threadId: true }).extend({
+    throughSeq: ThreadEventSeqSchema,
+  }),
+)
+export type HistoryWatchParams = z.infer<typeof HistoryWatchParamsSchema>
+export const HistoryWatchRequestSchema = JsonValueSchema.pipe(
+  z.strictObject({
+    jsonrpc: z.literal(JSON_RPC_VERSION),
+    id: JsonRpcIdSchema,
+    method: z.literal(HISTORY_WATCH_METHOD),
+    params: HistoryWatchParamsSchema,
+  }),
+)
+const watching = z.strictObject({ status: z.literal('watching') })
+export type HistoryWatchResult = z.infer<typeof watching>
+export const HistoryWatchSuccessResponseSchema = JsonValueSchema.pipe(
+  z.strictObject({
+    jsonrpc: z.literal(JSON_RPC_VERSION),
+    id: JsonRpcIdSchema,
+    result: watching,
+  }),
+)
+
+/** 只提示核对或撤下原视图，不交付身份、水位、正文、事件或权限。 */
+const changed = z.strictObject({ status: z.enum(['changed', 'unavailable']) })
+export type HistoryChanged = z.infer<typeof changed>
+export const HistoryChangedNotificationSchema = JsonValueSchema.pipe(
+  z.strictObject({
+    jsonrpc: z.literal(JSON_RPC_VERSION),
+    method: z.literal(HISTORY_CHANGED),
+    params: changed,
+  }),
+)

@@ -11,6 +11,7 @@ import {
   HARNESS_RPC_ERROR_CODE,
   JSON_RPC_ERROR_CODES,
 } from '@browseros/harness-protocol/rpc/errors'
+import { createTestSessionLocks } from './__fixtures__/session-locks'
 
 const originalIdentity = {
   hostEpoch: 'original-host',
@@ -149,21 +150,9 @@ beforeEach(() => {
   connection = new AbortController()
   notify = undefined
   // 两个适配器实例使用同一套同源锁。
-  const locks = new Map<string, Promise<unknown>>()
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
-    value: {
-      locks: {
-        request<T>(key: string, update: () => Promise<T>) {
-          const job = (locks.get(key) ?? Promise.resolve()).then(update)
-          locks.set(
-            key,
-            job.catch(() => undefined),
-          )
-          return job
-        },
-      },
-    },
+    value: { locks: createTestSessionLocks() },
   })
 })
 

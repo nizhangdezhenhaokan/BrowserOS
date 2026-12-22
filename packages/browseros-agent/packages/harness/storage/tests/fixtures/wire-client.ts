@@ -1,3 +1,6 @@
+import assert from 'node:assert/strict'
+import { createInterface } from 'node:readline'
+import type { Readable, Writable } from 'node:stream'
 import type {
   HarnessRequestMethod,
   HarnessRequestParams,
@@ -11,6 +14,27 @@ import {
 } from '../../../client/src/client'
 
 export const origin = 'http://127.0.0.1:8080'
+
+/** 仅用于顺序请求的私有握手、取票与健康探针。 */
+export function privateCalls(host: { input: Writable; output: Readable }) {
+  const lines = createInterface({ input: host.output, crlfDelay: Infinity })
+  const responses = lines[Symbol.asyncIterator]()
+  async function rpc(
+    method: string,
+    params: object,
+    id: string = crypto.randomUUID(),
+  ) {
+    host.input.write(
+      `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`,
+    )
+    const line = await responses.next()
+    assert(!line.done)
+    const response = JSON.parse(line.value)
+    assert.equal(response.id, id)
+    return response
+  }
+  return { lines, rpc, nextFrame: () => responses.next() }
+}
 
 /** 正式 Client 管理 RPC，测试工厂只注入身份、记录帧和模拟分片断线。 */
 export function connectWire(

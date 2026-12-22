@@ -31,6 +31,7 @@ export function createDiagnosticExportStore(
   )
   return {
     find: store.find,
+    discard: store.discard,
     open: store.open,
     stop: store.stop,
     publish(

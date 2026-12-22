@@ -43,6 +43,20 @@ import workflowJobs from './0020-workflow-jobs.sql' with { type: 'text' }
 import goals from './0021-goals.sql' with { type: 'text' }
 import plans from './0022-plans.sql' with { type: 'text' }
 import questions from './0023-questions.sql' with { type: 'text' }
+import expertSettings from './0024-expert-settings.sql' with { type: 'text' }
+import expertRegistrations from './0025-expert-registrations.sql' with {
+  type: 'text',
+}
+
+import expertUnregistrations from './0026-expert-unregistrations.sql' with {
+  type: 'text',
+}
+
+import expertConfigChanges from './0027-expert-config-changes.sql' with {
+  type: 'text',
+}
+import contextEvidence from './0028-context-evidence.sql' with { type: 'text' }
+import pluginSettings from './0029-plugin-settings.sql' with { type: 'text' }
 
 /** Bun 将 SQL 内联到构建产物。数组位置从 1 起对应 user_version，只在末尾增加迁移。 */
 export const harnessMigrations = Object.freeze([
@@ -69,4 +83,10 @@ export const harnessMigrations = Object.freeze([
   goals,
   plans,
   questions,
+  expertSettings,
+  expertRegistrations,
+  expertUnregistrations,
+  expertConfigChanges,
+  contextEvidence,
+  pluginSettings,
 ])

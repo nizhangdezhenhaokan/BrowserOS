@@ -1,45 +1,23 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { createPresetRegistry } from '@browseros/harness-preset/registry'
 import { isTerminalTurnStatus } from '@browseros/harness-protocol/app/turn'
 import { createSqliteStorage } from '@browseros/harness-storage/create-sqlite-storage'
-import { createHarnessWebSocket } from '../../../../../apps/server/src/harness/websocket'
-import { createHostLifecycle } from '../../../boot/src/lifecycle/host-lifecycle'
-import { createCallerAccess } from '../../../core/src/access/caller-access'
 import { watchProcesses } from '../../../subprocess/tests/fixtures/windows-job-host'
+import { fixtureAcpPreset } from '../fixtures/acp'
 import {
-  attachFixtureAcp,
-  fixtureAcpPreset,
-  fixtureJobAcpPreset,
-} from '../fixtures/acp'
-import {
-  scope,
-  sqliteOptions,
-  withSqliteFile,
-} from '../fixtures/core-sqlite-harness'
-import { loopFixture, modelFixture } from '../fixtures/native-loop'
-import {
-  fixtureModelCatalog,
-  readPresetTurn,
-  rootPreset,
-} from '../fixtures/preset'
+  input,
+  openFixture,
+  type Target,
+  terminal,
+  until,
+} from '../fixtures/agent-execution'
+import { sqliteOptions, withSqliteFile } from '../fixtures/core-sqlite-harness'
+import { readPresetTurn } from '../fixtures/preset'
 import {
   ACP_FIXTURE_SESSION,
   ACP_FIXTURE_STDERR,
-  readAcpJobMember,
 } from '../fixtures/stdio-acp-agent'
-import { connectWire, origin } from '../fixtures/wire-client'
-
-type Composition = 'static' | 'cordis'
-type Target = { threadId: string; turnId: string }
-type Trace = { event: string; data?: unknown }
-type Fixture = Awaited<ReturnType<typeof openFixture>>
-const input = [
-  { type: 'text', text: 'ACP 第一段🙂' },
-  { type: 'text', text: ' ACP 第二段' },
-] as const
 
 function sqliteOwner(path: string) {
   using db = new Database(path, { readonly: true })
@@ -195,167 +173,6 @@ for (const composition of ['static', 'cordis'] as const) {
   }
 }
 
-function readTrace(path: string): Trace[] {
-  try {
-    return readFileSync(path, 'utf8')
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw error
-  }
-}
-
-async function until<T>(
-  read: () => T | undefined | Promise<T | undefined>,
-  timeoutMs = 11_000,
-) {
-  const signal = AbortSignal.timeout(timeoutMs)
-  for (;;) {
-    signal.throwIfAborted()
-    const value = await read()
-    if (value !== undefined) return value
-    await Bun.sleep(5)
-  }
-}
-
-function terminal(fixture: Fixture, { threadId, turnId }: Target) {
-  return until(async () => {
-    const { turn } = await fixture.owner.result('turn/read', {
-      threadId,
-      turnId,
-    })
-    return isTerminalTurnStatus(turn.status) ? turn : undefined
-  })
-}
-
-async function openFixture(
-  path: string,
-  composition: Composition,
-  mode = 'complete',
-  beforeDispatch?: () => Promise<void>,
-  windowsJob = false,
-) {
-  const hostEpoch = `acp-${crypto.randomUUID()}`
-  const model = modelFixture()
-  const fixture = loopFixture(path, model, true, undefined, hostEpoch)
-  const { own, guest } = fixture
-  const tracePath = `${path}.acp.jsonl`
-  const bound = attachFixtureAcp(fixture, tracePath, {
-    mode,
-    windowsJob,
-    isolation: mode === 'isolation' ? 'required' : 'trusted-local',
-  })
-  const presets = createPresetRegistry(hostEpoch)
-  const publish = (revision: number, authorized: boolean) =>
-    presets.publish(own.profileId, {
-      revision,
-      defaultRootAgentId: 'orchestrator',
-      agents: authorized
-        ? [rootPreset, windowsJob ? fixtureJobAcpPreset : fixtureAcpPreset]
-        : [rootPreset],
-    })
-  publish(1, true)
-  const callerAccess = createCallerAccess(hostEpoch, async ({ caller }) => {
-    const principal =
-      caller.type === 'connection' ? caller.session : caller.principal
-    const allowed = [own, guest].some(
-      (who) =>
-        who.profileId === principal.profileId &&
-        who.subjectId === principal.subjectId,
-    )
-    return allowed
-      ? {
-          allowed: true,
-          authorization: scope(hostEpoch, 'write').authorization,
-        }
-      : { allowed: false }
-  })
-  const transport = createHarnessWebSocket({
-    port: 0,
-    hostEpoch,
-    serverInfo: { name: 'acp-test', version: '1' },
-    allowedOrigins: [origin],
-    authenticate(request) {
-      return request.headers.get('authorization') === 'Bearer guest'
-        ? guest
-        : own
-    },
-    maxConnections: 2,
-    maxPendingRequests: 4,
-    maxMessageBytes: 8192,
-    maxBufferedBytes: 65536,
-    maxSubscriptionsPerConnection: 1,
-  })
-  const host = await createHostLifecycle({
-    composition,
-    bootstrap: {
-      ...bound.options,
-      presets,
-      core: {
-        ...bound.options.core,
-        callerAccess,
-        modelCatalog: fixtureModelCatalog(hostEpoch, own),
-        async authorizeDispatch(check) {
-          if (check.configuration.driver.kind === 'acp')
-            await beforeDispatch?.()
-          return bound.options.core.authorizeDispatch(check)
-        },
-      },
-    },
-    controlPlane: transport,
-    startupRollbackTimeoutMs: 5000,
-  })
-  await host.start()
-  const url = transport.url()
-  assert(url)
-  const owner = connectWire(url, 'Bearer owner')
-  const outsider = connectWire(url, 'Bearer guest')
-  const capabilities = (await owner.initialize()).capabilities
-  await outsider.initialize()
-  return {
-    owner,
-    outsider,
-    capabilities,
-    hostEpoch,
-    host,
-    grant: bound.grant,
-    withdraw: () => publish(2, false),
-    trace: () => readTrace(tracePath),
-    jobMember: () => readAcpJobMember(tracePath),
-    model,
-    release: () => writeFileSync(`${tracePath}.release`, ''),
-    async start() {
-      const { thread } = await owner.result('thread/create', {
-        agentDefinitionId: fixtureAcpPreset.agent.agentDefinitionId,
-      })
-      assert.equal(thread.driver, 'acp')
-      const submit = () =>
-        owner.result('turn/start', {
-          threadId: thread.threadId,
-          clientRequestId: 'acp-turn-1',
-          input: [...input],
-        })
-      const { turnId } = await submit()
-      return { threadId: thread.threadId, turnId, submit }
-    },
-    async close() {
-      writeFileSync(`${tracePath}.release`, '')
-      await Promise.all([owner.close(), outsider.close()])
-      expect(
-        (
-          await host.shutdown({
-            signal: AbortSignal.timeout(7000),
-            deadlineAt: Date.now() + 7000,
-          })
-        ).status,
-      ).toBe('stopped')
-    },
-  }
-}
-
 for (const composition of ['static', 'cordis'] as const) {
   test(`${composition} 真实单轮 ACP、输出投影、审批默认拒绝和重放幂等`, async () => {
     await withSqliteFile(async (path) => {
@@ -381,6 +198,18 @@ for (const composition of ['static', 'cordis'] as const) {
         expect(fixture.trace()).toEqual([])
         const target = await fixture.start()
         expect((await terminal(fixture, target)).status).toBe('completed')
+        const persisted = readPresetTurn(path, target.turnId).admission
+        expect(persisted.configuration.preset).toEqual({
+          presetId: fixtureAcpPreset.presetId,
+          revision: fixtureAcpPreset.revision,
+        })
+        expect(persisted.configuration.driver.capabilities).toEqual({
+          interrupt: true,
+          resume: false,
+          steer: false,
+          approvalBridge: false,
+          contextInspection: 'opaque',
+        })
         expect((await target.submit()).turnId).toBe(target.turnId)
         const evidence = fixture.trace()
         expect(evidence.map(({ event }) => event)).toEqual([

@@ -18,6 +18,9 @@ import {
   HistoryReadResultSchema,
   type HistoryReadSuccessResponse,
   HistoryReadSuccessResponseSchema,
+  HistoryWatchParamsSchema,
+  HistoryWatchRequestSchema,
+  HistoryWatchSuccessResponseSchema,
 } from '../../src/app/history'
 import { InitializeResultSchema } from '../../src/app/initialize'
 import { type ThreadItem, ThreadItemSchema } from '../../src/app/item'
@@ -440,4 +443,39 @@ describe('历史与事件接续', () => {
       typeof HISTORY_READ_METHOD
     >()
   })
+})
+
+test('观察只接受原 Thread 和显式正快照上界，回执只确认已监听', () => {
+  const { request, response } = fixtures.watch
+  expect<unknown>(HistoryWatchRequestSchema.parse(request)).toEqual(request)
+  expect<unknown>(HistoryWatchSuccessResponseSchema.parse(response)).toEqual(
+    response,
+  )
+  const { params } = request
+  for (const value of [
+    { threadId: params.threadId },
+    { throughSeq: params.throughSeq },
+    { ...params, threadId: '' },
+    ...[0, -0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1].map((throughSeq) => ({
+      ...params,
+      throughSeq,
+    })),
+    ...[
+      'profileId',
+      'subjectId',
+      'hostEpoch',
+      'limit',
+      'cursor',
+      'afterSeq',
+      'query',
+      'includeInternal',
+    ].map((key) => ({ ...params, [key]: 'bad' })),
+  ])
+    expect(HistoryWatchParamsSchema.safeParse(value).success).toBe(false)
+  expect(
+    HistoryWatchSuccessResponseSchema.safeParse({
+      ...response,
+      result: { ...response.result, throughSeq: 7 },
+    }).success,
+  ).toBe(false)
 })

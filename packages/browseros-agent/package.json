@@ -8,6 +8,10 @@
     "apps/*",
     "packages/*",
     "packages/harness/*",
+    "vendor/deepseek-harness/packages/client/runtime",
+    "vendor/deepseek-harness/packages/client/ui-conversation",
+    "vendor/deepseek-harness/packages/client/ui-primitives",
+    "vendor/deepseek-harness/packages/client/ui-slots",
     "vendor/deepseek-harness/vendor/cordis",
     "vendor/deepseek-harness/vendor/cosmokit",
     "crates/*"

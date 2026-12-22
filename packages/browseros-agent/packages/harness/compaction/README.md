@@ -2,6 +2,10 @@
 
 `@browseros/harness-compaction` 消费可信 Core 提供的内部历史快照及 Context 的压缩候选，返回待提交检查点和替换后的有效历史。
 
+## 执行诊断、上下文与签名下载
+
+公开 `context_compaction` 的范围和摘要受原历史读取权限约束。私有压缩检查点仅在会话级别给出来源水位与投影版本，不公开内部摘要。诊断查看不启动压缩，不以历史记录影响活动执行。
+
 ## 服务入口
 
 从 `@browseros/harness-compaction/service` 导入 [`createCompactionService()`](src/service.ts)。`compact(request)` 先检查取消，再验证计划、历史和检查点身份。通过后，服务用 `model-summary` 策略版本 `1` 组装冻结的摘要输入，调用一次 Core 提供的 `runModel(input, signal)`。正常结束并通过摘要校验后，返回冻结的检查点和有效历史。
@@ -46,6 +50,8 @@
 - 服务直接调用本包的计划与历史校验、摘要组装和校验、检查点构造，调用前与构造时共用身份校验。DeepSeek `47f943859b` 的区间编排先验证区间，再等待注入的摘要回调，之后才处理替换。其 Session 写日志与预估缩减量留在上游实现。Codex `67f0994b53` 在压缩调用完成后构造替换历史，并由 Session 安装、重新计量。这里衔接一次 Core 回调并返回待提交候选，采用 Context 的取消后等待原任务收尾语义。 [DeepSeek 编排](../../../../../../deepseek-harness/packages/compaction/compaction-basic/src/region.ts#L151) · [Codex 替换](../../../../../../codex/codex-rs/core/src/compact.rs#L409) · [Context 取消](../context/src/service.ts#L449)
 
 ## 验证与变更记录
+
+- 2026-12-21 PR-16 第五十二片 说明公开摘要与内部检查点的投影差异。 [实施与验证](../../../GensideAI_Native_Harness_Implementation_V1.md#pr-16-native-diagnostics)
 
 在 browseros-agent 根目录执行 `bun run --filter @browseros/harness-compaction test`。本模块测试接入现有 Harness Storage 和 Context 的 CI 套件。`*.types.ts` 只参与 TypeScript 编译。
 

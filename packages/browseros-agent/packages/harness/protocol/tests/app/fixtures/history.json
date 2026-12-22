@@ -1,4 +1,22 @@
 {
+  "watch": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "history/watch",
+      "params": { "threadId": "thr_1", "throughSeq": 6 }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "result": { "status": "watching" }
+    },
+    "changed": {
+      "jsonrpc": "2.0",
+      "method": "history/changed",
+      "params": { "status": "changed" }
+    }
+  },
   "request": {
     "jsonrpc": "2.0",
     "id": 0,
