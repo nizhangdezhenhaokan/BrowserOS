@@ -28,13 +28,13 @@
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*"
   },
   "peerDependencies": {
-    "react": "^19.2.8"
+    "react": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "^19.2.18",
-    "@types/react-dom": "^19.2.5",
-    "linkedom": "^0.18.13",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "linkedom": "^0.18.15",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
