@@ -21,6 +21,7 @@ export function readBundle(sessionDir: string): SessionBundle | null {
 
 export interface ReadToolsContext {
   sessionDir: string;
+  browser?: boolean;
   /** The approved analysis being generalized (the builder's input). */
   analysis: Analysis;
   /** Streamed to the UI as the agent works. */
@@ -29,16 +30,17 @@ export interface ReadToolsContext {
 
 /** Build the shared `get_analysis` + `get_timeline` tools for one builder session. */
 export function createReadTools(ctx: ReadToolsContext): AiTool[] {
-  const { sessionDir, analysis } = ctx;
+  const { sessionDir, analysis, browser } = ctx;
   const progress = (m: string) => ctx.onProgress?.(m);
 
   const getAnalysis: Tool = {
     name: "get_analysis",
-    description:
-      "返回需要泛化的已确认分析结果，包括整体意图、有序步骤，以及每步的 title、detail、apps、evidence。首先读取此工具。",
+    description: browser
+      ? "返回网页录制的任务意图、有序操作和页面证据，包括任务入口网址、控件与观察到的结果。先读取此工具。"
+      : "返回需要泛化的已确认分析结果，包括整体意图、有序步骤，以及每步的 title、detail、apps、evidence。首先读取此工具。",
     parameters: { type: "object", properties: {}, additionalProperties: false },
     handler: () => {
-      progress("正在读取已确认的分析结果…");
+      progress(browser ? "正在读取网页操作分析…" : "正在读取已确认的分析结果…");
       const view = {
         intent: analysis.intent,
         intentRationale: analysis.intentRationale,
@@ -47,13 +49,15 @@ export function createReadTools(ctx: ReadToolsContext): AiTool[] {
           id: s.id,
           title: s.title,
           detail: s.detail,
-          apps: s.apps,
+          ...(!browser && { apps: s.apps }),
           evidence: s.evidence,
         })),
       };
       return JSON.stringify(view, null, 2);
     },
   };
+
+  if (browser) return adaptLocalTools([getAnalysis]);
 
   const getTimeline: Tool = {
     name: "get_timeline",

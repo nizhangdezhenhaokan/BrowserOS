@@ -6,6 +6,8 @@ import { EventEmitter, once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { BROWSER_TOOLS } from '@browseros/browser-mcp/registry'
+import { recordingAnalysisIpcCommandSchema } from '@browseros/shared/schemas/recorded-replay'
 import { createSkillRecorderRoutes } from '../../../src/api/routes/skill-recorder'
 import { SkillRecorderLauncher } from '../../../src/api/services/skill-recorder-launcher'
 import {
@@ -62,6 +64,75 @@ async function withProject(run: (root: string) => Promise<void>) {
 }
 
 describe('技能录制入口', () => {
+  it('从当前浏览器工具注册表发送生成能力，拒绝请求方提供自定义清单', async () => {
+    await withProject(async (root) => {
+      const child = new FakeChild()
+      const launcher = new SkillRecorderLauncher({
+        projectDirectory: root,
+        prepareRuntime: async () => ({
+          executable: 'reviewed-electron',
+          env: {},
+        }),
+        spawnProcess: (() => {
+          queueMicrotask(() =>
+            child.emit('message', {
+              type: 'skill-recorder:ready',
+              canAnalyzeRecording: true,
+              canUseBrowserSkillCapabilities: true,
+            }),
+          )
+          return child as unknown as ChildProcess
+        }) as typeof spawn,
+      })
+      child.on('sent', ({ id }) => {
+        queueMicrotask(() =>
+          child.emit('message', {
+            type: 'skill-recorder:analysis-response',
+            id,
+            result: { ok: true },
+          }),
+        )
+      })
+      const app = createSkillRecorderRoutes({ launcher })
+      const post = (body: unknown) =>
+        app.request(
+          '/analysis',
+          {
+            method: 'POST',
+            headers: { ...trustedHeaders, 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          },
+          bindings,
+        )
+      const request = { action: 'start', sessionId: 'example-session' }
+      expect((await post({ ...request, browserCapabilities: {} })).status).toBe(
+        400,
+      )
+      expect(child.sent).toHaveLength(0)
+      expect((await post(request)).status).toBe(200)
+      const sent = child.sent[0] as { type: string; command: unknown }
+      expect(sent.type).toBe('skill-recorder:analysis-request')
+      const { browserCapabilities } = recordingAnalysisIpcCommandSchema.parse(
+        sent.command,
+      )
+      expect(
+        browserCapabilities?.tools.map(({ name, description }) => ({
+          name,
+          description,
+        })),
+      ).toEqual(
+        BROWSER_TOOLS.map(({ name, description }) => ({ name, description })),
+      )
+      expect(
+        browserCapabilities?.tools.find(({ name }) => name === 'navigate')
+          ?.inputSchema,
+      ).toMatchObject({
+        required: ['page'],
+        properties: { action: { enum: ['url', 'back', 'forward', 'reload'] } },
+      })
+    })
+  })
+
   it('从打包资源启动，并把日志写到资源目录之外', async () => {
     await withProject(async (root) => {
       const resources = path.join(root, 'resources')
@@ -297,6 +368,176 @@ describe('技能录制入口', () => {
       })
       expect(spawns).toBe(1)
       expect(child.sent).toEqual([{ type: 'skill-recorder:show' }])
+    })
+  })
+
+  it('浏览器侧边栏以隐藏模式复用记录器，通过请求标识接收私有通道响应', async () => {
+    await withProject(async (root) => {
+      const child = new FakeChild()
+      const panelId = randomUUID()
+      let spawns = 0
+      child.on('sent', (value) => {
+        expect(value.type).toBe('skill-recorder:panel-request')
+        expect(value.command.panelId).toBe(panelId)
+        queueMicrotask(() => {
+          child.emit('message', {
+            type: 'skill-recorder:panel-response',
+            id: randomUUID(),
+            result: { ok: false },
+          })
+          child.emit('message', {
+            type: 'skill-recorder:panel-response',
+            id: value.id,
+            result: { ok: true, action: value.command.action },
+          })
+        })
+      })
+      const launcher = new SkillRecorderLauncher({
+        projectDirectory: root,
+        prepareRuntime: async () => ({
+          executable: 'reviewed-electron',
+          env: {},
+        }),
+        spawnProcess: ((_executable, _args, options) => {
+          spawns++
+          expect(options?.env?.SKILL_RECORDER_PANEL).toBe('1')
+          queueMicrotask(() =>
+            child.emit('message', {
+              type: 'skill-recorder:ready',
+              canPausePanel: true,
+            }),
+          )
+          return child as unknown as ChildProcess
+        }) as typeof spawn,
+      })
+
+      await expect(
+        launcher.commandPanel({ action: 'close', panelId }),
+      ).resolves.toEqual({ ok: true })
+      expect(spawns).toBe(0)
+      const actions = ['connect', 'status', 'pause', 'resume', 'close'] as const
+      for (const action of actions) {
+        await expect(
+          launcher.commandPanel({ action, panelId }),
+        ).resolves.toEqual({ ok: true, action })
+      }
+      expect(spawns).toBe(1)
+      expect(child.sent).toHaveLength(actions.length)
+
+      child.removeAllListeners('sent')
+      child.emit('message', {
+        type: 'skill-recorder:replay-session',
+        session: 'window-recording',
+        windowId: 12,
+      })
+      const event = {
+        action: 'click' as const,
+        tab: 7,
+        url: 'https://example.test/',
+        selector: '#recorded',
+      }
+      expect(launcher.activeReplaySessionFor(12)).toBe('window-recording')
+      expect(launcher.activeReplaySessionFor(13)).toBeNull()
+      expect(launcher.activeReplaySessionFor()).toBeNull()
+      expect(
+        await launcher.recordReplayAction('window-recording', event, 13),
+      ).toBe(false)
+      expect(await launcher.recordReplayAction('window-recording', event)).toBe(
+        false,
+      )
+      expect(child.sent).toHaveLength(actions.length)
+      expect(
+        await launcher.recordReplayAction('window-recording', event, 12),
+      ).toBe(true)
+      expect(child.sent).toHaveLength(actions.length + 1)
+
+      child.emit('message', {
+        type: 'skill-recorder:replay-session',
+        session: 'embedded-recording',
+        windowId: 12,
+        embeddedId: panelId,
+      })
+      const app = createSkillRecorderRoutes({ launcher })
+      const replay = '/replay?windowId=12'
+      const outside = await app.request(
+        replay,
+        { headers: trustedHeaders },
+        bindings,
+      )
+      expect(await outside.json()).toEqual({ session: null })
+      const inside = await app.request(
+        `${replay}&embeddedId=${panelId}`,
+        { headers: trustedHeaders },
+        bindings,
+      )
+      expect(await inside.json()).toEqual({ session: 'embedded-recording' })
+      const submit = (embeddedId: string) =>
+        app.request(
+          '/replay',
+          {
+            method: 'POST',
+            headers: trustedHeaders,
+            body: JSON.stringify({
+              session: 'embedded-recording',
+              windowId: 12,
+              embeddedId,
+              event,
+            }),
+          },
+          bindings,
+        )
+      expect((await submit(randomUUID())).status).toBe(409)
+      expect((await submit(panelId)).status).toBe(200)
+    })
+  })
+
+  it('旧版录制器立即提示升级，停止指令仍可发送', async () => {
+    await withProject(async (root) => {
+      const child = new FakeChild()
+      const panelId = randomUUID()
+      const launcher = new SkillRecorderLauncher({
+        projectDirectory: root,
+        prepareRuntime: async () => ({
+          executable: 'reviewed-electron',
+          env: {},
+        }),
+        spawnProcess: (() => {
+          queueMicrotask(() =>
+            child.emit('message', { type: 'skill-recorder:ready' }),
+          )
+          return child as unknown as ChildProcess
+        }) as typeof spawn,
+      })
+      child.on('sent', (value) =>
+        queueMicrotask(() =>
+          child.emit('message', {
+            type: 'skill-recorder:panel-response',
+            id: value.id,
+            result: { ok: true },
+          }),
+        ),
+      )
+      await launcher.commandPanel({ action: 'connect', panelId })
+      expect(
+        await launcher.commandPanel({
+          action: 'start',
+          panelId,
+          window: { id: 12, title: 'Test', embeddedId: panelId },
+        }),
+      ).toEqual({ ok: false, error: expect.stringContaining('内嵌录制') })
+      for (const action of ['pause', 'resume'] as const) {
+        expect(await launcher.commandPanel({ action, panelId })).toEqual({
+          ok: false,
+          error: expect.stringContaining('更新录制器'),
+        })
+      }
+      expect(child.sent).toHaveLength(1)
+      await expect(
+        launcher.commandPanel({ action: 'stop', panelId }),
+      ).resolves.toEqual({
+        ok: true,
+      })
+      expect(child.sent).toHaveLength(2)
     })
   })
 

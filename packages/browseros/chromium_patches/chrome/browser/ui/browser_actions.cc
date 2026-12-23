@@ -129,7 +129,7 @@ diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_ac
 +                bwi))
 +            .SetActionId(kActionBrowserOSAgent)
 +            .SetText(u"智慧小财神")
-+            .SetTooltipText(u"询问智慧小财神")
++            .SetTooltipText(u"智慧小财神协同窗(点击唤醒)")
 +            .SetImage(ui::ImageModel::FromResourceId(IDR_BROWSEROS_AGENT_TOOLBAR))
 +            .SetProperty(
 +                actions::kActionItemPinnableKey,

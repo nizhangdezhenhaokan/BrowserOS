@@ -40,6 +40,41 @@ describe('DbConversationStore', () => {
     expect(await store.get('00000000-0000-4000-8000-0000000000ff')).toBeNull()
   })
 
+  test('stores generated titles without moving history order or changing messages', async () => {
+    const store = createStore()
+    const saved = await store.save({
+      id: CONVERSATION_ID,
+      messages: [userMessage('u1', '金沙江有场战役叫什么')],
+      targetType: 'browseros',
+      lastMessagedAt: 123,
+    })
+    expect(
+      await store.setGeneratedTitle(CONVERSATION_ID, '金沙江战役介绍', saved),
+    ).toMatchObject({ title: '金沙江战役介绍', lastMessagedAt: 123 })
+    expect(
+      (await store.get(CONVERSATION_ID))?.messages[0].parts[0],
+    ).toMatchObject({ text: '金沙江有场战役叫什么' })
+  })
+
+  test('rejects generated titles after manual edits or deletion', async () => {
+    const store = createStore()
+    const saved = await store.save({
+      id: CONVERSATION_ID,
+      messages: [userMessage('u1', '原问题')],
+      targetType: 'browseros',
+    })
+    await store.rename(CONVERSATION_ID, '用户自定义标题')
+    expect(
+      await store.setGeneratedTitle(CONVERSATION_ID, '自动生成标题', saved),
+    ).toBeNull()
+    expect((await store.get(CONVERSATION_ID))?.title).toBe('用户自定义标题')
+    await store.delete(CONVERSATION_ID)
+    expect(
+      await store.setGeneratedTitle(CONVERSATION_ID, '自动生成标题', saved),
+    ).toBeNull()
+    expect(await store.get(CONVERSATION_ID)).toBeNull()
+  })
+
   test('list returns summaries without the message blob, newest first', async () => {
     const store = createStore()
     await store.save({

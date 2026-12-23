@@ -1,3 +1,4 @@
+import type { SkillMention } from '@browseros/shared/skill-mentions'
 import { getModelsDevModels } from '@/lib/llm-providers/models-dev'
 import type { LlmProviderConfig } from '@/lib/llm-providers/types'
 import type { ChatMode } from '@/modules/chat/chat-types'
@@ -50,6 +51,8 @@ export interface ChatRequestBodyParams {
   provider?: LlmProviderConfig
   providerId?: string
   message?: string
+  skillMentions?: SkillMention[]
+  attachments?: Array<{ mediaType: string; data: string; filename?: string }>
   mode?: ChatMode
   browserContext?: ChatRequestBrowserContext
   userSystemPrompt?: string
@@ -80,6 +83,8 @@ export const buildChatRequestBody = ({
   selectedText,
   selectedTextSource,
   isScheduledTask,
+  attachments,
+  skillMentions,
 }: ChatRequestBodyParams) => ({
   // The provider is named, not described. The server holds the list and which
   // one is selected, so it resolves the model, endpoint and credentials from
@@ -92,6 +97,8 @@ export const buildChatRequestBody = ({
     providerId: provider?.id ?? providerId,
   },
   message,
+  ...(skillMentions?.length ? { skillMentions } : {}),
+  ...(attachments?.length ? { attachments } : {}),
   conversationId,
   mode,
   browserContext,

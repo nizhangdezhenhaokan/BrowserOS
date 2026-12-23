@@ -19,7 +19,6 @@ features:
       - chrome/app/theme/default_200_percent/common/browseros_agent_toolbar.png
       - chrome/app/theme/default_300_percent/common/browseros_agent_toolbar.png
       - chrome/browser/browseros/onboarding/resources/
-      - chrome/browser/resources/new_tab_page/icons/gensideai_logo.png
       - chrome/installer/python_runtime/resources/
       - chrome/enterprise_companion/branding.gni
       - chrome/updater/branding.gni
@@ -62,6 +61,14 @@ features:
       - base/version_info/BUILD.gn
       - base/version_info/version_info.h
       - base/version_info/version_info_values.h.version
+      # Windows version resources contain UTF-8 branding values.
+      - chrome/app/chrome_version.rc.version
+      - chrome/installer/mini_installer/mini_installer_exe_version.rc.version
+      - chrome/installer/setup/setup_exe_version.rc.version
+      - chrome/installer/gcapi/gcapi_dll_version.rc.version
+      - chrome/credential_provider/extension/extension.rc.version
+      - chrome/credential_provider/setup/gcp_setup.rc.version
+      - chrome/credential_provider/gaiacp/gaia_credential_provider.rc.version
       # Simplified Chinese branding and settings text
       - chrome/app/resources/chromium_strings_zh-CN.xtb
       - chrome/app/resources/generated_resources_zh-CN.xtb
@@ -91,19 +98,13 @@ features:
       # Custom vector icons
       - components/vector_icons/BUILD.gn
 
-  gensideai-default-bookmarks:
-    description: "feat: seed digital workbench bookmark on first install and upgrade"
-    files:
-      - chrome/browser/bookmarks/BUILD.gn
-      - chrome/browser/bookmarks/bookmark_model_factory.cc
-
   gensideai-new-tab:
     description: "feat: GensideAI native new tab branding with Chromium customization"
     files:
-      - chrome/browser/resources/new_tab_page/BUILD.gn
       - chrome/browser/resources/new_tab_page/app.css
       - chrome/browser/resources/new_tab_page/app.html
       - chrome/browser/resources/new_tab_page/app.ts
+      - chrome/browser/resources/new_tab_page/icons/BUILD.gn
       - chrome/browser/resources/new_tab_page/ntp_searchbox.css
       - chrome/browser/resources/new_tab_page/ntp_searchbox.html.ts
       - chrome/browser/resources/new_tab_page/ntp_searchbox.ts
@@ -383,6 +384,30 @@ features:
       - chrome/browser/ui/tabs/vertical_tab_strip_state_controller.cc
       - chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 
+  gensideai-left-sidebar:
+    description: "feat: add GensideAI native left sidebar"
+    files:
+      - chrome/app/theme/default_100_percent/common/gensideai_sidebar_digital_workspace.png
+      - chrome/app/theme/default_100_percent/common/gensideai_sidebar_fortune.png
+      - chrome/app/theme/default_100_percent/common/gensideai_sidebar_share_platform.png
+      - chrome/app/vector_icons/BUILD.gn
+      - chrome/app/vector_icons/gensideai_sidebar_automation.icon
+      - chrome/app/vector_icons/gensideai_sidebar_panel_left.icon
+      - chrome/app/vector_icons/gensideai_sidebar_schedule.icon
+      - chrome/app/vector_icons/gensideai_sidebar_settings.icon
+      - chrome/app/vector_icons/gensideai_sidebar_skills.icon
+      - chrome/browser/ui/views/frame/browser_view.cc
+      - chrome/browser/ui/views/frame/browser_view.h
+      - chrome/browser/ui/views/frame/browser_view_browsertest.cc
+      - chrome/browser/ui/views/frame/layout/browser_view_layout.h
+      - chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h
+      - chrome/browser/ui/views/frame/left_sidebar_view.cc
+      - chrome/browser/ui/views/frame/left_sidebar_view.h
+      - chrome/browser/ui/views/frame/shadow_overlay_view.cc
+      - chrome/browser/ui/views/frame/shadow_overlay_view.h
+      - chrome/browser/ui/views/toolbar/toolbar_view.cc
+      - chrome/browser/ui/views/toolbar/toolbar_view.h
+
   chromium-urls:
     description: "feat: chromium urls for browseros"
     files:
@@ -426,6 +451,32 @@ features:
       - third_party/blink/public/devtools_protocol/domains/Browser.pdl
       - third_party/blink/public/devtools_protocol/domains/History.pdl
       - third_party/blink/public/devtools_protocol/domains/Target.pdl
+
+  recorder-password-saving:
+    description: "feat: native password saving in the embedded recorder"
+    files:
+      - chrome/browser/guest_view/BUILD.gn
+      - chrome/browser/guest_view/chrome_guest_view_manager_delegate.cc
+      - chrome/browser/guest_view/recorder_password_client.cc
+      - chrome/browser/guest_view/recorder_password_client.h
+      - chrome/browser/password_manager/chrome_password_manager_client.cc
+      - components/password_manager/core/browser/mock_password_form_manager_for_ui.h
+      - components/password_manager/core/browser/password_form_manager.cc
+      - components/password_manager/core/browser/password_form_manager.h
+      - components/password_manager/core/browser/password_form_manager_for_ui.h
+      - components/password_manager/core/browser/password_form_manager_unittest.cc
+      - components/password_manager/core/browser/password_generation_manager.cc
+      - components/password_manager/core/browser/password_manager.cc
+      - components/password_manager/core/browser/password_manager_client.cc
+      - components/password_manager/core/browser/password_manager_client.h
+      - components/password_manager/core/browser/password_save_manager.h
+      - components/password_manager/core/browser/password_save_manager_impl.cc
+      - components/password_manager/core/browser/password_save_manager_impl.h
+      - extensions/browser/api/guest_view/web_view/web_view_internal_api.cc
+      - extensions/browser/api/guest_view/web_view/web_view_internal_api.h
+      - extensions/browser/guest_view/web_view/web_view_guest.h
+      - extensions/common/api/web_view_internal.json
+      - extensions/renderer/resources/guest_view/web_view/web_view_api_methods.js
 
   # ── LAYER 5: FIXES ────────────────────────────────────────
 
@@ -477,7 +528,6 @@ features:
       - chrome/browser/ui/views/new_tab_footer/
       - chrome/browser/ui/webui/new_tab_footer/
       - chrome/browser/ui/webui/side_panel/customize_chrome/customize_toolbar/customize_toolbar_handler_unittest.cc
-      - components/bookmarks/browser/bookmark_utils.cc
       - components/content_settings/core/browser/cookie_settings_unittest.cc
       - components/payments/core/payment_prefs.cc
       - components/search/ntp_features.cc
@@ -492,6 +542,7 @@ features:
     description: "fix: side panel behavior fixes"
     files:
       - chrome/browser/extensions/api/side_panel/side_panel_api.cc
+      - chrome/browser/ui/extensions/extension_action_view_model.cc
       - chrome/browser/ui/views/side_panel/side_panel.cc
       - chrome/browser/ui/views/side_panel/side_panel.h
       - chrome/browser/ui/views/side_panel/side_panel_coordinator.cc

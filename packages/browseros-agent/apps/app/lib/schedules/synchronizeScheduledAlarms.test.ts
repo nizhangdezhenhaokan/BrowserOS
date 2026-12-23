@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { getScheduledRepeatAlarmName } from './createAlarmFromJob'
 import type { ScheduledJob } from './scheduleTypes'
 import {
   type ScheduleAlarmApi,
@@ -48,11 +49,27 @@ describe('synchronizeScheduledAlarms', () => {
     if (!alarm) throw new Error('Missing alarm')
     expect(new Date(alarm.scheduledTime).getHours()).toBe(9)
     expect(new Date(alarm.scheduledTime).getMinutes()).toBe(0)
-    expect(alarm.periodInMinutes).toBe(1440)
+    expect(alarm.periodInMinutes).toBeUndefined()
     expect(created).toEqual(['scheduled-job-job-1'])
     // Worker reconnects and unrelated writes must not keep postponing alarms.
     await synchronizeScheduledAlarms([job()], api)
     expect(created).toHaveLength(1)
+  })
+
+  test('keeps only repeats belonging to the current trigger', async () => {
+    const configured = job({ repeatInterval: 30 })
+    const repeat = getScheduledRepeatAlarmName(configured)
+    if (!repeat) throw new Error('Missing repeat alarm name')
+    const { rows, api } = alarmApi([
+      { name: repeat, scheduledTime: 1, persistAcrossSessions: true },
+    ])
+    await synchronizeScheduledAlarms([configured], api)
+    expect(rows.has(repeat)).toBe(true)
+    await synchronizeScheduledAlarms(
+      [{ ...configured, scheduleType: 'startup' }],
+      api,
+    )
+    expect(rows.size).toBe(0)
   })
 
   test('updates time and interval under the same alarm id', async () => {

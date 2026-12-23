@@ -2,13 +2,12 @@ import { expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, rmdirSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ModelMessage } from 'ai'
 import { Hono } from 'hono'
 import {
   type ScheduledJobRow,
   toScheduledJob,
 } from '@/modules/schedules/schedules.helpers'
-import { buildNudgeToolSet } from '../../../server/src/agent/nudge-tools'
+import { buildScheduleToolSet } from '../../../server/src/agent/schedule-tools'
 import { createScheduledJobRoutes } from '../../../server/src/api/routes/scheduled-jobs'
 import { closeDb, initializeDb } from '../../../server/src/lib/db'
 import { scheduleSync } from '../../../server/src/lib/schedules/schedule-sync'
@@ -16,10 +15,11 @@ import { ScheduleSyncBroker } from './scheduleSyncBroker'
 import {
   type ScheduleAlarmApi,
   synchronizeScheduledAlarms,
+  synchronizeScheduledJobAlarm,
 } from './synchronizeScheduledAlarms'
 
 // Real SQLite + HTTP/SSE handoff, with only Chrome's alarm API substituted.
-test('chat creation reaches SQLite and the browser alarm before reporting success', async () => {
+test('manual creation and edits reach SQLite and the browser alarm', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'browseros-schedule-test-'))
   const dbPath = join(directory, 'schedules.sqlite')
   initializeDb({ dbPath })
@@ -60,58 +60,31 @@ test('chat creation reaches SQLite and the browser alarm before reporting succes
   })
   const running = broker.start()
   try {
-    const tools = buildNudgeToolSet({ conversationId: 'isolated-http-test' })
-    const invoke = tools.create_schedule.execute as unknown as (
-      input: Record<string, unknown>,
-      options: { toolCallId: string; messages: ModelMessage[] },
-    ) => Promise<{ content: { text: string }[] }>
-    const output = await invoke(
-      {
-        suggestedName: '商品价格监控',
-        query: '每天监控商品价格，降价时给出原价、现价和优惠链接。',
+    const jobId = crypto.randomUUID()
+    const url = `${baseUrl}/scheduled-jobs/${jobId}`
+    const created = await fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: '商品价格监控',
+        query: '每天查询商品价格。',
         scheduleType: 'daily',
-      },
-      {
-        toolCallId: 'create-1',
-        messages: [
-          { role: 'user', content: '每天监控商品价格' },
-          {
-            role: 'assistant',
-            content: [
-              {
-                type: 'tool-call',
-                toolCallId: 'price-test',
-                toolName: 'read',
-                input: {},
-              },
-            ],
-          },
-          {
-            role: 'tool',
-            content: [
-              {
-                type: 'tool-result',
-                toolCallId: 'price-test',
-                toolName: 'read',
-                output: { type: 'json', value: { price: 100 } },
-              },
-            ],
-          },
-        ],
-      },
-    )
-    const created = JSON.parse(output.content[0].text)
-    expect(created.type).toBe('schedule_created')
+        scheduleTime: '09:00',
+        enabled: true,
+      }),
+    })
+    expect(created.ok).toBe(true)
+    const { job } = (await created.json()) as { job: ScheduledJobRow }
+    await synchronizeScheduledJobAlarm(toScheduledJob(job), alarms)
     expect((await list()).jobs).toMatchObject([
-      { id: created.jobId, enabled: true, scheduleTime: '09:00' },
+      { id: jobId, enabled: true, scheduleTime: '09:00' },
     ])
-    expect(
-      registered.get(`scheduled-job-${created.jobId}`)?.periodInMinutes,
-    ).toBe(1440)
-    expect(revisions).toBeGreaterThan(0)
+    const initialAlarm = registered.get(`scheduled-job-${jobId}`)
+    if (!initialAlarm) throw new Error('Missing initial alarm')
+    expect(new Date(initialAlarm.scheduledTime).getHours()).toBe(9)
+    expect(initialAlarm.periodInMinutes).toBeUndefined()
 
-    // The edit button targets that id; an update must not insert another row.
-    const response = await fetch(`${baseUrl}/scheduled-jobs/${created.jobId}`, {
+    const response = await fetch(url, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -125,11 +98,12 @@ test('chat creation reaches SQLite and the browser alarm before reporting succes
     expect(response.ok).toBe(true)
     // An acknowledged sync acts as a barrier for queued update notifications.
     await scheduleSync.request()
+    expect(revisions).toBeGreaterThan(0)
     expect((await list()).jobs).toMatchObject([
-      { id: created.jobId, query: '新的取数指令', scheduleTime: '10:30' },
+      { id: jobId, query: '新的取数指令', scheduleTime: '10:30' },
     ])
     expect(registered.size).toBe(1)
-    const alarm = registered.get(`scheduled-job-${created.jobId}`)
+    const alarm = registered.get(`scheduled-job-${jobId}`)
     if (!alarm) throw new Error('Missing alarm after update')
     expect(new Date(alarm.scheduledTime).getHours()).toBe(10)
     expect(new Date(alarm.scheduledTime).getMinutes()).toBe(30)
@@ -137,17 +111,14 @@ test('chat creation reaches SQLite and the browser alarm before reporting succes
 
     // Conversational cancellation reaches SQLite and clears the real broker's
     // alarm before confirming success, while retaining the job/history.
-    const cancel = tools.cancel_schedule.execute as typeof invoke
-    const cancelled = await cancel(
-      { jobId: created.jobId },
-      { toolCallId: 'cancel-1', messages: [] },
-    )
+    const cancelled = (await buildScheduleToolSet().cancel_schedule.execute?.(
+      { jobId },
+      { toolCallId: 'cancel-1', messages: [], context: {} },
+    )) as { content: { text: string }[] }
     expect(JSON.parse(cancelled.content[0].text).type).toBe(
       'schedule_cancelled',
     )
-    expect((await list()).jobs).toMatchObject([
-      { id: created.jobId, enabled: false },
-    ])
+    expect((await list()).jobs).toMatchObject([{ id: jobId, enabled: false }])
     expect(registered.size).toBe(0)
   } finally {
     broker.stop()

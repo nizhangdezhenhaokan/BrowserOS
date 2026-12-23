@@ -120,7 +120,7 @@ describe('ChatError envelope handling', () => {
       envelopeError({
         code: 'connection_failed',
         title: '连接失败',
-        message: '无法连接到 GensideAI 智能体。',
+        message: '无法连接到 智慧小财神 智能体。',
         retryable: true,
       }),
     )

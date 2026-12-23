@@ -16,6 +16,20 @@ export class WindowManager {
     return result.windows as WindowInfo[]
   }
 
+  async backgroundWindowId(requestedWindowId?: number): Promise<number> {
+    const windows = (await this.list()).filter(
+      (window) => window.windowType === 'normal',
+    )
+    const target =
+      windows.find((window) => window.windowId === requestedWindowId) ??
+      windows.find((window) => window.isActive && window.isVisible) ??
+      windows.find((window) => window.isVisible) ??
+      windows[0]
+    if (!target)
+      throw new Error('No browser window available for a background tab')
+    return target.windowId
+  }
+
   async create(): Promise<WindowInfo> {
     await this.ensureConnected()
     const result = await this.cdp.Browser.createWindow()

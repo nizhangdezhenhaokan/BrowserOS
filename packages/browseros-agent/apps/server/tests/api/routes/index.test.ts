@@ -47,6 +47,35 @@ const localServer = {
 } as never
 
 describe('createApiRoutes', () => {
+  it('mounts the local office document extractor behind its app boundary', async () => {
+    const app = createTestApp()
+    const body = new FormData()
+    expect(
+      (
+        await app.request('/attachment-picker/extract', {
+          method: 'POST',
+          body,
+        })
+      ).status,
+    ).toBe(403)
+    const response = await app.request(
+      '/attachment-picker/extract',
+      {
+        method: 'POST',
+        headers: {
+          Host: 'localhost',
+          Origin: 'chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm',
+        },
+        body,
+      },
+      localServer,
+    )
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({
+      error: '请选择文档。',
+    })
+  })
+
   it('protects every A2A registry operation at the trusted local app boundary', async () => {
     const app = createTestApp()
     const id = crypto.randomUUID()

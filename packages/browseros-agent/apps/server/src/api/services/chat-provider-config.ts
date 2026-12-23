@@ -4,12 +4,12 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import type { LLMConfig } from '@browseros/shared/schemas/llm'
 import {
   type FixedVllmConfig,
   loadFixedVllmConfig,
 } from '../../lib/clients/llm/fixed-vllm-config'
 import type { ProviderRow } from '../../lib/db/schema'
+import { providerRowToLlmConfig } from '../../lib/providers/provider-llm-config'
 import type {
   BrowserOsChatRequest,
   HydratedBrowserOsChatRequest,
@@ -57,26 +57,6 @@ async function resolveStoredProvider(
   }
 
   return null
-}
-
-function toLlmConfig(
-  row: ProviderRow,
-): Partial<LLMConfig> & { model?: string } {
-  return {
-    provider: row.type as LLMConfig['provider'],
-    providerId: row.id,
-    model: row.modelId ?? undefined,
-    apiKey: row.apiKey ?? undefined,
-    baseUrl: row.baseUrl ?? undefined,
-    headers: row.headers ?? undefined,
-    resourceName: row.resourceName ?? undefined,
-    region: row.region ?? undefined,
-    accessKeyId: row.accessKeyId ?? undefined,
-    secretAccessKey: row.secretAccessKey ?? undefined,
-    sessionToken: row.sessionToken ?? undefined,
-    reasoningEffort: row.reasoningEffort as LLMConfig['reasoningEffort'],
-    reasoningSummary: row.reasoningSummary as LLMConfig['reasoningSummary'],
-  }
 }
 
 /**
@@ -144,7 +124,7 @@ export async function hydrateChatProvider(
   }
 
   const hydrated = row
-    ? { ...request, ...toLlmConfig(row) }
+    ? { ...request, ...providerRowToLlmConfig(row) }
     : { ...request, providerId: namedId }
 
   // 旧客户端可能仍携带 BrowserOS 托管模型的完整配置。该配置不能绕过

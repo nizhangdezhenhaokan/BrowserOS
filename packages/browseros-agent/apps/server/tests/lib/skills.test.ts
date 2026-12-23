@@ -22,6 +22,7 @@ import {
   scanSkills,
   setSkillEnabled,
 } from '../../src/lib/skills/registry'
+import { recordSkillUsage } from '../../src/lib/skills/usage'
 
 let directory: string
 const content =
@@ -159,9 +160,9 @@ describe('retired built-in skill', () => {
 })
 
 describe('skill management API', () => {
-  it('requires trusted origins for writes and handles the complete management flow', async () => {
+  function localSkillRequest() {
     const app = createSkillsRoutes()
-    const localRequest = (url: string, init?: RequestInit) =>
+    return (url: string, init?: RequestInit) =>
       app.fetch(
         new Request(url, {
           ...init,
@@ -172,6 +173,10 @@ describe('skill management API', () => {
         }),
         { server: { requestIP: () => ({ address: '127.0.0.1' }) } },
       )
+  }
+
+  it('requires trusted origins for writes and handles the complete management flow', async () => {
+    const localRequest = localSkillRequest()
     const headers = {
       Origin: 'chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm',
       'Content-Type': 'application/json',
@@ -196,6 +201,7 @@ describe('skill management API', () => {
     const catalog = await (await localRequest('http://localhost/')).json()
     expect(catalog.directory).toBe(join(directory, '.skills'))
     expect(catalog.skills[0].content).toBeUndefined()
+    expect(catalog.supportsSkillCenter).toBeUndefined()
     expect(
       (
         await localRequest('http://localhost/review', {
@@ -223,5 +229,123 @@ describe('skill management API', () => {
       ).status,
     ).toBe(200)
     expect((await localRequest('http://localhost/review')).status).toBe(404)
+  })
+
+  it('rejects stale revisions after concurrent saves or a manual file edit', async () => {
+    const request = localSkillRequest()
+    const catalog = await (await request('http://localhost/?files=1')).json()
+    expect(catalog).toMatchObject({ skills: [], supportsSkillCenter: true })
+
+    const skill = await saveSkill('review', content, true)
+    const url = 'http://localhost/review'
+    const update = (content: string, expectedRevision: string) =>
+      request(url, {
+        method: 'PUT',
+        headers: {
+          Origin: 'chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ content, expectedRevision }),
+      })
+    const { revision } = await (await request(url)).json()
+    expect(revision).toMatch(/^[a-f0-9]{64}$/u)
+
+    const edits = [`${content}\nFirst edit`, `${content}\nSecond edit`]
+    const responses = await Promise.all(
+      edits.map((edit) => update(edit, revision)),
+    )
+    expect(responses.map(({ status }) => status).sort()).toEqual([200, 409])
+    const accepted = responses.findIndex(({ status }) => status === 200)
+    const saved = await responses[accepted].json()
+    expect(saved.revision).not.toBe(revision)
+    expect((await readSkill('review')).content).toBe(edits[accepted])
+
+    const manual = `${content}\nManual edit`
+    await writeFile(skill.path, manual)
+    expect((await update(edits[0], saved.revision)).status).toBe(409)
+    expect((await readSkill('review')).content).toBe(manual)
+
+    const latest = await (await request(url)).json()
+    expect((await update(edits[0], latest.revision)).status).toBe(200)
+  })
+
+  it('imports an entire package, exposes searchable paths and tracks actual calls', async () => {
+    const request = localSkillRequest()
+    const body = new FormData()
+    body.set('id', 'review')
+    const attachment = new Uint8Array([0, 127, 255])
+    for (const [path, bytes] of [
+      ['skill.md', content],
+      ['references/checklist.md', '# Checklist'],
+      ['scripts/asset.bin', attachment],
+    ] as const) {
+      body.append('path', path)
+      body.append('file', new File([bytes], path))
+    }
+    const headers = {
+      Origin: 'chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm',
+    }
+    expect(
+      (await request('http://localhost/import', { method: 'POST', body }))
+        .status,
+    ).toBe(403)
+    expect(
+      (
+        await request('http://localhost/import', {
+          method: 'POST',
+          headers,
+          body,
+        })
+      ).status,
+    ).toBe(201)
+    const original = await readSkill('review')
+    await Promise.all([
+      recordSkillUsage(original.path, false),
+      recordSkillUsage(original.path, true),
+      recordSkillUsage(original.path, false),
+    ])
+    expect(
+      await readFile(join(directory, '.skills/review/scripts/asset.bin')),
+    ).toEqual(Buffer.from(attachment))
+    const catalog = await (await request('http://localhost/?files=1')).json()
+    expect(catalog.skills[0]).toMatchObject({
+      id: 'review',
+      files: ['references/checklist.md', 'scripts/asset.bin', 'SKILL.md'],
+      usage: { chat: 2, scheduled: 1 },
+    })
+    expect(
+      await (
+        await request(
+          'http://localhost/review/document?path=references%2Fchecklist.md',
+        )
+      ).json(),
+    ).toEqual({ content: '# Checklist' })
+
+    expect(
+      (
+        await request('http://localhost/import', {
+          method: 'POST',
+          headers,
+          body,
+        })
+      ).status,
+    ).toBe(201)
+    expect((await readSkill('review-2')).content).toBe(content)
+    body.append('path', '../outside.md')
+    body.append('file', new File(['invalid'], 'outside.md'))
+    expect(
+      (
+        await request('http://localhost/import', {
+          method: 'POST',
+          headers,
+          body,
+        })
+      ).status,
+    ).toBe(400)
+    expect(
+      (await request('http://localhost/review/document?path=..%2Foutside.md'))
+        .status,
+    ).toBe(400)
+    expect((await scanSkills()).skills).toHaveLength(2)
   })
 })

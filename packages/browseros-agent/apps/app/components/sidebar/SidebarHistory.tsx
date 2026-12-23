@@ -1,45 +1,7 @@
-import {
-  ChevronDown,
-  History,
-  Loader2,
-  MoreHorizontal,
-  Pencil,
-  Search,
-  Trash2,
-} from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
+import { Loader2, MessageSquare, Pencil, Search, Trash2 } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useActiveConversation } from '@/modules/conversations/active-conversation-context'
 import {
@@ -57,62 +19,65 @@ import {
 
 /** Compact navigation into SQLite history. It never queries the legacy cloud archive. */
 export function SidebarHistory({
-  expanded,
-  onExpand,
   onNavigate,
   focusRequest = 0,
 }: {
-  expanded: boolean
-  onExpand?: () => void
   onNavigate?: () => void
   focusRequest?: number
 }) {
-  const [historyOpen, setHistoryOpen] = useState(true)
   const [search, setSearch] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [limit, setLimit] = useState(HISTORY_PAGE_SIZE)
   const [now, setNow] = useState(() => new Date())
   const { id: activeId, setId: setActiveId } = useActiveConversation()
+  const { pathname, search: routeSearch } = useLocation()
   const navigate = useNavigate()
   const rename = useRenameServerConversation()
   const deletion = useDeleteServerConversation()
   const [renaming, setRenaming] = useState<ServerConversationSummary | null>(
     null,
   )
-  const [deleting, setDeleting] = useState<ServerConversationSummary | null>(
-    null,
-  )
   const [titleDraft, setTitleDraft] = useState('')
   const [actionError, setActionError] = useState<string | null>(null)
-  const [menuConversationId, setMenuConversationId] = useState<string | null>(
-    null,
-  )
   const busy = rename.isPending || deletion.isPending
-  const contentId = useId()
-  const visible = expanded && historyOpen
+  const openConversationIdRef = useRef<string | null>(null)
+  const titleInputRef = useRef<HTMLInputElement>(null)
+  const savingTitleRef = useRef(false)
+  const cancelTitleRef = useRef(false)
   const searchRef = useRef<HTMLInputElement>(null)
   const handledFocusRequest = useRef(0)
 
+  useLayoutEffect(() => {
+    openConversationIdRef.current =
+      pathname === '/home/chat'
+        ? (new URLSearchParams(routeSearch).get('conversationId') ?? activeId)
+        : null
+    return () => {
+      openConversationIdRef.current = null
+    }
+  }, [pathname, routeSearch, activeId])
+
+  useEffect(() => {
+    if (!renaming) return
+    cancelTitleRef.current = false
+    titleInputRef.current?.focus()
+    titleInputRef.current?.select()
+  }, [renaming])
+
   useEffect(() => {
     if (!focusRequest || focusRequest === handledFocusRequest.current) return
-    if (!historyOpen) {
-      setHistoryOpen(true)
-      return
-    }
-    if (!expanded) return
     searchRef.current?.focus()
     searchRef.current?.select()
     handledFocusRequest.current = focusRequest
-  }, [expanded, historyOpen, focusRequest])
+  }, [focusRequest])
   useEffect(() => {
     const timer = setTimeout(() => setSearchQuery(search.trim()), 250)
     return () => clearTimeout(timer)
   }, [search])
   const searchPending = search.trim() !== searchQuery
-  // Poll only while visible: another tab or the side panel can finish a turn
-  // independently of this window's query cache.
+  // 历史列表始终展开；定时同步其他窗口或侧边栏完成的对话。
   const { data, isPending, isError, refetch } = useServerConversations(
-    visible,
+    true,
     5_000,
     searchQuery,
   )
@@ -126,7 +91,13 @@ export function SidebarHistory({
   )
 
   const saveTitle = async () => {
-    if (!renaming || !titleDraft.trim() || busy) return
+    if (!renaming || busy || savingTitleRef.current) return
+    if (!titleDraft.trim()) {
+      setActionError('对话名称不能为空。')
+      titleInputRef.current?.focus()
+      return
+    }
+    savingTitleRef.current = true
     setActionError(null)
     try {
       await rename.mutateAsync({
@@ -136,81 +107,39 @@ export function SidebarHistory({
       setRenaming(null)
     } catch {
       setActionError('重命名失败，请重试。')
+    } finally {
+      savingTitleRef.current = false
     }
   }
 
-  const confirmDelete = async () => {
-    if (!deleting || busy) return
-    setActionError(null)
+  const deleteConversation = async (conversationId: string) => {
+    if (busy) return
     try {
-      await deletion.mutateAsync(deleting.id)
-      if (deleting.id === activeId) {
+      await deletion.mutateAsync(conversationId)
+      setRenaming((current) =>
+        current?.id === conversationId ? null : current,
+      )
+      if (openConversationIdRef.current === conversationId) {
         setActiveId(null)
-        navigate('/home', { replace: true })
+        void navigate('/home', { replace: true })
       }
-      setDeleting(null)
     } catch {
-      setActionError('删除失败，请重试。')
+      toast.error('删除失败，请重试。')
     }
   }
 
   useEffect(() => {
-    if (!visible) return
     setNow(new Date())
     const interval = setInterval(() => setNow(new Date()), 60_000)
     return () => clearInterval(interval)
-  }, [visible])
-
-  const trigger = (
-    <button
-      type="button"
-      aria-label="历史对话"
-      aria-expanded={visible}
-      aria-controls={contentId}
-      onClick={() => {
-        if (!expanded) {
-          setHistoryOpen(true)
-          onExpand?.()
-          return
-        }
-        setHistoryOpen((value) => !value)
-      }}
-      className={cn(
-        'flex h-9 w-full shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap rounded-md px-3 font-medium text-muted-foreground text-sm transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-      )}
-    >
-      <History className="size-4 shrink-0" />
-      <span
-        className={cn(
-          'flex-1 text-left transition-opacity duration-200',
-          !expanded && 'opacity-0',
-        )}
-      >
-        历史对话
-      </span>
-      {expanded && (
-        <ChevronDown
-          className={cn(
-            'size-3.5 shrink-0 transition-transform',
-            !historyOpen && '-rotate-90',
-          )}
-        />
-      )}
-    </button>
-  )
+  }, [])
 
   return (
     <div className="mt-3 flex min-h-0 flex-1 flex-col">
-      <Tooltip disableHoverableContent>
-        <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-        {!expanded && <TooltipContent side="right">历史对话</TooltipContent>}
-      </Tooltip>
-      <div
-        id={contentId}
-        className={cn('min-h-0 flex-1 flex-col', visible ? 'flex' : 'hidden')}
-      >
-        <div className="mx-2 mt-2 flex min-h-0 flex-1 flex-col gap-2">
-          <label className="flex h-8 shrink-0 items-center gap-2 rounded-md border bg-background px-2 focus-within:ring-2 focus-within:ring-ring">
+      <hr className="-mx-2 shrink-0 border-border border-t" />
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="mt-2 flex min-h-0 flex-1 flex-col gap-2">
+          <label className="mx-2 flex h-8 shrink-0 items-center gap-2 rounded-md border bg-background px-2 focus-within:border-[#009d8f] focus-within:ring-2 focus-within:ring-[#009d8f]/30">
             <Search className="size-3.5 shrink-0 text-muted-foreground" />
             <input
               ref={searchRef}
@@ -227,7 +156,7 @@ export function SidebarHistory({
             />
           </label>
           <section
-            className="styled-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto"
+            className="styled-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto px-2 py-1"
             aria-label="最近对话"
           >
             {(isPending || searchPending) && !isError && (
@@ -262,92 +191,165 @@ export function SidebarHistory({
                 {search.trim() ? '未找到相关对话。' : '你的对话将显示在这里。'}
               </p>
             )}
-            {groups.map((group) => (
-              <section key={group.label} aria-label={group.label}>
-                <h3 className="px-2 pt-2 pb-1 font-medium text-muted-foreground text-xs">
-                  {group.label}
-                </h3>
-                <ul className="space-y-1">
-                  {group.conversations.map((conversation) => {
-                    const title = conversationTitle(
-                      conversation.lastUserMessage,
-                      conversation.title,
-                    )
-                    return (
-                      <li
-                        key={conversation.id}
-                        className="flex items-center rounded-md hover:bg-sidebar-accent"
-                      >
-                        <Link
-                          to={`/home/chat?conversationId=${encodeURIComponent(conversation.id)}`}
-                          onClick={onNavigate}
-                          aria-current={
-                            activeId === conversation.id ? 'page' : undefined
+            <div className="space-y-5">
+              {groups.map((group) => (
+                <section key={group.label} aria-label={group.label}>
+                  <h3 className="px-2 pt-3 pb-2 font-medium text-slate-400 text-xs">
+                    {group.label}
+                  </h3>
+                  <ul className="space-y-1">
+                    {group.conversations.map((conversation) => {
+                      const title = conversationTitle(
+                        conversation.lastUserMessage,
+                        conversation.title,
+                      )
+                      return (
+                        <li
+                          key={conversation.id}
+                          className="group relative cursor-pointer rounded-xl border border-transparent p-2 transition-all hover:border-slate-200/80 hover:bg-slate-100/90"
+                          style={
+                            activeId === conversation.id
+                              ? {
+                                  backgroundColor: 'rgba(0, 158, 126, 0.08)',
+                                  borderColor: 'rgba(0, 158, 126, 0.35)',
+                                }
+                              : undefined
                           }
-                          title={title}
-                          className={cn(
-                            'flex h-10 min-w-0 flex-1 flex-col justify-center rounded-md px-2 hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                            activeId === conversation.id && 'bg-sidebar-accent',
+                        >
+                          {renaming?.id !== conversation.id && (
+                            <Link
+                              to={`/home/chat?conversationId=${encodeURIComponent(conversation.id)}`}
+                              onClick={onNavigate}
+                              aria-current={
+                                activeId === conversation.id
+                                  ? 'page'
+                                  : undefined
+                              }
+                              title={title}
+                              className="absolute inset-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                            >
+                              <span className="sr-only">{title}</span>
+                            </Link>
                           )}
-                        >
-                          <span className="truncate text-[13px] leading-[19px]">
-                            {title}
-                          </span>
-                          <time
-                            dateTime={new Date(
-                              conversation.lastMessagedAt,
-                            ).toISOString()}
-                            className="text-muted-foreground text-xs leading-[18px]"
-                          >
-                            {historyTimestamp(conversation.lastMessagedAt, now)}
-                          </time>
-                        </Link>
-                        <DropdownMenu
-                          open={menuConversationId === conversation.id}
-                          onOpenChange={(next) =>
-                            setMenuConversationId(next ? conversation.id : null)
-                          }
-                        >
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="mr-1 size-6 shrink-0 text-muted-foreground"
-                              aria-label={`对话操作：${title}`}
-                              disabled={busy}
+                          <div className="pointer-events-none relative mb-1 flex min-w-0 items-center gap-1.5">
+                            <MessageSquare
+                              aria-hidden="true"
+                              className="size-3.5 shrink-0 text-slate-500"
+                            />
+                            {renaming?.id === conversation.id ? (
+                              <form
+                                className="pointer-events-auto relative z-10 flex min-w-0 flex-1 items-center gap-1"
+                                onSubmit={(event) => {
+                                  event.preventDefault()
+                                  void saveTitle()
+                                }}
+                              >
+                                <input
+                                  ref={titleInputRef}
+                                  type="text"
+                                  aria-label="编辑对话名称"
+                                  aria-invalid={!!actionError}
+                                  maxLength={200}
+                                  value={titleDraft}
+                                  disabled={busy}
+                                  onBlur={() => {
+                                    if (!cancelTitleRef.current)
+                                      void saveTitle()
+                                  }}
+                                  onChange={(event) => {
+                                    setTitleDraft(event.target.value)
+                                    setActionError(null)
+                                  }}
+                                  onKeyDown={(event) => {
+                                    if (event.nativeEvent.isComposing) {
+                                      if (event.key === 'Enter')
+                                        event.preventDefault()
+                                      return
+                                    }
+                                    if (event.key === 'Escape' && !busy) {
+                                      event.preventDefault()
+                                      cancelTitleRef.current = true
+                                      setRenaming(null)
+                                      setActionError(null)
+                                    }
+                                  }}
+                                  className="h-6 min-w-0 flex-1 rounded border border-[#009d8f]/50 bg-white px-1 text-slate-800 text-xs outline-none focus:border-[#009d8f] focus:ring-1 focus:ring-[#009d8f]/30 disabled:opacity-50"
+                                />
+                              </form>
+                            ) : (
+                              <span
+                                className={cn(
+                                  'min-w-0 flex-1 truncate text-xs',
+                                  activeId === conversation.id
+                                    ? 'font-semibold text-slate-900'
+                                    : 'text-slate-800',
+                                )}
+                              >
+                                {title}
+                              </span>
+                            )}
+                          </div>
+                          {renaming?.id === conversation.id && actionError && (
+                            <p
+                              role="alert"
+                              className="relative mb-1 pl-5 text-destructive text-xs"
                             >
-                              <MoreHorizontal className="size-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                setActionError(null)
-                                setTitleDraft(title.slice(0, 200))
-                                setRenaming(conversation)
-                              }}
+                              {actionError}
+                            </p>
+                          )}
+                          <div className="pointer-events-none relative flex min-w-0 items-center justify-between pl-5 text-[10px] text-slate-400">
+                            <time
+                              dateTime={new Date(
+                                conversation.lastMessagedAt,
+                              ).toISOString()}
+                              className="min-w-0 truncate pr-2"
                             >
-                              <Pencil className="size-4" />
-                              重命名
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onSelect={() => {
-                                setActionError(null)
-                                setDeleting(conversation)
-                              }}
-                            >
-                              <Trash2 className="size-4" />
-                              删除
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </section>
-            ))}
+                              {historyTimestamp(
+                                conversation.lastMessagedAt,
+                                now,
+                              )}
+                            </time>
+                            <div className="pointer-events-auto relative z-10 flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+                              {renaming?.id !== conversation.id && (
+                                <button
+                                  type="button"
+                                  className="cursor-pointer rounded p-1 text-slate-500 transition-colors hover:bg-slate-200/80 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                                  title="编辑名称"
+                                  aria-label={`编辑名称：${title}`}
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setActionError(null)
+                                    setTitleDraft(title.slice(0, 200))
+                                    setRenaming(conversation)
+                                  }}
+                                >
+                                  <Pencil
+                                    aria-hidden="true"
+                                    className="size-3"
+                                  />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="cursor-pointer rounded p-1 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+                                title="删除"
+                                aria-label={`删除对话：${title}`}
+                                disabled={busy}
+                                onClick={() =>
+                                  void deleteConversation(conversation.id)
+                                }
+                              >
+                                <Trash2 aria-hidden="true" className="size-3" />
+                              </button>
+                            </div>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </div>
             {hasMore && (
               <button
                 type="button"
@@ -360,94 +362,6 @@ export function SidebarHistory({
           </section>
         </div>
       </div>
-      <Dialog
-        open={!!renaming}
-        onOpenChange={(next) => {
-          if (!next && !busy) setRenaming(null)
-        }}
-      >
-        <DialogContent>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault()
-              void saveTitle()
-            }}
-            className="space-y-4"
-          >
-            <DialogHeader>
-              <DialogTitle>重命名对话</DialogTitle>
-              <DialogDescription>
-                修改历史记录中的标题，聊天内容会保留。
-              </DialogDescription>
-            </DialogHeader>
-            <label htmlFor={`${contentId}-title`} className="text-sm">
-              对话名称
-            </label>
-            <Input
-              id={`${contentId}-title`}
-              value={titleDraft}
-              onChange={(event) => setTitleDraft(event.target.value)}
-              maxLength={200}
-              disabled={busy}
-              autoFocus
-            />
-            {actionError && (
-              <p role="alert" className="text-destructive text-sm">
-                {actionError}
-              </p>
-            )}
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => setRenaming(null)}
-              >
-                取消
-              </Button>
-              <Button type="submit" disabled={busy || !titleDraft.trim()}>
-                {rename.isPending ? '保存中…' : '保存'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-      <AlertDialog
-        open={!!deleting}
-        onOpenChange={(next) => {
-          if (!next && !busy) setDeleting(null)
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>删除对话？</AlertDialogTitle>
-            <AlertDialogDescription>
-              确定删除“
-              {deleting &&
-                conversationTitle(deleting.lastUserMessage, deleting.title)}
-              ”及其聊天记录吗？此操作无法撤销。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {actionError && (
-            <p role="alert" className="text-destructive text-sm">
-              {actionError}
-            </p>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={busy}
-              onClick={(event) => {
-                event.preventDefault()
-                void confirmDelete()
-              }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deletion.isPending ? '删除中…' : '删除'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }

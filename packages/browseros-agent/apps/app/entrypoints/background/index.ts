@@ -29,6 +29,12 @@ import { selectedTextStorage } from '@/lib/selected-text/selectedTextStorage'
 import { sentry } from '@/lib/sentry/sentry'
 import { stopAgentStorage } from '@/lib/stop-agent/stop-agent-storage'
 import { startLocalFirstMigration } from '@/modules/local-first-migration/start-local-first-migration'
+import { registerRecorderBrowserEvents } from '@/modules/skill-recorder/browser-events'
+import {
+  getRecorderTab,
+  removeRecorderTab,
+} from '@/modules/skill-recorder/browser-tab'
+import { commandRecorderPanel } from '@/modules/skill-recorder/client'
 import { scheduledJobRuns } from './scheduledJobRuns'
 
 const LEGACY_TOOL_APPROVAL_STORAGE_KEYS = [
@@ -47,6 +53,81 @@ const cleanupLegacyToolApprovalStorage = async () => {
 
 export default defineBackground(() => {
   registerDiagnostics('browseros', getAgentServerUrl)
+  let replayQueue = Promise.resolve()
+  async function recordingSession(windowId: number) {
+    if (!(await chrome.windows.get(windowId).catch(() => null))?.focused)
+      return null
+    const response = await fetch(
+      `${await getAgentServerUrl()}/skill-recorder/replay?windowId=${windowId}`,
+      { signal: AbortSignal.timeout(2000) },
+    )
+    if (!response.ok) return null
+    const result = await response.json()
+    return typeof result.session === 'string' ? result.session : null
+  }
+
+  function enqueueReplay(submit: () => Promise<boolean>) {
+    const task = replayQueue.then(submit)
+    replayQueue = task.then(
+      () => undefined,
+      () => undefined,
+    )
+    return task
+  }
+
+  async function submitReplay(
+    windowId: number,
+    session: string,
+    event: unknown,
+  ) {
+    const response = await fetch(
+      `${await getAgentServerUrl()}/skill-recorder/replay`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session, windowId, event }),
+        signal: AbortSignal.timeout(2500),
+      },
+    )
+    return response.ok
+  }
+
+  const recordTabRemoval = registerRecorderBrowserEvents((windowId, event) => {
+    const capturedSession = recordingSession(windowId).catch(() => null)
+    return enqueueReplay(async () => {
+      const session = await capturedSession
+      return session ? submitReplay(windowId, session, event) : false
+    })
+  })
+
+  onServerMessage('replayRecordingSession', async ({ sender }) => {
+    const tab = sender.tab
+    return tab?.active ? recordingSession(tab.windowId) : null
+  })
+  onServerMessage('recordReplayAction', async ({ data, sender }) => {
+    // 只信任浏览器给出的标签页及框架地址，按接收顺序提交操作。
+    if (
+      sender.tab?.id === undefined ||
+      !sender.tab.active ||
+      !sender.tab.url ||
+      !sender.url
+    )
+      return false
+    const url = sender.frameId ? sender.tab.url : sender.url
+    const frame = sender.frameId ? sender.url : undefined
+    const tab = sender.tab.id
+    const windowId = sender.tab.windowId
+    return enqueueReplay(async () => {
+      if (!(await chrome.windows.get(windowId).catch(() => null))?.focused)
+        return false
+      return submitReplay(windowId, data.session, {
+        ...data.action,
+        tab,
+        url,
+        frame,
+      })
+    })
+  })
   const tasks = new BackgroundTaskLifecycle((error, operation) => {
     sentry.captureException(error, { extra: { operation } })
   })
@@ -114,6 +195,25 @@ export default defineBackground(() => {
     if (tab.id !== undefined) preparePanel(tab.id)
   })
 
+  function closeRecorderPanel(tabId: number, tabRemoved = false) {
+    void tasks.run('skill-recorder:close-panel', async (signal) => {
+      const context = await getRecorderTab(tabId)
+      if (!context) return
+      if (tabRemoved) await removeRecorderTab(tabId)
+      const baseUrl = await getAgentServerUrl()
+      await commandRecorderPanel(baseUrl, context.panelId, 'close', { signal })
+    })
+  }
+  chrome.sidePanel.onClosed?.addListener(({ tabId }) => {
+    if (tabId === undefined) return
+    void chrome.tabs
+      .get(tabId)
+      .then((tab) => {
+        if (tab.active) closeRecorderPanel(tabId)
+      })
+      .catch(() => undefined)
+  })
+
   void tasks.run('capabilities:initialize', () => Capabilities.initialize())
 
   void tasks.run('scheduled-jobs:initialize', scheduledJobRuns)
@@ -126,11 +226,14 @@ export default defineBackground(() => {
   })
 
   onOpenSidePanelWithSearch('open', async (messageData) => {
-    const currentTabsList = await chrome.tabs.query({
-      active: true,
-      currentWindow: true,
-    })
-    const currentTab = currentTabsList?.[0]
+    const currentTab =
+      messageData.sender.tab ??
+      (
+        await chrome.tabs.query({
+          active: true,
+          currentWindow: true,
+        })
+      )[0]
     if (
       typeof currentTab?.id === 'number' &&
       typeof currentTab.windowId === 'number'
@@ -141,13 +244,16 @@ export default defineBackground(() => {
       })
 
       if (opened) {
+        const action = { ...messageData.data, tabId: currentTab.id }
         setTimeout(() => {
           void tasks.run('search-actions:write', () =>
-            searchActionsStorage.setValue(messageData.data),
+            searchActionsStorage.setValue(action),
           )
         }, 500)
       }
+      return opened
     }
+    return false
   })
 
   chrome.runtime.onInstalled.addListener((details) => {
@@ -164,17 +270,13 @@ export default defineBackground(() => {
     return { tabId: sender.tab?.id }
   })
 
-  // 网页悬浮入口只能获取发送消息的标签页，因此由后台完成原生侧边栏切换。
   onRuntimeMessage(RuntimeMessageType.toggleSidePanel, async ({ sender }) => {
     const tabId = sender.tab?.id
     const windowId = sender.tab?.windowId
     if (typeof tabId !== 'number' || typeof windowId !== 'number') {
-      throw new Error(
-        `无法切换智慧小财神侧边栏：消息缺少有效标签页上下文，tabId=${String(tabId)}，windowId=${String(windowId)}`,
-      )
+      return { opened: false }
     }
-
-    return toggleSidePanel({ tabId, windowId })
+    return openSidePanel({ tabId, windowId })
   })
 
   onRuntimeMessage(RuntimeMessageType.authSuccess, async ({ sender }) => {
@@ -203,7 +305,10 @@ export default defineBackground(() => {
     })
   })
 
-  chrome.tabs.onRemoved.addListener((tabId) => {
+  chrome.tabs.onRemoved.addListener((tabId, { windowId }) => {
+    void recordTabRemoval(tabId, windowId).finally(() =>
+      closeRecorderPanel(tabId, true),
+    )
     void tasks.run('conversation-panel:remove-tab', () =>
       conversationPanelBroker.removeTab(tabId),
     )

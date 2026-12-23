@@ -19,7 +19,7 @@ export interface BuildSidepanelPreparedSendMessagesRequestInput
   target: SidepanelChatTarget | undefined
   fallbackProvider?: LlmProviderConfig
   message?: string
-  attachments?: Array<{ mediaType: string; data: string }>
+  attachments?: Array<{ mediaType: string; data: string; filename?: string }>
 }
 
 export interface PrepareSidepanelSendMessagesRequestInput

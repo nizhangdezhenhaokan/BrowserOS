@@ -5,83 +5,72 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* System font stack. The Chromium WebUI resource contract forbids shipping
-   font files and data: URLs, so app-onboard keeps app's theme tokens but
-   uses the platform UI font instead of the bundled Geist face. */
+/* The download prototype supplies the cyan brand colors. The browser
+   prototype supplies the white surfaces and slate text. */
 
 :root {
   --radius: 0.65rem;
-  --background: oklch(0.985 0.002 85);
-  --foreground: oklch(0.141 0.005 285.823);
-  --card: oklch(0.99 0.001 85);
-  --card-foreground: oklch(0.141 0.005 285.823);
-  --popover: oklch(0.99 0.001 85);
-  --popover-foreground: oklch(0.141 0.005 285.823);
-  --primary: oklch(0.646 0.222 41.116);
-  --primary-foreground: oklch(0.98 0.016 73.684);
-  --secondary: oklch(0.97 0.002 85);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.97 0.002 85);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.97 0.002 85);
-  --accent-foreground: oklch(0.21 0.006 285.885);
+  --brand-accent: #138fa2;
+  --background: #f7fcfd;
+  --foreground: #0f172a;
+  --card: #fff;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #0b7e90;
+  --primary-hover: color-mix(in srgb, var(--primary), var(--foreground) 12%);
+  --primary-foreground: #fff;
+  --secondary: var(--color-slate-100);
+  --secondary-foreground: var(--color-slate-800);
+  --muted: #f8fafc;
+  --muted-foreground: #64748b;
+  --body-copy: #334155;
+  --subtle-ink: var(--color-slate-400);
+  --strong-border: var(--color-slate-300);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.99 0 0);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.75 0.183 55.934);
+  --border: #e2e8f0;
+  --input: var(--border);
+  --ring: var(--brand-accent);
+  --rail-glow: #d3f5fa;
   --chart-1: oklch(0.837 0.128 66.29);
   --chart-2: oklch(0.705 0.213 47.604);
   --chart-3: oklch(0.646 0.222 41.116);
   --chart-4: oklch(0.553 0.195 38.402);
   --chart-5: oklch(0.47 0.157 37.304);
-  --sidebar: oklch(0.98 0.002 85);
-  --sidebar-foreground: oklch(0.141 0.005 285.823);
-  --sidebar-primary: oklch(0.646 0.222 41.116);
-  --sidebar-primary-foreground: oklch(0.98 0.016 73.684);
-  --sidebar-accent: oklch(0.92 0.004 85);
-  --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
-  --sidebar-border: oklch(0.92 0.004 286.32);
-  --sidebar-ring: oklch(0.75 0.183 55.934);
-  /* Custom accent color for BrowserOS branding */
-  --accent-orange: oklch(0.6781 0.1663 43.21);
-  /* Added brighter orange variant for shimmer animation */
-  --accent-orange-bright: oklch(0.7531 0.1963 43.21);
+  --sidebar: var(--muted);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--secondary);
+  --sidebar-accent-foreground: var(--secondary-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 }
 
 .dark {
-  --background: oklch(0.25 0.01 265);
-  --foreground: oklch(0.92 0 0);
-  --card: oklch(0.28 0.01 265);
-  --card-foreground: oklch(0.92 0 0);
-  --popover: oklch(0.28 0.01 265);
-  --popover-foreground: oklch(0.92 0 0);
-  --primary: oklch(0.705 0.213 47.604);
-  --primary-foreground: oklch(0.98 0.016 73.684);
-  --secondary: oklch(0.32 0.01 265);
-  --secondary-foreground: oklch(0.92 0 0);
-  --muted: oklch(0.32 0.01 265);
-  --muted-foreground: oklch(0.65 0 0);
-  --accent: oklch(0.32 0.01 265);
-  --accent-foreground: oklch(0.92 0 0);
+  --background: var(--color-slate-950);
+  --foreground: var(--color-slate-100);
+  --card: var(--color-slate-900);
+  --primary: var(--color-cyan-300);
+  --primary-hover: var(--color-cyan-200);
+  --primary-foreground: var(--color-cyan-950);
+  --secondary: var(--color-slate-800);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--secondary);
+  --muted-foreground: var(--color-slate-400);
+  --body-copy: var(--color-slate-300);
+  --subtle-ink: var(--muted-foreground);
+  --strong-border: var(--color-slate-600);
   --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.92 0 0);
-  --border: oklch(0.38 0.01 265);
-  --input: oklch(0.38 0.01 265);
-  --ring: oklch(0.408 0.123 38.172);
+  --destructive-foreground: var(--foreground);
+  --border: var(--color-slate-700);
+  --rail-glow: var(--color-cyan-950);
   --chart-1: oklch(0.837 0.128 66.29);
   --chart-2: oklch(0.705 0.213 47.604);
   --chart-3: oklch(0.646 0.222 41.116);
   --chart-4: oklch(0.553 0.195 38.402);
   --chart-5: oklch(0.47 0.157 37.304);
-  --sidebar: oklch(0.25 0.01 265);
-  --sidebar-foreground: oklch(0.92 0 0);
-  --sidebar-primary: oklch(0.705 0.213 47.604);
-  --sidebar-primary-foreground: oklch(0.92 0 0);
-  --sidebar-accent: oklch(0.32 0.01 265);
-  --sidebar-accent-foreground: oklch(0.92 0 0);
-  --sidebar-border: oklch(0.38 0.01 265);
-  --sidebar-ring: oklch(0.408 0.123 38.172);
 }
 
 @theme inline {
@@ -98,13 +87,12 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
@@ -127,9 +115,6 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --color-accent-orange: var(--accent-orange);
-  /* Added brighter orange to theme */
-  --color-accent-orange-bright: var(--accent-orange-bright);
 
   /* Custom keyframe animations for hero section */
   --animate-float: float 3s ease-in-out infinite;
@@ -141,24 +126,20 @@
   /* Added shine animation for card hover highlight effect */
   --animate-shine: shine 0.8s ease-in-out;
 
-  /* app-onboard compatibility layer: the onboarding UI is ported from
-     claw-onboard, which uses its own token vocabulary. These map that
-     vocabulary onto the app's orange/neutral palette so the shared
-     onboarding components wear the app theme without per-class edits. */
-  --color-accent: var(--accent-orange);
+  /* Onboarding colors derived from the brand accent and neutral surfaces. */
+  --color-accent: var(--brand-accent);
   --color-accent-foreground: var(--primary-foreground);
-  --color-accent-2: var(--accent-orange-bright);
-  --color-accent-ink: oklch(0.55 0.2 41);
-  --color-accent-tint: oklch(0.646 0.222 41.116 / 0.1);
-  --color-accent-tint-2: oklch(0.646 0.222 41.116 / 0.2);
+  --color-accent-ink: var(--primary);
+  --color-accent-tint: color-mix(in oklab, var(--brand-accent) 8%, transparent);
+  --color-accent-tint-2: color-mix(in oklab, var(--brand-accent) 16%, transparent);
   --color-ink: var(--foreground);
-  --color-ink-2: oklch(0.42 0.012 285);
+  --color-ink-2: var(--body-copy);
   --color-ink-3: var(--muted-foreground);
-  --color-ink-4: oklch(0.72 0.012 285);
+  --color-ink-4: var(--subtle-ink);
   --color-bg-canvas: var(--background);
   --color-bg-sunken: var(--muted);
   --color-border-2: var(--border);
-  --color-border-strong: oklch(0.84 0.006 286);
+  --color-border-strong: var(--strong-border);
   --color-card-tint: var(--muted);
   --color-green: oklch(0.6 0.14 150);
   --color-green-tint: oklch(0.6 0.14 150 / 0.14);
@@ -200,6 +181,12 @@
   50% {
     opacity: 0.4;
   }
+}
+
+.onboarding-rail {
+  background:
+    radial-gradient(ellipse at 25% 0%, var(--rail-glow), transparent 55%),
+    linear-gradient(var(--muted), var(--background));
 }
 
 @layer base {
@@ -294,9 +281,9 @@
     }
     50% {
       text-shadow:
-        0 0 20px rgba(214, 123, 68, 0.6),
-        0 0 40px rgba(214, 123, 68, 0.4),
-        0 0 60px rgba(214, 123, 68, 0.2);
+        0 0 20px color-mix(in oklab, var(--brand-accent) 60%, transparent),
+        0 0 40px color-mix(in oklab, var(--brand-accent) 40%, transparent),
+        0 0 60px color-mix(in oklab, var(--brand-accent) 20%, transparent);
       transform: scale(1.02);
     }
     100% {

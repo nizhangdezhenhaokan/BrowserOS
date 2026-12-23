@@ -88,7 +88,7 @@ describe('testProvider — client-side fetch failure (issue #1844)', () => {
     }
   })
 
-  it('提示本地 GensideAI 服务连接失败', async () => {
+  it('提示本地 智慧小财神 服务连接失败', async () => {
     globalThis.fetch = (async () => {
       throw new TypeError('Failed to fetch')
     }) as unknown as typeof globalThis.fetch
@@ -99,7 +99,7 @@ describe('testProvider — client-side fetch failure (issue #1844)', () => {
     // not blame the user's provider config. Guards against a future
     // refactor re-introducing the bare `error.message` return which
     // reads as if the port the user typed was dropped.
-    expect(result.message).toContain('本地 GensideAI 服务')
+    expect(result.message).toContain('本地 智慧小财神 服务')
     expect(result.message).toContain('http://127.0.0.1:9200')
     expect(result.message).toContain('Failed to fetch')
     expect(result.responseTime).toBeGreaterThanOrEqual(0)
@@ -116,7 +116,7 @@ describe('testProvider — client-side fetch failure (issue #1844)', () => {
 
     const result = await testProvider(baseProvider(), 'http://127.0.0.1:9200')
     expect(result.success).toBe(false)
-    expect(result.message).toContain('本地 GensideAI 服务')
+    expect(result.message).toContain('本地 智慧小财神 服务')
     expect(result.message).toContain('http://127.0.0.1:9200')
     expect(result.message).toContain('Unexpected token')
   })
@@ -138,6 +138,6 @@ describe('testProvider — client-side fetch failure (issue #1844)', () => {
     const result = await testProvider(baseProvider(), 'http://127.0.0.1:9200')
     expect(result.success).toBe(false)
     expect(result.message).toBe('[anthropic] 401 Unauthorized')
-    expect(result.message).not.toContain('本地 GensideAI 服务')
+    expect(result.message).not.toContain('本地 智慧小财神 服务')
   })
 })

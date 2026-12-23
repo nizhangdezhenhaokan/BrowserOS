@@ -1,38 +1,106 @@
-/** 技能录制页面只请求可信本地服务启动固定记录器，不传递命令、路径或模型密钥。 */
+import {
+  automationRecordingResultSchema,
+  type RecorderPanelAction,
+  type RecordingAnalysisCommand,
+  type RecordingWindow,
+  recorderPanelEventSchema,
+  recordingAnalysisStatusSchema,
+} from '@browseros/shared/schemas/recorded-replay'
 import { z } from 'zod'
 
-const launchResultSchema = z.object({
-  status: z.enum(['launched', 'running']),
-  pid: z.number().int().positive(),
+const panelStatusSchema = z.object({
+  recording: z.boolean(),
+  paused: z.boolean().default(false),
+  saving: z.boolean().default(false),
+  startedAt: z.number().nullable(),
+  elapsedMs: z.number().nonnegative().optional(),
+  eventCount: z.number().int().nonnegative(),
+  processing: z.boolean(),
+  canReview: z.boolean(),
+  privacyWarningRequired: z.boolean(),
+  events: z.array(recorderPanelEventSchema),
+  result: automationRecordingResultSchema.optional(),
 })
 
-/** 为连接旧服务和启动失败提供可操作的说明，避免把 HTTP 成功误当成窗口已经就绪。 */
-export async function launchSkillRecorder(
+export type RecorderPanelStatus = z.infer<typeof panelStatusSchema>
+
+export type { RecorderPanelAction } from '@browseros/shared/schemas/recorded-replay'
+
+export async function requestRecordingAnalysis(
   baseUrl: string,
-  signal: AbortSignal,
+  command: RecordingAnalysisCommand,
+  signal?: AbortSignal,
 ) {
+  const timeout = AbortSignal.timeout(50_000)
   const response = await fetch(
-    `${baseUrl.replace(/\/$/, '')}/skill-recorder/launch`,
+    `${baseUrl.replace(/\/$/, '')}/skill-recorder/analysis`,
     {
       method: 'POST',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(command),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     },
   )
   if (response.status === 404) {
+    throw new Error('当前本地服务不支持录制分析，请更新并重启本地服务。')
+  }
+  const payload = z
+    .discriminatedUnion('ok', [
+      z.object({ ok: z.literal(true), status: recordingAnalysisStatusSchema }),
+      z.object({ ok: z.literal(false), error: z.string() }),
+    ])
+    .safeParse(await response.json().catch(() => null))
+  if (payload.success) {
+    if (!payload.data.ok) throw new Error(payload.data.error)
+    if (response.ok) return payload.data.status
+  }
+  throw new Error('无法读取录制分析，请重试。')
+}
+
+export async function commandRecorderPanel(
+  baseUrl: string,
+  panelId: string,
+  action: RecorderPanelAction,
+  options?: {
+    window?: RecordingWindow
+    privacyAcknowledged?: boolean
+    signal?: AbortSignal
+  },
+) {
+  const timeout = AbortSignal.timeout(50_000)
+  const response = await fetch(
+    `${baseUrl.replace(/\/$/, '')}/skill-recorder/panel`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        panelId,
+        action,
+        window: options?.window,
+        privacyAcknowledged: options?.privacyAcknowledged,
+      }),
+      keepalive: action === 'close',
+      signal: options?.signal
+        ? AbortSignal.any([options.signal, timeout])
+        : timeout,
+    },
+  )
+  if (response.status === 404) {
+    throw new Error('本地服务尚未提供录制面板，请更新并重启本地服务后重试。')
+  }
+  const payload = z
+    .object({
+      ok: z.boolean(),
+      error: z.string().optional(),
+      status: panelStatusSchema.optional(),
+    })
+    .safeParse(await response.json().catch(() => null))
+  if (!response.ok || !payload.success || !payload.data.ok) {
     throw new Error(
-      '本地服务尚未加载技能录制入口，请重启 GensideAI 本地服务后重试。',
+      payload.success && payload.data.error
+        ? payload.data.error
+        : '录制器响应无效，请重试。',
     )
   }
-  const payload: unknown = await response.json()
-  if (!response.ok) {
-    const error = z
-      .object({ error: z.object({ message: z.string() }) })
-      .safeParse(payload)
-    throw new Error(
-      error.success
-        ? error.data.error.message
-        : `技能记录器启动失败（HTTP ${response.status}）。`,
-    )
-  }
-  return launchResultSchema.parse(payload)
+  return payload.data.status
 }

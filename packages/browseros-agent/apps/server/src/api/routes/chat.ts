@@ -40,6 +40,9 @@ interface ChatRouteDeps {
   activity?: ServerActivity
   acpRuntime?: AcpAgentRuntime
   conversationRuns?: ConversationRuns
+  readAutomationTaskDocument?: (
+    sessionId: string,
+  ) => Promise<string | undefined>
   /** Injectable so the hydration path is testable without a database. */
   providerStore?: ChatProviderLookup
 }
@@ -74,13 +77,20 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono<Env> {
     activity: deps.activity,
     acpRuntime: deps.acpRuntime,
     conversationRuns: deps.conversationRuns,
+    readAutomationTaskDocument: deps.readAutomationTaskDocument,
   })
 
   const app = new Hono<Env>()
   app.post('/', zValidator('json', ChatRequestSchema), async (c) => {
     const parsed = c.req.valid('json')
     const parsedBrowserRequest = isBrowserOsChatRequest(parsed) ? parsed : null
-    if (!parsedBrowserRequest && !isTrustedAppRequest(c)) {
+    const referencesLocalTask = parsedBrowserRequest?.skillMentions?.some(
+      ({ automationSessionId }) => !!automationSessionId,
+    )
+    if (
+      (!parsedBrowserRequest || referencesLocalTask) &&
+      !isTrustedAppRequest(c)
+    ) {
       return c.json({ error: 'Forbidden' }, 403)
     }
 

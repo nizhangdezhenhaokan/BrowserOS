@@ -1,0 +1,26 @@
+diff --git a/chrome/browser/guest_view/BUILD.gn b/chrome/browser/guest_view/BUILD.gn
+index 603e5d7bc1..4a83e98247 100644
+--- a/chrome/browser/guest_view/BUILD.gn
++++ b/chrome/browser/guest_view/BUILD.gn
+@@ -75,6 +75,21 @@ source_set("impl") {
+ 
+   if (enable_extensions) {
+     deps += [ "//chrome/browser/controlled_frame" ]
++    if (!is_android) {
++      sources += [
++        "recorder_password_client.cc",
++        "recorder_password_client.h",
++      ]
++      deps += [
++        "//chrome/browser/browseros/core",
++        "//chrome/browser/password_manager",
++        "//components/constrained_window",
++        "//components/password_manager/core/browser",
++        "//components/password_manager/core/common",
++        "//ui/base",
++        "//ui/views",
++      ]
++    }
+ 
+     if (is_chromeos) {
+       deps += [

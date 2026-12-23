@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import type { ScheduledJobRun } from '@/lib/schedules/scheduleTypes'
+import { getScheduledJobRunResult } from '@/modules/schedules/schedules.helpers'
 import { MessageResponse } from './message'
 
 dayjs.extend(duration)
@@ -31,6 +32,7 @@ interface RunResultDialogProps {
   onOpenChange: (open: boolean) => void
   onCancelRun?: (runId: string) => void
   onRetryRun?: (jobId: string) => void
+  retryDisabled?: boolean
 }
 
 const formatDateTime = (dateStr: string) =>
@@ -52,12 +54,14 @@ export const RunResultDialog: FC<RunResultDialogProps> = ({
   onOpenChange,
   onCancelRun,
   onRetryRun,
+  retryDisabled,
 }) => {
   const [copied, setCopied] = useState(false)
+  const result = run ? getScheduledJobRunResult(run) : undefined
 
   const handleCopy = async () => {
-    if (!run?.result) return
-    await navigator.clipboard.writeText(run.result)
+    if (!result) return
+    await navigator.clipboard.writeText(result)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -85,17 +89,17 @@ export const RunResultDialog: FC<RunResultDialogProps> = ({
         </DialogHeader>
 
         <ScrollArea className="max-h-[70vh]">
-          {run.status === 'failed' && run.result ? (
+          {run.status === 'failed' && result ? (
             <div className="flex flex-col gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4">
               <div className="flex items-center gap-2 text-muted-foreground">
                 <AlertCircle className="h-5 w-5" />
                 <span className="font-medium text-sm">任务执行失败</span>
               </div>
-              <p className="text-destructive text-sm">{run.result}</p>
+              <p className="text-destructive text-sm">{result}</p>
             </div>
-          ) : run.result ? (
+          ) : result ? (
             <div className="prose prose-sm dark:prose-invert [&_[data-streamdown='code-block']]:!w-full [&_[data-streamdown='table-wrapper']]:!w-full max-w-none break-words rounded-lg border border-border bg-muted/50 p-4 [&_[data-streamdown='table-wrapper']]:overflow-x-auto">
-              <MessageResponse>{run.result}</MessageResponse>
+              <MessageResponse>{result}</MessageResponse>
             </div>
           ) : (
             <div className="rounded-lg border border-border bg-muted/50 p-4 text-muted-foreground text-sm">
@@ -114,16 +118,15 @@ export const RunResultDialog: FC<RunResultDialogProps> = ({
           {run.status === 'failed' && onRetryRun && (
             <Button
               variant="outline"
-              onClick={() => {
-                onRetryRun(run.jobId)
-                onOpenChange(false)
-              }}
+              disabled={retryDisabled}
+              title={retryDisabled ? '请先启用任务' : undefined}
+              onClick={() => onRetryRun(run.jobId)}
             >
               <RotateCcw className="h-4 w-4" />
               重试
             </Button>
           )}
-          {run.result && (
+          {result && (
             <Button
               variant="outline"
               onClick={handleCopy}

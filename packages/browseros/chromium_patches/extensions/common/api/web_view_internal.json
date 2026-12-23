@@ -1,0 +1,20 @@
+diff --git a/extensions/common/api/web_view_internal.json b/extensions/common/api/web_view_internal.json
+index a6284e0c17..30bc35c04d 100644
+--- a/extensions/common/api/web_view_internal.json
++++ b/extensions/common/api/web_view_internal.json
+@@ -211,6 +211,15 @@
+           ]
+         }
+       },
++      {
++        "name": "setRecorderPasswordSaving",
++        "type": "function",
++        "description": "Enables the native save prompt for the active recording guest.",
++        "parameters": [
++          {"type": "integer", "name": "instanceId"},
++          {"type": "boolean", "name": "enabled"}
++        ]
++      },
+       {
+         "name": "setAudioMuted",
+         "type": "function",

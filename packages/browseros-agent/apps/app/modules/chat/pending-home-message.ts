@@ -1,5 +1,8 @@
+import type { SkillMention } from '@browseros/shared/skill-mentions'
 import type { FileUIPart } from 'ai'
+import type { AttachmentPreviewPosition } from '@/lib/attachment-preview'
 import type { StagedAttachment } from '@/lib/attachments'
+import { toAttachmentFilePart } from './attachment-file-parts'
 
 const MAX_AGE_MS = 30_000
 
@@ -7,6 +10,8 @@ interface PendingHomeMessage {
   token: string
   text: string
   files: FileUIPart[]
+  attachmentPreview?: AttachmentPreviewPosition
+  skillMentions?: SkillMention[]
   createdAt: number
 }
 
@@ -16,13 +21,17 @@ let expiration: ReturnType<typeof setTimeout> | null = null
 export function stagePendingHomeMessage(input: {
   text: string
   attachments: StagedAttachment[]
+  attachmentPreview?: AttachmentPreviewPosition
+  skillMentions?: SkillMention[]
 }): string {
   clearPending()
   const token = crypto.randomUUID()
   pending = {
     token,
     text: input.text,
-    files: input.attachments.map(toFilePart),
+    files: input.attachments.map(toAttachmentFilePart),
+    attachmentPreview: input.attachmentPreview,
+    skillMentions: input.skillMentions,
     createdAt: Date.now(),
   }
   expiration = setTimeout(clearPending, MAX_AGE_MS)
@@ -36,39 +45,20 @@ export function consumePendingHomeMessage(
   const message = pending
   clearPending()
   if (Date.now() - message.createdAt > MAX_AGE_MS) return null
-  return { text: message.text, files: message.files }
+  return {
+    text: message.text,
+    files: message.files,
+    ...(message.attachmentPreview
+      ? { attachmentPreview: message.attachmentPreview }
+      : {}),
+    ...(message.skillMentions?.length
+      ? { skillMentions: message.skillMentions }
+      : {}),
+  }
 }
 
 function clearPending(): void {
   pending = null
   if (expiration) clearTimeout(expiration)
   expiration = null
-}
-
-function toFilePart(attachment: StagedAttachment): FileUIPart {
-  const payload = attachment.payload
-  if (payload.kind === 'image') {
-    return {
-      type: 'file',
-      mediaType: payload.mediaType,
-      filename: payload.name,
-      url: payload.dataUrl,
-    }
-  }
-
-  return {
-    type: 'file',
-    mediaType: payload.mediaType,
-    filename: payload.name,
-    url: `data:${payload.mediaType};base64,${encodeBase64(payload.text)}`,
-  }
-}
-
-function encodeBase64(value: string): string {
-  const bytes = new TextEncoder().encode(value)
-  let binary = ''
-  for (let offset = 0; offset < bytes.length; offset += 32_768) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 32_768))
-  }
-  return btoa(binary)
 }

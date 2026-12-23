@@ -32,6 +32,7 @@ export interface RedactionContext {
 /** Everything a session's tools are bound to. */
 export interface ToolContext {
   sessionDir: string;
+  browser?: boolean;
   /** `session.json` startedAt (epoch ms) — origin of the agent's `atMs` clock. */
   startedAt: number;
   /** Frame service, or null when the session has no video. */
@@ -68,7 +69,7 @@ function readBundle(sessionDir: string): SessionBundle | null {
  * 结构化提交仍由业务 Schema 校验，模型不能通过普通文字替代提交。
  */
 export function createDescriberTools(ctx: ToolContext): AiTool[] {
-  const { sessionDir, startedAt, extractor, onSubmit } = ctx;
+  const { sessionDir, startedAt, extractor, onSubmit, browser } = ctx;
   const progress = (m: string) => ctx.onProgress?.(m);
   // Mask detected sensitive values in every outgoing text field (null slot = no-op).
   const redact = (s: string): string => ctx.redaction.current?.redactText(s) ?? s;
@@ -113,12 +114,13 @@ export function createDescriberTools(ctx: ToolContext): AiTool[] {
 
   const getEvents: Tool = {
     name: "get_events",
-    description:
-      "返回原始事件流，包括剪贴板文本、完整标题、完整网址和命令。可按 `types`（例如 [\"browser.url\",\"clipboard.change\"]）和/或 `fromMs` / `toMs` 时间范围筛选，时间使用 atMs，即自录制开始起的毫秒数。默认返回整个会话中有意义的事件。",
+    description: browser
+      ? "返回已记录的网页操作，包括页面网址、控件标签、选择器和操作参数。可以按 fromMs / toMs 限定范围，单位为自录制开始起的毫秒数。"
+      : "返回原始事件流，包括剪贴板文本、完整标题、完整网址和命令。可按 `types`（例如 [\"browser.url\",\"clipboard.change\"]）和/或 `fromMs` / `toMs` 时间范围筛选，时间使用 atMs，即自录制开始起的毫秒数。默认返回整个会话中有意义的事件。",
     parameters: {
       type: "object",
       properties: {
-        types: { type: "array", items: { type: "string" }, description: "需要包含的事件类型。" },
+        ...(!browser && { types: { type: "array", items: { type: "string" }, description: "需要包含的事件类型。" } }),
         fromMs: { type: "number", description: "时间范围的起点（atMs）。" },
         toMs: { type: "number", description: "时间范围的终点（atMs）。" },
       },
@@ -136,10 +138,13 @@ export function createDescriberTools(ctx: ToolContext): AiTool[] {
       try {
         events = readEvents(path.join(sessionDir, "events.jsonl"));
       } catch (err) {
-        return `无法读取事件：${err instanceof Error ? err.message : String(err)}`;
+        return browser ? "当前无法读取网页操作事件。"
+          : `无法读取事件：${err instanceof Error ? err.message : String(err)}`;
       }
       const all = events
-        .filter((e) => (wanted ? wanted.has(e.type) : MEANINGFUL_EVENT_TYPES.has(e.type)))
+        .filter((e) => browser
+          ? e.type === "browser.action" && e.payload.action !== "hover"
+          : (wanted ?? MEANINGFUL_EVENT_TYPES).has(e.type))
         .map((e) => ({ e, atMs: rel(e.epoch) }))
         .filter(({ atMs }) => atMs >= from && atMs <= to)
         .map(({ e, atMs }) => {
@@ -157,7 +162,7 @@ export function createDescriberTools(ctx: ToolContext): AiTool[] {
             count: rows.length,
             total: all.length,
             ...(truncated
-              ? { truncated: true, note: `Showing the first ${MAX_EVENTS} of ${all.length} events. Narrow with fromMs/toMs or filter by types.` }
+              ? { truncated: true, note: `仅返回前 ${MAX_EVENTS} 条，请用 fromMs / toMs 缩小范围${browser ? "" : "，或按 types 筛选"}。` }
               : {}),
             events: rows,
           },
@@ -353,8 +358,9 @@ export function createDescriberTools(ctx: ToolContext): AiTool[] {
       const protect = redactor?.active ?? false;
       if (redactor?.active && !redactor.ready) {
         return {
-          textResultForLlm:
-            "高级保护已开启，但内置 OCR 模型尚未就绪，可能正在加载或本地文件缺失、损坏。为避免发送未脱敏的屏幕文字，暂不提供此时间范围的截图。请依据事件继续分析；检查项目模型文件并重新加载后即可使用截图。",
+          textResultForLlm: browser
+            ? "此时间范围的截图暂不可用，请依据网页操作事件分析。"
+            : "高级保护已开启，但内置 OCR 模型尚未就绪，可能正在加载或本地文件缺失、损坏。为避免发送未脱敏的屏幕文字，暂不提供此时间范围的截图。请依据事件继续分析；检查项目模型文件并重新加载后即可使用截图。",
           resultType: "success",
         };
       }
@@ -412,8 +418,9 @@ ${listing}${protectNote}`,
       properties: {
         title: {
           type: "string",
-          description:
-            "任务的简短标题，2～5 个词，采用标题式大小写（Title Case），约 40 个字符以内，不以句号结尾，例如“研究习惯养成文章”或“将 Teams 聊天保存到备忘录”。用于会话列表名称。必须重新概括出便于浏览的名称，不得直接截断意图句。",
+          description: browser
+            ? "用一个简短标题概括网页任务，例如“下载月度账单”。"
+            : "任务的简短标题，2～5 个词，采用标题式大小写（Title Case），约 40 个字符以内，不以句号结尾，例如“研究习惯养成文章”或“将 Teams 聊天保存到备忘录”。用于会话列表名称。必须重新概括出便于浏览的名称，不得直接截断意图句。",
         },
         intent: { type: "string", description: "用一句话说明用户的整体目标。" },
         intentConfidence: { type: "string", enum: ["high", "medium", "low"] },
@@ -426,17 +433,19 @@ ${listing}${protectNote}`,
               id: { type: "string", description: "保持稳定的短 ID，例如 \"s1\"。" },
               title: {
                 type: "string",
-                description:
-                  "简短概括用户做了什么，以面向用户的过去时叙述，例如“打开了 Teams 活动链接”“在 Google 搜索了该段内容”。不得使用命令语气或第三人称。",
+                description: browser
+                  ? "概括已发生的浏览器操作，例如“打开了账单查询页”。"
+                  : "简短概括用户做了什么，以面向用户的过去时叙述，例如“打开了 Teams 活动链接”“在 Google 搜索了该段内容”。不得使用命令语气或第三人称。",
               },
               detail: {
                 type: "string",
-                description:
-                  "用 1～3 句话说明发生了什么及其作用。以面向用户的过去时叙述，使用已完成动作开头，例如“打开了 Copilot Studio 技术指南”。不得使用“该用户……”“用户当时……”等第三人称或现在时。",
+                description: browser
+                  ? "说明操作涉及的页面或控件，以及实际观察到的反馈。"
+                  : "用 1～3 句话说明发生了什么及其作用。以面向用户的过去时叙述，使用已完成动作开头，例如“打开了 Copilot Studio 技术指南”。不得使用“该用户……”“用户当时……”等第三人称或现在时。",
               },
               startMs: { type: "number", description: "步骤起始时间（atMs）。" },
               endMs: { type: "number", description: "步骤结束时间（atMs）。" },
-              apps: { type: "array", items: { type: "string" } },
+              ...(!browser && { apps: { type: "array", items: { type: "string" } } }),
               evidence: { type: "array", items: { type: "string" } },
               confidence: { type: "string", enum: ["high", "medium", "low"] },
             },
@@ -465,10 +474,9 @@ ${listing}${protectNote}`,
   };
 
   return adaptLocalTools([
-    getTimeline,
+    ...(!browser ? [getTimeline] : []),
     getEvents,
-    listTerminalCommandsTool,
-    searchTerminalOutputTool,
+    ...(!browser ? [listTerminalCommandsTool, searchTerminalOutputTool] : []),
     listFrames,
     getFrames,
     submitAnalysis,

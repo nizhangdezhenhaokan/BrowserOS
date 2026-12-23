@@ -36,6 +36,8 @@ export interface StartConversationRunInput {
   panelTabIds?: readonly number[]
   /** Scheduled work executes normally but must not open or group visible tabs. */
   panelsVisible?: boolean
+  /** Reports tabs opened through the background browser tools for this run. */
+  onBackgroundTabCreated?: (tabId: number) => void
   tabGroup?: ConversationTabGroupPresentation
   onFinish?: (
     status: Exclude<ConversationRunStatus, 'running'>,
@@ -59,6 +61,7 @@ export interface ActiveConversationRun {
   readonly conversationId: string
   readonly runId: string
   readonly panelsVisible: boolean
+  readonly onBackgroundTabCreated?: (tabId: number) => void
   readonly tabGroup: ConversationTabGroupPresentation | undefined
   /** Aborts browser work when the user stops this exact run. */
   readonly signal: AbortSignal
@@ -78,6 +81,7 @@ interface ConversationRunRecord {
   messages: UIMessage[]
   chunks: UIMessageChunk[]
   panelsVisible: boolean
+  onBackgroundTabCreated?: StartConversationRunInput['onBackgroundTabCreated']
   tabGroup?: ConversationTabGroupPresentation
   abortController: AbortController
   reader?: ReadableStreamDefaultReader<UIMessageChunk>
@@ -155,6 +159,7 @@ export class ConversationRuns {
       messages: [...input.messages],
       chunks: [],
       panelsVisible: input.panelsVisible ?? true,
+      onBackgroundTabCreated: input.onBackgroundTabCreated,
       // Keep the first useful presentation across turns. If no tab was opened
       // until a later turn, its eventual group still describes the conversation
       // rather than only the latest prompt.
@@ -268,6 +273,7 @@ export class ConversationRuns {
       conversationId: record.conversationId,
       runId: record.runId,
       panelsVisible: record.panelsVisible,
+      onBackgroundTabCreated: record.onBackgroundTabCreated,
       tabGroup: record.tabGroup,
       signal: record.abortController.signal,
       associateTabs: (tabIds) => this.associateTabs(record, tabIds),

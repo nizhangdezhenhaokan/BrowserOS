@@ -71,7 +71,7 @@ test("FrameExtractor safely reuses one portable source snapshot for multiple eve
         null,
         {
           file: "video-frames\\source.jpg",
-          tMs: 1600,
+          tMs: 6600,
           offsetMs: 600,
           width: 1280,
           height: 720,
@@ -85,11 +85,11 @@ test("FrameExtractor safely reuses one portable source snapshot for multiple eve
     framesDir,
     anchorEpochMs: 1000,
   });
-  const added = await extractor.extractAtEpochs([{ tMs: 1500 }, { tMs: 2500 }]);
+  const added = await extractor.extractAtEpochs([{ tMs: 6500 }, { tMs: 7500 }]);
 
   assert.equal(added.length, 1);
   assert.equal(extractor.manifest.length, 1);
-  assert.equal(added[0].tMs, 1600);
+  assert.equal(added[0].tMs, 6600);
   assert.equal(added[0].offsetSec, 0.6);
   assert.equal(existsSync(path.join(framesDir, added[0].file)), true);
 });

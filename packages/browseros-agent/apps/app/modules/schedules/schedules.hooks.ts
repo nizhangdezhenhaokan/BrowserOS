@@ -1,12 +1,18 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { createQuery } from 'react-query-kit'
-import { sendScheduleMessage } from '@/lib/messaging/schedules/scheduleMessages'
-import { createAlarmFromJob } from '@/lib/schedules/createAlarmFromJob'
+import {
+  type RunScheduledJobResponse,
+  sendScheduleMessage,
+} from '@/lib/messaging/schedules/scheduleMessages'
 import type {
   ScheduledJob,
   ScheduledJobRun,
 } from '@/lib/schedules/scheduleTypes'
+import {
+  clearScheduledJobAlarms,
+  synchronizeScheduledJobAlarm,
+} from '@/lib/schedules/synchronizeScheduledAlarms'
 import {
   deleteScheduledJob,
   deleteScheduledJobRun,
@@ -15,8 +21,6 @@ import {
   putScheduledJob,
 } from './schedules.api'
 import { watchScheduleRevision } from './schedules.revision'
-
-const getAlarmName = (jobId: string) => `scheduled-job-${jobId}`
 
 export const useScheduledJobsQuery = createQuery<ScheduledJob[]>({
   queryKey: ['scheduled-jobs'],
@@ -66,7 +70,7 @@ export interface UseScheduledJobsReturn {
     updates: Omit<ScheduledJob, 'id' | 'createdAt' | 'updatedAt'>,
   ) => Promise<void>
   toggleJob: (id: string, enabled: boolean) => Promise<void>
-  runJob: (id: string) => Promise<unknown>
+  runJob: (id: string) => Promise<RunScheduledJobResponse>
 }
 
 export function useScheduledJobs(): UseScheduledJobsReturn {
@@ -81,19 +85,16 @@ export function useScheduledJobs(): UseScheduledJobsReturn {
   const saveMutation = useMutation({
     mutationFn: async (job: ScheduledJob) => {
       await putScheduledJob(job)
-      // The alarm is the thing that actually makes a schedule fire, so it is
-      // rebuilt from the saved job rather than the requested one.
-      await chrome.alarms.clear(getAlarmName(job.id))
-      if (job.enabled) await createAlarmFromJob(job)
+      await synchronizeScheduledJobAlarm(job, chrome.alarms)
     },
     onSuccess: invalidate,
   })
 
   const removeMutation = useMutation({
     mutationFn: async (id: string) => {
-      await chrome.alarms.clear(getAlarmName(id))
       // Runs are removed with the job by the cascade on the row.
       await deleteScheduledJob(id)
+      await clearScheduledJobAlarms(id, chrome.alarms)
     },
     onSuccess: () => {
       invalidate()
@@ -144,8 +145,9 @@ export function useScheduledJobs(): UseScheduledJobsReturn {
 
 export interface UseScheduledJobRunsReturn {
   jobRuns: ScheduledJobRun[]
+  isLoading: boolean
   isUnavailable: boolean
-  cancelJobRun: (runId: string) => Promise<unknown>
+  cancelJobRun: (runId: string) => Promise<RunScheduledJobResponse>
   removeJobRun: (runId: string) => Promise<void>
 }
 
@@ -164,6 +166,7 @@ export function useScheduledJobRuns(): UseScheduledJobRunsReturn {
 
   return {
     jobRuns: runsQuery.data ?? [],
+    isLoading: runsQuery.isPending,
     isUnavailable: runsQuery.isError,
     cancelJobRun: (runId) =>
       sendScheduleMessage('cancelScheduledJobRun', { runId }),

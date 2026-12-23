@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc b/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
-index 320b87722b..d52dd547d7 100644
+index 320b87722b..96e248e806 100644
 --- a/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
 +++ b/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
 @@ -27,6 +27,7 @@
@@ -10,13 +10,14 @@ index 320b87722b..d52dd547d7 100644
  #include "chrome/browser/buildflags.h"
  #include "chrome/browser/contextual_search/contextual_search_service_factory.h"
  #include "chrome/browser/enterprise/util/managed_browser_utils.h"
-@@ -221,6 +222,31 @@ content::WebUIDataSource* CreateAndAddNewTabPageUiHtmlSource(
+@@ -221,6 +222,32 @@ content::WebUIDataSource* CreateAndAddNewTabPageUiHtmlSource(
                                    .GoogleBaseURLValue());
    source->AddString("googleBaseUrl", google_base_url.spec());
  
 +  // Share the native NTP services and Customize Chrome settings with the
 +  // rest of the browser; only the GensideAI product changes presentation.
 +  source->AddBoolean("gensideaiBranding", browseros::IsBrowserOSProduct());
++  source->AddLocalizedString("gensideaiProductName", IDS_PRODUCT_NAME);
 +  const bool chinese_locale =
 +      g_browser_process->GetApplicationLocale().starts_with("zh");
 +  source->AddString("gensideaiTagline",
@@ -42,3 +43,22 @@ index 320b87722b..d52dd547d7 100644
    GURL threads_url = google_base_url.Resolve("/search");
    threads_url = net::AppendQueryParameter(threads_url, "udm", kAIMDisplayMode);
    threads_url = net::AppendQueryParameter(
+@@ -1044,7 +1071,8 @@ void NewTabPageUI::RegisterProfilePrefs(PrefRegistrySimple* registry) {
+   registry->RegisterBooleanPref(ntp_prefs::kNtpCustomLinksVisible, true);
+   registry->RegisterBooleanPref(ntp_prefs::kNtpEnterpriseShortcutsVisible,
+                                 false);
+-  registry->RegisterBooleanPref(ntp_prefs::kNtpShortcutsVisible, true);
++  registry->RegisterBooleanPref(ntp_prefs::kNtpShortcutsVisible,
++                                !browseros::IsBrowserOSProduct());
+   registry->RegisterIntegerPref(ntp_prefs::kNtpShortcutsStalenessCount, 0);
+   registry->RegisterTimePref(ntp_prefs::kNtpLastShortcutsStalenessUpdate,
+                              base::Time());
+@@ -1069,7 +1097,7 @@ void NewTabPageUI::ResetProfilePrefs(PrefService* prefs) {
+   ntp_tiles::MostVisitedSites::ResetProfilePrefs(prefs);
+   prefs->SetBoolean(ntp_prefs::kNtpCustomLinksVisible, true);
+   prefs->SetBoolean(ntp_prefs::kNtpEnterpriseShortcutsVisible, false);
+-  prefs->SetBoolean(ntp_prefs::kNtpShortcutsVisible, true);
++  prefs->ClearPref(ntp_prefs::kNtpShortcutsVisible);
+   prefs->SetInteger(ntp_prefs::kNtpShortcutsStalenessCount, 0);
+   prefs->SetTime(ntp_prefs::kNtpLastShortcutsStalenessUpdate, base::Time());
+   prefs->SetBoolean(ntp_prefs::kNtpShortcutsAutoRemovalDisabled, false);

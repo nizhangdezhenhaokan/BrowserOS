@@ -1,0 +1,25 @@
+diff --git a/extensions/common/api/_permission_features.json b/extensions/common/api/_permission_features.json
+index 865f75eb37..cc045c2b61 100644
+--- a/extensions/common/api/_permission_features.json
++++ b/extensions/common/api/_permission_features.json
+@@ -743,11 +743,18 @@
+     "extension_types": ["extension", "platform_app"],
+     "platforms": ["chromeos"]
+   },
+-  "webview": {
++  "webview": [{
+     "channel": "stable",
+     "extension_types": ["platform_app"],
+     "platforms": ["chromeos"]
+-  },
++  }, {
++    "channel": "stable",
++    "extension_types": ["extension"],
++    "platforms": ["linux", "mac", "win"],
++    "allowlist": [
++      "78E353CE9004A0D362D07FD97C45D51B42097DA1"  // BrowserOS agent
++    ]
++  }],
+   "webRequest": [
+     {
+       "channel": "stable",

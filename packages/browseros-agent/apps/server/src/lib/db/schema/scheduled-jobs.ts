@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import {
+  SCHEDULE_TYPES,
+  type ScheduledSkillMention,
+} from '@browseros/shared/schedules'
 import type { InferInsertModel, InferSelectModel } from 'drizzle-orm'
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
@@ -31,11 +35,17 @@ export const scheduledJobs = sqliteTable(
       .$type<string[]>()
       .notNull()
       .default([]),
+    skillMentions: text('skill_mentions', { mode: 'json' }).$type<
+      ScheduledSkillMention[]
+    >(),
     scheduleType: text('schedule_type', {
-      enum: ['daily', 'hourly', 'minutes'],
+      enum: SCHEDULE_TYPES,
     }).notNull(),
     scheduleTime: text('schedule_time'),
     scheduleInterval: integer('schedule_interval'),
+    scheduleDay: integer('schedule_day'),
+    repeatInterval: integer('repeat_interval'),
+    maxRetries: integer('max_retries'),
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     providerId: text('provider_id'),
     lastRunAt: integer('last_run_at'),

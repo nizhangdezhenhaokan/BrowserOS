@@ -10,15 +10,15 @@ GensideAI 的构建资源包含完整的 Python 3.12.6 Embeddable Package，以�
 - `bos_build/config/copy_resources.yaml` 将压缩包和准备脚本复制到 Chromium checkout 的 `chrome/installer/python_runtime/resources/`。
 - GN 目标 `//chrome/installer/python_runtime` 校验两个压缩包的 SHA256，解压到构建输出的 `python_runtime/`，配置导入路径，并将第三方包解压到 `Lib/site-packages/`。浏览器与安装包目标声明此资源依赖，解释器和全部依赖文件均列入 GN outputs。
 - `chrome.release` 将整个运行环境递归放入安装归档的 `Chrome-bin/python_runtime/`，保留包子目录、`.dist-info`、许可证、证书、DLL、`.pyd` 和 Playwright Node 驱动。归档 depfile 跟踪完整目录树；安装器通过支持回滚的工作项将整个目录放到浏览器 EXE 同级。安装、修复和更新均以安装包内的完整资源为准，不访问原始开发目录。
-- 为匹配产品安装目录，安装器同时从现有 `chrome.exe` 复制一个 `GensideAI.exe` 入口。Chromium 内部仍使用现有的 `chrome.exe`，进程启动逻辑保持原样。
+- 安装器从 `chrome.exe` 复制出 `智慧小财神.exe` 供直接启动，并在覆盖安装时尝试清理旧的 `GensideAI.exe`。快捷方式、默认浏览器注册和 Chromium 更新流程仍使用 `chrome.exe`，安装后需保留该文件。
 
 按现有 Windows x64 GensideAI 构建流程执行即可。保留 `resources`、`patches`、`compile` 和安装打包步骤；不要只复制旧安装包。此资源仅由 `browseros` 产品的 Windows x64 GN 目标引用。
 
 安装目录包含下列文件；Embeddable Package 内的其他 DLL、`.pyd`、许可证等也完整保留：
 
 ```text
-GensideAI/
-├── GensideAI.exe
+BrowserOS/Application/
+├── 智慧小财神.exe
 ├── chrome.exe
 └── python_runtime/
     ├── python.exe

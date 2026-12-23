@@ -16,9 +16,9 @@ let sendChain = Promise.resolve();
 /** @type {ReadableStreamDefaultReader | null} */
 let frameReader = null;
 /** @type {Promise<void> | null} */
-let framePump = null;
-/** @type {Promise<void> | null} */
 let frameEncoding = null;
+/** @type {Promise<void> | null} */
+let frameDrain = null;
 /** @type {ReturnType<typeof setInterval> | null} */
 let frameTimer = null;
 /** @type {OffscreenCanvas | HTMLCanvasElement | null} */
@@ -38,6 +38,9 @@ let startEpoch = 0;
 let startMonotonic = 0;
 let requestedStopEpoch = 0;
 /** @type {number | null} */
+let pauseStartedAt = null;
+let pausedDurationMs = 0;
+/** @type {number | null} */
 let firstFrameTimestampUs = null;
 let firstFrameEpoch = 0;
 let lastFrameHash = "";
@@ -46,6 +49,7 @@ let frameErrorReported = false;
 
 const FRAME_HEARTBEAT_MS = 5000;
 const FRAME_START_TIMEOUT_MS = 5000;
+const FRAME_DRAIN_TIMEOUT_MS = 350;
 const FRAME_DEDUPE_DISTANCE = 8;
 const FRAME_JPEG_QUALITY = 0.78;
 
@@ -64,8 +68,8 @@ function currentEpoch() {
     : Date.now();
 }
 
-function epochNow() {
-  return performance.timeOrigin + performance.now();
+function activeDuration(epoch) {
+  return Math.max(0, (pauseStartedAt ?? epoch) - startEpoch - pausedDurationMs);
 }
 
 function createCanvas(width, height) {
@@ -134,21 +138,24 @@ function canvasToJpeg(canvas) {
 }
 
 async function maybeEmitFrame(tMs, force = false) {
-  if (!recordingStarted || !frameReady || !frameCanvas || frameEncoding) return;
+  if (!recordingStarted || pauseStartedAt !== null || !frameReady || !frameCanvas || frameEncoding) return;
   const hash = dhash();
   const heartbeatDue = performance.now() - lastFrameEmitAt >= FRAME_HEARTBEAT_MS;
   if (!force && !heartbeatDue && hamming(hash, lastFrameHash) <= FRAME_DEDUPE_DISTANCE) return;
 
+  const pauseDuration = pausedDurationMs;
+  const canvas = frameCanvas;
   frameEncoding = (async () => {
-    const blob = await canvasToJpeg(frameCanvas);
+    const blob = await canvasToJpeg(canvas);
     const data = new Uint8Array(await blob.arrayBuffer());
+    if (!recordingStarted || pauseStartedAt !== null || pauseDuration !== pausedDurationMs) return;
     const roundedEpoch = Math.round(tMs);
     ipcRenderer.send("video:frame", {
       data,
       tMs: roundedEpoch,
-      offsetMs: Math.max(0, Math.round(roundedEpoch - startEpoch)),
-      width: frameCanvas.width,
-      height: frameCanvas.height,
+      offsetMs: Math.round(activeDuration(roundedEpoch)),
+      width: canvas.width,
+      height: canvas.height,
     });
     lastFrameHash = hash;
     lastFrameEmitAt = performance.now();
@@ -161,7 +168,7 @@ async function maybeEmitFrame(tMs, force = false) {
 }
 
 async function drawFrame(source, width, height, timestampUs) {
-  if (!capturingFrames || width <= 0 || height <= 0) return;
+  if (!capturingFrames || pauseStartedAt !== null || width <= 0 || height <= 0) return;
   ensureCanvases(width, height);
   frameContext.drawImage(source, 0, 0, width, height);
   frameReady = true;
@@ -178,15 +185,16 @@ async function drawFrame(source, width, height, timestampUs) {
   await maybeEmitFrame(tMs);
 }
 
-async function pumpTrack(track) {
+function pumpTrack(track) {
   const Processor = globalThis.MediaStreamTrackProcessor;
   if (typeof Processor !== "function" || typeof OffscreenCanvas === "undefined") return false;
 
   const processor = new Processor({ track });
-  frameReader = processor.readable.getReader();
-  framePump = (async () => {
-    while (capturingFrames && frameReader) {
-      const { done, value: frame } = await frameReader.read();
+  const reader = processor.readable.getReader();
+  frameReader = reader;
+  void (async () => {
+    while (capturingFrames) {
+      const { done, value: frame } = await reader.read();
       if (done || !frame) break;
       try {
         await drawFrame(
@@ -199,8 +207,7 @@ async function pumpTrack(track) {
         frame.close();
       }
     }
-  })();
-  framePump.catch((err) => {
+  })().catch((err) => {
     if (capturingFrames) reportFrameError(err);
   });
   return true;
@@ -234,29 +241,31 @@ async function startFrameCapture(track) {
   frameTimer = setInterval(() => {
     if (frameReady) void maybeEmitFrame(currentEpoch(), true).catch(reportFrameError);
   }, FRAME_HEARTBEAT_MS);
-  if (!(await pumpTrack(track))) {
+  if (!pumpTrack(track)) {
     clearInterval(frameTimer);
     frameTimer = null;
     await startTimerFallback(track);
   }
 }
 
-async function stopFrameCapture() {
+function stopFrameCapture() {
+  if (frameDrain) return frameDrain;
   capturingFrames = false;
   if (frameTimer) clearInterval(frameTimer);
   frameTimer = null;
   const reader = frameReader;
   frameReader = null;
-  if (reader) await reader.cancel().catch(() => undefined);
-  if (framePump) await framePump.catch(() => undefined);
-  framePump = null;
-  if (frameReady) await maybeEmitFrame(currentEpoch(), true).catch(reportFrameError);
-  if (frameEncoding) await frameEncoding.catch(reportFrameError);
+  // Cancelling a stalled frame reader must not prevent the encoder from closing.
+  if (reader) void reader.cancel().catch(() => undefined);
   if (previewVideo) {
     previewVideo.pause();
     previewVideo.srcObject = null;
   }
   previewVideo = null;
+  const lastFrame = frameEncoding ?? maybeEmitFrame(requestedStopEpoch || currentEpoch(), true);
+  frameDrain = withTimeout(lastFrame, FRAME_DRAIN_TIMEOUT_MS, "Timed out finishing the last snapshot.")
+    .catch(reportFrameError);
+  return frameDrain;
 }
 
 function cleanup() {
@@ -275,10 +284,18 @@ function cleanup() {
   capturingFrames = false;
   recordingStarted = false;
   requestedStopEpoch = 0;
+  pauseStartedAt = null;
+  pausedDurationMs = 0;
   firstFrameTimestampUs = null;
   lastFrameHash = "";
   lastFrameEmitAt = 0;
   frameErrorReported = false;
+}
+
+function notifyStopped(epoch = requestedStopEpoch || currentEpoch()) {
+  const durationMs = recordingStarted ? activeDuration(epoch) : undefined;
+  ipcRenderer.send("video:stopped", epoch, durationMs);
+  cleanup();
 }
 
 ipcRenderer.on("video:start", async (_event, opts) => {
@@ -315,23 +332,13 @@ ipcRenderer.on("video:start", async (_event, opts) => {
         ipcRenderer.send("video:chunk", new Uint8Array(buf));
       });
     };
-    recorder.onstart = () => {
-      startEpoch = epochNow();
-      startMonotonic = performance.now();
-      recordingStarted = true;
-      ipcRenderer.send("video:started", startEpoch);
-    };
     recorder.onstop = () => {
       // Wait for every queued chunk and snapshot before acknowledging stop.
       Promise.all([sendChain, stopFrameCapture()]).then(() => {
-        const stopEpoch = requestedStopEpoch || currentEpoch();
-        cleanup();
-        ipcRenderer.send("video:stopped", stopEpoch);
+        notifyStopped();
       }).catch((err) => {
-        const stopEpoch = requestedStopEpoch || currentEpoch();
-        cleanup();
         ipcRenderer.send("video:error", err instanceof Error ? err.message : String(err));
-        ipcRenderer.send("video:stopped", stopEpoch);
+        notifyStopped();
       });
     };
     recorder.onerror = (e) => {
@@ -340,6 +347,12 @@ ipcRenderer.on("video:start", async (_event, opts) => {
 
     // Emit a chunk every second so long sessions stream to disk incrementally.
     recorder.start(1000);
+    // The stream is live and start() set the state synchronously. The start
+    // event can wait for encoded data from the low-frame-rate capture source.
+    startMonotonic = performance.now();
+    startEpoch = performance.timeOrigin + startMonotonic;
+    recordingStarted = true;
+    ipcRenderer.send("video:started", startEpoch);
     void startFrameCapture(track).catch((err) => {
       reportFrameError(err);
       void stopFrameCapture().catch(reportFrameError);
@@ -348,6 +361,34 @@ ipcRenderer.on("video:start", async (_event, opts) => {
     await stopFrameCapture();
     cleanup();
     ipcRenderer.send("video:error", err instanceof Error ? err.message : String(err));
+  }
+});
+
+ipcRenderer.on("video:set-paused", (_event, { id, paused, expiresAt }) => {
+  try {
+    if (Date.now() >= expiresAt) throw new Error("录制指令已超时，请重试。");
+    if (!recorder || recorder.state === "inactive") {
+      throw new Error("当前浏览器窗口已无法录制。");
+    }
+    if (paused && recorder.state === "recording") {
+      recorder.pause();
+      pauseStartedAt = currentEpoch();
+    } else if (!paused && recorder.state === "paused") {
+      recorder.resume();
+      if (pauseStartedAt !== null) pausedDurationMs += currentEpoch() - pauseStartedAt;
+      pauseStartedAt = null;
+      frameReady = false;
+      firstFrameTimestampUs = null;
+      lastFrameHash = "";
+    }
+    // pause() and resume() change state synchronously. Encoder events are
+    // dispatched later and need not block the panel or subsequent commands.
+    ipcRenderer.send("video:pause-changed", { id });
+  } catch (error) {
+    ipcRenderer.send("video:pause-changed", {
+      id,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 });
 
@@ -363,16 +404,16 @@ ipcRenderer.on("video:stop", async () => {
   try {
     if (recorder && recorder.state !== "inactive") {
       requestedStopEpoch = currentEpoch();
-      recorder.requestData();
       recorder.stop();
+      void stopFrameCapture();
     } else {
       await stopFrameCapture();
-      ipcRenderer.send("video:stopped", requestedStopEpoch || currentEpoch());
+      notifyStopped();
     }
   } catch (err) {
     const stopEpoch = requestedStopEpoch || currentEpoch();
     await stopFrameCapture().catch(() => undefined);
     ipcRenderer.send("video:error", err instanceof Error ? err.message : String(err));
-    ipcRenderer.send("video:stopped", stopEpoch);
+    notifyStopped(stopEpoch);
   }
 });

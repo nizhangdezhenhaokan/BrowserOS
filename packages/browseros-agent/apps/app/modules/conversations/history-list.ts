@@ -9,14 +9,19 @@ export function conversationTitle(
   return title?.trim() || lastUserMessage.trim() || '未命名对话'
 }
 
-/** Group by local calendar days, not elapsed hours (which breaks at midnight/DST). */
+/** 按本地日历分为今天、昨天、近七天，更早的记录按年月分组。 */
 export function historyDateGroup(timestamp: number, now: Date): string {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  if (timestamp >= today.getTime()) return '今天'
   const yesterday = new Date(today)
   yesterday.setDate(yesterday.getDate() - 1)
-  if (timestamp >= today.getTime()) return '今天'
   if (timestamp >= yesterday.getTime()) return '昨天'
-  return '更早'
+  // 近七天包含今天和前六个自然日；今天、昨天优先单列，避免重复。
+  const weekStart = new Date(today)
+  weekStart.setDate(weekStart.getDate() - 6)
+  if (timestamp >= weekStart.getTime()) return '近七天'
+  const date = new Date(timestamp)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 }
 
 export function historyTimestamp(timestamp: number, now: Date): string {
@@ -30,9 +35,12 @@ export function historyTimestamp(timestamp: number, now: Date): string {
     const hours = Math.floor(minutes / 60)
     return `${hours} 小时前`
   }
+  // 行内时间仍按本地日期判断，与列表的年月分组相互独立。
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  yesterday.setDate(yesterday.getDate() - 1)
   return new Date(timestamp).toLocaleString(
     undefined,
-    historyDateGroup(timestamp, now) === '昨天'
+    timestamp >= yesterday.getTime()
       ? { hour: 'numeric', minute: '2-digit' }
       : {
           month: 'short',

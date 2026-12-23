@@ -2,7 +2,7 @@ import { defineExtensionMessaging } from '@webext-core/messaging'
 import type { SearchActionStorage } from '@/lib/search-actions/searchActionsStorage'
 
 type OpenSidePanelWithSearchParams = {
-  open(props: SearchActionStorage): void
+  open(props: Omit<SearchActionStorage, 'tabId'>): boolean
 }
 
 /**

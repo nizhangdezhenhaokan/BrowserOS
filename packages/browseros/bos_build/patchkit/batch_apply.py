@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, List, Optional, Tuple
 
 from ..lib.utils import log_info, log_error, log_success, log_warning
 from .extract.utils import run_git_command
+from .incremental import PatchSession
 
 if TYPE_CHECKING:
     from ..core.context import Context
@@ -118,72 +119,80 @@ def apply_single_patch(
     Returns:
         Tuple of (success: bool, error_message: Optional[str])
     """
-    display_path = patch_path.relative_to(relative_to) if relative_to else patch_path
+    patches_dir = relative_to or next(
+        (parent for parent in patch_path.parents if parent.name == "chromium_patches"),
+        patch_path.parent,
+    )
+    applied, failed, error = _apply_verified(
+        [(patch_path, patch_path.relative_to(patches_dir).as_posix())],
+        chromium_src,
+        patches_dir,
+        dry_run=dry_run,
+        reset_to=reset_to,
+    )
+    return (True, None) if applied and not failed else (False, error)
 
-    # Reset file to base commit if requested
-    if reset_to and not dry_run:
-        file_path = str(display_path)
-        if file_exists_in_commit(file_path, reset_to, chromium_src):
-            log_info(f"  Resetting to {reset_to[:8]}: {file_path}")
-            reset_file_to_commit(file_path, reset_to, chromium_src)
-        else:
-            # File doesn't exist in target commit - delete it so patch can create fresh
-            target_file = chromium_src / file_path
-            if target_file.exists():
-                log_info(f"  Deleting (not in {reset_to[:8]}): {file_path}")
-                target_file.unlink()
 
-    # Check first: insertion-only patches can apply again even when present,
-    # duplicating entire C++ declarations or definitions on incremental builds.
-    if _patch_is_applied(patch_path, chromium_src):
-        log_success(f"  ✓ Already applied: {display_path}")
-        return True, None
-
-    if dry_run:
-        success, error = check_patch_applies(patch_path, chromium_src)
-        if success:
-            log_success(f"  ✓ Would apply: {display_path}")
-            return True, None
-        else:
-            log_error(f"  ✗ Would fail: {display_path}")
-            return False, error
-    else:
-        # Try standard apply first
-        result = run_git_command(
-            [
-                "git",
-                "apply",
-                "--ignore-whitespace",
-                "--whitespace=nowarn",
-                "-p1",
-                str(patch_path),
-            ],
-            cwd=chromium_src,
-        )
-
-        if result.returncode != 0:
-            # Try with 3-way merge
-            result = run_git_command(
-                [
-                    "git",
-                    "apply",
-                    "--ignore-whitespace",
-                    "--whitespace=nowarn",
-                    "-p1",
-                    "--3way",
-                    str(patch_path),
-                ],
-                cwd=chromium_src,
-            )
-
-        if result.returncode == 0:
-            log_success(f"  ✓ Applied: {display_path}")
-            return True, None
-        else:
-            log_error(f"  ✗ Failed: {display_path}")
-            if result.stderr:
-                log_error(f"    {result.stderr}")
-            return False, result.stderr
+def _apply_verified(
+    patch_list,
+    chromium_src,
+    patches_dir,
+    *,
+    dry_run=False,
+    reset_to=None,
+    remove_obsolete=False,
+):
+    session = None
+    last_error = None
+    try:
+        session = PatchSession(chromium_src, patches_dir, dry_run=dry_run)
+        session.load()
+        changes = []
+        failed = []
+        keys = set()
+        for index, (patch_path, _) in enumerate(patch_list, 1):
+            key = patch_path.relative_to(patches_dir).as_posix()
+            keys.add(key)
+            if index == 1 or index % 50 == 0:
+                log_info(f"Verifying patch {index}/{len(patch_list)}: {key}")
+            try:
+                changes.append(
+                    session.plan(key, patch_path.read_bytes(), reset_to=reset_to)
+                )
+            except Exception as error:
+                last_error = str(error)
+                log_error(f"  Failed: {key}: {error}")
+                failed.append(key)
+        if remove_obsolete:
+            for key in sorted(session.records.keys() - keys):
+                try:
+                    changes.append(session.removed(key))
+                except Exception as error:
+                    last_error = str(error)
+                    log_error(f"  Failed: {key}: {error}")
+                    failed.append(key)
+        if failed:
+            log_error("Patch verification failed; no patch files were changed.")
+            return 0, failed, last_error
+        session.commit(changes)
+        for change in changes:
+            action = change.action
+            if dry_run and action != "Already applied":
+                action = {
+                    "Applied": "Would apply",
+                    "Updated": "Would update",
+                    "Updated from history": "Would update from history",
+                    "Removed obsolete patch": "Would remove obsolete patch",
+                }[action]
+            log_success(f"  {action}: {change.key}")
+        return len(patch_list), [], None
+    except Exception as error:
+        last_error = str(error)
+        log_error(f"Patch transaction failed: {error}")
+        return 0, [str(item[1]) for item in patch_list] or ["patch state"], last_error
+    finally:
+        if session:
+            session.close()
 
 
 def create_patch_commit(
@@ -228,6 +237,7 @@ def process_patch_list(
     dry_run: bool = False,
     interactive: bool = False,
     reset_to: Optional[str] = None,
+    remove_obsolete: bool = False,
 ) -> Tuple[int, List[str]]:
     """Process a list of patches.
 
@@ -242,6 +252,17 @@ def process_patch_list(
     Returns:
         Tuple of (applied_count, failed_list)
     """
+    if not interactive:
+        applied, failed, _ = _apply_verified(
+            patch_list,
+            chromium_src,
+            patches_dir,
+            dry_run=dry_run,
+            reset_to=reset_to,
+            remove_obsolete=remove_obsolete,
+        )
+        return applied, failed
+
     applied = 0
     failed = []
     skipped = 0
@@ -334,15 +355,14 @@ def apply_all_patches(
     patch_files = find_patch_files(patches_dir)
 
     if not patch_files:
-        log_warning("No patch files found")
-        return 0, []
+        log_warning("No patch files found; checking for obsolete recorded patches")
 
     log_info(f"Found {len(patch_files)} patches")
 
     if dry_run:
         log_info("DRY RUN - No changes will be made")
 
-    patch_list = [(p, p.relative_to(patches_dir)) for p in patch_files]
+    patch_list = [(p, p.relative_to(patches_dir).as_posix()) for p in patch_files]
 
     applied, failed = process_patch_list(
         patch_list,
@@ -351,6 +371,7 @@ def apply_all_patches(
         dry_run,
         interactive,
         reset_to=reset_to,
+        remove_obsolete=True,
     )
 
     log_info(f"\nSummary: {applied} applied, {len(failed)} failed")

@@ -32,7 +32,12 @@ index 59679ed..02eef26 100644
 +    // Chromium's existing launch and process behavior.
 +    install_list->AddCopyTreeWorkItem(
 +        src_path.Append(installer::kChromeExe),
-+        target_path.AppendASCII("GensideAI.exe"), temp_path);
++        target_path.Append(L"智慧小财神.exe"), temp_path);
++    // Retire the old entry point when upgrading an existing installation.
++    install_list
++        ->AddDeleteTreeWorkItem(target_path.AppendASCII("GensideAI.exe"),
++                                temp_path)
++        ->set_best_effort(true);
 +  }
 +
    // Copy installer in install directory.

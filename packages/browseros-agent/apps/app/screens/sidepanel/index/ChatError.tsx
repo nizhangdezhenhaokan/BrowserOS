@@ -86,7 +86,7 @@ function fromMessage(message: string, providerType?: string): ChatErrorView {
   if (message.includes('Failed to fetch') || message.includes('fetch failed')) {
     return {
       title: '连接失败',
-      text: '无法连接到 GensideAI 智能体，请稍后重试。',
+      text: '无法连接到 智慧小财神 智能体，请稍后重试。',
       canRetry: true,
     }
   }

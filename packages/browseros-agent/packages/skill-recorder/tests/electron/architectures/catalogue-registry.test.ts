@@ -1,11 +1,13 @@
-/** 验证唯一能力目录完整加载，并拒绝不再支持的目标或额外载荷。 */
+/** 验证生成目标各自加载对应能力目录，拒绝不支持的目标和额外载荷。 */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { BROWSER_SKILL_ARCHITECTURE } from "../../../common/architecture-registry";
 import {
   createCatalogueRegistry, defineCatalogueProvider, providersFromModules,
 } from "../../../electron/architectures/catalogue-provider";
 import genericProvider from "../../../electron/architectures/catalogues/agent-skill-catalogue";
+import browserProvider from "../../../electron/architectures/catalogues/browseros-browser-catalogue";
 
 const provider = defineCatalogueProvider({
   architecture: "agent-skill",
@@ -13,14 +15,18 @@ const provider = defineCatalogueProvider({
 });
 
 test("注册并读取通用技能能力，模块加载结果一致", () => {
-  const providers = providersFromModules({ generic: { default: provider } });
+  const providers = providersFromModules({
+    generic: { default: provider },
+    browser: { default: browserProvider },
+  });
   const registry = createCatalogueRegistry(providers);
   assert.deepEqual(registry.requireCatalogue("agent-skill", "skill"), provider.skill);
   assert.deepEqual(registry.catalogueFor("agent-skill", "skill"), provider.skill);
+  assert.deepEqual(registry.requireCatalogue(BROWSER_SKILL_ARCHITECTURE, "skill"), browserProvider.skill);
 });
 
 test("缺失、重复和非法能力目录会立即报错", () => {
-  assert.throws(() => createCatalogueRegistry([]), /missing a catalogue payload/);
+  assert.throws(() => createCatalogueRegistry([provider]), /browseros-browser:skill.+missing a catalogue payload/);
   assert.throws(() => createCatalogueRegistry([provider, provider]), /Duplicate catalogue provider/);
   for (const skill of [{ version: "", content: "正文" }, { version: "v1", content: " " }]) {
     assert.throws(() => createCatalogueRegistry([{ ...provider, skill }]), /Invalid catalogue provider/);
@@ -34,9 +40,8 @@ test("旧平台和自动化载荷无法注册", () => {
 });
 
 test("真实目录保持经过审查的版本及内容", () => {
-  const payload = createCatalogueRegistry([genericProvider]).requireCatalogue("agent-skill", "skill");
-  assert.equal(payload.version, "2026-10-30.no-github-cli");
-  // 已核对当前目录仍明确禁止依赖 GitHub CLI，同步此前提示词调整后的内容指纹。
-  assert.equal(createHash("sha256").update(payload.content).digest("hex"), "2744ed8895c16c25ed5920ecb7601e66c7c6ac1ff6499e8f4c7a27870ff1b886");
+  const payload = createCatalogueRegistry([genericProvider, browserProvider]).requireCatalogue("agent-skill", "skill");
+  assert.equal(payload.version, "2026-11-26.tool-guidance");
+  assert.equal(createHash("sha256").update(payload.content).digest("hex"), "ebb2fea7d7ad1cb9509eea25bad446c1c56cc941f641ffb34d4cb3fac1e93b58");
   assert.doesNotMatch(payload.content, /Scout|Cowork|workiq_/);
 });

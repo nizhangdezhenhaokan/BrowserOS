@@ -1,0 +1,11 @@
+[data-automation-task-dialog] button:focus,
+[data-automation-task-dialog]:not([data-pointer-input])
+  input[type="checkbox"]:focus-visible {
+  outline: 1px solid var(--color-blue-500);
+  outline-offset: 0;
+  box-shadow: none;
+}
+
+[data-automation-task-dialog][data-pointer-input] input[type="checkbox"]:focus {
+  outline: none;
+}

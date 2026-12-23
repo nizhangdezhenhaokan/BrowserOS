@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test'
-import { buildScheduledTaskMessage } from './buildScheduledTaskMessage'
+import {
+  buildScheduledAutomationTask,
+  buildScheduledTaskMessage,
+  getScheduledAutomationTask,
+} from './buildScheduledTaskMessage'
 
 const skills = [
   { id: 'finance', name: '财务取数', enabled: true },
@@ -8,8 +12,25 @@ const skills = [
 ]
 
 describe('scheduled task skill instructions', () => {
+  it('restores a saved direct automation selection and its recording reference', () => {
+    const task = {
+      id: '32db7548-b731-4b62-b376-3494d08d5013',
+      name: '已录制的账单查询',
+      automationSessionId: 'recorded-session',
+    }
+    const job = buildScheduledAutomationTask(task)
+    expect(getScheduledAutomationTask(job)).toEqual(task)
+    const [{ name, start }] = job.skillMentions
+    expect(job.query.startsWith(name, start)).toBe(true)
+  })
   it('leaves the original instruction unchanged when no skill is selected', () => {
     expect(buildScheduledTaskMessage('  原始任务\n')).toBe('  原始任务\n')
+  })
+
+  it('provides a runnable instruction when only a skill was selected', () => {
+    const message = buildScheduledTaskMessage('', ['finance'], skills)
+    expect(message).toStartWith('请按说明执行本任务指定的技能。')
+    expect(message).toContain('id: "finance"')
   })
 
   it('includes current skill names and IDs for one or multiple selections', () => {

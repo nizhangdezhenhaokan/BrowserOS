@@ -249,7 +249,7 @@ new file mode 100644
 +  const auto register_sid = RegisterSidApi();
 +  if (!register_sid || !UnregisterSidApi() ||
 +      FAILED(register_sid(package_sid_->GetPSID(), profile_name_.c_str(),
-+                          L"GensideAI Python"))) {
++                          L"\u667a\u6167\u5c0f\u8d22\u795e Python"))) {
 +    *error = "Could not register Python AppContainer identity";
 +    return false;
 +  }

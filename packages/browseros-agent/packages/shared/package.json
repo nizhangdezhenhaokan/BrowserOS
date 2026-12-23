@@ -10,6 +10,22 @@
     "zod": "^4.5.2"
   },
   "exports": {
+    "./skill-mentions": {
+      "types": "./src/skill-mentions.ts",
+      "default": "./src/skill-mentions.ts"
+    },
+    "./schedules": {
+      "types": "./src/schedules.ts",
+      "default": "./src/schedules.ts"
+    },
+    "./schemas/recorded-replay": {
+      "types": "./src/schemas/recorded-replay.ts",
+      "default": "./src/schemas/recorded-replay.ts"
+    },
+    "./constants/attachments": {
+      "types": "./src/constants/attachments.ts",
+      "default": "./src/constants/attachments.ts"
+    },
     "./finance-rag/evidence": {
       "types": "./src/finance-rag/evidence.ts",
       "default": "./src/finance-rag/evidence.ts"

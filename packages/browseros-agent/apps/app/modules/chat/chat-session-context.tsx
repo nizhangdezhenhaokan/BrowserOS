@@ -1,11 +1,13 @@
 import { createContext, type FC, type ReactNode, useContext } from 'react'
 import { type ChatSessionOptions, useChatSession } from './chat-session.hooks'
 
+// 定义上下文数据类型
 type ChatSessionContextValue = ReturnType<typeof useChatSession>
 
+// 创建上下文对象
 const ChatSessionContext = createContext<ChatSessionContextValue | null>(null)
 
-/** 自定义 MCP 不需要远端授权同步，可在会话创建时直接使用。 */
+// 聊天会话提供者提供聊天会话上下文
 export const ChatSessionProvider: FC<
   { children: ReactNode } & ChatSessionOptions
 > = ({ children, ...options }) => {
@@ -17,6 +19,7 @@ export const ChatSessionProvider: FC<
   )
 }
 
+// 获取聊天会话上下文
 export const useChatSessionContext = () => {
   const context = useContext(ChatSessionContext)
   if (!context) {

@@ -47,30 +47,29 @@ function findClickableByText(
 }
 
 describe('WelcomeStep', () => {
-  it('renders the setup CTA', () => {
+  it('renders the import entry as the only button', () => {
     const html = renderToStaticMarkup(
-      <WelcomeStep onPrimary={() => undefined} onSkip={() => undefined} />,
+      <WelcomeStep onPrimary={() => undefined} />,
     )
 
     expect(html).toContain('欢迎使用')
-    expect(html).toContain('GensideAI')
+    expect(html).toContain('智慧小财神')
     expect(html).toContain('导入浏览器数据')
-    expect(html).toContain('开始设置')
+    expect(html.match(/<button\b/g)).toHaveLength(1)
   })
 
-  it('wires the skip CTA to skip setup', () => {
-    let skipped = false
+  it('wires the button to open the import step', () => {
+    let openedImport = false
     const tree = WelcomeStep({
-      onPrimary: () => undefined,
-      onSkip: () => {
-        skipped = true
+      onPrimary: () => {
+        openedImport = true
       },
     })
 
-    const skipButton = findClickableByText(tree, '暂时跳过')
-    expect(skipButton).not.toBeNull()
+    const importButton = findClickableByText(tree, '导入浏览器数据')
+    expect(importButton).not.toBeNull()
 
-    skipButton?.props.onClick?.()
-    expect(skipped).toBe(true)
+    importButton?.props.onClick?.()
+    expect(openedImport).toBe(true)
   })
 })

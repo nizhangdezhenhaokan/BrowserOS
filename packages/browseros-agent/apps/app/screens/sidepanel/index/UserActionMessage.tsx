@@ -1,5 +1,10 @@
+import {
+  readSkillMentions,
+  type SkillMention,
+} from '@browseros/shared/skill-mentions'
 import { Bot, FileText, Globe, Sparkles } from 'lucide-react'
 import type { FC } from 'react'
+import { SkillMentionText } from '@/components/chat/SkillMentionChip'
 import type {
   AITabAction,
   BrowserOSAction,
@@ -8,6 +13,7 @@ import type {
 
 export interface UserActionMessageProps {
   action: ChatAction
+  skillMentions?: SkillMention[]
 }
 
 interface AttachedTabsProps {
@@ -63,7 +69,10 @@ const AITabActionCard: FC<{ action: AITabAction }> = ({ action }) => {
   )
 }
 
-const BrowserOSActionCard: FC<{ action: BrowserOSAction }> = ({ action }) => {
+const BrowserOSActionCard: FC<{
+  action: BrowserOSAction
+  skillMentions?: SkillMention[]
+}> = ({ action, skillMentions }) => {
   const isAgent = action.mode === 'agent'
 
   return (
@@ -82,7 +91,12 @@ const BrowserOSActionCard: FC<{ action: BrowserOSAction }> = ({ action }) => {
               {isAgent ? 'Agent' : 'Chat'}
             </span>
           </div>
-          <div className="text-foreground text-sm">{action.message}</div>
+          <div className="text-foreground text-sm">
+            <SkillMentionText
+              text={action.message}
+              mentions={readSkillMentions(action.message, skillMentions)}
+            />
+          </div>
         </div>
       </div>
       {action.tabs ? <AttachedTabs tabs={action.tabs} /> : null}
@@ -90,12 +104,17 @@ const BrowserOSActionCard: FC<{ action: BrowserOSAction }> = ({ action }) => {
   )
 }
 
-export const UserActionMessage: FC<UserActionMessageProps> = ({ action }) => {
+export const UserActionMessage: FC<UserActionMessageProps> = ({
+  action,
+  skillMentions,
+}) => {
   switch (action.type) {
     case 'ai-tab':
       return <AITabActionCard action={action} />
     case 'browseros':
-      return <BrowserOSActionCard action={action} />
+      return (
+        <BrowserOSActionCard action={action} skillMentions={skillMentions} />
+      )
     default:
       return null
   }

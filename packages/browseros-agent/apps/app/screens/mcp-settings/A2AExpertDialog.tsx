@@ -82,7 +82,7 @@ export function A2AExpertDialog({
             {expert ? '编辑专业智能体' : '注册专业智能体'}
           </DialogTitle>
           <DialogDescription>
-            输入智能体服务地址，自动读取名称与专业能力。注册后，GensideAI
+            输入智能体服务地址，自动读取名称与专业能力。注册后，智慧小财神
             可在智能体模式中调用它。
           </DialogDescription>
         </DialogHeader>

@@ -60,6 +60,49 @@ function chatBody(extra: Record<string, unknown> = {}) {
  * process could spend it. These cover the line between the two.
  */
 describe('chat provider credentials', () => {
+  it('no longer exposes the task execution endpoint', async () => {
+    const env = {
+      server: { requestIP: () => ({ address: '127.0.0.1' }) },
+    } as never
+    const response = await routes().request(
+      'http://localhost/automation-task',
+      {
+        method: 'POST',
+        headers: {
+          Host: 'localhost',
+          Origin: 'chrome-extension://jfpadlgdnohhlkcfimbeogeiajjcafkm',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sessionId: 'recording-example',
+          taskName: '自动化测试',
+        }),
+      },
+      env,
+    )
+    expect(response.status).toBe(404)
+  })
+
+  it('requires trusted app access before reading a referenced recording', async () => {
+    const response = await routes().request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: chatBody({
+        message: '示例任务',
+        target: { type: 'browseros' },
+        skillMentions: [
+          {
+            skillId: 'example-task',
+            name: '示例任务',
+            start: 0,
+            automationSessionId: 'example-recording',
+          },
+        ],
+      }),
+    })
+    expect(response.status).toBe(403)
+  })
+
   it('refuses an untrusted caller that names a stored provider', async () => {
     const response = await routes().request('/', {
       method: 'POST',

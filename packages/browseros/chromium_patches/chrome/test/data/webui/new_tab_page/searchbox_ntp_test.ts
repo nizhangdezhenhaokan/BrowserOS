@@ -1,5 +1,5 @@
 diff --git a/chrome/test/data/webui/new_tab_page/searchbox_ntp_test.ts b/chrome/test/data/webui/new_tab_page/searchbox_ntp_test.ts
-index b93a6203d2..c0deaa0f5f 100644
+index b93a6203d2..a18103a422 100644
 --- a/chrome/test/data/webui/new_tab_page/searchbox_ntp_test.ts
 +++ b/chrome/test/data/webui/new_tab_page/searchbox_ntp_test.ts
 @@ -83,6 +83,133 @@ async function setupRealboxTest(): Promise<{
@@ -39,7 +39,7 @@ index b93a6203d2..c0deaa0f5f 100644
 +        const match = createSearchMatchForTesting({
 +          allowedToBeDefaultMatch: true,
 +          isSearchType: false,
-+          destinationUrl: {url: 'https://example.com/'},
++          destinationUrl: 'https://example.com/',
 +          fillIntoEdit: 'https://example.com/',
 +        });
 +        testProxy.callbackRouterRemote.autocompleteResultChanged(

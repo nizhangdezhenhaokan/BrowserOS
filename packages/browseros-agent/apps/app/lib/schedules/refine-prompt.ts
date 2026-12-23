@@ -15,7 +15,7 @@ const resolveProvider = async (
   // its model and credentials are in the list that failed to load. Callers here
   // already catch and surface this.
   if (loaded === null) {
-    throw new Error('无法连接到 GensideAI 服务，未能加载选定的模型提供商')
+    throw new Error('无法连接到 智慧小财神 服务，未能加载选定的模型提供商')
   }
 
   const providers = loaded

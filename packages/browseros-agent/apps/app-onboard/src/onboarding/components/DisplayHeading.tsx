@@ -17,10 +17,9 @@ export interface EmProps {
   children: ReactNode
 }
 
-/** Accent word inside a heading: app style uses the brand orange in the same
- * sans family (no serif italic, which is neo's signature, not the app's). */
+/** Applies the brand text color within display headings. */
 export function Em({ children }: EmProps) {
-  return <span className="text-accent">{children}</span>
+  return <span className="text-accent-ink">{children}</span>
 }
 
 export interface StepCopyProps {

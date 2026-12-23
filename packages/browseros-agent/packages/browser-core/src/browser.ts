@@ -30,7 +30,9 @@ export class Browser {
     url: string,
     opts?: { background?: boolean; windowId?: number },
   ): Promise<number> {
-    const windowId = await this.resolveVisibleWindowId(opts?.windowId)
+    const windowId = opts?.background
+      ? await this.core.windows.backgroundWindowId(opts.windowId)
+      : await this.resolveVisibleWindowId(opts?.windowId)
     return this.core.pages.newPage(url, {
       background: opts?.background,
       windowId,
@@ -47,7 +49,7 @@ export class Browser {
 
   private async resolveVisibleWindowId(
     requestedWindowId?: number,
-  ): Promise<number | undefined> {
+  ): Promise<number> {
     if (requestedWindowId !== undefined) return requestedWindowId
 
     const windows = await this.core.windows.list()

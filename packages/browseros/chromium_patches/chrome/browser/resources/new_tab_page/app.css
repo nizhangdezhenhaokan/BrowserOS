@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/new_tab_page/app.css b/chrome/browser/resources/new_tab_page/app.css
-index a23fce1699..48b5a01115 100644
+index a23fce1699..9d0c080f7c 100644
 --- a/chrome/browser/resources/new_tab_page/app.css
 +++ b/chrome/browser/resources/new_tab_page/app.css
-@@ -474,3 +474,150 @@ ntp-lens-upload-dialog {
+@@ -474,3 +474,204 @@ ntp-lens-upload-dialog {
    pointer-events: none;
    position: absolute;
  }
@@ -12,24 +12,43 @@ index a23fce1699..48b5a01115 100644
 +:host([gensideai-branding]) {
 +  --cr-searchbox-font-size: 15px;
 +  --cr-searchbox-height: 60px;
-+  --cr-searchbox-shadow: 0 10px 29px var(--color-searchbox-shadow);
++  --gensideai-ink: var(--color-new-tab-page-most-visited-foreground);
++  --gensideai-accent: var(--gensideai-ink);
 +  --ntp-search-box-width: min(760px, calc(100vw - 48px));
 +}
 +
 +:host([gensideai-branding]) #content {
++  --cr-searchbox-shadow: 0 10px 29px var(--color-searchbox-shadow);
 +  box-sizing: border-box;
 +  height: auto;
 +  min-height: 100vh;
 +  min-width: 0;
-+  padding: 151px 24px 96px;
++  padding: clamp(74px, 18vh, 151px) 24px 96px;
 +}
 +
-+:host([gensideai-branding]:not([show-background-image_])) #content::before {
-+  background:
-+      radial-gradient(ellipse 700px 500px at 50% -200px,
-+          rgb(123 173 177 / 10%), transparent 73%),
-+      radial-gradient(ellipse 620px 500px at 110% 120%,
-+          rgb(153 170 227 / 10%), transparent 68%);
++#content[gensideai-default-theme] {
++  color-scheme: light;
++  --gensideai-ink: light-dark(#173c4b, #d6e9ee);
++  --gensideai-accent: light-dark(#128ea4, #64c8d6);
++  --gensideai-caption: light-dark(#526e78, #9bb5be);
++  --gensideai-page: light-dark(#f7fcfd, #182a33);
++  --gensideai-glow: light-dark(#d3f5fa, #1d4650);
++  --color-new-tab-page-border: light-dark(#dce9ec, #3a555e);
++  --color-new-tab-page-button-background: light-dark(#e2f3f6, #25454f);
++  --color-new-tab-page-button-background-hovered:
++      light-dark(#e6f5f7, #2a4650);
++  --color-new-tab-page-button-foreground: var(--gensideai-ink);
++  --color-searchbox-background: light-dark(#fff, #21363f);
++  --color-searchbox-shadow: light-dark(rgb(23 60 75 / 9%), rgb(0 0 0 / 23%));
++}
++
++#content[gensideai-default-theme][gensideai-dark] {
++  color-scheme: dark;
++}
++
++#content[gensideai-default-theme]::before {
++  background: radial-gradient(ellipse min(780px, 92vw) 440px at 67% 4%,
++      var(--gensideai-glow), transparent) var(--gensideai-page);
 +  content: '';
 +  inset: 0;
 +  pointer-events: none;
@@ -39,7 +58,7 @@ index a23fce1699..48b5a01115 100644
 +
 +:host([gensideai-branding]) #logo {
 +  align-items: center;
-+  color: var(--color-new-tab-page-most-visited-foreground);
++  color: var(--gensideai-ink);
 +  display: flex;
 +  flex-direction: column;
 +  flex-shrink: 0;
@@ -58,23 +77,54 @@ index a23fce1699..48b5a01115 100644
 +}
 +
 +.gensideai-wordmark h1 {
-+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
-+  font-size: 50px;
-+  font-weight: 650;
-+  letter-spacing: -2.4px;
-+  line-height: 1.18;
++  font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
++  font-size: clamp(30px, 7.8vw, 46px);
++  font-weight: 500;
++  letter-spacing: 1.5px;
++  line-height: 1.4;
 +  margin: 0;
 +}
 +
-+.gensideai-wordmark h1 span {
-+  color: #16a89c;
++.gensideai-wordmark h1[brush-wordmark] {
++  aspect-ratio: 3.8;
++  position: relative;
++  width: min(76vw, 328px);
++}
++
++.gensideai-wordmark h1[brush-wordmark]::before {
++  /* The color break follows the gap between 智慧 and 小财神. */
++  background: linear-gradient(to right,
++      var(--gensideai-ink) 41.9%, var(--gensideai-accent) 41.9%);
++  content: '';
++  inset: 0;
++  mask: url('icons/gensideai_wordmark.png') center / 100% auto no-repeat;
++  position: absolute;
++}
++
++.gensideai-wordmark h1[brush-wordmark] > span {
++  clip-path: inset(50%);
++  position: absolute;
++  white-space: nowrap;
++}
++
++:host([show-background-image_]) .gensideai-wordmark h1[brush-wordmark] {
++  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 50%));
++}
++
++@media (forced-colors: active) {
++  .gensideai-wordmark h1[brush-wordmark]::before {
++    background: CanvasText;
++    forced-color-adjust: none;
++  }
 +}
 +
 +.gensideai-tagline {
-+  color: var(--color-new-tab-page-secondary-foreground);
++  color: var(--gensideai-caption,
++      var(--color-new-tab-page-secondary-foreground));
 +  font-size: 14px;
-+  letter-spacing: .24px;
-+  margin: 17px 0 0;
++  letter-spacing: .5px;
++  line-height: 1.8;
++  margin: 16px 0 0;
 +  text-align: center;
 +}
 +
@@ -89,7 +139,7 @@ index a23fce1699..48b5a01115 100644
 +#shortcutsHeading {
 +  align-items: center;
 +  box-sizing: border-box;
-+  color: var(--color-new-tab-page-most-visited-foreground);
++  color: var(--gensideai-ink);
 +  display: none;
 +  font-size: 13px;
 +  font-weight: 600;
@@ -108,7 +158,7 @@ index a23fce1699..48b5a01115 100644
 +}
 +
 +#shortcutsHeading::before {
-+  background: #149d9a;
++  background: var(--gensideai-accent);
 +  border-radius: 4px;
 +  content: '';
 +  flex: none;
@@ -134,7 +184,7 @@ index a23fce1699..48b5a01115 100644
 +  }
 +
 +  :host([gensideai-branding]) #content {
-+    padding: 104px 20px 80px;
++    padding: clamp(74px, 18vh, 104px) 20px 80px;
 +  }
 +
 +  :host([gensideai-branding]) #logo {
@@ -142,7 +192,11 @@ index a23fce1699..48b5a01115 100644
 +  }
 +
 +  .gensideai-wordmark h1 {
-+    font-size: 37px;
++    font-size: clamp(30px, 7.8vw, 37px);
++  }
++
++  .gensideai-wordmark h1[brush-wordmark] {
++    max-width: 280px;
 +  }
 +
 +  .gensideai-tagline {

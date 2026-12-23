@@ -1,7 +1,10 @@
 import { dirname } from 'node:path'
 import { type ToolSet, tool } from 'ai'
 import { z } from 'zod/v4'
+import { logger } from '../lib/logger'
+import { createRecordedReplayTool } from '../lib/skills/recorded-replay'
 import { readSkill } from '../lib/skills/registry'
+import { recordSkillUsage } from '../lib/skills/usage'
 import { createRunPythonTool, type PythonCdp } from '../tools/python/run-python'
 
 export function buildSkillToolSet(
@@ -9,6 +12,7 @@ export function buildSkillToolSet(
   options: {
     pythonCdp?: PythonCdp
     readOnly?: boolean
+    isScheduledTask?: boolean
   } = {},
 ): ToolSet {
   const enabledSkillIds = new Set(
@@ -26,6 +30,9 @@ export function buildSkillToolSet(
         const skill = await readSkill(id)
         if (!skill.enabled) throw new Error('Skill is disabled')
         loadedSkillIds.add(id)
+        await recordSkillUsage(skill.path, !!options.isScheduledTask).catch(
+          () => logger.warn('Could not record skill usage', { id }),
+        )
         return {
           id,
           path: skill.path,
@@ -36,6 +43,7 @@ export function buildSkillToolSet(
     }),
   }
   if (options.pythonCdp && !options.readOnly) {
+    tools.run_recorded_replay = createRecordedReplayTool(loadedSkillIds)
     tools.run_python = createRunPythonTool({
       cdp: options.pythonCdp,
       enabledSkillIds,

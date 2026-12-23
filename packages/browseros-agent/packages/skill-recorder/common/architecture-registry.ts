@@ -1,11 +1,11 @@
-/** 通用技能的唯一目标与导出能力，供主进程校验和界面共用。 */
+/** 技能生成目标与交付能力，供主进程校验和界面共用。 */
 import { z } from "zod";
 
 export const BUILD_KINDS = ["skill"] as const;
 export const BuildKind = z.enum(BUILD_KINDS);
 export type BuildKind = z.infer<typeof BuildKind>;
 
-export const TARGET_PLACEMENTS = ["export"] as const;
+export const TARGET_PLACEMENTS = ["export", "automation-task"] as const;
 export type TargetPlacement = (typeof TARGET_PLACEMENTS)[number];
 
 export interface ArchitectureTargetDefinition {
@@ -72,6 +72,8 @@ export function defineArchitectures<
   return definitions;
 }
 
+export const BROWSER_SKILL_ARCHITECTURE = "browseros-browser";
+
 export const ARCHITECTURE_MANIFEST = defineArchitectures([
   {
     id: "agent-skill",
@@ -85,6 +87,20 @@ export const ARCHITECTURE_MANIFEST = defineArchitectures([
         note:
           "适用于支持技能的代理，不针对特定工具优化。请确认目标代理具备执行这些任务的能力。",
         placements: ["export"],
+      },
+    ],
+  },
+  {
+    id: BROWSER_SKILL_ARCHITECTURE,
+    label: "BrowserOS 浏览器智能体",
+    note: "使用 BrowserOS 浏览器工具执行网页录制生成的任务。",
+    targets: [
+      {
+        kind: "skill",
+        label: "浏览器自动化任务",
+        enabled: true,
+        note: "使用 BrowserOS 浏览器工具执行网页录制生成的任务。",
+        placements: ["automation-task"],
       },
     ],
   },
@@ -125,7 +141,6 @@ export const ARCHITECTURES: readonly ArchitectureOption[] = ARCHITECTURE_MANIFES
   }),
 );
 
-/** 通用技能只允许导出，清单同时约束界面与主进程。 */
 export const TARGETS: readonly BuildTarget[] = ARCHITECTURE_MANIFEST.flatMap(
   ({ id, targets }) =>
     targets.map((target) => ({
@@ -170,9 +185,9 @@ export function requireTargetPlacement(
   return target;
 }
 
-const defaultTarget = TARGETS.find((target) => target.enabled);
+const defaultTarget = TARGETS.find((target) => target.enabled && target.placements.includes("export"));
 if (!defaultTarget) {
-  throw new Error("Architecture manifest must contain at least one enabled target.");
+  throw new Error("Architecture manifest must contain an enabled export target.");
 }
 export const DEFAULT_TARGET: BuildTarget = defaultTarget;
 

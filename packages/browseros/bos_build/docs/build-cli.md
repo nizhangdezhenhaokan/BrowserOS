@@ -3,6 +3,31 @@
 Everything `browseros build` can do beyond the common invocations in
 [`../README.md`](../README.md). Run these from `packages/browseros`.
 
+## Incremental patch updates
+
+Keep `--no-clean` to reuse Chromium compilation outputs. The `patches` step
+records each patch, its Chromium baseline, and complete before/after file hashes
+under `.browseros-patch-state/<checkout-id>/` beside the Chromium checkout.
+Unchanged files keep their contents and modification times. A changed patch is
+upgraded only when the file matches its recorded result or a clean baseline.
+For an existing checkout without records, local Git history is searched for an
+exact old patch result; unrelated file edits are never inferred from hunk checks.
+
+The non-interactive step prepares all changes in an isolated Git repository
+before replacing any checkout files. Conflicts abort the batch. Write failures
+restore original files and timestamps; an interrupted process leaves a journal
+for recovery on the next invocation. Recovery stops if files have been edited
+since the interruption. Dry runs neither write state nor perform recovery.
+Removing a recorded patch restores its baseline only after checking for local
+edits. These operations leave the Chromium index and `out` directory untouched;
+Ninja decides which outputs need rebuilding afterward.
+
+The current store supports one regular source file per patch (including added
+and deleted files). Symlinks, submodules, renames and multi-file patches are
+rejected. Keep the existing checkout lock around callers that mutate files;
+`browseros build` already holds it throughout the invocation. `series_patches`
+has a separate application mechanism and is not managed by this store.
+
 ## Seeing and tweaking a plan
 
 The composed plan is always a projection of `plan()` in `core/planner.py` —

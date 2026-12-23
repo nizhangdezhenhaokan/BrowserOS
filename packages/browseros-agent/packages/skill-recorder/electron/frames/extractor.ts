@@ -159,10 +159,6 @@ export class FrameExtractor {
     return Math.max(0, (epochMs - this.opts.anchorEpochMs) / 1000);
   }
 
-  private epochForOffset(offsetSec: number): number {
-    return Math.round(this.opts.anchorEpochMs + offsetSec * 1000);
-  }
-
   async extractAtEpochs(
     events: { tMs: number; reason?: string }[],
     source: FrameSource = "event",
@@ -220,7 +216,7 @@ export class FrameExtractor {
         if (!rendered) continue;
         const record = await this.keepOrDrop(
           file,
-          this.offsetForEpoch(sample.frame.tMs),
+          sample.frame,
           "probe",
           req.reason ?? "probe:window",
         );
@@ -247,7 +243,6 @@ export class FrameExtractor {
     if (!captured) return null;
     if (seenCapturedFiles?.has(captured.file)) return null;
 
-    const offsetSec = this.offsetForEpoch(captured.tMs);
     const name = retainedCapturedName(captured, source);
     const file = path.join(this.opts.framesDir, name);
     const existingIndex = this.frames.findIndex((frame) => frame.file === name);
@@ -259,7 +254,7 @@ export class FrameExtractor {
 
     try {
       await copyFile(captured.absolutePath, file);
-      const record = await this.keepOrDrop(file, offsetSec, source, reason);
+      const record = await this.keepOrDrop(file, captured, source, reason);
       seenCapturedFiles?.add(captured.file);
       return record;
     } catch (err) {
@@ -308,7 +303,7 @@ export class FrameExtractor {
 
   private async keepOrDrop(
     file: string,
-    offsetSec: number,
+    captured: CapturedVideoFrame,
     source: FrameSource,
     reason?: string,
   ): Promise<FrameRecord | null> {
@@ -327,8 +322,8 @@ export class FrameExtractor {
     }
     const record: FrameRecord = {
       file: path.basename(file),
-      tMs: this.epochForOffset(offsetSec),
-      offsetSec: Number(offsetSec.toFixed(3)),
+      tMs: captured.tMs,
+      offsetSec: captured.offsetMs / 1000,
       source,
       phash: phash ?? "",
       ...(reason ? { reason } : {}),

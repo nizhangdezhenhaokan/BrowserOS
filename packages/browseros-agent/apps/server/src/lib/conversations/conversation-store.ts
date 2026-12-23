@@ -5,7 +5,7 @@
  */
 
 import type { UIMessage } from 'ai'
-import { desc, eq, or, sql } from 'drizzle-orm'
+import { and, desc, eq, isNull, or, sql } from 'drizzle-orm'
 import { type BrowserOsDatabase, getDb } from '../db'
 import { type ConversationRow, conversations } from '../db/schema'
 import { logger } from '../logger'
@@ -52,6 +52,11 @@ export interface ConversationStore {
   ): Promise<ConversationSummary | null>
   delete(id: string): Promise<boolean>
   rename(id: string, title: string): Promise<ConversationSummary | null>
+  setGeneratedTitle(
+    id: string,
+    title: string,
+    expected: Pick<ConversationDetail, 'title' | 'updatedAt'>,
+  ): Promise<ConversationSummary | null>
 }
 
 const MAX_SNIPPET_CHARS = 200
@@ -172,6 +177,32 @@ export class DbConversationStore implements ConversationStore {
         .update(conversations)
         .set({ title, updatedAt: Date.now() })
         .where(eq(conversations.id, id))
+        .returning(SUMMARY_COLUMNS)
+        .get()
+      return row ? toSummary(row) : null
+    })
+  }
+
+  /** 原子检查旧标题和版本，避免慢速生成覆盖期间的手动编辑或重新创建已删除的对话。 */
+  async setGeneratedTitle(
+    id: string,
+    title: string,
+    expected: Pick<ConversationDetail, 'title' | 'updatedAt'>,
+  ): Promise<ConversationSummary | null> {
+    return this.withWriteLock(async () => {
+      const row = this.db
+        .update(conversations)
+        .set({ title, updatedAt: Date.now() })
+        .where(
+          and(
+            eq(conversations.id, id),
+            eq(conversations.updatedAt, expected.updatedAt),
+            or(
+              isNull(conversations.title),
+              eq(conversations.title, expected.title ?? ''),
+            ),
+          ),
+        )
         .returning(SUMMARY_COLUMNS)
         .get()
       return row ? toSummary(row) : null

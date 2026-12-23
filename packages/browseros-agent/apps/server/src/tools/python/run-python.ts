@@ -92,7 +92,7 @@ export function createRunPythonTool(options: {
 }): Tool {
   return tool({
     description:
-      '使用 GensideAI 内置 Python 3.12.6 执行已加载技能中的 Python 脚本，可使用内置第三方包。先调用 load_skill；脚本和工作目录使用相对于该技能目录的路径。脚本业务文件的读写仅限该技能目录，由 Windows 进程权限约束。返回标准输出、标准错误、退出码、超时状态和截断标记；任务取消时终止进程。不调用宿主机 Python、pip 或 Shell。',
+      '使用智慧小财神内置 Python 3.12.6 执行已加载技能中的 Python 脚本，可使用内置第三方包。先调用 load_skill；脚本和工作目录使用相对于该技能目录的路径。脚本业务文件的读写仅限该技能目录，由 Windows 进程权限约束。返回标准输出、标准错误、退出码、超时状态和截断标记；任务取消时终止进程。不调用宿主机 Python、pip 或 Shell。',
     inputSchema,
     execute: async (input, { abortSignal }) => {
       abortSignal?.throwIfAborted()

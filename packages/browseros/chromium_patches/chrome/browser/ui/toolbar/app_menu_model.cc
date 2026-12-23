@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index fb1db8e036352934aae1c76b77d9f3f91415ab05..b5407e6fe361352c9bba3abb4a23aa6dc5146e43 100644
+index fb1db8e036..663b905584 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
 @@ -106,7 +106,6 @@
@@ -56,3 +56,32 @@ index fb1db8e036352934aae1c76b77d9f3f91415ab05..b5407e6fe361352c9bba3abb4a23aa6d
  }
  
  class FindAndEditSubMenuModel : public ui::SimpleMenuModel {
+@@ -1205,10 +1165,7 @@ ExtensionsMenuModel::ExtensionsMenuModel(
+ 
+ ExtensionsMenuModel::~ExtensionsMenuModel() = default;
+ 
+-// Extensions (sub)menu is constructed as follows:
+-// - An overflow with two items:
+-//   - An item to manage extensions at chrome://extensions
+-//   - An item to visit the Chrome Web Store
++// The Extensions submenu provides access to chrome://extensions.
+ void ExtensionsMenuModel::Build(Browser* browser) {
+   AddItemWithStringIdAndVectorIcon(
+       this, IDC_EXTENSIONS_SUBMENU_MANAGE_EXTENSIONS,
+@@ -1219,16 +1176,6 @@ void ExtensionsMenuModel::Build(Browser* browser) {
+   SetElementIdentifierAt(
+       GetIndexOfCommandId(IDC_EXTENSIONS_SUBMENU_MANAGE_EXTENSIONS).value(),
+       kManageExtensionsMenuItem);
+-  AddItemWithStringId(IDC_EXTENSIONS_SUBMENU_VISIT_CHROME_WEB_STORE,
+-                      IDS_EXTENSIONS_SUBMENU_CHROME_WEBSTORE_ITEM);
+-  SetElementIdentifierAt(
+-      GetIndexOfCommandId(IDC_EXTENSIONS_SUBMENU_VISIT_CHROME_WEB_STORE)
+-          .value(),
+-      kVisitChromeWebStoreMenuItem);
+-#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+-  SetCommandIcon(this, IDC_EXTENSIONS_SUBMENU_VISIT_CHROME_WEB_STORE,
+-                 vector_icons::kGoogleChromeWebstoreIcon);
+-#endif
+ }
+ 
+ ////////////////////////////////////////////////////////////////////////////////

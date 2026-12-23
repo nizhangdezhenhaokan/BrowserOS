@@ -4,6 +4,7 @@ import {
 } from '@browseros/harness-client-ui/slots'
 import { NativeChatEntry } from '@browseros/harness-client-ui/thread-history'
 import { Loader2 } from 'lucide-react'
+import { AttachmentViewerLayout } from '@/components/chat/AttachmentViewer'
 import { useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router'
 import { createBrowserOSAction } from '@/lib/chat-actions/types'
@@ -122,7 +123,7 @@ export const Chat = ({ slots }: { slots: SlotRegistry }) => {
   })
 
   return (
-    <>
+    <AttachmentViewerLayout key={conversationId}>
       <main className="finance-sidebar-messages mt-4 flex h-full min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
         {isRestoringConversation ? (
           <div className="flex flex-1 items-center justify-center">
@@ -156,7 +157,7 @@ export const Chat = ({ slots }: { slots: SlotRegistry }) => {
         className="finance-sidebar-footer"
         accessory={
           <div className="harness-footer-actions">
-            {/* 此入口只切换到原生目录。输入、标签页、附件和旧版会话 ID 不交接。 */}
+            {/* 婵縿鍊曢崣鍡涘矗閿濆懎娑ч柛鎺戞处瀹曟煡宕氶弶鍨枾闁汇垻鍠撳ú鎷屻亹閺囨ǚ鍋撻崒婵堢炕闁稿繈鍎埀顑跨劍閻栵絿绮垫ィ鍐︹偓澶愬Υ娓氣偓濡绢喗绂掔捄鐑樺闁哄唲鍛暭濞村吋淇洪惁?ID 濞戞挸绉冲锕傚箳閵夛絺鍋?*/}
             {!isIncognito &&
               typeof globalThis.chrome?.browserOS?.getHarnessConnection ===
                 'function' && <NativeChatEntry open={openNativeChat} />}
@@ -178,6 +179,6 @@ export const Chat = ({ slots }: { slots: SlotRegistry }) => {
         onToggleTab={toggleTabSelection}
         onRemoveTab={removeTab}
       />
-    </>
+    </AttachmentViewerLayout>
   )
 }

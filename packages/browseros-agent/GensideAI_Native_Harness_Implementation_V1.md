@@ -1,6 +1,6 @@
-# GensideAI Native Agent Harness 实施方案 V1.9
+# GensideAI Native Agent Harness 实施方案 V1.8
 
-> 修订日期：2026-11-05。初次源码审查基线：`8412af353` 及当时的本地修改；V1.8 目录核对基线：`3931fa24c`。目录现状与调用关系见第 2、3、20 节证据索引。V1.9 的 DeepSeek Harness 源码复用核对基线为本地上游提交 `47f943859bef60e4160492346772ded9b24f765a`，范围见第 15.9 节；不表示重新审查了全部 Chromium/旧 Server 实现。
+> 修订日期：2026-10-23。初次源码审查基线：`8412af353` 及当时的本地修改；本轮目录核对基线：`3931fa24c`。目录现状与调用关系见第 2、3、20 节证据索引。
 >
 > 架构定位：Codex 式 App Server / 运行控制 + DeepSeek Harness 式 Cordis 插件内核 + Chromium 原生浏览器能力网关。
 >
@@ -20,34 +20,6 @@
 
 > V1.8 按最新要求重新划定目标：完整纳入第 15.2 节列出的 18 类能力，不以旧 `apps/server` 实现或七包规模为约束。采用 `packages/harness/*` 领域包与全新 Server Host；旧 Server 整体替换，现状审查只服务于功能核对、数据导入和按需兼容。本次决定取代前述版本中“必须逐项提取旧服务/沿用旧迁移链”的安排，仍保持先 CoreReady、再 CordisReady、最终 PlatformReady 的实施顺序。
 
-> V1.9 补充上游源码复用设计：按固定提交列出保留原文件、提取实现、接口适配、替换和新增的范围、目标落点及原因，并规定依赖闭包、源码来源、测试迁移与更新流程。旧 Server 替换不等于拒绝复用 DeepSeek 源码；新目录和接口不构成从零重写已有能力的理由。本次只补充方案，不迁入源码、不更改运行时代码。
-
-## 章节目录
-
-- [1. 修订结论与设计原则](#chapter-1)
-- [2. 当前仓库的架构边界](#chapter-2)
-- [3. 当前执行链与 Harness 缺口](#chapter-3)
-- [4. 目标架构与部署决策](#chapter-4)
-- [5. 责任唯一归属与服务契约](#chapter-5)
-- [6. 领域模型、状态机与并发](#chapter-6)
-- [7. Cordis 内核与插件模型](#chapter-7)
-- [8. App Server 协议与兼容接口](#chapter-8)
-- [9. 事件存储、上下文与恢复](#chapter-9)
-- [10. 统一工具执行、权限与审批](#chapter-10)
-- [11. Chromium Native Capability Gateway](#chapter-11)
-- [12. 领域能力如何通过插件组合](#chapter-12)
-- [13. 定时触发、后台任务与统一执行](#chapter-13)
-- [14. Orchestrator、Browser Agent 与前端接管](#chapter-14)
-- [15. 目录和依赖落点](#chapter-15)
-- [16. 分阶段实施与门禁](#chapter-16)
-- [17. 数据切换、功能开关与旧实现退出](#chapter-17)
-- [18. 验证矩阵与发行要求](#chapter-18)
-- [19. 待验证事项与完成定义](#chapter-19)
-- [20. 本次源码证据索引](#chapter-20)
-- [21. 外部参考的使用范围](#chapter-21)
-
-<a id="chapter-1"></a>
-
 ## 1. 修订结论与设计原则
 
 当前系统已有的模型循环、浏览器工具、ACP、A2A、会话、技能和定时任务用于核对功能及迁移数据。新 Harness 从目标能力与统一执行契约出发建设，不要求延续旧模块的类、接口或目录结构，并将浏览器执行授权下沉到 Chromium。
@@ -60,7 +32,7 @@
 
 | 原 V1.0 假设或安排 | 本次修订 |
 | --- | --- |
-| 必须逐项提取旧 Server 并保持七个 workspace 包 | V1.8 按目标领域包建设，旧 Server 整体替换；旧 Server 算法/协议库可选，DeepSeek 源码按第 15.9 节优先复用，数据导入与兼容单独设计 |
+| 必须逐项提取旧 Server 并保持七个 workspace 包 | V1.8 按目标领域包重新实现，旧 Server 整体替换；算法/协议库只作可选参考，数据导入与兼容单独设计 |
 | 新平台建设等于同时运行第二套常驻 Host | 新 Host 替换原产品执行入口，仍由一个 Chromium manager 托管；不允许两个 Host 重复执行同一任务 |
 | 一 Profile 一 Host 被作为初始实现 | 当前是进程级 Server Manager 单例，数据默认位于用户产品目录。先实现受信任 Profile 绑定及逻辑隔离；独立进程/独立数据库属于后续部署决策 |
 | 浏览器原生能力基本待建 | 已有 Chromium 扩展 CDP、Tab/窗口/历史等处理器、Python 进程和原生扩展 API；需要增加受控网关并复用底层能力 |
@@ -106,8 +78,6 @@ GensideAI 的目标是让用户任务在浏览器中被接纳、执行、授权�
 
 首期继续执行 CoreReady 顺序：先把上述核心职责做成一个能独立工作的运行时，再接 Cordis、业务智能体、原生能力和动态 UI。Orchestrator 是运行在平台上的预置 Agent，不承担平台内核本身的职责。
 
-<a id="chapter-2"></a>
-
 ## 2. 当前仓库的架构边界
 
 本文路径除注明外，相对于 `packages/browseros-agent`。源码证据及定位见第 20 节。
@@ -140,8 +110,6 @@ GensideAI 的目标是让用户任务在浏览器中被接纳、执行、授权�
 - 定时任务的配置/结果保存在 Server，但闹钟、执行发起和取消控制器仍在扩展 Background。当前调度请求构造固定 `target.type=browseros`，而聊天配置解析拒绝把 ACP 行当 LLM；数据库可关联 ACP 并不证明定时 ACP 已端到端可用。
 
 以上是源码审查结果，不表示已在安装版或完整 Chromium 构建上验证。
-
-<a id="chapter-3"></a>
 
 ## 3. 当前执行链与 Harness 缺口
 
@@ -188,8 +156,6 @@ UI 的 Server 端口与外部 MCP 的代理端口不同，前端通过 BrowserOS
 | 执行环境 | workspace/output grants、ACP/Python 进程及浏览器资源 | 统一执行上下文、真实隔离能力声明、进程/资源生命周期和撤权，不能以插件 scope 冒充沙箱 |
 | 调度 | 配置表、结果表、chrome.alarms | Server 持有触发、去重、恢复与取消，UI 断开不影响结果写入 |
 | 运维 | 托管进程、健康检查、资源打包 | 插件 readiness、优雅退出、受控 IPC、恢复标记、协议/数据兼容门禁 |
-
-<a id="chapter-4"></a>
 
 ## 4. 目标架构与部署决策
 
@@ -257,8 +223,6 @@ flowchart TB
 
 未来若要改名为独立 `harness-host`，需以 ADR 说明收益，并同步修改产品 descriptor、资源 manifest、发现机制、健康探测、更新回退及安装包；不是本轮内核落地的必要条件。
 
-<a id="chapter-5"></a>
-
 ## 5. 责任唯一归属与服务契约
 
 | 责任 | 目标唯一拥有者 | 建设方式 / 旧行为参考 |
@@ -325,8 +289,6 @@ UI 通过公开 `startTurn` 接纳根文本 Turn。内部定时任务和本地�
 
 SQLite v10 和两种 Boot 装配已实现独立调用。Host 通过 `externalMcp.execute` 接纳，使用 `externalMcp.read` 按原审计引用和当前权限核对结果。HTTP/stdio 适配器及其生产连接认证在 §12.4 接入。 [可信入口](packages/harness/boot/src/factories/external-mcp-tool-access.ts) · [工具账本](packages/harness/core/src/persistence/tool-execution-ledger.ts) · [迁移 10](packages/harness/storage/src/migrations/0010-external-mcp-audit.sql)
 
-<a id="chapter-6"></a>
-
 ## 6. 领域模型、状态机与并发
 
 | 实体 | 语义与身份 |
@@ -375,8 +337,6 @@ RUNNING -> COMPLETED | FAILED
 - EventDispatcher 的队列只用于有界投递，Thread 顺序取自 EventStore seq。客户端落后通过日志重读，不引入第二份事件事实；进程异常仍按 INTERRUPTED 恢复，不根据残留队列自动重做执行。
 
 执行环境以 Profile/Thread/Turn 的 ExecutionContext 描述工作目录、资源引用、授权、deadline、signal 和清理 ownership。浏览器操作交给 Native Gateway，文件/脚本/ACP 由 sandbox/subprocess/fs 服务治理。隔离后端必须如实报告实际文件/网络/进程边界；完整平台必须验证首发 OS 后端，要求隔离时不能以 trusted-local 静默替代。CoreReady 的 Fake 环境只验证执行契约，Cordis scope、Worker 或超时机制均不等于 OS 沙箱。
-
-<a id="chapter-7"></a>
 
 ## 7. Cordis 内核与插件模型
 
@@ -482,8 +442,6 @@ Host 能力禁用/卸载立即阻止新 admission 和相关工具调用；在途
 
 插件设置、专家展示绑定及 catalogRevision 通过现有唯一迁移链持久化；可新增 harness_plugin_settings、harness_expert_presentations 等表，按 Profile 查询。随包代码目录由构建产物提供，数据库不存可执行源码或安装命令。
 
-<a id="chapter-8"></a>
-
 ## 8. App Server 协议与兼容接口
 
 Codex App Server 提供 Thread/Turn/Item、运行中事件、审批和中断等客户端控制面；这里借鉴其职责划分。下面方法及 envelope 均是 GensideAI 自定义协议，不声明 wire-compatible，也不要求使用 Codex 作为内置引擎。[官方 App Server 文档](https://learn.chatgpt.com/docs/app-server)
@@ -587,8 +545,6 @@ interface HarnessEvent {
 现有 `src/rpc.ts` 是 Hono route types 导出，不是双向运行协议。新协议由独立 Schema 包承载；现有 typed API exports 在前端迁移前继续提供。
 
 旧 MCP/ACP 调用方存在不同传输行为，只有纳入兼容范围时才据此增加契约用例。新 mcp/subagent backend 按明确声明的协议/版本测试，不以保留旧路由或旧 SDK 实现为前提。
-
-<a id="chapter-9"></a>
 
 ## 9. 事件存储、上下文与恢复
 
@@ -727,8 +683,6 @@ observability 的新 logger 可选 Pino 等结构化后端，在进入日志/tra
 
 远端遥测默认关闭，启用时显式声明 endpoint、数据字段、采样与保留策略，遵守产品及 Profile 设置；不得因注册专家或启用业务插件自动上传。删除会话时，本地 trace、索引与受管理导出遵循 §9.7 的归属和清理边界。跨介质清理状态可重试，已下载的外部副本另行处理。
 
-<a id="chapter-10"></a>
-
 ## 10. 统一工具执行、权限与审批
 
 ### 10.1 执行管线
@@ -767,8 +721,6 @@ MCP 的 `readOnlyHint/destructiveHint` 是元数据，不能直接作为最终�
 页面文本、快照、外部 MCP/A2A 描述和返回值都保留来源标签，不能变成系统指令。技能是用户选择的流程内容，不是 Cordis 代码插件；加载 SKILL.md 不扩大任何资源权限，脚本仍经工具执行管线。
 
 Provider/OAuth 凭据、MCP headers 和 A2A 认证仅由 credentials resolver 按用途提供；不进入模型工具列表、公开 RPC、事件 payload 或完整请求日志。显式 Provider/model 策略在 UI、任务、调度及 Orchestrator 入口一致解析并固定，不能在目标模型不可用时偷偷回退。
-
-<a id="chapter-11"></a>
 
 ## 11. Chromium Native Capability Gateway
 
@@ -845,11 +797,9 @@ Windows 私有 stdio 启动通过 `base::LaunchOptions` 只继承三个子端句
 
 多 Profile 开放前至少完成：providers 默认项约束改为真正的 scope 唯一、调度及专家关联补齐 Profile、跨 Profile 查询拒绝、原生资源过滤、输出授权隔离和 Profile 关闭撤权。物理分库/每 Profile Host 可后续选择，但逻辑隔离不可延后到上线之后。
 
-<a id="chapter-12"></a>
-
 ## 12. 领域能力如何通过插件组合
 
-领域服务按第 15.2 节契约构建，内部实现按第 15.9 节优先复用上游源码，boot 负责显式接线，Cordis 薄插件负责注册和释放。下列是重点集成行为，不能解释为必须提取或包装旧 Server 类，也不能解释为已有上游算法和后端必须重写；其余 sandbox/fs/workflow/jobs/goal/plan 等同样属于必需平台能力。
+领域服务按第 15.2 节契约重新实现，boot 负责显式接线，Cordis 薄插件负责注册和释放。下列是重点集成行为，不能解释为必须提取或包装旧 Server 类；其余 sandbox/fs/workflow/jobs/goal/plan 等同样属于必需平台能力。
 
 ### 12.1 Provider 与模型
 
@@ -899,8 +849,6 @@ skill 实现 SKILL.md 解析、作用域、启停、版本及 load_skill，fs/su
 
 Python 通过 subprocess 与相应 sandbox/backend 执行，可按发行选择受管解释器或 Chromium 适配；不依赖旧 Server 的 Python 工具函数。它是进程能力，不属于浏览器 Tab grant，也不因脚本位于技能目录就获得 OS 沙箱。
 
-<a id="chapter-13"></a>
-
 ## 13. 定时触发、后台任务与统一执行
 
 SchedulerService 是时间触发生产者，JobsService 是持久任务派发者，WorkflowService 管理业务节点依赖，三者不拥有第二套 Agent Loop。目标链路：
@@ -919,8 +867,6 @@ SchedulerService 是时间触发生产者，JobsService 是持久任务派发者
 - 取消调用 TurnController.interrupt，停止后才落终态；不能只 abort Background 的 fetch。隐藏页/面板展示属于 presentation policy，保留现有后台任务不自动打开可见面板的行为。
 - ProviderId 解析经统一 DriverResolver，验证 LLM 与 ACP 定时任务都能跑通；删除配置或模型不可用时明确失败，不能静默使用另一个默认模型。
 - 迁移时按调度配置持久标记 schedulerOwner。先关闭对应 chrome.alarms/Background 执行入口，再开启 Server 触发，保证切换窗口中只有一个 owner；过渡提醒若保留只能唤醒查询，不能直接再 POST /chat。
-
-<a id="chapter-14"></a>
 
 ## 14. Orchestrator、Browser Agent 与前端接管
 
@@ -1340,7 +1286,6 @@ packages/browseros-agent/
     │       ├── service.ts
     │       ├── sessions/                 # 进程句柄、stdin/out、输出限制、deadline
     │       ├── lifecycle/                # 取消、进程树回收、Host 退出和崩溃
-    │       ├── tools/                    # Bash/PowerShell 工具贡献，经 Executor 调用进程服务
     │       └── backends/                 # 本地/受 sandbox 管理的启动器
     ├── fs/                               # 工作区文件和 artifact 能力
     │   └── src/
@@ -1620,7 +1565,7 @@ Context/Compaction、Sandbox/Subprocess/FS、Credentials/模型与协议连接�
 
 ### 15.6 替换策略：旧实现不约束目标目录
 
-本轮决定的是新平台的源码组织，不能把“先给旧类增加接口”作为新包的强制前置。models、storage、sandbox、subprocess、fs、credentials、MCP、子 Agent、Workflow 等均对外满足新契约，内部优先使用第 15.9 节确认可复用的实现。此处“旧代码”指待替换的 GensideAI 旧 Server，只作为功能清单、测试样本或可选实现参考；不表示 DeepSeek Harness 源码只能用于参考。上游代码能满足目标行为时保留或适配，存在明确语义冲突时才替换，不以包名、目录或文件名差异作为重写依据。
+本轮决定的是新平台的源码组织，不能把“先给旧类增加接口”作为新包的强制前置。models、storage、sandbox、subprocess、fs、credentials、MCP、子 Agent、Workflow 等均按新契约实现。旧代码只作为功能清单、测试样本或可选实现参考；是否采用某个算法/第三方库不改变新服务边界。
 
 数据与外部调用兼容单独处理：
 
@@ -1857,7 +1802,7 @@ Thread/Turn 身份、持久事件写入口、实际工具派发和预算账本�
 
 | 阶段 | 具体工作与主要落点 | 完成证据 / 门禁 |
 | --- | --- | --- |
-| P0：目标契约 | 确定新 workspace、32 个领域包职责、18 类能力清单、Profile/资源/协议/配置与持久化契约；固定第 15.9 节上游基线和复用清单，盘点需导入的数据和必要兼容调用方 | 每类能力有可验收范围，Core/服务/OS 边界及上游文件处置明确；旧 Server 不成为构造前置 |
+| P0：目标契约 | 确定新 workspace、32 个领域包职责、18 类能力清单、Profile/资源/协议/配置与持久化契约；盘点需导入的数据和必要兼容调用方 | 每类能力有可验收范围，Core/服务/OS 边界明确；旧实现不成为构造前置 |
 | P1：协议与持久运行控制 | 协议/事件、State/ThreadRepository、EventStore、ThreadService/TurnController、基础 rollout/history、有界接纳、FakeDriver | 同事务、幂等、单 Thread 互斥、历史投影重建、取消及时性和重启中断处理 |
 | P2：工具执行与独立 Loop | ToolRegistry/Executor、Policy/Approval、ModelAdapter、ContextService、NativeLoopDriver、最小 HookRegistry 与 Observability 端口；先静态注册 Fake Tool/Model | 多 step 循环、统一执行；取消/审批/预算和未知结果可验证；Hook 不能绕过策略，观察失败不改结果 |
 | P3：稳定 Harness App Server | 全新 app-server/client/Host、WebSocket RPC、基础历史/交互/诊断、静态 boot；核心生命周期与编译验证 | 第 16.2 节 CoreReady 全部通过；不依赖旧 Server、Cordis、Collector、ACP、A2A 或真实 Chromium |
@@ -2094,7 +2039,7 @@ P4 基础插件装配通过。可信 Base 声明固定必装 Core 插件入口�
 
 | 工作包 | 可评审产物 | 明确验收 |
 | --- | --- | --- |
-| PR-01 目标契约与工作区 | 领域包发现、18 类能力清单、Profile/存储/传输/权限 ADR、数据导入范围、第 15.9 节上游基线/文件处置及依赖清单 | 目标边界明确，复用项可追溯、替换有具体原因，旧 Server 不作实现前置，不创建空包充数 |
+| PR-01 目标契约与工作区 | 领域包发现、18 类能力清单、Profile/存储/传输/权限 ADR、数据导入范围 | 目标边界明确，旧 Server 不作实现前置，不创建空包充数 |
 | PR-02 协议与 Core API | protocol/core-api、Schema/错误/fixtures、端口与 Thread/领域游标 | 版本/幂等固定，契约无 Cordis/Hono/SDK 实现依赖 |
 | PR-03 持久运行控制 | storage 新 schema/迁移、Core 状态/Thread/日志/历史、TurnController、FakeDriver | 同事务、互斥/幂等、取消/恢复、投影与授权查询通过 |
 | PR-04 Tool Executor | Registry、Policy/Approval、scope/Hook、Native/ToolTask 执行端口 | 拒绝不派发，参数变换重判，超时/未知结果及观察失败隔离通过 |
@@ -4303,8 +4248,6 @@ Codex `67f0994b532b8740f14b5b738af7b7b2a915b1d6` 的 AppServerRequests、ThreadR
 
 是否采用某个独立协议库/浏览器基础组件另行评估，不以保留旧 Server 类或删除代码量衡量完成。
 
-<a id="chapter-18"></a>
-
 ## 18. 验证矩阵与发行要求
 
 ### 18.1 必需验证
@@ -4372,8 +4315,6 @@ Server OTA 轮询在当前 Chromium 配置中暂时关闭，但版本管理和�
 
 本轮仅改文档，验证 Markdown/本地引用和 diff 即可。实施 PR 再按改动运行相关 Bun 测试、check、构建及 Chromium 原生测试；不会把当前文档审查说成这些测试已经通过。
 
-<a id="chapter-19"></a>
-
 ## 19. 待验证事项与完成定义
 
 | 待验证事项 | 已有依据 | 关闭条件 |
@@ -4406,8 +4347,6 @@ CoreReady 和 CordisReady 分别表示核心稳定与插件装配完成；Platfo
 8. 第 15.2 节 18 类能力全部具有实现与端到端证据；Workflow/Jobs/Schedule/Goal/Plan 共用执行控制，Sandbox/Subprocess/FS/Credentials 验证真实边界，Client 覆盖使用、交互和诊断入口。
 
 仅增加插件目录、统一工具列表或把多个 HTTP endpoint 包装成一个 Orchestrator，都不足以满足以上定义。
-
-<a id="chapter-20"></a>
 
 ## 20. 本次源码证据索引
 
@@ -4455,13 +4394,11 @@ CoreReady 和 CordisReady 分别表示核心稳定与插件装配完成；Platfo
 | 原生扩展 API / Python | [browser_os_api.cc](../browseros/chromium_patches/chrome/browser/extensions/api/browser_os/browser_os_api.cc)、[python_handler.cc](../browseros/chromium_patches/chrome/browser/devtools/protocol/python_handler.cc) |
 | 补丁工作流和资源接入 | [browseros README](../browseros/README.md)、[feature registry](../browseros/chromium_patches/.features.yaml)、[server BUILD.gn](../browseros/chromium_patches/chrome/browser/browseros/server/BUILD.gn)、[copy_resources](../browseros/bos_build/config/copy_resources.yaml) |
 
-<a id="chapter-21"></a>
-
 ## 21. 外部参考的使用范围
 
-外部资料核对日期为 2026-10-23；main/master 链接会变化，实际引入依赖时另行固定版本。2026-11-05 补充的 DeepSeek 源码复用判断以第 15.9 节本地固定提交为依据，不表示重新核验了以下在线页面。
+外部资料核对日期为 2026-10-23；main/master 链接会变化，实际引入依赖时另行固定版本。
 
 - Codex 的客户端运行控制职责参照[官方 App Server 文档](https://learn.chatgpt.com/docs/app-server)。本文协议方法、存储、Profile 和 Chromium 集成是本项目设计，不能按名称认定与 Codex 兼容。
-- 插件服务与生命周期思路参照 [DeepSeek Harness 架构](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md)及 [Cordis 教程](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cordis-tutorial/index.md)；实际源码复用按第 15.9 节固定提交、逐文件处置与验证。其安装、配置和运行方式不是对本仓库的直接施工指令。
-- React 动态组合机制参照 [Web Client Slots](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/slots.md)，客户端与 Host 职责参照 [Web Client architecture](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/web-client.md)。SlotCore 与渲染文件可按第 15.9.7 节保留/适配；本文 sidebar.*、展示绑定、目录协议及 WXT 接入是 GensideAI 的目标设计，不是上游已提供的浏览器插件。
+- 插件服务与生命周期思路参照 [DeepSeek Harness 架构](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md)及 [Cordis 教程](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cordis-tutorial/index.md)。其安装、配置和运行方式不是对本仓库的直接施工指令。
+- React 动态组合机制参照 [Web Client Slots](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/slots.md)，客户端与 Host 职责参照 [Web Client architecture](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/web-client.md)。本文 sidebar.*、展示绑定、目录协议及 WXT 接入是 GensideAI 的目标设计，不是上游已提供的浏览器插件。
 - Chromium 实现依据本仓库实际补丁；平台进程 API 可进一步核对 [Chromium launch.h](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/base/process/launch.h)。完整 Chromium 编译与浏览器运行证据仍需在实施阶段取得。

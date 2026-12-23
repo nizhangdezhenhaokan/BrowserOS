@@ -8,8 +8,11 @@ import {
   createBrowserOutputFileAccess,
 } from '@browseros/browser-mcp/output-file'
 import { AGENT_LIMITS } from '@browseros/shared/constants/limits'
+import { RETIRED_SCHEDULE_TOOL_NAMES } from '@browseros/shared/schedules'
 import type { BrowserContext } from '@browseros/shared/schemas/browser-context'
+import type { SkillMention } from '@browseros/shared/skill-mentions'
 import {
+  type FileUIPart,
   type LanguageModel,
   type ModelMessage,
   stepCountIs,
@@ -40,10 +43,10 @@ import {
   getMessageNormalizationOptions,
   normalizeMessagesForModel,
 } from './message-normalization'
-import { buildNudgeToolSet } from './nudge-tools'
 import { buildSystemPrompt } from './prompt'
 import { createLanguageModel } from './provider-factory'
 import { buildAgentReasoningConfig } from './reasoning-config'
+import { buildScheduleToolSet } from './schedule-tools'
 import { buildSkillToolSet } from './skill-tools'
 import type { ResolvedAgentConfig } from './types'
 
@@ -137,6 +140,7 @@ export class AiSdkAgent {
     private conversationId: string,
     private _toolNames: Set<string>,
     private executionLogRef: ExecutionLogRef,
+    readonly enabledSkillIds: ReadonlySet<string>,
   ) {}
 
   set executionLog(log: AgentExecutionLog) {
@@ -200,8 +204,10 @@ export class AiSdkAgent {
       const reservedInternalToolNames = new Set(Object.keys(internalMcp.tools))
       reservedInternalToolNames.add('load_skill')
       reservedInternalToolNames.add('run_python')
-      reservedInternalToolNames.add('create_schedule')
-      reservedInternalToolNames.add('suggest_schedule')
+      reservedInternalToolNames.add('run_recorded_replay')
+      for (const name of RETIRED_SCHEDULE_TOOL_NAMES) {
+        reservedInternalToolNames.add(name)
+      }
       reservedInternalToolNames.add('list_schedules')
       reservedInternalToolNames.add('cancel_schedule')
       for (const name of EXPERT_TOOL_NAMES) reservedInternalToolNames.add(name)
@@ -289,47 +295,32 @@ export class AiSdkAgent {
       const skillTools = buildSkillToolSet(enabledSkills, {
         pythonCdp: config.pythonCdp,
         readOnly: config.resolvedConfig.chatMode,
+        isScheduledTask: config.resolvedConfig.isScheduledTask,
       })
       const tools: ToolSet = {
         ...internalMcp.tools,
         ...externalMcpTools,
         ...filesystemTools,
-        ...buildNudgeToolSet({
-          conversationId: config.resolvedConfig.conversationId,
-          providerId: config.resolvedConfig.providerId,
-        }),
+        ...buildScheduleToolSet(),
         ...skillTools,
         ...buildExpertToolSet({
           conversationId: config.resolvedConfig.conversationId,
           readOnly: config.resolvedConfig.chatMode,
         }),
       }
-
       if (
         config.resolvedConfig.isScheduledTask ||
         config.resolvedConfig.chatMode
       ) {
-        delete tools.suggest_schedule
-        delete tools.create_schedule
         delete tools.cancel_schedule
       }
       if (config.resolvedConfig.isScheduledTask) delete tools.list_schedules
 
-      // Build system prompt with optional section exclusions
-      const excludeSections: string[] = []
-      if (
-        config.resolvedConfig.isScheduledTask ||
-        config.resolvedConfig.chatMode
-      ) {
-        excludeSections.push('nudges')
-      }
       const instructions = buildSystemPrompt({
         skills: enabledSkills,
         pythonExecutionAvailable: 'run_python' in skillTools,
         userSystemPrompt: config.resolvedConfig.userSystemPrompt,
-        exclude: excludeSections,
         isScheduledTask: config.resolvedConfig.isScheduledTask,
-        scheduledTaskPageId: config.browserContext?.activeTab?.pageId,
         workspaceDir: workspaceDirForPrompt,
         chatMode: config.resolvedConfig.chatMode,
         origin: config.resolvedConfig.origin,
@@ -381,6 +372,7 @@ export class AiSdkAgent {
         config.resolvedConfig.conversationId,
         new Set(Object.keys(tools)),
         executionLogRef,
+        new Set(enabledSkills.map(({ id }) => id)),
       )
       clientsTransferred = true
       return result
@@ -407,11 +399,16 @@ export class AiSdkAgent {
     this._messages = msgs
   }
 
-  appendUserMessage(content: string): void {
+  appendUserMessage(
+    content: string,
+    skillMentions: SkillMention[] = [],
+    files: FileUIPart[] = [],
+  ): void {
     this._messages.push({
       id: crypto.randomUUID(),
       role: 'user',
-      parts: [{ type: 'text', text: content }],
+      ...(skillMentions.length ? { metadata: { skillMentions } } : {}),
+      parts: [{ type: 'text', text: content }, ...files],
     })
   }
 

@@ -61,7 +61,7 @@ export const ChatMessageActions: FC<ChatMessageActionsProps> = ({
 
   return (
     <MessageActions
-      className={financeStyle ? 'finance-message-actions' : undefined}
+      className={financeStyle ? 'finance-message-actions' : 'ml-10'}
     >
       <MessageAction
         onClick={() => {

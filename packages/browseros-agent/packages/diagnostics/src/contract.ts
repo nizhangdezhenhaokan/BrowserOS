@@ -137,7 +137,7 @@ export function diagnosticSections(snapshot: DiagnosticsSnapshot) {
     {
       title: '版本信息',
       rows: [
-        ['GensideAI', versions.browseros],
+        ['智慧小财神', versions.browseros],
         ['Chromium', versions.chromium],
         [
           snapshot.product === 'browseros-neo' ? 'MCP 服务器' : '智能体服务',

@@ -23,26 +23,24 @@ export interface CompactionConfig {
 }
 
 export interface CompactionBudget {
-  /** Context window actually used, after rejecting nonsense values. */
+  /** 排除无效配置值后，实际采用的上下文窗口大小。 */
   contextWindow: number
-  /** Compaction runs once the estimated prompt exceeds this. */
+  /** 估算出的提示词 Token 数超过该值时，开始执行上下文压缩。 */
   threshold: number
-  /** System prompt and tool schemas, which `prepareStep` cannot see. */
+  /** `prepareStep` 无法直接看到的系统提示词和工具 Schema 开销。 */
   overhead: number
 }
 
 /**
- * Derives the single trigger threshold from the context window.
+ * 根据上下文窗口大小计算唯一的压缩触发阈值。
  *
- * Reserve leaves room for the model's own response. It is capped at half the
- * window so small models are not left with a negative budget, and the overhead
- * allowance is capped alongside it so overhead alone can never exceed the
- * threshold and pin compaction on permanently.
+ * reserve 用来给模型本轮回复预留空间。它最多只能占上下文窗口的一半，
+ * 避免小上下文模型得到负数预算；overhead 也设置了上限，避免固定开销
+ * 本身就超过触发阈值，导致每一步都永久触发压缩。
  *
- * `contextWindowSize` arrives from the client as a bare optional number, so a
- * zero, a negative, a fraction, or a NaN can reach here and would otherwise
- * produce a threshold that every request exceeds. The bound is `>= 1` rather
- * than `> 0` because anything below one floors to zero.
+ * `contextWindowSize` 是客户端传来的可选数字，因此这里可能收到 0、负数、
+ * 小数或 NaN。如果不校验，这些值可能产生一个让所有请求都超限的阈值。
+ * 判断条件使用 `>= 1` 而不是 `> 0`，因为小于 1 的数向下取整后会变成 0。
  */
 export function computeBudget(contextWindow: number): CompactionBudget {
   const window =
@@ -61,17 +59,16 @@ export function computeBudget(contextWindow: number): CompactionBudget {
 }
 
 /**
- * Drops the oldest messages until the transcript fits, keeping the first
- * message and the longest recent suffix that still fits alongside it.
+ * 从最旧的消息开始删除，直到对话记录不再超出预算。
+ * 始终保留第一条消息，并尽可能保留能够放入预算的最长一段近期消息。
  *
- * This only ever runs after every tool call has already been pruned away, so
- * unlike a general sliding window it cannot separate a tool call from its
- * result: there are no pairs left to break. It exists because pruning has no
- * lever against plain user and assistant text, which is what a transcript is
- * made of once the tool exchanges are gone.
+ * 这个函数只会在所有工具调用都已被清除后执行，因此它不会像普通滑动窗口那样
+ * 把工具调用和工具结果拆散：此时已经没有工具调用配对需要维护了。之所以还需要
+ * 这一步，是因为 SDK 的剪枝无法继续缩减普通用户文本和助手文本，而清除工具交互后，
+ * 对话中剩下的正是这些纯文本消息。
  *
- * Per-message estimates are summed rather than measured across the whole list,
- * which rounds up on every message. Erring high is the safe direction here.
+ * 此处分别估算每条消息再求和，而不是一次估算整个消息数组，因此每条消息都会
+ * 各自向上取整。结果可能略微偏大，但在避免上下文超限时，偏大是更安全的方向。
  */
 function dropOldestMessages(
   messages: ModelMessage[],
@@ -97,16 +94,15 @@ function dropOldestMessages(
 }
 
 /**
- * Builds the `prepareStep` callback that keeps a run inside its context window.
+ * 创建 `prepareStep` 回调，确保一次智能体运行始终处于模型上下文窗口以内。
  *
- * The policy is deliberately small, following the AI SDK's compaction guide:
- * one trigger threshold, one compaction path, one deterministic fallback.
+ * 该策略刻意保持简单，并遵循 AI SDK 的压缩指南：一个触发阈值、
+ * 一条主要压缩路径，以及一套结果确定的兜底路径。
  *
- * The system prompt is never at risk here. It reaches the model as the agent's
- * `instructions`, which `prepareStep` receives separately from `messages` and
- * which this callback never returns, so it carries through every compaction
- * untouched. It is only relevant to the token math, where it is accounted for
- * as overhead.
+ * 系统提示词不会在这里被删除。它作为智能体的 `instructions` 传给模型，
+ * 与 `prepareStep` 接收到的 `messages` 相互独立；本回调也不会返回或修改它，
+ * 所以无论压缩多少次，系统提示词都会原样保留。它只参与 Token 预算计算，
+ * 并被计入 overhead 固定开销。
  */
 export function createCompactionPrepareStep(
   userConfig?: Partial<CompactionConfig>,
@@ -135,9 +131,9 @@ export function createCompactionPrepareStep(
       return { messages }
     }
 
-    // One path: drop binary payloads, then let the SDK prune reasoning and the
-    // older tool call/result/approval chunks. Pruning through the SDK is what
-    // keeps tool calls paired with their results.
+    // 主压缩路径：先去除二进制载荷，再让 SDK 清理推理内容，以及较旧的
+    // 工具调用、工具结果和审批片段。使用 SDK 剪枝是为了确保工具调用
+    // 与对应的工具结果始终成对保留或成对删除。
     const compacted = pruneMessages({
       messages: stripBinaryContent(messages),
       reasoning: 'all',
@@ -157,7 +153,7 @@ export function createCompactionPrepareStep(
       return { messages: compacted }
     }
 
-    // One fallback, in two moves. First clear every remaining tool exchange.
+    // 兜底路径分两步执行：第一步，清除所有仍然保留的工具交互。
     const cleared = pruneMessages({
       messages: compacted,
       reasoning: 'all',
@@ -178,9 +174,8 @@ export function createCompactionPrepareStep(
       return { messages: cleared }
     }
 
-    // What is left is plain text, which pruning cannot touch, so drop whole
-    // messages. Without this the request goes out over the model's limit and
-    // the provider rejects it.
+    // 此时剩下的是 SDK 剪枝无法继续缩减的纯文本，因此只能删除整条旧消息。
+    // 如果没有这一步，请求仍可能超过模型限制，并被模型服务商拒绝。
     const floor = dropOldestMessages(cleared, threshold, overhead)
     const floorTokens = estimateTotalTokens(floor, overhead)
 
@@ -192,9 +187,8 @@ export function createCompactionPrepareStep(
       threshold,
       before: messages.length,
       after: floor.length,
-      // A single message larger than the window cannot be shrunk by dropping
-      // whole messages. Surfaced so an overflow is diagnosable rather than a
-      // bare provider error.
+      // 如果单条消息本身就大于上下文窗口，删除其他整条消息也无法缩小它。
+      // 记录该状态，可以明确诊断超限原因，而不是只得到模型服务商的笼统错误。
       stillOverBudget: floorTokens > threshold,
     })
 

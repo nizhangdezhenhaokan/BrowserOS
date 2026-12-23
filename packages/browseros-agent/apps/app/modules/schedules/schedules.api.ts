@@ -40,6 +40,41 @@ export async function listScheduledJobs(): Promise<ScheduledJob[]> {
 
 export async function putScheduledJob(job: ScheduledJob): Promise<void> {
   const client = await jobsClient()
+  if (
+    job.repeatInterval !== undefined ||
+    job.maxRetries !== undefined ||
+    job.skillMentions?.length
+  ) {
+    const catalog = await client.index.$get()
+    if (!catalog.ok) throw new Error('无法检查定时任务服务版本')
+    const capabilities = await catalog.json()
+    if (
+      job.skillMentions?.some(
+        ({ automationSessionId }) => !!automationSessionId,
+      ) &&
+      capabilities.supportsScheduledAutomationTasks !== true
+    ) {
+      throw new Error('请更新智能体服务后再保存定时自动化任务')
+    }
+    if (
+      job.skillMentions?.length &&
+      capabilities.supportsScheduledSkillMentions !== true
+    ) {
+      throw new Error('请更新智能体服务后再保存行内技能标签')
+    }
+    if (
+      job.repeatInterval !== undefined &&
+      capabilities.supportsScheduleTriggers !== true
+    ) {
+      throw new Error('请更新智能体服务后再保存循环执行任务')
+    }
+    if (
+      job.maxRetries !== undefined &&
+      capabilities.supportsScheduleRetries !== true
+    ) {
+      throw new Error('请更新智能体服务后再保存执行异常重试设置')
+    }
+  }
   const response = await client[':jobId'].$put({
     param: { jobId: job.id },
     json: toScheduledJobPayload(job),

@@ -1,8 +1,21 @@
 diff --git a/chrome/browser/ui/toolbar/app_menu_model_unittest.cc b/chrome/browser/ui/toolbar/app_menu_model_unittest.cc
-index 9a31c636049bebac9cfda2d732b5cfb770ee9958..c3eedf752c3f3f87cd8392d42e2b133029853b01 100644
+index 9a31c63604..36eb511e55 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model_unittest.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model_unittest.cc
-@@ -498,7 +498,7 @@ INSTANTIATE_TEST_SUITE_P(
+@@ -451,11 +451,9 @@ TEST_P(ExtensionsMenuModelTest, ExtensionsMenu) {
+     ui::MenuModel* extensions_submenu = model.GetSubmenuModelAt(
+         model.GetIndexOfCommandId(IDC_EXTENSIONS_SUBMENU).value());
+     ASSERT_NE(extensions_submenu, nullptr);
+-    ASSERT_EQ(2ul, extensions_submenu->GetItemCount());
++    ASSERT_EQ(1ul, extensions_submenu->GetItemCount());
+     EXPECT_EQ(IDC_EXTENSIONS_SUBMENU_MANAGE_EXTENSIONS,
+               extensions_submenu->GetCommandIdAt(0));
+-    EXPECT_EQ(IDC_EXTENSIONS_SUBMENU_VISIT_CHROME_WEB_STORE,
+-              extensions_submenu->GetCommandIdAt(1));
+   }
+ }
+ 
+@@ -498,7 +496,7 @@ INSTANTIATE_TEST_SUITE_P(
                      IDC_SHOW_TRAVEL,
                      AppMenuModel::kMinOtherProfileCommandId));
  
@@ -11,7 +24,7 @@ index 9a31c636049bebac9cfda2d732b5cfb770ee9958..c3eedf752c3f3f87cd8392d42e2b1330
    feature_list_.InitAndEnableFeature(
        autofill::features::kYourSavedInfoSettingsPage);
    AppMenuModel model(this, browser());
-@@ -509,15 +509,21 @@ TEST_F(AppMenuModelTest, YourSavedInfoSubmenusShown) {
+@@ -509,15 +507,21 @@ TEST_F(AppMenuModelTest, YourSavedInfoSubmenusShown) {
    ui::SimpleMenuModel* your_saved_info_menu = static_cast<ui::SimpleMenuModel*>(
        model.GetSubmenuModelAt(your_saved_info_menu_index));
  
@@ -39,7 +52,7 @@ index 9a31c636049bebac9cfda2d732b5cfb770ee9958..c3eedf752c3f3f87cd8392d42e2b1330
    feature_list_.InitAndDisableFeature(
        autofill::features::kYourSavedInfoSettingsPage);
    AppMenuModel model(this, browser());
-@@ -528,6 +534,12 @@ TEST_F(AppMenuModelTest, YourSavedInfoSubmenusDisabled) {
+@@ -528,6 +532,12 @@ TEST_F(AppMenuModelTest, YourSavedInfoSubmenusDisabled) {
    ui::SimpleMenuModel* your_saved_info_menu = static_cast<ui::SimpleMenuModel*>(
        model.GetSubmenuModelAt(your_saved_info_menu_index));
  

@@ -1,8 +1,21 @@
 /** 本地服务只启动随项目提供且通过现有校验的记录器，等待窗口就绪并复用已有进程。 */
 import { type ChildProcess, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { BROWSER_TOOLS } from '@browseros/browser-mcp/registry'
+import {
+  type BrowserSkillCapabilities,
+  type RecordedBrowserEvent,
+  type RecorderPanelAction,
+  type RecordingAnalysisCommand,
+  type RecordingAnalysisIpcCommand,
+  type RecordingWindow,
+  recordingAnalysisStatusSchema,
+  recordingWindowIdSchema,
+} from '@browseros/shared/schemas/recorded-replay'
+import { z } from 'zod'
 import { logger } from '../../lib/logger'
 import { SkillError } from '../../lib/skills/registry'
 import {
@@ -13,9 +26,26 @@ import {
 import { RecorderSkillStore } from './skill-recorder-skills'
 
 type Runtime = { executable: string; env: NodeJS.ProcessEnv }
+function browserSkillCapabilities(): BrowserSkillCapabilities {
+  return {
+    tools: BROWSER_TOOLS.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: z.toJSONSchema(tool.input, { io: 'input' }),
+    })),
+  }
+}
+
 export type RecorderLaunchResult = {
   status: 'launched' | 'running'
   pid: number
+}
+
+export type RecorderPanelCommand = {
+  action: RecorderPanelAction
+  panelId: string
+  window?: RecordingWindow
+  privacyAcknowledged?: boolean
 }
 
 interface LauncherOptions {
@@ -91,14 +121,92 @@ async function prepareReviewedRuntime(root: string): Promise<Runtime> {
 
 export class SkillRecorderLauncher {
   private child: ChildProcess | null = null
+  private childSupportsPanelPause = false
+  private childSupportsRecordingAnalysis = false
+  private childSupportsBrowserSkillCapabilities = false
+  private childSupportsEmbeddedRecording = false
+  private replaySession: {
+    id: string
+    windowId?: number
+    embeddedId?: string
+  } | null = null
   private pending: Promise<RecorderLaunchResult> | null = null
 
   constructor(private readonly options: LauncherOptions = {}) {}
 
+  activeReplaySessionFor(
+    windowId?: number,
+    embeddedId?: string,
+  ): string | null {
+    const session = this.replaySession
+    if (!this.child?.connected || !session || session.embeddedId !== embeddedId)
+      return null
+    return session.windowId === undefined || session.windowId === windowId
+      ? session.id
+      : null
+  }
+
+  /** 只有当前记录器公开的会话可以接收浏览器动作。 */
+  recordReplayAction(
+    session: string,
+    event: RecordedBrowserEvent,
+    windowId?: number,
+    embeddedId?: string,
+  ): Promise<boolean> {
+    const child = this.child
+    if (
+      !child?.connected ||
+      session !== this.activeReplaySessionFor(windowId, embeddedId)
+    )
+      return Promise.resolve(false)
+    return new Promise((resolve) => {
+      const action = 'operation' in event ? event.operation : event.action
+      const id = action === 'mark' ? randomUUID() : undefined
+      const finish = (accepted: boolean) => {
+        if (timer) clearTimeout(timer)
+        child.off('message', receive)
+        resolve(accepted)
+      }
+      const receive = (input: unknown) => {
+        if (!input || typeof input !== 'object') return
+        const reply = input as {
+          type?: string
+          id?: string
+          accepted?: boolean
+        }
+        if (
+          reply.type === 'skill-recorder:replay-accepted' &&
+          reply.id === id
+        ) {
+          finish(reply.accepted === true)
+        }
+      }
+      const timer = id ? setTimeout(() => finish(false), 1200) : null
+      if (id) child.on('message', receive)
+      child.send(
+        { type: 'skill-recorder:replay-action', session, event, id },
+        (error) => {
+          if (error)
+            logger.warn('转发技能录制动作失败', {
+              function: 'recordReplayAction',
+              session,
+              action,
+              exceptionType: error.name,
+              message: error.message,
+              stack: error.stack,
+            })
+          if (error || !id) finish(!error)
+        },
+      )
+    })
+  }
+
   /** 多个页面同时点击也只启动一次；已有窗口通过私有进程通道显示到前台。 */
-  launch(): Promise<RecorderLaunchResult> {
+  launch(
+    presentation: 'window' | 'panel' = 'window',
+  ): Promise<RecorderLaunchResult> {
     if (this.pending) return this.pending
-    const task = this.openWindow()
+    const task = this.openWindow(presentation)
     this.pending = task
     void task.then(
       () => {
@@ -111,7 +219,116 @@ export class SkillRecorderLauncher {
     return task
   }
 
-  private async openWindow(): Promise<RecorderLaunchResult> {
+  async commandPanel(
+    command: RecorderPanelCommand,
+  ): Promise<Record<string, unknown>> {
+    if (command.action === 'connect') await this.launch('panel')
+    const child = this.child
+    if (!child?.connected || child.killed || child.exitCode !== null) {
+      if (command.action === 'close') return { ok: true }
+      throw new RecorderLaunchError('录制器连接已断开，请重新打开录制面板。')
+    }
+    if (
+      (command.action === 'pause' || command.action === 'resume') &&
+      !this.childSupportsPanelPause
+    ) {
+      return {
+        ok: false,
+        error: '当前录制器版本不支持暂停和继续，请更新录制器后重新打开侧栏。',
+      }
+    }
+    if (command.window?.embeddedId && !this.childSupportsEmbeddedRecording) {
+      return { ok: false, error: '请更新并重启本地录制服务以使用内嵌录制。' }
+    }
+
+    return this.sendRecorderCommand(child, 'panel', command)
+  }
+
+  async readAutomationTaskDocument(sessionId: string) {
+    const result = await this.commandAnalysis({ action: 'status', sessionId })
+    const status = recordingAnalysisStatusSchema.safeParse(result.status)
+    return result.ok === true && status.success && status.data.phase === 'ready'
+      ? status.data.markdown
+      : undefined
+  }
+
+  async commandAnalysis(command: RecordingAnalysisCommand) {
+    await this.launch('panel')
+    const child = this.child
+    if (!child?.connected || child.killed || child.exitCode !== null) {
+      throw new RecorderLaunchError('录制器连接已断开，请重试。')
+    }
+    if (!this.childSupportsRecordingAnalysis) {
+      throw new RecorderLaunchError(
+        '当前录制器版本不支持分析录制，请更新录制器并重启本地服务。',
+      )
+    }
+    if (command.action === 'start') {
+      if (!this.childSupportsBrowserSkillCapabilities) {
+        throw new RecorderLaunchError('请更新录制器以读取当前浏览器工具能力。')
+      }
+      return this.sendRecorderCommand(child, 'analysis', {
+        ...command,
+        browserCapabilities: browserSkillCapabilities(),
+      })
+    }
+    return this.sendRecorderCommand(child, 'analysis', command)
+  }
+
+  private sendRecorderCommand(
+    child: ChildProcess,
+    channel: 'panel' | 'analysis',
+    command: RecorderPanelCommand | RecordingAnalysisIpcCommand,
+  ): Promise<Record<string, unknown>> {
+    const id = randomUUID()
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer)
+        child.off('message', onMessage)
+        child.off('exit', onExit)
+      }
+      const fail = (error: Error) => {
+        cleanup()
+        reject(error)
+      }
+      const onMessage = (input: unknown) => {
+        if (!input || typeof input !== 'object') return
+        const message = input as {
+          type?: unknown
+          id?: unknown
+          result?: unknown
+        }
+        if (
+          message.type !== `skill-recorder:${channel}-response` ||
+          message.id !== id
+        )
+          return
+        if (!message.result || typeof message.result !== 'object') {
+          fail(new RecorderLaunchError('录制器返回了无效的面板状态。'))
+          return
+        }
+        cleanup()
+        resolve(message.result as Record<string, unknown>)
+      }
+      const onExit = () => fail(new RecorderLaunchError('录制器进程已退出。'))
+      const timer = setTimeout(
+        () => fail(new RecorderLaunchError('录制器响应超时。')),
+        30_000,
+      )
+      child.on('message', onMessage)
+      child.once('exit', onExit)
+      child.send(
+        { type: `skill-recorder:${channel}-request`, id, command },
+        (error) => {
+          if (error) fail(error)
+        },
+      )
+    })
+  }
+
+  private async openWindow(
+    presentation: 'window' | 'panel',
+  ): Promise<RecorderLaunchResult> {
     let stage = '定位记录器资源'
     let root: string | undefined
     let logFile: string | undefined
@@ -119,12 +336,14 @@ export class SkillRecorderLauncher {
       const existing = this.child
       if (existing?.pid && existing.exitCode === null && !existing.killed) {
         stage = '显示已有录制窗口'
-        await new Promise<void>((resolve, reject) => {
-          existing.send({ type: 'skill-recorder:show' }, (error) => {
-            if (error) reject(error)
-            else resolve()
+        if (presentation === 'window') {
+          await new Promise<void>((resolve, reject) => {
+            existing.send({ type: 'skill-recorder:show' }, (error) => {
+              if (error) reject(error)
+              else resolve()
+            })
           })
-        })
+        }
         return { status: 'running', pid: existing.pid }
       }
       root = resolveRecorderProject(this.options)
@@ -147,7 +366,11 @@ export class SkillRecorderLauncher {
           [root],
           {
             cwd: root,
-            env: { ...runtime.env, SKILL_RECORDER_LOG_DIR: logDir },
+            env: {
+              ...runtime.env,
+              SKILL_RECORDER_LOG_DIR: logDir,
+              SKILL_RECORDER_PANEL: presentation === 'panel' ? '1' : undefined,
+            },
             windowsHide: true,
             stdio: ['ignore', fd, fd, 'ipc'],
           },
@@ -156,6 +379,10 @@ export class SkillRecorderLauncher {
         closeSync(fd)
       }
       this.child = child
+      this.childSupportsPanelPause = false
+      this.childSupportsRecordingAnalysis = false
+      this.childSupportsBrowserSkillCapabilities = false
+      this.childSupportsEmbeddedRecording = false
       const skillStore = new RecorderSkillStore()
       // 密钥不经过浏览器页面或 HTTP 接口；子进程每次执行 AI 任务时按需读取。
       child.on('message', (input: unknown) => {
@@ -166,6 +393,47 @@ export class SkillRecorderLauncher {
           saveId?: unknown
           name?: unknown
           markdown?: unknown
+          replay?: unknown
+          session?: unknown
+          windowId?: unknown
+          embeddedId?: unknown
+          canRecordEmbedded?: unknown
+          canPausePanel?: unknown
+          canAnalyzeRecording?: unknown
+          canUseBrowserSkillCapabilities?: unknown
+        }
+        if (message.type === 'skill-recorder:ready' && this.child === child) {
+          this.childSupportsPanelPause = message.canPausePanel === true
+          this.childSupportsRecordingAnalysis =
+            message.canAnalyzeRecording === true
+          this.childSupportsBrowserSkillCapabilities =
+            message.canUseBrowserSkillCapabilities === true
+          this.childSupportsEmbeddedRecording =
+            message.canRecordEmbedded === true
+        }
+        if (
+          message.type === 'skill-recorder:replay-session' &&
+          this.child === child
+        ) {
+          const windowId = recordingWindowIdSchema
+            .optional()
+            .safeParse(message.windowId)
+          const embeddedId = z
+            .string()
+            .uuid()
+            .optional()
+            .safeParse(message.embeddedId)
+          this.replaySession =
+            typeof message.session === 'string' &&
+            windowId.success &&
+            embeddedId.success
+              ? {
+                  id: message.session,
+                  windowId: windowId.data,
+                  embeddedId: embeddedId.data,
+                }
+              : null
+          return
         }
         if (typeof message.id !== 'string' || message.id.length > 128) return
         if (message.type === 'skill-recorder:config-request') {
@@ -175,6 +443,7 @@ export class SkillRecorderLauncher {
             saveId: message.saveId,
             name: message.name,
             markdown: message.markdown,
+            ...(message.replay !== undefined && { replay: message.replay }),
           })
         }
       })
@@ -189,7 +458,10 @@ export class SkillRecorderLauncher {
         }),
       )
       child.once('exit', (code, signal) => {
-        if (this.child === child) this.child = null
+        if (this.child === child) {
+          this.child = null
+          this.replaySession = null
+        }
         logger.info('技能记录器进程已退出', {
           function: 'SkillRecorderLauncher.openWindow',
           pid: child.pid,

@@ -87,7 +87,7 @@ export const BrowserOsAiPane: FC<{ nativePanel?: React.ReactNode }> = ({
   const handleTestProvider = async (provider: LlmProviderConfig) => {
     if (!agentServerUrl) {
       toast.error('连接测试失败', {
-        description: '暂时无法连接到 GensideAI 服务。',
+        description: '暂时无法连接到 智慧小财神 服务。',
       })
       return
     }
@@ -134,7 +134,7 @@ export const BrowserOsAiPane: FC<{ nativePanel?: React.ReactNode }> = ({
         {providersUnavailable ? (
           <Alert variant="destructive">
             <AlertDescription>
-              无法连接 GensideAI
+              无法连接 智慧小财神
               服务，暂时不能加载提供商列表。已保存的配置不会丢失。
             </AlertDescription>
           </Alert>

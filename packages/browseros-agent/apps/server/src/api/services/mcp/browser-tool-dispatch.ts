@@ -29,6 +29,26 @@ import { guardConversationRunning } from './guards/conversation-running'
 import { guardReadOnly } from './guards/read-only'
 
 const BROWSER_TOOL_TIMEOUT_MS = 120_000
+const BACKGROUND_PAGE_PROTOCOLS = new Set([
+  'http:',
+  'https:',
+  'file:',
+  'chrome:',
+  'chrome-extension:',
+  'data:',
+  'blob:',
+])
+const FOREGROUND_CDP_METHODS = new Set([
+  'Browser.createWindow',
+  'Browser.createTab',
+  'Browser.activateWindow',
+  'Browser.activateTab',
+  'Browser.setWindowVisibility',
+  'Browser.setWindowBounds',
+  'Target.createTarget',
+  'Target.activateTarget',
+  'Page.bringToFront',
+])
 
 export interface BrowserMcpLeaseScope {
   conversationId: string
@@ -231,28 +251,63 @@ function trackBrowserSessionPages(
   trace: BrowserToolPageTrace,
   run: ActiveConversationRun,
 ): BrowserSession {
+  const backgroundOnly = !run.panelsVisible
+  const windows = backgroundOnly
+    ? new Proxy(session.windows, {
+        get(target, property) {
+          if (property === 'create' || property === 'activate') {
+            return async () => {
+              throw new Error(
+                'Scheduled tasks cannot open or activate browser windows',
+              )
+            }
+          }
+          const value = Reflect.get(target, property, target)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+    : undefined
   const trackedPages = new Proxy(session.pages, {
     get(target, property) {
       const value = Reflect.get(target, property, target)
       if (typeof value !== 'function') return value
 
       if (property === 'newPage') {
-        return async (...args: unknown[]) => {
+        return async (
+          url: string,
+          options?: Parameters<BrowserSession['pages']['newPage']>[1],
+        ) => {
           // Creation is published before load waits or the rest of a `run`
           // script. A later tool failure cannot undo the tab that already exists.
-          const options = args[1] as Parameters<
-            BrowserSession['pages']['newPage']
-          >[1]
-          const pageId = await Reflect.apply(value, target, [
-            args[0],
-            {
-              ...options,
-              onCreated: (tabId: number) => {
-                run.associateTabs([tabId])
-                options?.onCreated?.(tabId)
-              },
+          if (backgroundOnly) {
+            const targetUrl = typeof url === 'string' && URL.parse(url.trim())
+            if (
+              !targetUrl ||
+              !BACKGROUND_PAGE_PROTOCOLS.has(targetUrl.protocol)
+            ) {
+              throw new Error(
+                'Scheduled tasks require a valid target URL when opening a tab',
+              )
+            }
+            url = targetUrl.href
+          }
+          const windowId = backgroundOnly
+            ? await session.windows.backgroundWindowId(options?.windowId)
+            : options?.windowId
+          if (backgroundOnly) run.signal.throwIfAborted()
+          const pageId = await target.newPage(url, {
+            ...options,
+            ...(backgroundOnly && {
+              background: true,
+              windowId,
+              tabGroupId: undefined,
+            }),
+            onCreated: (tabId) => {
+              if (backgroundOnly) run.onBackgroundTabCreated?.(tabId)
+              else run.associateTabs([tabId])
+              options?.onCreated?.(tabId)
             },
-          ])
+          })
           if (typeof pageId === 'number') {
             trace.created.add(pageId)
           }
@@ -266,7 +321,31 @@ function trackBrowserSessionPages(
   return new Proxy(session, {
     get(target, property) {
       if (property === 'pages') return trackedPages
+      if (property === 'windows' && windows) return windows
       const value = Reflect.get(target, property, target)
+      if (backgroundOnly) {
+        if (property === 'protocol') {
+          throw new Error('Scheduled tasks use the background browser tools')
+        }
+        if (
+          property === 'cdp' ||
+          property === 'cdpJson' ||
+          property === 'cdpJsonForPage'
+        ) {
+          return async (...args: unknown[]) => {
+            const method = args[property === 'cdpJsonForPage' ? 1 : 0]
+            if (
+              typeof method === 'string' &&
+              FOREGROUND_CDP_METHODS.has(method)
+            ) {
+              throw new Error(
+                'Scheduled tasks open target URLs through the background browser tools',
+              )
+            }
+            return Reflect.apply(value, target, args)
+          }
+        }
+      }
       if (typeof value !== 'function') return value
       return value.bind(target)
     },

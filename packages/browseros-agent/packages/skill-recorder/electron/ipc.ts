@@ -23,24 +23,18 @@ import type {
   SkillPreviewResult,
 } from "../common/ipc";
 import { IPC } from "../common/ipc";
-import type { SensitiveReport } from "../common/sensitive";
 import type { SkillPlan } from "../common/skill";
 import { buildDebugInfo, writeDebugBundle } from "./debug-bundle";
 import { Describer, loadPersistedAnalysis } from "./describer/describer";
-import type { RedactionContext } from "./describer/tools";
 import { AiError, aiErrorDiagnostic } from "./ai/errors";
 import { runDoctor } from "./doctor";
 import { createLogger } from "./logger";
 import type { RecorderController } from "./recorder/controller";
+import { analyzeRecording, buildRecordingRedaction, saveRecordingReview } from "./recording-analysis";
 import type { ScreenSourceService } from "./video/sources";
 import { isValidSessionId } from "./recorder/session-store";
-import {
-  INACTIVE_FRAME_REDACTOR,
-  OcrFrameRedactor,
-  WITHHOLD_FRAME_REDACTOR,
-} from "./sensitive/frame-redact";
 import type { SensitiveModelManager } from "./sensitive/model-manager";
-import { buildRedactor, loadSensitiveReport, saveSensitiveReport, scanSession } from "./sensitive/scanner";
+import { loadSensitiveReport } from "./sensitive/scanner";
 import { deleteSession, listSessions } from "./sessions";
 import { loadPersistedSkill, SkillBuilder, SkillPreviewExpiredError } from "./skillbuilder/builder";
 import { saveBrowserSkill } from "./browser-skills";
@@ -106,82 +100,14 @@ export function registerIpc(
   });
   ipcMain.handle(IPC.sensitiveReloadModels, () => sensitiveModels.reloadModels());
 
-  /**
-   * Run the on-device pre-send scan and build the redaction context threaded into
-   * the describer. Gated by the single protection opt-out (on by default): when it
-   * is on, the text layers (secretlint + structured PII, which need no model) mask
-   * the outgoing text and the frame-OCR layer blurs on-screen matches once its model
-   * is ready; when the user has opted out, nothing is scanned and raw text + frames
-   * are sent. Non-blocking: a scan failure still lets analysis run — text goes out
-   * unmasked but frames are withheld so an error can't leak on-screen secrets.
-   */
-  const buildRedaction = async (
-    sessionId: string,
-  ): Promise<{ redaction: RedactionContext; report?: SensitiveReport }> => {
-    // Protection is a single opt-out covering BOTH layers: masking secrets/PII in the
-    // outgoing text AND blurring them in screen images. On by default; when the user
-    // turns it off they've accepted sending the recording unredacted (better analysis
-    // fidelity, no safety net), so we scan nothing and serve raw text + frames.
-    if (!sensitiveModels.isAdvancedEnabled()) {
-      return { redaction: { redactText: (t) => t, frameRedactor: INACTIVE_FRAME_REDACTOR } };
-    }
-    try {
-      const { report, values } = await scanSession(sessionId);
-      const redactText = buildRedactor(values);
-      // 等待内置 OCR 的本地预热；文件异常或加载超时则暂缓发送截图，不发起模型下载。
-      await sensitiveModels.ensureReady();
-      const frameRedactor = new OcrFrameRedactor({ ocr: sensitiveModels.getOcr(), knownValues: values });
-      return { redaction: { redactText, frameRedactor }, report };
-    } catch (err) {
-      log.warn("sensitive scan failed; proceeding without text redaction:", err instanceof Error ? err.message : err);
-      // Protection is on but the scan threw: we have no values to mask text with, but we
-      // must NOT serve raw frames, so withhold them so a scan error can't leak on-screen
-      // secrets.
-      return {
-        redaction: { redactText: (t) => t, frameRedactor: WITHHOLD_FRAME_REDACTOR },
-      };
-    }
-  };
-
-  /**
-   * Fold the frame-blur tally (known only after the describer has pulled frames)
-   * into the pre-send text report, and decide whether there's anything worth
-   * surfacing. Returns undefined when protection was off/failed or nothing was
-   * hidden, so the UI shows a review only when it has something to say.
-   */
-  const summarizeProtection = (
-    report: SensitiveReport | undefined,
-    redaction: RedactionContext,
-  ): SensitiveReport | undefined => {
-    if (!report) return undefined;
-    const { framesBlurred, regionsBlurred } = redaction.frameRedactor?.stats ?? {
-      framesBlurred: 0,
-      regionsBlurred: 0,
-    };
-    const images = regionsBlurred > 0 ? { framesBlurred, regionsBlurred } : undefined;
-    if (report.totalFindings === 0 && !images) return undefined;
-    return images ? { ...report, images } : report;
-  };
-
   ipcMain.handle(
     IPC.analyze,
     async (_event, sessionId?: string): Promise<AnalyzeResult> => {
       const id = resolveSessionId(sessionId);
       if (!id) return { ok: false, error: "No completed session to analyze yet." };
       if (!isValidSessionId(id)) return { ok: false, error: "Unknown session." };
-      let protection: Awaited<ReturnType<typeof buildRedaction>> | undefined;
       try {
-        // 先登记分析再准备脱敏，避免取消发生在准备阶段时仍继续发起模型请求。
-        const analysis = await describer.analyze(id, async (signal) => {
-          signal.throwIfAborted();
-          protection = await buildRedaction(id);
-          signal.throwIfAborted();
-          return protection.redaction;
-        });
-        if (!protection) throw new Error("分析保护上下文未建立。");
-        const review = summarizeProtection(protection.report, protection.redaction);
-        saveSensitiveReport(id, review);
-        return { ok: true, analysis, review };
+        return { ok: true, ...await analyzeRecording(describer, sensitiveModels, id) };
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
         log.warn("分析失败", { function: "IPC.analyze", sessionId: id, ...aiErrorDiagnostic(err) });
@@ -194,20 +120,19 @@ export function registerIpc(
     IPC.analyzeFeedback,
     async (_event, input: AnalysisFeedbackInput): Promise<AnalyzeResult> => {
       if (!isValidSessionId(input?.sessionId)) return { ok: false, error: "Unknown session." };
-      let protection: Awaited<ReturnType<typeof buildRedaction>> | undefined;
+      let protection: Awaited<ReturnType<typeof buildRecordingRedaction>> | undefined;
       try {
         const analysis = await describer.feedback(
           input.sessionId,
           { overall: input.overall, steps: input.steps ?? [] },
           async (signal) => {
-            protection = await buildRedaction(input.sessionId);
+            protection = await buildRecordingRedaction(sensitiveModels, input.sessionId);
             signal.throwIfAborted();
             return protection.redaction;
           },
         );
         if (!protection) throw new Error("反馈保护上下文未建立。");
-        const review = summarizeProtection(protection.report, protection.redaction);
-        saveSensitiveReport(input.sessionId, review);
+        const review = saveRecordingReview(input.sessionId, protection);
         return { ok: true, analysis, review };
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);

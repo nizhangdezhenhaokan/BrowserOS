@@ -14,6 +14,7 @@ const {
   fetchServerConversation,
   deleteServerConversation,
   renameServerConversation,
+  generateServerConversationTitle,
 } = await import('./conversations.hooks')
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -26,6 +27,42 @@ function jsonResponse(body: unknown, status = 200): Response {
 const originalFetch = globalThis.fetch
 
 describe('server conversations api', () => {
+  it('requests title generation from the server without sending client credentials or messages', async () => {
+    const fetchMock = mock(async () =>
+      jsonResponse({ conversation: { id: 'a', title: '金沙江战役介绍' } }),
+    )
+    globalThis.fetch = fetchMock as never
+    await generateServerConversationTitle('a')
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ]
+    expect(url).toBe('http://127.0.0.1:9999/conversations/a/title')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBeUndefined()
+  })
+
+  it('preserves title failure messages and tolerates a non-JSON gateway response', async () => {
+    globalThis.fetch = mock(async () =>
+      jsonResponse(
+        {
+          code: 'TITLE_TIMEOUT',
+          error: '生成标题超时，请检查模型服务连接后重试。',
+        },
+        504,
+      ),
+    ) as never
+    await expect(generateServerConversationTitle('a')).rejects.toThrow(
+      '生成标题超时，请检查模型服务连接后重试。',
+    )
+    globalThis.fetch = mock(
+      async () => new Response('Bad Gateway', { status: 502 }),
+    ) as never
+    await expect(generateServerConversationTitle('a')).rejects.toThrow(
+      '生成标题失败（502），请重试。',
+    )
+  })
+
   beforeEach(() => {
     removeExecutionHistory.mockClear()
   })
@@ -95,6 +132,41 @@ describe('server conversations api', () => {
     )
     expect(requestUrl.searchParams.get('q')).toBe('采购发票')
     expect(results).toMatchObject([{ id: 'a', title: '季度审查' }])
+  })
+
+  it('does not start a history request after navigation has cancelled it', async () => {
+    const fetchMock = mock(async () => jsonResponse({}))
+    globalThis.fetch = fetchMock as never
+    const controller = new AbortController()
+    controller.abort()
+
+    await expect(
+      fetchServerConversation('a', controller.signal),
+    ).rejects.toThrow()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('forwards cancellation to an in-flight history request', async () => {
+    let requestSignal: AbortSignal | undefined
+    const started = Promise.withResolvers<void>()
+    globalThis.fetch = mock((_input: RequestInfo | URL, init?: RequestInit) => {
+      requestSignal = init?.signal ?? undefined
+      started.resolve()
+      return new Promise<Response>((_resolve, reject) => {
+        requestSignal?.addEventListener(
+          'abort',
+          () => reject(requestSignal?.reason),
+          { once: true },
+        )
+      })
+    }) as never
+    const controller = new AbortController()
+    const request = fetchServerConversation('a', controller.signal)
+    await started.promise
+    controller.abort()
+
+    await expect(request).rejects.toThrow()
+    expect(requestSignal?.aborted).toBe(true)
   })
 
   it('sends title changes through PATCH and reports failures', async () => {

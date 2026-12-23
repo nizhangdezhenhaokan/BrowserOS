@@ -32,9 +32,8 @@ export default defineConfig({
     'build:done': (wxt, output) => archiveSourceMaps(wxt.config, output),
   },
   manifest: () => ({
-    name: 'GensideAI',
+    name: '智慧小财神',
     key: AGENT_EXTENSION_KEY,
-    // update_url: 'https://cdn.browseros.com/extensions/update-manifest.alpha.xml',
     externally_connectable: {
       ids: [REPORTER_EXTENSION_ID],
     },
@@ -57,9 +56,10 @@ export default defineConfig({
         16: 'icon/16.png',
         32: 'icon/32.png',
         48: 'icon/48.png',
+        64: 'icon/64.png',
         128: 'icon/128.png',
       },
-      default_title: '询问 GensideAI',
+      default_title: '智慧小财神协同窗(点击唤醒)',
     },
     permissions: [
       'system.cpu',
@@ -75,6 +75,7 @@ export default defineConfig({
       'browserOS',
       'alarms',
       'webNavigation',
+      'webview',
       'downloads',
     ],
     host_permissions: ['http://127.0.0.1/*'],

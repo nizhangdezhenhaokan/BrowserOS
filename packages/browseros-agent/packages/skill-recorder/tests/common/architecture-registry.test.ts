@@ -1,23 +1,24 @@
-/** 验证产品仅暴露通用技能与导出，旧目标不能通过运行时校验。 */
+/** 验证通用导出和浏览器任务各自使用对应的生成目标。 */
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  ARCHITECTURES, ARCHITECTURE_MANIFEST, BUILD_KINDS, DEFAULT_TARGET,
+  ARCHITECTURE_MANIFEST, BROWSER_SKILL_ARCHITECTURE, BUILD_KINDS, DEFAULT_TARGET,
   SkillArchitecture, TARGETS, TARGET_PLACEMENTS, buildTargetFor,
   defineArchitectures, enabledArchitectureLabels, requireTargetPlacement,
   type ArchitectureDefinition, type TargetPlacement,
 } from "../../common/architecture-registry";
 
-test("只提供通用技能，默认导出且不含预留目标", () => {
-  assert.deepEqual(SkillArchitecture.options, ["agent-skill"]);
+test("通用技能保留默认导出，浏览器技能用于自动化任务", () => {
+  assert.deepEqual(SkillArchitecture.options, ["agent-skill", BROWSER_SKILL_ARCHITECTURE]);
   assert.deepEqual(BUILD_KINDS, ["skill"]);
-  assert.deepEqual(TARGET_PLACEMENTS, ["export"]);
-  assert.equal(ARCHITECTURES.length, 1);
-  assert.equal(TARGETS.length, 1);
+  assert.deepEqual(TARGET_PLACEMENTS, ["export", "automation-task"]);
+  assert.equal(TARGETS.length, 2);
   assert.equal(DEFAULT_TARGET.architecture, "agent-skill");
   assert.equal(buildTargetFor("agent-skill", "skill"), DEFAULT_TARGET);
-  assert.deepEqual(enabledArchitectureLabels("skill"), ["通用代理技能"]);
+  assert.deepEqual(enabledArchitectureLabels("skill"), ["通用代理技能", "BrowserOS 浏览器智能体"]);
   assert.equal(requireTargetPlacement("agent-skill", "skill", "export"), DEFAULT_TARGET);
+  assert.equal(requireTargetPlacement(BROWSER_SKILL_ARCHITECTURE, "skill", "automation-task").architecture, BROWSER_SKILL_ARCHITECTURE);
+  assert.throws(() => requireTargetPlacement(BROWSER_SKILL_ARCHITECTURE, "skill", "export"), /does not support/);
 });
 
 test("旧目标和安装操作不能重新进入生成流程", () => {

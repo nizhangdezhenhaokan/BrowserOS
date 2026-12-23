@@ -68,6 +68,7 @@ export type FeedbackEntry = z.infer<typeof FeedbackEntrySchema>;
 /** The full, persisted analysis for a session. */
 export const AnalysisSchema = z.object({
   version: z.literal(1),
+  scope: z.literal("browser").optional(),
   sessionId: z.string(),
   /** Bumped on every (re)analysis; revision 1 is the first pass. */
   revision: z.number().int(),
@@ -101,9 +102,11 @@ export function toAnalysis(
   revision: number,
   submission: AnalysisSubmission,
   feedbackLog: FeedbackEntry[],
+  scope?: Analysis["scope"],
 ): Analysis {
   return AnalysisSchema.parse({
     version: 1,
+    ...(scope && { scope }),
     sessionId,
     revision,
     createdAt: Date.now(),

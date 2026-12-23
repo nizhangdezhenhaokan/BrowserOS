@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, mock } from 'bun:test'
 import { readFile, stat } from 'node:fs/promises'
-import type { UIMessageChunk } from 'ai'
+import type { SkillMention } from '@browseros/shared/skill-mentions'
+import type { FileUIPart, UIMessageChunk } from 'ai'
 import * as _ai from 'ai'
 import type { KlavisProxyStatus } from '../../../src/api/services/klavis'
 import type { AgentExecutionLog } from '../../../src/lib/agent-execution-log'
@@ -9,27 +10,32 @@ import { readExecutionLogHtml } from '../../../src/lib/agent-execution-log-html'
 interface MockMessage {
   id: string
   role: 'user' | 'assistant'
-  parts: Array<{ type: 'text'; text: string }>
+  parts: [{ type: 'text'; text: string }, ...FileUIPart[]]
+  metadata?: { skillMentions: SkillMention[] }
 }
 
 interface MockAgent {
   toolLoopAgent: object
   toolNames: Set<string>
   messages: MockMessage[]
-  appendUserMessage(text: string): void
+  appendUserMessage(
+    text: string,
+    skillMentions?: SkillMention[],
+    files?: FileUIPart[],
+  ): void
   dispose(): Promise<void>
   executionLog?: AgentExecutionLog
 }
 
 interface StoredSession {
   agent: MockAgent
-  scheduledPageId?: number
 }
 
 const BROWSEROS_TARGET = { type: 'browseros', providerId: 'browseros' } as const
 
 interface StreamResponseOptions {
   uiMessages?: MockMessage[]
+  originalMessages?: MockMessage[]
   abortSignal?: AbortSignal
   onFinish(args: { messages: MockMessage[] }): Promise<void>
 }
@@ -128,6 +134,9 @@ const { ChatService: RealChatService } = await import(
 const { ServerActivity } = await import(
   '../../../src/api/services/server-activity'
 )
+const { ConversationRuns } = await import(
+  '../../../src/api/services/conversation-runs'
+)
 
 let leaseSequence = 0
 function createBrowserMcpStub() {
@@ -196,14 +205,19 @@ function createFakeAgent(): MockAgent {
     toolLoopAgent: {},
     toolNames: new Set<string>(),
     messages,
-    appendUserMessage(text: string) {
+    appendUserMessage(
+      text: string,
+      skillMentions?: SkillMention[],
+      files: FileUIPart[] = [],
+    ) {
       // Mirror production's id-per-call: a hardcoded constant would
       // collide on repeat calls in the same agent instance and corrupt
       // the id-diff logic the ACP onFinish branch relies on.
       this.messages.push({
         id: crypto.randomUUID(),
         role: 'user',
-        parts: [{ type: 'text', text }],
+        parts: [{ type: 'text', text }, ...files],
+        ...(skillMentions?.length ? { metadata: { skillMentions } } : {}),
       })
     },
     dispose: mock(async () => {}),
@@ -276,182 +290,175 @@ describe('ChatService activity tracking', () => {
   })
 })
 
-describe('ChatService scheduled task page lifecycle', () => {
-  it('creates and cleans up a background page without creating a window', async () => {
-    const fakeAgent = createFakeAgent()
-    agentToReturn = fakeAgent
-    streamResponseHandler = async ({ onFinish, uiMessages }) => {
-      await onFinish({ messages: uiMessages ?? fakeAgent.messages })
-      return new Response('ok')
-    }
+describe('ChatService scheduled tasks', () => {
+  const request = {
+    target: BROWSEROS_TARGET,
+    message: 'Run the scheduled task',
+    isScheduledTask: true,
+    mode: 'agent',
+    origin: 'sidepanel',
+  } as const
 
+  it('runs without opening a blank tab or using a user tab', async () => {
+    agentToReturn = createFakeAgent()
+    streamResponseHandler = async () => new Response('ok')
     const browser = {
       newPage: mock(async () => 77),
-      listPages: mock(async () => [
-        {
-          pageId: 77,
-          windowId: 11,
-        },
-      ]),
-      closePage: mock(async () => {}),
-      createWindow: mock(async () => ({ windowId: 11 })),
-      closeWindow: mock(async () => {}),
-      resolveTabIds: mock(async () => new Map<number, number>()),
+      resolveTabIds: mock(async () => new Map([[3, 44]])),
     }
-    const sessionStore = createSessionStore()
     const service = new ChatService({
-      sessionStore: sessionStore as never,
+      sessionStore: createSessionStore() as never,
       klavis: createKlavisStub() as never,
       browser: browser as never,
-      registry: {} as never,
     })
 
-    await service.processMessage(
+    const response = await service.processMessage(
       {
-        target: BROWSEROS_TARGET,
+        ...request,
         conversationId: crypto.randomUUID(),
-        message: 'Run the scheduled task',
-        isScheduledTask: true,
-        mode: 'agent',
-        origin: 'sidepanel',
         browserContext: {
           windowId: 9,
-          activeTab: {
-            id: 3,
-            url: 'https://example.com',
-            title: 'Example',
-          },
-          selectedTabs: [{ id: 4 }],
+          activeTab: { id: 3, url: 'https://example.com', title: 'Example' },
           enabledMcpServers: ['slack'],
         },
       } as never,
       new AbortController().signal,
     )
 
-    expect(browser.newPage).toHaveBeenCalledWith('about:blank', {
-      background: true,
+    expect(await response.text()).toContain('ok')
+    expect(createAgentSpy.mock.calls.at(-1)?.[0]).toMatchObject({
+      browserContext: {
+        activeTab: undefined,
+        windowId: undefined,
+        enabledMcpServers: ['slack'],
+      },
     })
-    expect(browser.createWindow).not.toHaveBeenCalled()
-    expect(browser.closePage).toHaveBeenCalledWith(77)
-    expect(browser.closeWindow).not.toHaveBeenCalled()
-
-    const createArgs = createAgentSpy.mock.calls.at(-1)?.[0] as {
-      browserContext?: {
-        windowId?: number
-        selectedTabs?: unknown[]
-        activeTab?: {
-          id: number
-          pageId: number
-          url: string
-          title: string
-        }
-        enabledMcpServers?: string[]
-      }
-    }
-    expect(createArgs.browserContext?.windowId).toBe(11)
-    expect(createArgs.browserContext?.selectedTabs).toBeUndefined()
-    expect(createArgs.browserContext?.activeTab).toEqual({
-      id: 77,
-      pageId: 77,
-      url: 'about:blank',
-      title: 'Scheduled Task',
-    })
-    expect(createArgs.browserContext?.enabledMcpServers).toEqual(['slack'])
+    expect(browser.newPage).not.toHaveBeenCalled()
+    expect(browser.resolveTabIds).not.toHaveBeenCalled()
   })
 
-  it('deleteSession closes the tracked scheduled page', async () => {
-    const fakeAgent = createFakeAgent()
-    const sessionStore = createSessionStore()
-    const browser = {
-      closePage: mock(async () => {}),
-    }
+  it('closes the tabs opened during the run', async () => {
+    agentToReturn = createFakeAgent()
     const conversationId = crypto.randomUUID()
-
-    sessionStore.set(conversationId, {
-      agent: fakeAgent,
-      scheduledPageId: 33,
-    })
-
-    const service = new ChatService({
-      sessionStore: sessionStore as never,
-      klavis: createKlavisStub() as never,
-      browser: browser as never,
-      registry: {} as never,
-    })
-
-    const result = await service.deleteSession(conversationId)
-
-    expect(result).toEqual({ deleted: true, sessionCount: 0 })
-    expect(browser.closePage).toHaveBeenCalledWith(33)
-    expect(fakeAgent.dispose).toHaveBeenCalledTimes(1)
-  })
-
-  it('keeps the scheduled page context when metadata lookup fails', async () => {
-    const fakeAgent = createFakeAgent()
-    agentToReturn = fakeAgent
-    streamResponseHandler = async ({ onFinish, uiMessages }) => {
-      await onFinish({ messages: uiMessages ?? fakeAgent.messages })
+    const conversationRuns = new ConversationRuns()
+    const closed = Promise.withResolvers<void>()
+    const browser = {
+      resolveTabIds: mock(async () => new Map([[101, 77]])),
+      closePage: mock(async () => {
+        closed.resolve()
+      }),
+    }
+    streamResponseHandler = async () => {
+      conversationRuns.activeRun(conversationId)?.onBackgroundTabCreated?.(101)
       return new Response('ok')
     }
-
-    const browser = {
-      newPage: mock(async () => 88),
-      listPages: mock(async () => {
-        throw new Error('CDP lookup failed')
-      }),
-      closePage: mock(async () => {}),
-      resolveTabIds: mock(async () => new Map<number, number>()),
-    }
-    const sessionStore = createSessionStore()
     const service = new ChatService({
-      sessionStore: sessionStore as never,
+      sessionStore: createSessionStore() as never,
       klavis: createKlavisStub() as never,
       browser: browser as never,
-      registry: {} as never,
+      conversationRuns,
     })
 
-    await service.processMessage(
-      {
-        target: BROWSEROS_TARGET,
-        conversationId: crypto.randomUUID(),
-        message: 'Run the scheduled task',
-        isScheduledTask: true,
-        mode: 'agent',
-        origin: 'sidepanel',
-        browserContext: {
-          activeTab: {
-            id: 3,
-            url: 'https://example.com',
-            title: 'Example',
-          },
-        },
-      } as never,
+    const response = await service.processMessage(
+      { ...request, conversationId } as never,
       new AbortController().signal,
     )
 
-    const createArgs = createAgentSpy.mock.calls.at(-1)?.[0] as {
-      browserContext?: {
-        windowId?: number
-        activeTab?: {
-          id: number
-          pageId: number
-          url: string
-          title: string
-        }
-      }
-    }
-    expect(createArgs.browserContext?.windowId).toBeUndefined()
-    expect(createArgs.browserContext?.activeTab).toEqual({
-      id: 88,
-      pageId: 88,
-      url: 'about:blank',
-      title: 'Scheduled Task',
-    })
-    expect(browser.closePage).toHaveBeenCalledWith(88)
+    expect(await response.text()).toContain('ok')
+    await closed.promise
+    expect(browser.resolveTabIds).toHaveBeenCalledWith([101])
+    expect(browser.closePage).toHaveBeenCalledWith(77)
   })
 })
 
 describe('ChatService browser tool config', () => {
+  it('loads skills and recorded task descriptions while preserving both inline references', async () => {
+    const agent = createFakeAgent()
+    agentToReturn = agent
+    const valid = { skillId: 'review', name: '单据审核', start: 3 }
+    const message = '请用 单据审核 检查 账单录制'
+    const task = {
+      skillId: 'example-task',
+      name: '账单录制',
+      start: message.indexOf('账单录制'),
+      automationSessionId: 'example-recording',
+    }
+    const readAutomationTaskDocument = mock(async () => '## 打开账单查询页')
+    let prompt: MockMessage | undefined
+    streamResponseHandler = async ({
+      onFinish,
+      uiMessages,
+      originalMessages,
+    }) => {
+      prompt = uiMessages?.at(-1)
+      await onFinish({ messages: originalMessages ?? [] })
+      return new Response('ok')
+    }
+    const service = new ChatService({
+      sessionStore: createSessionStore() as never,
+      browser: {} as never,
+      browserMcp: createBrowserMcpStub() as never,
+      serverPort: 32123,
+      readAutomationTaskDocument,
+    })
+    await service.processMessage(
+      {
+        target: BROWSEROS_TARGET,
+        conversationId: crypto.randomUUID(),
+        message,
+        skillMentions: [
+          valid,
+          task,
+          { skillId: 'wrong', name: '另外一个技能', start: 0 },
+        ],
+      } as never,
+      new AbortController().signal,
+    )
+    expect(prompt?.parts[0].text).toContain('load_skill')
+    expect(prompt?.parts[0].text).toContain('["review"]')
+    expect(prompt?.parts[0].text).not.toContain('wrong')
+    expect(prompt?.parts[0].text).toContain('## 打开账单查询页')
+    expect(readAutomationTaskDocument).toHaveBeenCalledWith('example-recording')
+    expect(agent.messages.at(-1)).toMatchObject({
+      parts: [{ type: 'text', text: message }],
+      metadata: { skillMentions: [valid, task] },
+    })
+  })
+
+  it('fails a scheduled browser task when its recording description is unavailable', async () => {
+    agentToReturn = createFakeAgent()
+    const reader = mock(async () => undefined)
+    const service = new ChatService({
+      sessionStore: createSessionStore() as never,
+      browser: {} as never,
+      browserMcp: createBrowserMcpStub() as never,
+      serverPort: 32123,
+      readAutomationTaskDocument: reader,
+    })
+    const callsBefore = createAgentUIStreamSpy.mock.calls.length
+    const response = await service.processMessage(
+      {
+        target: BROWSEROS_TARGET,
+        conversationId: crypto.randomUUID(),
+        isScheduledTask: true,
+        message: '账单查询',
+        skillMentions: [
+          {
+            skillId: 'example-task',
+            name: '账单查询',
+            start: 0,
+            automationSessionId: 'missing-recording',
+          },
+        ],
+      } as never,
+      new AbortController().signal,
+    )
+    expect(response.status).toBe(409)
+    expect(await response.text()).toContain('无法读取自动化任务')
+    expect(reader).toHaveBeenCalledWith('missing-recording')
+    expect(createAgentUIStreamSpy.mock.calls).toHaveLength(callsBefore)
+  })
+
   it('passes fresh lease tokens into new and rebuilt agent sessions', async () => {
     const firstAgent = createFakeAgent()
     const secondAgent = createFakeAgent()
@@ -1055,6 +1062,79 @@ describe('ChatService history persistence', () => {
       },
     } as never
   }
+
+  it('inlines text attachments for an attachment-only turn and its follow-up', async () => {
+    const agent = createFakeAgent()
+    agentToReturn = agent
+    const prompts: MockMessage[][] = []
+    const originalUsers: MockMessage[] = []
+    streamResponseHandler = async ({
+      onFinish,
+      originalMessages,
+      uiMessages,
+    }) => {
+      prompts.push(uiMessages ?? [])
+      const user = originalMessages?.at(-1)
+      if (user?.role === 'user') originalUsers.push(user)
+      await onFinish({
+        messages: [
+          ...(originalMessages ?? []),
+          {
+            id: crypto.randomUUID(),
+            role: 'assistant',
+            parts: [{ type: 'text', text: '已读取附件' }],
+          },
+        ],
+      })
+      return new Response('ok')
+    }
+    const service = new ChatService({
+      sessionStore: createSessionStore() as never,
+      browser: persistenceBrowser() as never,
+    })
+    const request = {
+      target: BROWSEROS_TARGET,
+      conversationId: crypto.randomUUID(),
+      isScheduledTask: false,
+      mode: 'agent',
+      origin: 'sidepanel',
+      historyMode: 'cloud',
+    } as const
+    const attachment = {
+      mediaType: 'text/markdown',
+      filename: '示例技能/SKILL.md',
+      data: Buffer.from('# 示例\n请查看 references/api.md').toString('base64'),
+    }
+    const first = await service.processMessage(
+      { ...request, message: '', attachments: [attachment] },
+      new AbortController().signal,
+    )
+    await first.text()
+    const followUp = await service.processMessage(
+      { ...request, message: '金额是多少？' },
+      new AbortController().signal,
+    )
+    await followUp.text()
+
+    expect(prompts).toHaveLength(2)
+    const inlined = {
+      type: 'text',
+      text: '<attachment name="示例技能/SKILL.md">\n# 示例\n请查看 references/api.md\n</attachment>',
+    }
+    expect(prompts[0]?.[0]?.parts[0].text).toContain(
+      '本轮用户上传了以下附件：["示例技能/SKILL.md"]',
+    )
+    expect(prompts[0]?.[0]?.parts).toContainEqual(inlined)
+    expect(prompts[1]?.[0]?.parts.at(-1)).toEqual(inlined)
+    const file = {
+      type: 'file',
+      mediaType: attachment.mediaType,
+      filename: attachment.filename,
+      url: `data:${attachment.mediaType};base64,${attachment.data}`,
+    }
+    expect(originalUsers[0]?.parts).toContainEqual(file)
+    expect(agent.messages[0]?.parts).toContainEqual(file)
+  })
 
   it('binds a separate backend log to every local turn without adding it to the response', async () => {
     const agent = createFakeAgent()

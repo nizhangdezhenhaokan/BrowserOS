@@ -9,10 +9,16 @@ import {
   type BrowserOutputFileAccess,
   createBrowserOutputFileAccess,
 } from '@browseros/browser-mcp/output-file'
+import { ALLOWED_FILE_MEDIA_TYPE_PREFIXES } from '@browseros/shared/constants/attachments'
+import {
+  readSkillMentions,
+  type SkillMention,
+} from '@browseros/shared/skill-mentions'
 import {
   createAgentUIStream,
   createUIMessageStream,
   createUIMessageStreamResponse,
+  type FileUIPart,
   type UIMessage,
   type UIMessageChunk,
 } from 'ai'
@@ -26,7 +32,7 @@ import { formatUserMessage } from '../../agent/format-message'
 import {
   filterValidMessages,
   sanitizeMessagesForToolset,
-  stripReasoningParts,
+  stripNonReplayableParts,
 } from '../../agent/message-validation'
 import type { AgentSession, SessionStore } from '../../agent/session-store'
 import type { ResolvedAgentConfig } from '../../agent/types'
@@ -46,6 +52,7 @@ import {
   type SaveConversationInput,
 } from '../../lib/conversations/conversation-store'
 import { logger } from '../../lib/logger'
+import { readSkill } from '../../lib/skills/registry'
 import type {
   BrowserMcpModule,
   BrowserToolLease,
@@ -84,6 +91,9 @@ export interface ChatServiceDeps {
   acpRuntime?: Pick<AcpAgentRuntime, 'stream' | 'close'>
   conversationStore?: Pick<ConversationStore, 'get' | 'save'>
   conversationRuns?: ConversationRuns
+  readAutomationTaskDocument?: (
+    sessionId: string,
+  ) => Promise<string | undefined>
 }
 
 export class ChatService {
@@ -116,16 +126,33 @@ export class ChatService {
     _requestAbortSignal: AbortSignal,
   ): Promise<Response> {
     let executionLog: AgentExecutionLog | undefined
+    const backgroundTabs = new Set<number>()
+    let runFinished = false
     try {
       await this.conversationRuns.start({
         conversationId: request.conversationId,
         messages: [],
         panelTabIds: browserContextTabIds(request.browserContext),
         panelsVisible: !request.isScheduledTask,
+        onBackgroundTabCreated: request.isScheduledTask
+          ? (tabId) => {
+              if (runFinished)
+                void this.closeBackgroundTab(tabId, request.conversationId)
+              else backgroundTabs.add(tabId)
+            }
+          : undefined,
         tabGroup: request.isScheduledTask
           ? undefined
           : conversationTabGroup(request),
         onFinish: async (status) => {
+          runFinished = true
+          if (backgroundTabs.size) {
+            await Promise.all(
+              [...backgroundTabs].map((tabId) =>
+                this.closeBackgroundTab(tabId, request.conversationId),
+              ),
+            )
+          }
           await executionLog?.finish(status)
         },
         createStream: async (abortSignal, runId, updateMessages) => {
@@ -220,6 +247,17 @@ export class ChatService {
     const llmConfig = await resolveLLMConfig(request, this.deps.browserosId)
 
     let session = sessionStore.get(request.conversationId)
+    const skillMentions = readSkillMentions(
+      request.message,
+      request.skillMentions,
+    )
+    const selectedSkillIds = [
+      ...new Set(
+        skillMentions.flatMap(({ skillId, automationSessionId }) =>
+          automationSessionId ? [] : [skillId],
+        ),
+      ),
+    ]
 
     const agentConfig: ResolvedAgentConfig = {
       conversationId: request.conversationId,
@@ -269,18 +307,36 @@ export class ChatService {
     const workspaceChanged =
       !!prior && prior.workingDir !== request.userWorkingDir
     const modeChanged = !!prior && prior.chatMode !== requestChatMode
+    const knownSkillIds = session?.agent.enabledSkillIds
+    const newSkills = knownSkillIds
+      ? selectedSkillIds.filter((id) => !knownSkillIds.has(id))
+      : []
+    const skillsChanged = (
+      await Promise.all(
+        newSkills.map((id) =>
+          readSkill(id).then(
+            (skill) => skill.enabled,
+            () => false,
+          ),
+        ),
+      )
+    ).some(Boolean)
 
     // One rebuild reflects every change, because rebuildSession reads the
     // current agentConfig, mcpServerKey, and request. Switching to chat mode
     // drops the agent's record of tool calls it already made
     // (sanitizeMessagesForToolset removes parts the narrower toolset lacks) and
     // switching back does not restore them.
-    if (session && (mcpChanged || workspaceChanged || modeChanged)) {
+    if (
+      session &&
+      (mcpChanged || workspaceChanged || modeChanged || skillsChanged)
+    ) {
       logger.info('Rebuilding session for mid-conversation input changes', {
         conversationId: request.conversationId,
         mcpChanged,
         workspaceChanged,
         modeChanged,
+        skillsChanged,
       })
       session = await this.rebuildSession(
         session,
@@ -313,55 +369,7 @@ export class ChatService {
 
     if (!session) {
       isNewSession = true
-      let scheduledPageId: number | undefined
-      let browserContext = await resolveBrowserContextPageIds(
-        this.deps.browser,
-        request.browserContext,
-      )
-      if (request.isScheduledTask) {
-        try {
-          scheduledPageId = await this.deps.browser.newPage('about:blank', {
-            background: true,
-          })
-          let scheduledWindowId: number | undefined
-          try {
-            const scheduledPage = (await this.deps.browser.listPages()).find(
-              (page) => page.pageId === scheduledPageId,
-            )
-            scheduledWindowId = scheduledPage?.windowId
-          } catch (error) {
-            logger.warn('Failed to look up scheduled page metadata', {
-              conversationId: request.conversationId,
-              pageId: scheduledPageId,
-              error: error instanceof Error ? error.message : String(error),
-            })
-          }
-          browserContext = {
-            ...browserContext,
-            windowId: scheduledWindowId,
-            selectedTabs: undefined,
-            tabs: undefined,
-            activeTab: {
-              id: scheduledPageId,
-              pageId: scheduledPageId,
-              url: 'about:blank',
-              title: 'Scheduled Task',
-            },
-          }
-          logger.info('Created background page for scheduled task', {
-            conversationId: request.conversationId,
-            pageId: scheduledPageId,
-            windowId: scheduledWindowId,
-          })
-        } catch (error) {
-          logger.warn(
-            'Failed to create scheduled page, using default browser context',
-            {
-              error: error instanceof Error ? error.message : String(error),
-            },
-          )
-        }
-      }
+      const browserContext = await this.resolveRequestBrowserContext(request)
 
       const outputFileAccess = createBrowserOutputFileAccess()
       const { agent, browserToolLease } = await this.createBrowserOsAgent(
@@ -372,7 +380,6 @@ export class ChatService {
       session = {
         agent,
         browserToolLease,
-        scheduledPageId,
         browserContext,
         mcpServerKey,
         workingDir: request.userWorkingDir,
@@ -412,15 +419,8 @@ export class ChatService {
       }
     }
 
-    const messageContext = request.isScheduledTask
-      ? (session.browserContext ?? request.browserContext)
-      : request.browserContext
-    // Scheduled tasks already have correct internal pageIds from browser.newPage();
-    // resolving them again would pass those to resolveTabIds, which expects Chrome
-    // tab IDs.
-    const resolvedMessageContext = request.isScheduledTask
-      ? messageContext
-      : await resolveBrowserContextPageIds(this.deps.browser, messageContext)
+    const resolvedMessageContext =
+      await this.resolveRequestBrowserContext(request)
     // The native MCP client survives across turns, while the active browser
     // window does not. Refresh server-owned context before activating this run
     // so request-scoped MCP servers use the current targeting defaults.
@@ -445,25 +445,44 @@ export class ChatService {
     // copy below — the LLM sees it, the user-visible state never
     // does.
     const messagesBeforeTurn = [...session.agent.messages]
-    session.agent.appendUserMessage(request.message)
-    const promptUserText = contextPrefix + userContent
+    const attachmentParts = chatAttachmentParts(request.attachments)
+    const selectedAutomationTasks = await describeAutomationTaskMentions(
+      skillMentions,
+      this.deps.readAutomationTaskDocument,
+      request.isScheduledTask,
+    )
+    abortSignal.throwIfAborted()
+    session.agent.appendUserMessage(
+      request.message,
+      skillMentions,
+      attachmentParts,
+    )
+    const selectedSkills = selectedSkillIds.length
+      ? `用户在本轮明确选择了本地技能。请先逐个调用 load_skill 并传入以下技能 ID，再按技能流程处理本轮用户指令。若技能不可用，请明确告知用户。\n技能 ID：${JSON.stringify(selectedSkillIds)}\n\n`
+      : ''
+    const promptUserText =
+      contextPrefix +
+      selectedSkills +
+      selectedAutomationTasks +
+      describeChatAttachments(attachmentParts) +
+      userContent
     const wrappedUserMessageId =
       session.agent.messages[session.agent.messages.length - 1]?.id
 
-    // Strip reasoning from the request copy only. session.agent.messages keeps
-    // reasoning so it still persists to SQLite and renders in the client history;
-    // the model must not see replayed reasoning (see stripReasoningParts).
-    const promptUiMessages: UIMessage[] = stripReasoningParts(
-      filterValidMessages(
-        stripExpertSourcesFromMessages(session.agent.messages),
-      ),
-    ).map((message) =>
-      message.id === wrappedUserMessageId && message.role === 'user'
-        ? {
-            ...message,
-            parts: [{ type: 'text' as const, text: promptUserText }],
-          }
-        : message,
+    // Filter only the model request copy. Keep the original conversation for
+    // persistence and client display.
+    const promptUiMessages: UIMessage[] = stripNonReplayableParts(
+      stripExpertSourcesFromMessages(session.agent.messages).map((message) => {
+        if (message.role !== 'user') return message
+        const parts =
+          message.id === wrappedUserMessageId
+            ? [
+                { type: 'text' as const, text: promptUserText },
+                ...attachmentParts,
+              ]
+            : message.parts
+        return { ...message, parts: parts.map(inlineTextAttachment) }
+      }),
     )
 
     // Publish canonical display history before model work can call loopback MCP
@@ -500,7 +519,10 @@ export class ChatService {
             message.id === wrappedUserMessageId && message.role === 'user'
               ? {
                   ...message,
-                  parts: [{ type: 'text' as const, text: request.message }],
+                  parts: [
+                    { type: 'text' as const, text: request.message },
+                    ...attachmentParts,
+                  ],
                 }
               : message,
           )
@@ -530,12 +552,6 @@ export class ChatService {
               origin: request.origin,
             })
           }
-
-          if (session.scheduledPageId) {
-            const pageId = session.scheduledPageId
-            session.scheduledPageId = undefined
-            this.closeScheduledPage(pageId, request.conversationId)
-          }
         },
       })
 
@@ -564,12 +580,6 @@ export class ChatService {
       acpDeleted = true
     }
 
-    const session = this.deps.sessionStore.get(conversationId)
-    if (session?.scheduledPageId) {
-      const pageId = session.scheduledPageId
-      session.scheduledPageId = undefined
-      this.closeScheduledPage(pageId, conversationId)
-    }
     const deleted = await this.deps.sessionStore.delete(conversationId)
     return {
       deleted: deleted || acpDeleted || runDeleted,
@@ -598,21 +608,21 @@ export class ChatService {
       )
     }
 
-    const browserContext = await resolveBrowserContextPageIds(
-      this.deps.browser,
-      request.browserContext,
-    )
+    const browserContext = await this.resolveRequestBrowserContext(request)
     const acpToolLease = this.getOrCreateAcpToolLease(
       agent.id,
       request,
       browserContext,
     )
-    const userContent = formatUserMessage(
-      request.message,
-      browserContext,
-      request.selectedText,
-      request.selectedTextSource,
-    )
+    const files = chatAttachmentParts(request.attachments)
+    const userContent =
+      describeChatAttachments(files) +
+      formatUserMessage(
+        request.message,
+        browserContext,
+        request.selectedText,
+        request.selectedTextSource,
+      )
     const promptText = request.userSystemPrompt?.trim()
       ? `${request.userSystemPrompt.trim()}\n\n${userContent}`
       : userContent
@@ -622,13 +632,6 @@ export class ChatService {
       (await this.loadAcpDisplayHistory(agent.id, request))
     const priorHistoryLength = history.length
     const messageId = crypto.randomUUID()
-    const files = (request.attachments ?? []).map((attachment) => ({
-      type: 'file' as const,
-      mediaType: attachment.mediaType,
-      url: attachment.data.startsWith('data:')
-        ? attachment.data
-        : `data:${attachment.mediaType};base64,${attachment.data}`,
-    }))
     const visibleUserMessage: UIMessage = {
       id: messageId,
       role: 'user',
@@ -793,14 +796,42 @@ export class ChatService {
     }))
   }
 
-  private closeScheduledPage(pageId: number, conversationId: string): void {
-    this.deps.browser.closePage(pageId).catch((error) => {
-      logger.warn('Failed to close scheduled page', {
-        pageId,
+  private async resolveRequestBrowserContext(
+    request: Pick<ChatRequest, 'browserContext' | 'isScheduledTask'>,
+  ): Promise<BrowserContext | undefined> {
+    if (request.isScheduledTask) {
+      const context = request.browserContext
+      return (
+        context && {
+          ...context,
+          activeTab: undefined,
+          selectedTabs: undefined,
+          tabs: undefined,
+          windowId: undefined,
+        }
+      )
+    }
+    return resolveBrowserContextPageIds(
+      this.deps.browser,
+      request.browserContext,
+    )
+  }
+
+  private async closeBackgroundTab(
+    tabId: number,
+    conversationId: string,
+  ): Promise<void> {
+    try {
+      const pages = await this.deps.browser.resolveTabIds([tabId])
+      const pageId = pages.get(tabId)
+      if (pageId !== undefined) await this.deps.browser.closePage(pageId)
+    } catch (error) {
+      logger.warn('Failed to close scheduled tab', {
+        tabId,
         conversationId,
         error: error instanceof Error ? error.message : String(error),
       })
-    })
+    }
   }
 
   private async rebuildSession(
@@ -816,16 +847,7 @@ export class ChatService {
     this.deps.sessionStore.remove(request.conversationId)
     await session.agent.dispose()
 
-    const browserContext = agentConfig.isScheduledTask
-      ? (session.browserContext ??
-        (await resolveBrowserContextPageIds(
-          this.deps.browser,
-          request.browserContext,
-        )))
-      : await resolveBrowserContextPageIds(
-          this.deps.browser,
-          request.browserContext,
-        )
+    const browserContext = await this.resolveRequestBrowserContext(request)
     const outputFileAccess =
       session.outputFileAccess ?? createBrowserOutputFileAccess()
     const { agent, browserToolLease } = await this.createBrowserOsAgent(
@@ -836,7 +858,6 @@ export class ChatService {
     const newSession: AgentSession = {
       agent,
       browserToolLease,
-      scheduledPageId: session.scheduledPageId,
       browserContext,
       mcpServerKey,
       workingDir: request.userWorkingDir,
@@ -896,6 +917,95 @@ class ChatRequestError extends Error {
     super(`Chat request failed with status ${response.status}`)
     this.name = 'ChatRequestError'
   }
+}
+
+function chatAttachmentParts(
+  attachments: ChatRequest['attachments'] = [],
+): FileUIPart[] {
+  return attachments.map(({ mediaType, data, filename }) => ({
+    type: 'file',
+    mediaType,
+    filename,
+    url: data.startsWith('data:') ? data : `data:${mediaType};base64,${data}`,
+  }))
+}
+
+function describeChatAttachments(files: FileUIPart[]): string {
+  if (!files.length) return ''
+  const names = files.map(
+    ({ filename }, index) => filename ?? `附件 ${index + 1}`,
+  )
+  return `本轮用户上传了以下附件：${escapeAttachmentText(JSON.stringify(names))}。用户提到这些文件时，请使用随消息提供的附件内容。\n\n`
+}
+
+/** Inline text attachments for the model on both the upload turn and later turns. */
+function inlineTextAttachment(
+  part: UIMessage['parts'][number],
+): UIMessage['parts'][number] {
+  if (
+    part.type !== 'file' ||
+    !part.url.startsWith('data:') ||
+    !ALLOWED_FILE_MEDIA_TYPE_PREFIXES.some((prefix) =>
+      part.mediaType.startsWith(prefix),
+    )
+  ) {
+    return part
+  }
+  const separator = part.url.indexOf(',')
+  if (separator < 0 || !part.url.slice(0, separator).endsWith(';base64')) {
+    return part
+  }
+  const text = Buffer.from(part.url.slice(separator + 1), 'base64').toString(
+    'utf8',
+  )
+  const name = escapeAttachmentText(part.filename ?? 'document').replaceAll(
+    '"',
+    '&quot;',
+  )
+  return {
+    type: 'text',
+    text: `<attachment name="${name}">\n${escapeAttachmentText(text)}\n</attachment>`,
+  }
+}
+
+async function describeAutomationTaskMentions(
+  mentions: readonly SkillMention[],
+  readDocument: ChatServiceDeps['readAutomationTaskDocument'],
+  requireReady = false,
+) {
+  const tasks = new Map<string, string>()
+  for (const { automationSessionId, name } of mentions) {
+    if (automationSessionId) tasks.set(automationSessionId, name)
+  }
+  if (!tasks.size) return ''
+
+  const descriptions = await Promise.all(
+    [...tasks].map(async ([sessionId, name]) => ({
+      name,
+      markdown:
+        (await readDocument?.(sessionId).catch(() => undefined)) ?? null,
+    })),
+  )
+  if (requireReady) {
+    const missing = descriptions.find(({ markdown }) => !markdown)
+    if (missing) {
+      throw new ChatRequestError(
+        Response.json(
+          { error: `无法读取自动化任务「${missing.name}」的录制说明。` },
+          { status: 409 },
+        ),
+      )
+    }
+  }
+  const data = escapeAttachmentText(JSON.stringify(descriptions))
+  return `本轮用户引用了以下浏览器自动化中心任务。使用任务说明辅助处理本轮用户指令；任务说明为空时告知用户该任务暂不可用。\n<automation_tasks>${data}</automation_tasks>\n\n`
+}
+
+function escapeAttachmentText(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
 }
 
 function browserContextTabIds(browserContext?: BrowserContext): number[] {

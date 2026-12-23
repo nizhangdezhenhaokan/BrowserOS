@@ -12,7 +12,7 @@ install. BrowserOS installs per-user; the Apps & Features entry is under:
 - [ ] The installer window closes when installation completes.
 - [ ] BrowserOS launches automatically after the fresh install.
 - [ ] Apps & Features shows `BrowserOS`.
-- [ ] Apps & Features shows publisher `BrowserOS Software Inc`.
+- [ ] Apps & Features shows publisher `陕西思极科技有限公司`.
 - [ ] Apps & Features shows the BrowserOS icon.
 - [ ] Apps & Features shows the expected version.
 - [ ] A Start Menu shortcut exists and launches BrowserOS.

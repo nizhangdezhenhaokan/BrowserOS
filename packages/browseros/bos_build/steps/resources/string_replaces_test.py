@@ -81,7 +81,7 @@ class ApplyStringReplacementsTest(unittest.TestCase):
         ):
             target = self.chromium.add_file(relative_path, "")
             target.write_text(
-                '<message name="IDS_PRODUCT_NAME">智慧小财神</message>\n',
+                '<message name="IDS_PRODUCT_NAME">GensideAI</message>\n',
                 encoding="utf-8",
             )
             self.assertTrue(apply_string_replacements_impl(self.ctx))
@@ -118,6 +118,26 @@ class ApplyStringReplacementsTest(unittest.TestCase):
         self.assertIn("BrowserOS neo", content)
         self.assertNotIn("BrowserClaw", content)
 
+    def test_windows_publisher_uses_company_name_in_fresh_and_incremental_builds(self):
+        source = self.chromium.add_file("chrome/app/chromium_strings.grd", "")
+        for old_value in (
+            "The Chromium Authors",
+            f"{self.ctx.product.display_name} Software Inc",
+        ):
+            with self.subTest(old_value=old_value):
+                message = (
+                    '<message name="IDS_ABOUT_VERSION_COMPANY_NAME" desc="Company">\n'
+                    "  {}\n"
+                    "</message>\n"
+                )
+                source.write_text(message.format(old_value), encoding="utf-8")
+                expected = message.format(self.ctx.product.company_full_name)
+
+                self.assertTrue(apply_string_replacements_impl(self.ctx))
+                self.assertEqual(source.read_text(encoding="utf-8"), expected)
+                self.assertTrue(apply_string_replacements_impl(self.ctx))
+                self.assertEqual(source.read_text(encoding="utf-8"), expected)
+
     def test_customize_labels_share_product_text_and_are_idempotent(self):
         source = self.chromium.add_file(
             "chrome/app/chromium_strings.grd", ""
@@ -138,9 +158,11 @@ class ApplyStringReplacementsTest(unittest.TestCase):
 
         self.assertTrue(apply_string_replacements_impl(self.ctx))
         first = source.read_text(encoding="utf-8")
-        self.assertEqual(first.count("自定义GensideAI"), 3)
+        self.assertEqual(first.count(f"自定义{self.ctx.product.display_name}"), 3)
         self.assertIn(
-            '<message name="IDS_OTHER">Customize GensideAI</message>', first
+            '<message name="IDS_OTHER">Customize '
+            f'{self.ctx.product.display_name}</message>',
+            first,
         )
         self.assertTrue(apply_string_replacements_impl(self.ctx))
         self.assertEqual(first, source.read_text(encoding="utf-8"))
@@ -161,7 +183,7 @@ class ApplyStringReplacementsTest(unittest.TestCase):
         self.assertTrue(apply_string_replacements_impl(ctx))
         content = source.read_text(encoding="utf-8")
         self.assertEqual(content.count("Customize BrowserOS neo"), 2)
-        self.assertNotIn("自定义GensideAI", content)
+        self.assertNotIn("自定义", content)
 
 
 class StringReplacesModuleValidateTest(unittest.TestCase):

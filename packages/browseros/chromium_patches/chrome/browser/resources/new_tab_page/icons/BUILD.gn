@@ -1,0 +1,12 @@
+diff --git a/chrome/browser/resources/new_tab_page/icons/BUILD.gn b/chrome/browser/resources/new_tab_page/icons/BUILD.gn
+index d3958628cf..48282f9598 100644
+--- a/chrome/browser/resources/new_tab_page/icons/BUILD.gn
++++ b/chrome/browser/resources/new_tab_page/icons/BUILD.gn
+@@ -17,6 +17,7 @@ generate_grd("build_grdp") {
+     "drag_drop_illustration.svg",
+     "drive_logo.svg",
+     "facebook.svg",
++    "gensideai_wordmark.png",
+     "generic_globe.svg",
+     "google_logo.svg",
+     "info.svg",

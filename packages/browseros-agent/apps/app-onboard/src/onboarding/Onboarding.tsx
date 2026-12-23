@@ -27,11 +27,10 @@ import {
 } from './onboarding-v2.schemas'
 import type { ImportPhase, Step } from './onboarding-v2.types'
 import { ImportStep } from './steps/ImportStep'
-import { SetupAgentStep } from './steps/SetupAgentStep'
 import { SetupStep } from './steps/SetupStep'
 import { WelcomeStep } from './steps/WelcomeStep'
 
-const TOTAL_STEPS = 3
+const TOTAL_STEPS = 2
 
 const initialOnboardingState: BrowserOSOnboardingState = {
   apiVersion: BROWSEROS_ONBOARDING_API_VERSION,
@@ -39,7 +38,7 @@ const initialOnboardingState: BrowserOSOnboardingState = {
   sources: [],
 }
 
-/** Maps Chromium importer status into the local three-step onboarding screen state. */
+/** Maps Chromium importer status to the state shown on the import page. */
 export function importPhaseFor(status: BrowserOSImportStatus): ImportPhase {
   if (status === 'importing') return 'importing'
   if (status === 'failed') return 'failed'
@@ -47,7 +46,7 @@ export function importPhaseFor(status: BrowserOSImportStatus): ImportPhase {
   return 'picker'
 }
 
-/** Runs the standalone three-step BrowserOS onboarding flow. */
+/** Runs the welcome and import pages of BrowserOS onboarding. */
 export function Onboarding() {
   const reduce = useReducedMotion()
   const form = useForm<OnboardingFormValues>({
@@ -57,7 +56,6 @@ export function Onboarding() {
   })
 
   const [step, setStep] = useState<Step>(0)
-  const direction = useRef(1)
   const [bridge] = useState(() => createBrowserOSOnboardingBridge())
   const [onboardingState, setOnboardingState] =
     useState<BrowserOSOnboardingState>(initialOnboardingState)
@@ -66,11 +64,6 @@ export function Onboarding() {
   const isFinishing = Boolean(
     onboardingState.setupState && onboardingState.setupState !== 'idle',
   )
-
-  function goTo(next: Step) {
-    direction.current = next >= step ? 1 : -1
-    setStep(next)
-  }
 
   useEffect(() => {
     // Install first: pageReady may synchronously restore an in-flight setup
@@ -142,48 +135,30 @@ export function Onboarding() {
             onRetry={() => bridge.retrySetup()}
           />
         ) : (
-          <>
-            {/* Re-mounts on each step (keyed) and plays a directional slide-in.
-            No exit animation, so the flow can never stall waiting on one. */}
-            <motion.div
-              key={step}
-              initial={
-                reduce
-                  ? false
-                  : { x: direction.current >= 0 ? 40 : -40, opacity: 0 }
-              }
-              animate={{ x: 0, opacity: 1 }}
-              transition={{
-                type: 'spring',
-                stiffness: 300,
-                damping: 30,
-                opacity: { duration: 0.2 },
-              }}
-            >
-              {step === 0 && (
-                <WelcomeStep
-                  onPrimary={() => goTo(1)}
-                  onSkip={finishOnboarding}
-                />
-              )}
-              {step === 1 && (
-                <ImportStep
-                  phase={importPhase}
-                  state={onboardingState}
-                  form={form}
-                  onImport={startImport}
-                  onRefresh={() => bridge.refreshSources()}
-                  onContinue={() => goTo(2)}
-                />
-              )}
-              {step === 2 && (
-                <SetupAgentStep
-                  onSetup={finishOnboarding}
-                  onLater={finishOnboarding}
-                />
-              )}
-            </motion.div>
-          </>
+          <motion.div
+            key={step}
+            initial={reduce ? false : { x: 40, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            transition={{
+              type: 'spring',
+              stiffness: 300,
+              damping: 30,
+              opacity: { duration: 0.2 },
+            }}
+          >
+            {step === 0 ? (
+              <WelcomeStep onPrimary={() => setStep(1)} />
+            ) : (
+              <ImportStep
+                phase={importPhase}
+                state={onboardingState}
+                form={form}
+                onImport={startImport}
+                onRefresh={() => bridge.refreshSources()}
+                onContinue={finishOnboarding}
+              />
+            )}
+          </motion.div>
         )}
       </OnboardingShell>
     </Form>

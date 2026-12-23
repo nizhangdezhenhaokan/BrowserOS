@@ -10,18 +10,21 @@ const conversationId = '00000000-0000-4000-8000-000000000001'
 
 describe('chat request preparation', () => {
   it('sends BrowserOS providers to the unified chat endpoint', () => {
+    const skillMentions = [{ skillId: 'review', name: 'Review', start: 4 }]
     const request = buildSidepanelPreparedSendMessagesRequest({
       agentServerUrl: 'http://127.0.0.1:5151',
       target: llmTarget,
       fallbackProvider,
-      message: 'Summarize this page',
+      message: 'Use Review on this page',
+      skillMentions,
       ...commonRequestInput(),
     })
 
     expect(request.api).toBe('http://127.0.0.1:5151/chat')
     expect(request.body).toMatchObject({
       target: { type: 'browseros', providerId: 'browseros' },
-      message: 'Summarize this page',
+      message: 'Use Review on this page',
+      skillMentions,
     })
     // The provider is named, not described: its configuration is resolved
     // from the id on the server.
